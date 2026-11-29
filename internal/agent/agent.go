@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
@@ -50,6 +51,8 @@ type Env struct {
 	Upstream string   // the model's address; "" means OpenRouter
 	Parent   []string // the environment kingo was started with
 	WSL      bool
+	// ServerPort is the free port for OpenCode's server (sandbox.Server).
+	ServerPort int
 }
 
 // Plan is everything kingo does to start the agent.
@@ -74,6 +77,8 @@ func Build(r Request, e Env) (Plan, error) {
 		return Plan{}, errors.New("OpenCode with a login comes later (kol); start it without l for now")
 	case !r.Login && r.KeyID == "":
 		return Plan{}, errors.New("no key for the model")
+	case r.Agent == "opencode" && e.ServerPort == 0:
+		return Plan{}, errors.New("no port for OpenCode's server")
 	}
 	p := Plan{Dir: r.Dir, ProfilesDir: filepath.Join(e.Places.Home, ".config", "nono", "profiles"), Files: map[string][]byte{}}
 	set := map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "NONO_NO_SAVE_PROMPT": "1"}
@@ -97,22 +102,32 @@ func Build(r Request, e Env) (Plan, error) {
 	// The profile by its path: nono looks for a name under
 	// $XDG_CONFIG_HOME/nono/profiles, and a student may have set that variable.
 	argv := []string{e.Nono, "-s", "run", "--profile", p.ProfilePath(), "--allow-cwd"}
-	if e.GOOS == "linux" {
+	// kingo runs inside the sandbox too: on Linux for the seccomp lock
+	// (sandbox.ExecLocked), for OpenCode to start its server (sandbox.Server)
+	inner := e.GOOS == "linux" || r.Agent == "opencode"
+	if inner {
 		argv = append(argv, "--read-file", e.Kingo)
+	}
+	port := strconv.Itoa(e.ServerPort)
+	if r.Agent == "opencode" {
+		argv = append(argv, "--open-port", port) // that one port, nothing more
 	}
 	if !e.NonoList {
 		argv = append(argv, "--no-diagnostics")
 	}
 	argv = append(argv, "--")
-	if e.GOOS == "linux" {
-		// The seccomp lock (sandbox.ExecLocked) between nono and the agent.
-		argv = append(argv, e.Kingo, "sandbox-exec", "--")
-	}
 	if len(inside) > 0 {
 		for _, k := range sortedKeys(inside) {
 			p.Inside = append(p.Inside, k+"="+inside[k])
 		}
 		argv = append(append(argv, "/usr/bin/env"), p.Inside...)
+	}
+	if inner {
+		argv = append(argv, e.Kingo, "sandbox-exec")
+		if r.Agent == "opencode" {
+			argv = append(argv, "--opencode-server", port)
+		}
+		argv = append(argv, "--")
 	}
 	p.Argv = append(append(argv, e.Program), agentArgv...)
 
@@ -256,6 +271,13 @@ func opencode(r Request, e Env, p *Plan, set, inside map[string]string) ([]strin
 		// koy keeps the rule and starts with --auto ("Auto-approve
 		// permissions that are not explicitly denied", opencode --help).
 		"permissions": []any{map[string]string{"action": "shell", "resource": "*", "effect": "ask"}},
+		// Only OpenRouter: without a config OpenCode uses its own free
+		// models (opencode/big-pickle, OpenCode Zen), with no key at all
+		// (30 Nov). v2 keeps v1's enabled_providers as these policies.
+		"policies": []any{
+			map[string]string{"action": "provider.use", "resource": "*", "effect": "deny"},
+			map[string]string{"action": "provider.use", "resource": "openrouter", "effect": "allow"},
+		},
 	}
 	data, err := json.MarshalIndent(conf, "", "  ")
 	if err != nil {
@@ -267,17 +289,17 @@ func opencode(r Request, e Env, p *Plan, set, inside map[string]string) ([]strin
 		Vars:     varsOf(set, "NONO_NO_SAVE_PROMPT"),
 		Upstream: upstream(e, "https://openrouter.ai/api/v1"),
 	}
-	// --standalone: a private server inside the sandbox, not the shared one
-	// that might run outside it (OpenCode 2 docs; nono's OpenCode page). It
-	// is a global flag; --auto is not, and goes after a subcommand:
-	// "opencode --standalone run --auto …" ("Unrecognized flag: --auto in
-	// command opencode run" before it, 30 Nov).
-	argv := []string{"--standalone"}
+	// The server kingo starts inside the sandbox (sandbox.Server), not the
+	// shared one that may run outside it, nor --standalone's: that one
+	// wants a port nono does not open. --server is a global flag; --auto
+	// is not, and goes after a subcommand: "opencode --server … run --auto
+	// …" ("Unrecognized flag: --auto in command opencode run" before it).
+	argv := []string{"--server", "http://127.0.0.1:" + strconv.Itoa(e.ServerPort)}
 	rest := r.Args
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		argv, rest = append(argv, rest[0]), rest[1:]
 	}
-	if r.Yolo && (len(argv) == 1 || argv[1] == "run") {
+	if r.Yolo && (len(argv) == 2 || argv[2] == "run") {
 		argv = append(argv, "--auto")
 	}
 	return append(argv, rest...), nil

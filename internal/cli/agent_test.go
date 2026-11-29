@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -94,8 +95,13 @@ func TestKoAndKoy(t *testing.T) {
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.cwd = dir
 	r := l.run("", "ko")
-	if r.code != 0 || !strings.Contains(r.out, "opencode --standalone") || !strings.Contains(r.out, "/kingo-opencode-course-key.json --allow-cwd") {
+	if r.code != 0 || !strings.Contains(r.out, "/kingo-opencode-course-key.json --allow-cwd") {
 		t.Fatalf("ko: %d %q\n%s", r.code, r.err, r.out)
+	}
+	// one port, opened by nono, used by kingo's server and by OpenCode
+	m := regexp.MustCompile(`--open-port (\d+) .* sandbox-exec --opencode-server (\d+) -- \S+/opencode --server http://127\.0\.0\.1:(\d+)\n`).FindStringSubmatch(r.out)
+	if m == nil || m[1] != m[2] || m[2] != m[3] || !strings.Contains(r.out, "--read-file ") {
+		t.Fatalf("ko on a Mac:\n%s", r.out)
 	}
 	if strings.Contains(r.out, "--auto") {
 		t.Errorf("ko does not ask before commands:\n%s", r.out)
@@ -107,17 +113,20 @@ func TestKoAndKoy(t *testing.T) {
 	if title := conf["agents"].(map[string]any)["title"].(map[string]any)["model"]; title != "openrouter/z-ai/glm-5.3-flash" {
 		t.Errorf("the titles go to %v", title)
 	}
+	if pol, _ := json.Marshal(conf["policies"]); string(pol) != `[{"action":"provider.use","effect":"deny","resource":"*"},{"action":"provider.use","effect":"allow","resource":"openrouter"}]` {
+		t.Errorf("providers other than OpenRouter: %s", pol)
+	}
 	if fi, err := os.Stat(filepath.Join(dir, "ai-sessions", "opencode")); err != nil || !fi.IsDir() {
 		t.Errorf("OpenCode's session folder not made: %v", err)
 	}
 	for args, want := range map[string]string{
-		"":           "opencode --standalone --auto\n",
-		"run hello":  "opencode --standalone run --auto hello\n",
-		"--continue": "opencode --standalone --auto --continue\n",
-		"models":     "opencode --standalone models\n",
+		"":           " --auto\n",
+		"run hello":  " run --auto hello\n",
+		"--continue": " --auto --continue\n",
+		"models":     " models\n",
 	} {
 		r := l.run("", append([]string{"koy", dir}, strings.Fields(args)...)...)
-		if !strings.Contains(r.out, want) {
+		if !regexp.MustCompile(`/opencode --server http://127\.0\.0\.1:\d+` + regexp.QuoteMeta(want)).MatchString(r.out) {
 			t.Errorf("koy %s: want %q in\n%s", args, want, r.out)
 		}
 	}

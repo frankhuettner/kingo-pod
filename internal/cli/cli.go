@@ -93,6 +93,10 @@ func (a *App) Run(args []string, extra ...*cobra.Command) int {
 		a.Log.Info("done", "command", cmd.CommandPath())
 		return 0
 	}
+	var code exitCode
+	if errors.As(err, &code) {
+		return int(code) // the program said what went wrong
+	}
 	err = friendly(err)
 	fmt.Fprintf(a.Err, "kingo: %s\n", err)
 	var u usageError
@@ -180,6 +184,11 @@ func (a *App) root(extra ...*cobra.Command) *cobra.Command {
 	root.SetHelpCommand(help)
 	return root
 }
+
+// exitCode passes on the exit code of a program kingo ran and waited for.
+type exitCode int
+
+func (e exitCode) Error() string { return fmt.Sprintf("exit code %d", int(e)) }
 
 // usageError means kingo did not understand the command line (exit 2).
 type usageError struct{ msg string }

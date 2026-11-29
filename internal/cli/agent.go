@@ -2,8 +2,11 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -51,16 +54,49 @@ func (a *App) agentCmds() []*cobra.Command {
 		})
 	}
 	out = append(out, &cobra.Command{
-		Use:                "sandbox-exec -- <program> …",
-		Short:              "start a program with the Unix sockets locked (Linux; nono runs this)",
+		Use:                "sandbox-exec [--opencode-server <port>] -- <program> …",
+		Short:              "start the agent inside the sandbox (nono runs this)",
 		Hidden:             true,
 		DisableFlagParsing: true,
 		RunE: func(_ *cobra.Command, args []string) error {
+			port := ""
+			if len(args) >= 2 && args[0] == "--opencode-server" {
+				port, args = args[1], args[2:]
+			}
 			if len(args) > 0 && args[0] == "--" {
 				args = args[1:]
 			}
-			err := sandbox.ExecLocked(args, os.Environ())
-			return fmt.Errorf("the agent was not started, because the sandbox would not hold without this lock: %w. Send these lines and the output of kingo status --all to your teacher", err)
+			lockFailed := func(err error) error {
+				return fmt.Errorf("the agent was not started, because the sandbox would not hold without this lock: %w. Send these lines and the output of kingo status --all to your teacher", err)
+			}
+			if port == "" {
+				return lockFailed(sandbox.ExecLocked(args, os.Environ()))
+			}
+			if len(args) == 0 {
+				return usageError{"sandbox-exec: no program to start"}
+			}
+			if a.GOOS == "linux" {
+				if err := sandbox.LockUnixSockets(); err != nil {
+					return lockFailed(err)
+				}
+			}
+			secret := make([]byte, 32)
+			if _, err := rand.Read(secret); err != nil {
+				return err
+			}
+			env := append(os.Environ(), "OPENCODE_PASSWORD="+hex.EncodeToString(secret))
+			code, err := sandbox.RunWithServer(sandbox.Server{
+				Argv:  []string{args[0], "serve", "--hostname", "127.0.0.1", "--port", port},
+				Ready: "listening on http://127.0.0.1:" + port, // "server listening on http://127.0.0.1:<port>" (OpenCode 2.4.3)
+				Wait:  time.Minute,
+			}, args, env)
+			if err != nil {
+				return fmt.Errorf("OpenCode did not start: %w", err)
+			}
+			if code != 0 {
+				return exitCode(code)
+			}
+			return nil
 		},
 	})
 	return out
@@ -93,6 +129,12 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	}
 
 	req := agent.Request{Agent: name, Yolo: yolo, Login: login, Dir: dir.Dir, Args: args, Project: filepath.Base(dir.Dir)}
+	port := 0
+	if name == "opencode" {
+		if port, err = freePort(); err != nil {
+			return fmt.Errorf("no free port for OpenCode's server: %w", err)
+		}
+	}
 	if !login {
 		k, err := a.keyFor(ctx)
 		if err != nil {
@@ -123,6 +165,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	plan, err := agent.Build(req, agent.Env{
 		Places: a.Places, GOOS: a.GOOS, Kingo: self, Nono: nono, Program: prog,
 		NonoList: s.NonoList, Upstream: modelUpstream(a.Getenv), Parent: a.Environ(), WSL: a.WSL,
+		ServerPort: port,
 	})
 	if err != nil {
 		return err
@@ -206,6 +249,17 @@ func label(name string) string {
 		return "OpenCode"
 	}
 	return name
+}
+
+// freePort asks the system for a port no program uses now; OpenCode's
+// server takes it a moment later, inside the sandbox.
+func freePort() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
 // modelUpstream lets a test put a fake model in OpenRouter's place, but only
