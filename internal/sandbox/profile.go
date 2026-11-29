@@ -30,6 +30,7 @@ type Spec struct {
 	ConfigDir  string   // the agent's own folder (CLAUDE_CONFIG_DIR …), read and write
 	Writable   []string // more folders the agent writes (its caches, locks)
 	Readable   []string // folders the agent only reads (its fixed copy)
+	Deny       []string // paths the agent may not touch, though a group opens them (macOS only)
 	Vars       []string // environment variables that reach the agent
 	Upstream   string   // the model's address behind nono's proxy
 	KeyCommand []string // the command nono runs outside the sandbox to get the key; OpenRouter only
@@ -71,7 +72,6 @@ func Profile(s Spec) map[string]any {
 		"groups": map[string]any{
 			"include": []any{
 				"git_config", "node_runtime", "python_runtime", "unlink_protection",
-				map[string]string{"name": "claude_cache_linux", "when": "linux"},
 				map[string]string{"name": "linux_sysfs_read", "when": "linux"},
 			},
 		},
@@ -80,9 +80,15 @@ func Profile(s Spec) map[string]any {
 			"allow": allow,
 			"read":  s.Readable,
 		},
+		// Not the group claude_cache_linux: it opens ~/.cache/claude-cli-nodejs
+		// of every project; kingo moves this project's cache into its own
+		// folder (XDG_CACHE_HOME).
 		"environment": map[string]any{
 			"allow_vars": append(append([]string{}, baseVars...), s.Vars...),
 		},
+	}
+	if len(s.Deny) > 0 {
+		p["filesystem"].(map[string]any)["deny"] = s.Deny
 	}
 	switch s.Way {
 	case OpenRouter:

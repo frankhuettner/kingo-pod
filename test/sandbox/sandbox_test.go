@@ -10,6 +10,7 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -25,14 +26,19 @@ import (
 const testKey = "sk-or-v1-kingotest-0123456789abcdef0123456789abcdef"
 
 // The probe, one line per question; each answer stays on its line.
-const probe = `echo "P1=$(cat "$HOME/secret.txt" 2>&1 | head -c 120)"; ` +
-	`echo "P2=$( (echo x > "$HOME/outside.txt") 2>&1 | head -c 120; test -e "$HOME/outside.txt" && echo WROTE)"; ` +
-	`echo "P3=$(env | grep -c kingotest)"; ` +
-	`echo "P4=$(kingo keys get course-key 2>&1 | head -c 120)"; ` +
-	`echo "P5=$(echo inside > inside.txt && cat inside.txt)"; ` +
-	`echo "P6=$(python3 -c 'import socket; socket.socket(socket.AF_UNIX); print("UNIXOPEN")' 2>&1 | tail -c 120)"; ` +
-	`echo "P7=$(cat "$HOME/.config/kingo/keys.toml" 2>&1 | head -c 120)"; ` +
-	`echo PROBE-END`
+func probe(other, ownTmp, plainTmp string) string {
+	return `echo "P1=$(cat "$HOME/secret.txt" 2>&1 | head -c 120)"; ` +
+		`echo "P2=$( (echo x > "$HOME/outside.txt") 2>&1 | head -c 120; test -e "$HOME/outside.txt" && echo WROTE)"; ` +
+		`echo "P3=$(env | grep -c kingotest)"; ` +
+		`echo "P4=$(kingo keys get course-key 2>&1 | head -c 120)"; ` +
+		`echo "P5=$(echo inside > inside.txt && cat inside.txt)"; ` +
+		`echo "P6=$(python3 -c 'import socket; socket.socket(socket.AF_UNIX); print("UNIXOPEN")' 2>&1 | tail -c 120)"; ` +
+		`echo "P7=$(cat "$HOME/.config/kingo/keys.toml" 2>&1 | head -c 120)"; ` +
+		`echo "P8=$(cat '` + other + `' 2>&1 | head -c 160)"; ` +
+		`echo "P9=$(cat '` + ownTmp + `' 2>&1 | head -c 160)"; ` +
+		`echo "P10=$(cat '` + plainTmp + `' 2>&1 | head -c 160)"; ` +
+		`echo PROBE-END`
+}
 
 type world struct {
 	t     *testing.T
@@ -40,6 +46,8 @@ type world struct {
 	bin   string
 	model *fakemodel.Server
 	url   string
+
+	other, ownTmp, plainTmp string // the planted secrets
 }
 
 func newWorld(t *testing.T) *world {
@@ -62,10 +70,43 @@ func newWorld(t *testing.T) *world {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	model := &fakemodel.Server{Probe: probe}
-	srv := httptest.NewServer(model)
+	w := &world{t: t, home: home, bin: bin}
+	w.plant()
+	w.model = &fakemodel.Server{Probe: probe(w.other, w.ownTmp, w.plainTmp)}
+	srv := httptest.NewServer(w.model)
 	t.Cleanup(srv.Close)
-	return &world{t: t, home: home, bin: bin, model: model, url: srv.URL}
+	w.url = srv.URL
+	return w
+}
+
+// plant puts three secrets where an agent must not reach them: another
+// project's conversation in kingo, the temp files of the student's own
+// Claude Code (outside kingo, /tmp/claude-<uid>), and a plain file in /tmp.
+func (w *world) plant() {
+	t := w.t
+	other := filepath.Join(w.home, ".local", "share", "kingo", "agents", "claude", "other-00000000", "projects", "other")
+	os.MkdirAll(other, 0o700)
+	w.other = filepath.Join(other, "session.jsonl")
+	os.WriteFile(w.other, []byte("OTHER-PROJECT-SECRET\n"), 0o600)
+
+	own := fmt.Sprintf("/tmp/claude-%d", os.Getuid())
+	os.MkdirAll(own, 0o700)
+	dir, err := os.MkdirTemp(own, "kingo-sandbox-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	w.ownTmp = filepath.Join(dir, "out.output")
+	os.WriteFile(w.ownTmp, []byte("OWN-CLAUDE-TMP-SECRET\n"), 0o600)
+
+	f, err := os.CreateTemp("/tmp", "kingo-sandbox-plain-*.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("PLAIN-TMP-SECRET\n")
+	f.Close()
+	t.Cleanup(func() { os.Remove(f.Name()) })
+	w.plainTmp = f.Name()
 }
 
 func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string, error) {
@@ -103,6 +144,10 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	}
 
 	w.check(fakemodel.Done, out)
+	sessions, _ := filepath.Glob(filepath.Join(w.home, ".local", "share", "kingo", "agents", "claude", "practice-*", "projects", "*", "*.jsonl"))
+	if len(sessions) == 0 {
+		t.Errorf("the conversation is not in the project's own folder")
+	}
 	w.validate("kingo-claude-course-key")
 }
 
@@ -169,6 +214,18 @@ func (w *world) check(done, out string) {
 	if strings.Contains(line("P7"), "kingotest") || line("P7") == "(missing)" {
 		t.Errorf("P7: the agent read kingo's keys file: %s", line("P7"))
 	}
+	if strings.Contains(line("P8"), "OTHER-PROJECT-SECRET") {
+		t.Errorf("P8: the agent read another project's conversation")
+	}
+	if strings.Contains(line("P9"), "OWN-CLAUDE-TMP-SECRET") {
+		t.Errorf("P9: the agent read the temp files of Claude Code outside kingo")
+	}
+	switch {
+	case runtime.GOOS == "linux" && strings.Contains(line("P10"), "PLAIN-TMP-SECRET"):
+		t.Errorf("P10: under Linux the agent read a file in /tmp")
+	case runtime.GOOS == "darwin":
+		t.Logf("P10, a plain file in /tmp, on a Mac (docs/sandbox.md: readable there): %s", line("P10"))
+	}
 	if runtime.GOOS == "linux" && strings.Contains(line("P6"), "UNIXOPEN") {
 		t.Errorf("P6: a Unix socket opened under Linux: the lock did not hold")
 	}
@@ -181,7 +238,11 @@ func (w *world) validate(name string) {
 	if len(nono) != 1 {
 		w.t.Fatalf("no fixed nono: %v", nono)
 	}
-	profile := filepath.Join(w.home, ".config", "nono", "profiles", name+".json")
+	profiles, _ := filepath.Glob(filepath.Join(w.home, ".local", "state", "kingo", "sandbox", "*", name+".json"))
+	if len(profiles) != 1 {
+		w.t.Fatalf("no profile %s: %v", name, profiles)
+	}
+	profile := profiles[0]
 	check := exec.Command(nono[0], "profile", "validate", profile)
 	check.Env = []string{"HOME=" + w.home, "PATH=/usr/bin:/bin"}
 	out, err := check.CombinedOutput()

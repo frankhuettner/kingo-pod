@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,32 @@ func project(t *testing.T, l *laptop) string {
 		t.Fatalf("keys add: %q", r.err)
 	}
 	return dir
+}
+
+// agentDir is the one folder kingo made for a project under agents/<kind>.
+func agentDir(t *testing.T, l *laptop, kind string) string {
+	t.Helper()
+	all, _ := filepath.Glob(filepath.Join(l.places.Share, "agents", kind, "*"))
+	var dirs []string
+	for _, d := range all {
+		if filepath.Base(d) != "shared" && !strings.HasSuffix(d, ".lock") {
+			dirs = append(dirs, d)
+		}
+	}
+	if len(dirs) != 1 {
+		t.Fatalf("agents/%s: %v", kind, dirs)
+	}
+	return dirs[0]
+}
+
+// profileFile is the profile kingo wrote for the one project.
+func profileFile(t *testing.T, l *laptop, name string) string {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(l.places.State, "sandbox", "*", name+".json"))
+	if len(files) != 1 {
+		t.Fatalf("profile %s: %v", name, files)
+	}
+	return files[0]
 }
 
 func readJSON(t *testing.T, path string) map[string]any {
@@ -45,7 +72,7 @@ func TestKcDryRun(t *testing.T) {
 	}
 	for _, want := range []string{
 		"dry run: kingo would start claude, in " + dir,
-		"nono -s run --profile " + filepath.Join(l.places.Home, ".config", "nono", "profiles", "kingo-claude-course-key.json") + " --allow-cwd --no-diagnostics -- ",
+		"nono -s run --profile " + profileFile(t, l, "kingo-claude-course-key") + " --allow-cwd --no-diagnostics -- ",
 		"claude/" + versions.Version("claude") + "/claude --settings ",
 		"--permission-mode default -p hello",
 		"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PROJECT_DIR_NAME", "DISABLE_UPDATES",
@@ -57,7 +84,7 @@ func TestKcDryRun(t *testing.T) {
 	if strings.Contains(r.out, "sandbox-exec") {
 		t.Errorf("the Linux lock on a Mac:\n%s", r.out)
 	}
-	cfg := filepath.Join(l.places.Share, "agents", "claude")
+	cfg := agentDir(t, l, "claude")
 	s := readJSON(t, filepath.Join(cfg, "kingo-settings.json"))
 	if s["autoMemoryDirectory"] != filepath.Join(dir, "ai-memory") {
 		t.Errorf("autoMemoryDirectory %v", s["autoMemoryDirectory"])
@@ -65,7 +92,7 @@ func TestKcDryRun(t *testing.T) {
 	if env := s["env"].(map[string]any); env["ANTHROPIC_MODEL"] != "z-ai/glm-5.3-flash" || env["ANTHROPIC_API_KEY"] != "" {
 		t.Errorf("model settings %v", env)
 	}
-	p := readJSON(t, filepath.Join(l.places.Home, ".config", "nono", "profiles", "kingo-claude-course-key.json"))
+	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
 	capture := p["credential_capture"].(map[string]any)["kingo_key"].(map[string]any)["command"].([]any)
 	if len(capture) != 4 || capture[1] != "keys" || capture[3] != "course-key" {
 		t.Errorf("key command %v", capture)
@@ -106,7 +133,7 @@ func TestKoAndKoy(t *testing.T) {
 	if strings.Contains(r.out, "--auto") {
 		t.Errorf("ko does not ask before commands:\n%s", r.out)
 	}
-	conf := readJSON(t, filepath.Join(l.places.Share, "agents", "opencode", "opencode.json"))
+	conf := readJSON(t, filepath.Join(agentDir(t, l, "opencode"), "opencode.json"))
 	if conf["model"] != "openrouter/z-ai/glm-5.3-flash" || conf["permissions"] == nil {
 		t.Errorf("ko config %v", conf)
 	}
@@ -130,7 +157,7 @@ func TestKoAndKoy(t *testing.T) {
 			t.Errorf("koy %s: want %q in\n%s", args, want, r.out)
 		}
 	}
-	conf = readJSON(t, filepath.Join(l.places.Share, "agents", "opencode", "opencode.json"))
+	conf = readJSON(t, filepath.Join(agentDir(t, l, "opencode"), "opencode.json"))
 	if conf["permissions"] == nil {
 		t.Errorf("koy changed the config that ko uses: %v", conf)
 	}
@@ -145,7 +172,7 @@ func TestKclWithoutKey(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.out, "/kingo-claude-login.json --allow-cwd") {
 		t.Fatalf("kcl: %d %q\n%s", r.code, r.err, r.out)
 	}
-	s := readJSON(t, filepath.Join(l.places.Share, "agents", "claude-login", "kingo-settings.json"))
+	s := readJSON(t, filepath.Join(agentDir(t, l, "claude-login"), "kingo-settings.json"))
 	if s["env"].(map[string]any)["ANTHROPIC_MODEL"] != "" {
 		t.Errorf("login settings pick a model: %v", s["env"])
 	}
@@ -186,7 +213,7 @@ func TestKcStarts(t *testing.T) {
 	if strings.Contains(env, "sk-ant-secret") || strings.Contains(env, "/elsewhere") {
 		t.Errorf("the parent's agent variables reach the agent:\n%s", env)
 	}
-	if !strings.Contains(env, "CLAUDE_CONFIG_DIR="+filepath.Join(l.places.Share, "agents", "claude")) || !strings.Contains(env, "PATH=/usr/bin") {
+	if !strings.Contains(env, "CLAUDE_CONFIG_DIR="+agentDir(t, l, "claude")+"\n") || !strings.Contains(env, "PATH=/usr/bin") {
 		t.Errorf("environment:\n%s", env)
 	}
 	if strings.Contains(env, goodKey) {
@@ -219,7 +246,7 @@ func TestKoXDGInsideOnly(t *testing.T) {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 	argv := strings.Join(l.exec, " ")
-	cfg := filepath.Join(l.places.Share, "agents", "opencode")
+	cfg := agentDir(t, l, "opencode")
 	if !strings.Contains(argv, " -- /usr/bin/env ") || !strings.Contains(argv, "XDG_CONFIG_HOME="+filepath.Join(cfg, "config")+" ") {
 		t.Errorf("argv %s", argv)
 	}
@@ -229,5 +256,86 @@ func TestKoXDGInsideOnly(t *testing.T) {
 	}
 	if strings.Count(env, "SHLVL=") != 1 || !strings.Contains(env, "SHLVL=2") {
 		t.Errorf("SHLVL:\n%s", env)
+	}
+}
+
+// Two projects, two sets of folders: an agent sees only its own project's
+// config, conversations, temp files and profile (Frank, 30 Nov: "mach kingo
+// 2 sauber"; docs/sandbox.md).
+func TestProjectsApart(t *testing.T) {
+	l := newLaptop(t)
+	a := project(t, l)
+	b := filepath.Join(l.places.Home, "projects", "other")
+	os.MkdirAll(b, 0o755)
+	l.env["KINGO_DRY_RUN"] = "1"
+	for _, dir := range []string{a, b} {
+		if r := l.run("", "kc", dir); r.code != 0 {
+			t.Fatalf("kc %s: %d %q", dir, r.code, r.err)
+		}
+	}
+	cfgs, _ := filepath.Glob(filepath.Join(l.places.Share, "agents", "claude", "*", "kingo-settings.json"))
+	profiles, _ := filepath.Glob(filepath.Join(l.places.State, "sandbox", "*", "kingo-claude-course-key.json"))
+	if len(cfgs) != 2 || len(profiles) != 2 {
+		t.Fatalf("configs %v, profiles %v", cfgs, profiles)
+	}
+	for _, pf := range profiles {
+		fs := readJSON(t, pf)["filesystem"].(map[string]any)
+		var allow []string
+		for _, x := range fs["allow"].([]any) {
+			allow = append(allow, x.(string))
+		}
+		mine := 0
+		for _, c := range cfgs {
+			if slices.Contains(allow, filepath.Dir(c)) {
+				mine++
+			}
+		}
+		if mine != 1 || slices.Contains(allow, filepath.Join(l.places.Share, "agents", "claude")) {
+			t.Errorf("%s grants %v", pf, allow)
+		}
+		for _, w := range allow {
+			if w == filepath.Join(l.places.Home, "Library", "Caches", "claude-cli-nodejs") {
+				t.Errorf("the whole cache of Claude Code: %v", allow)
+			}
+		}
+		if deny, _ := json.Marshal(fs["deny"]); string(deny) != `["/private/tmp/claude-*","/tmp/claude-*"]` {
+			t.Errorf("deny on a Mac: %s", deny)
+		}
+	}
+}
+
+func TestProjectsApartOnLinux(t *testing.T) {
+	l := newLaptop(t)
+	dir := project(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	l.goos = "linux"
+	r := l.run("", "kc", dir)
+	if r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	cfg := agentDir(t, l, "claude")
+	if !strings.Contains(r.out, "/usr/bin/env XDG_CACHE_HOME="+filepath.Join(cfg, "cache")+" ") {
+		t.Errorf("Claude Code's cache is not the project's:\n%s", r.out)
+	}
+	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
+	if fs := p["filesystem"].(map[string]any); fs["deny"] != nil {
+		t.Errorf("a deny under Linux stops nono: %v", fs["deny"])
+	}
+	if g, _ := json.Marshal(p["groups"]); strings.Contains(string(g), "claude_cache_linux") {
+		t.Errorf("the cache of every project: %s", g)
+	}
+}
+
+func TestLoginShared(t *testing.T) {
+	l := newLaptop(t)
+	dir := filepath.Join(l.places.Home, "projects", "practice")
+	os.MkdirAll(dir, 0o755)
+	l.env["KINGO_DRY_RUN"] = "1"
+	if r := l.run("", "kcl", dir); r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	link := filepath.Join(agentDir(t, l, "claude-login"), ".credentials.json")
+	if target, err := os.Readlink(link); err != nil || target != filepath.Join(l.places.Share, "agents", "claude-login", "shared", ".credentials.json") {
+		t.Errorf("the login is not shared: %q %v", target, err)
 	}
 }

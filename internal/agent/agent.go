@@ -10,6 +10,8 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,7 +67,55 @@ type Plan struct {
 	Profile     sandbox.Spec
 	ProfilesDir string
 	Files       map[string][]byte // written before the start
+	Links       map[string]string // link → target, made before the start if missing
 	Dirs        []string          // made before the start: nono grants only folders that exist
+}
+
+// Each project has its own folders for the agent: its config, its
+// conversations, its temp files, its caches; the sandbox grants only those.
+// Before (and in kingo 1.4) all projects shared one config folder, so an
+// agent in one project could read the conversations of every other one,
+// a GLM session those of a session with confidential data (Frank, 30 Nov
+// 2026: "mach kingo 2 sauber"). See docs/sandbox.md.
+//
+// projectKey names those folders. Until projects have their own ID (2d), it
+// comes from the folder's path: its name, readable, and a short hash.
+func projectKey(dir string) string {
+	name := strings.ToLower(filepath.Base(dir))
+	name = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			return r
+		}
+		return '-'
+	}, name)
+	if len(name) > 40 {
+		name = name[:40]
+	}
+	sum := sha256.Sum256([]byte(dir))
+	return name + "-" + hex.EncodeToString(sum[:4])
+}
+
+// claudeCacheName is the name Claude Code gives a folder under its cache
+// (~/Library/Caches/claude-cli-nodejs/<name>, the MCP logs): every character
+// but a letter or a digit becomes "-"; over 200 it adds a hash kingo cannot
+// compute, and then kingo grants nothing (Claude Code 2.1.322, function D).
+func claudeCacheName(dir string) string {
+	b := []byte(dir)
+	out := make([]byte, 0, len(b))
+	for _, r := range dir {
+		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			out = append(out, byte(r))
+		} else {
+			out = append(out, '-')
+			if r >= 0x10000 {
+				out = append(out, '-') // two UTF-16 units, two dashes
+			}
+		}
+	}
+	if len(out) > 200 {
+		return ""
+	}
+	return string(out)
 }
 
 // Build works out the plan.
@@ -80,15 +130,18 @@ func Build(r Request, e Env) (Plan, error) {
 	case r.Agent == "opencode" && e.ServerPort == 0:
 		return Plan{}, errors.New("no port for OpenCode's server")
 	}
-	p := Plan{Dir: r.Dir, ProfilesDir: filepath.Join(e.Places.Home, ".config", "nono", "profiles"), Files: map[string][]byte{}}
+	key := projectKey(r.Dir)
+	// The profile in kingo's own state, one per project: two projects started
+	// at once do not overwrite each other's, and the agent cannot change it.
+	p := Plan{Dir: r.Dir, ProfilesDir: filepath.Join(e.Places.State, "sandbox", key), Files: map[string][]byte{}, Links: map[string]string{}}
 	set := map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "NONO_NO_SAVE_PROMPT": "1"}
 	inside := map[string]string{}
 	var agentArgv []string
 	var err error
 	if r.Agent == "claude" {
-		agentArgv, err = claude(r, e, &p, set)
+		agentArgv, err = claude(r, e, key, &p, set, inside)
 	} else {
-		agentArgv, err = opencode(r, e, &p, set, inside)
+		agentArgv, err = opencode(r, e, key, &p, set, inside)
 	}
 	if err != nil {
 		return Plan{}, err
@@ -98,6 +151,14 @@ func Build(r Request, e Env) (Plan, error) {
 		p.Profile.KeyCommand = []string{e.Kingo, "keys", "get", r.KeyID}
 	}
 	p.Profile.Readable = append(p.Profile.Readable, filepath.Dir(e.Program))
+	if e.GOOS == "darwin" {
+		// /tmp is readable for every program on a Mac (nono's group
+		// system_read_macos); there Claude Code keeps the temp files of the
+		// student's own sessions, outside kingo: /tmp/claude-<uid>. Under
+		// Linux nono opens /tmp for writing only, and a deny inside a grant
+		// would stop nono from starting (nono profile guide).
+		p.Profile.Deny = append(p.Profile.Deny, "/private/tmp/claude-*", "/tmp/claude-*")
+	}
 
 	// The profile by its path: nono looks for a name under
 	// $XDG_CONFIG_HOME/nono/profiles, and a student may have set that variable.
@@ -137,14 +198,20 @@ func Build(r Request, e Env) (Plan, error) {
 	return p, nil
 }
 
-func claude(r Request, e Env, p *Plan, set map[string]string) ([]string, error) {
-	cfg := filepath.Join(e.Places.Share, "agents", "claude")
+func claude(r Request, e Env, key string, p *Plan, set, inside map[string]string) ([]string, error) {
+	cfg := filepath.Join(e.Places.Share, "agents", "claude", key)
 	name := "kingo-claude-" + r.KeyID
+	var shared []string
 	if r.Login {
 		// Apart from the OpenRouter way: kingo 1.4 deleted a login found
-		// there, and here the login is wanted.
-		cfg = filepath.Join(e.Places.Share, "agents", "claude-login")
+		// there, and here the login is wanted. Only the login is shared by
+		// the projects (nono's stand-in; the real tokens stay with nono).
+		cfg = filepath.Join(e.Places.Share, "agents", "claude-login", key)
 		name = "kingo-claude-login"
+		login := filepath.Join(e.Places.Share, "agents", "claude-login", "shared")
+		p.Links[filepath.Join(cfg, ".credentials.json")] = filepath.Join(login, ".credentials.json")
+		p.Dirs = append(p.Dirs, login)
+		shared = append(shared, login)
 	}
 	tmp := filepath.Join(cfg, "tmp")
 	set["CLAUDE_CONFIG_DIR"] = cfg
@@ -188,12 +255,23 @@ func claude(r Request, e Env, p *Plan, set map[string]string) ([]string, error) 
 	settingsFile := filepath.Join(cfg, "kingo-settings.json")
 	p.Files[settingsFile] = append(data, '\n')
 
-	writable := []string{
+	// Locks and the updater's staging: no conversations in them.
+	writable := append(shared,
 		filepath.Join(e.Places.Home, ".local", "state", "claude", "locks"),
 		filepath.Join(e.Places.Home, ".cache", "claude"),
-	}
-	if e.GOOS == "darwin" {
-		writable = append(writable, filepath.Join(e.Places.Home, "Library", "Caches", "claude-cli-nodejs"))
+	)
+	switch e.GOOS {
+	case "darwin":
+		// Claude Code keeps the MCP logs per folder under its cache; the
+		// sandbox grants this project's, not the others'.
+		if n := claudeCacheName(r.Dir); n != "" {
+			writable = append(writable, filepath.Join(e.Places.Home, "Library", "Caches", "claude-cli-nodejs", n))
+		}
+	case "linux":
+		// Under Linux that cache follows XDG_CACHE_HOME: into the project's
+		// own folder. Inside the sandbox only, as for OpenCode.
+		inside["XDG_CACHE_HOME"] = filepath.Join(cfg, "cache")
+		p.Dirs = append(p.Dirs, inside["XDG_CACHE_HOME"])
 	}
 	p.Dirs = append(p.Dirs, cfg, tmp)
 	p.Dirs = append(p.Dirs, writable...)
@@ -237,8 +315,10 @@ func claudeEnv(login bool) map[string]string {
 	return env
 }
 
-func opencode(r Request, e Env, p *Plan, set, inside map[string]string) ([]string, error) {
-	cfg := filepath.Join(e.Places.Share, "agents", "opencode")
+func opencode(r Request, e Env, key string, p *Plan, set, inside map[string]string) ([]string, error) {
+	cfg := filepath.Join(e.Places.Share, "agents", "opencode", key)
+	set["TMPDIR"] = filepath.Join(cfg, "tmp")
+	p.Dirs = append(p.Dirs, set["TMPDIR"])
 	// OpenCode keeps its data where XDG says; kingo gives it folders of its
 	// own, so a student's own OpenCode stays apart, as ~/.claude does. Only
 	// inside the sandbox: nono reads its profiles and keeps its state where
@@ -382,6 +462,14 @@ func (p Plan) Prepare() (string, error) {
 	}
 	for path, data := range p.Files {
 		if err := fsx.WriteFile(path, data, 0o600, 0o700); err != nil {
+			return "", err
+		}
+	}
+	for link, target := range p.Links {
+		if _, err := os.Lstat(link); err == nil {
+			continue
+		}
+		if err := os.Symlink(target, link); err != nil {
 			return "", err
 		}
 	}
