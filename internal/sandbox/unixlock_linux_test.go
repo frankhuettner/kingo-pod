@@ -73,6 +73,9 @@ func TestFilterJumps(t *testing.T) {
 	for name, m := range machines {
 		prog := filterFor(m)
 		for i, ins := range prog {
+			if ins.Code&0x07 != 0x05 { // only jumps (BPF_JMP) jump
+				continue
+			}
 			if i+1+int(ins.Jt) >= len(prog) || i+1+int(ins.Jf) >= len(prog) {
 				t.Errorf("%s: line %d jumps out of the filter", name, i)
 			}

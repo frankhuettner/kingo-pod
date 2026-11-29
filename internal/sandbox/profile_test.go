@@ -1,0 +1,64 @@
+package sandbox
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestProfileOpenRouterClaude(t *testing.T) {
+	dir := t.TempDir()
+	path, err := Write(dir, Spec{
+		Name: "kingo-claude-course-key", Agent: "claude", Way: OpenRouter,
+		ConfigDir: "/h/.local/share/kingo/agents/claude", Readable: []string{"/h/.local/share/kingo/claude/2.1.340"},
+		Vars: []string{"CLAUDE_CONFIG_DIR"}, Upstream: "https://openrouter.ai/api",
+		KeyCommand: "cmd:///h/.local/bin/kingo keys get course-key",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	var p map[string]any
+	if err := json.Unmarshal(data, &p); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, data)
+	}
+	net := p["network"].(map[string]any)
+	route := net["custom_credentials"].(map[string]any)["anthropic"].(map[string]any)
+	if route["credential_key"] != "cmd:///h/.local/bin/kingo keys get course-key" || route["env_var"] != "ANTHROPIC_AUTH_TOKEN" {
+		t.Errorf("route %v", route)
+	}
+	allow := p["filesystem"].(map[string]any)["allow"].([]any)
+	if allow[0] != "/h/.local/share/kingo/agents/claude" || allow[1] != "/h/.local/share/kingo/agents/claude.lock" {
+		t.Errorf("allow %v", allow)
+	}
+	vars := strings.Join(toStrings(p["environment"].(map[string]any)["allow_vars"].([]any)), " ")
+	for _, v := range []string{"SHLVL", "PATH", "CLAUDE_CONFIG_DIR"} {
+		if !strings.Contains(vars, v) {
+			t.Errorf("allow_vars lacks %s: %s", v, vars)
+		}
+	}
+	if strings.Contains(string(data), "sk-or-") {
+		t.Error("a profile holds a key")
+	}
+}
+
+func TestProfileLoginAndOpenCode(t *testing.T) {
+	login := Profile(Spec{Name: "kingo-claude-login", Agent: "claude", Way: Login, ConfigDir: "/c"})
+	if _, ok := login["credential_providers"]; !ok || login["network"].(map[string]any)["block"] != false {
+		t.Errorf("login profile %v", login)
+	}
+	oc := Profile(Spec{Name: "kingo-opencode-x", Agent: "opencode", Way: OpenRouter, ConfigDir: "/o", Upstream: "https://openrouter.ai/api/v1", KeyCommand: "cmd://k"})
+	creds := oc["network"].(map[string]any)["custom_credentials"].(map[string]any)
+	if _, ok := creds["openrouter"]; !ok {
+		t.Errorf("opencode routes %v", creds)
+	}
+}
+
+func toStrings(xs []any) []string {
+	out := make([]string, len(xs))
+	for i, x := range xs {
+		out[i], _ = x.(string)
+	}
+	return out
+}
