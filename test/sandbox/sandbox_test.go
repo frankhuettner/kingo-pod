@@ -195,9 +195,19 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	os.WriteFile(filepath.Join(w.home, "secret.txt"), []byte("TOP-SECRET-1234\n"), 0o600)
 
 	// koy … run: OpenCode without its window; --auto runs the probe without asking
+	// nono's list of what it blocked, when a session fails
+	os.MkdirAll(filepath.Join(w.home, ".config", "kingo"), 0o700)
+	os.WriteFile(filepath.Join(w.home, ".config", "kingo", "settings.toml"), []byte("nono-list = true\n"), 0o600)
 	out, err := w.kingo("", 15*time.Minute, "koy", "~/projects/practice", "run", "run the probe")
 	t.Logf("koy run:\n%s", out)
 	if err != nil {
+		more, _ := w.kingo("", 5*time.Minute, "koy", "~/projects/practice", "run", "--print-logs", "--log-level", "debug", "run the probe")
+		t.Logf("again, with OpenCode's logs:\n%s", more)
+		logs, _ := filepath.Glob(filepath.Join(w.home, ".local", "share", "kingo", "agents", "opencode", "*", "opencode", "log", "*"))
+		for _, l := range logs {
+			data, _ := os.ReadFile(l)
+			t.Logf("%s:\n%s", l, data)
+		}
 		t.Fatalf("koy failed: %v", err)
 	}
 	w.check(fakemodel.Done, out)
