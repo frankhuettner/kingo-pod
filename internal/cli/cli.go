@@ -1,0 +1,155 @@
+// Package cli is kingo's command line: the commands, the help and the
+// way errors reach the student.
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/places"
+	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+)
+
+// App is one run of kingo. Tests build one with their own streams, places
+// and environment.
+type App struct {
+	In     io.Reader
+	Out    io.Writer
+	Err    io.Writer
+	Getenv func(string) string
+	Places places.Places
+	Log    *slog.Logger
+}
+
+// Main runs kingo with the real streams and returns the exit code.
+func Main() int {
+	p, err := places.Current()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kingo:", err)
+		return 1
+	}
+	log, closeLog := logx.Open(p.LogFile())
+	defer closeLog()
+	a := &App{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Getenv: os.Getenv, Places: p, Log: log}
+	return a.Run(os.Args[1:])
+}
+
+// DryRun reports whether kingo only prints what it would do
+// (KINGO_DRY_RUN=1, as kingo 1.4's KINGO_CLAUDE_DRY_RUN).
+func (a *App) DryRun() bool { return a.Getenv("KINGO_DRY_RUN") == "1" }
+
+// Run runs one command line and returns the exit code: 0 done, 1 failed,
+// 2 kingo did not understand the command line.
+func (a *App) Run(args []string, extra ...*cobra.Command) int {
+	root := a.root(extra...)
+	root.SetArgs(args)
+	cmd, err := root.ExecuteC()
+	if err == nil {
+		a.Log.Info("done", "command", cmd.CommandPath())
+		return 0
+	}
+	err = friendly(err)
+	fmt.Fprintf(a.Err, "kingo: %s\n", err)
+	var u usageError
+	if errors.As(err, &u) {
+		// The text may hold what was typed, even a key by mistake: log only that it happened.
+		a.Log.Info("usage error", "command", cmd.CommandPath())
+		return 2
+	}
+	a.Log.Info("failed", "command", cmd.CommandPath(), "error", err.Error())
+	return 1
+}
+
+// commands are kingo's commands, in the order the help lists them.
+// Each part of the build adds its own here.
+func (a *App) commands() []*cobra.Command {
+	return nil
+}
+
+func (a *App) root(extra ...*cobra.Command) *cobra.Command {
+	root := &cobra.Command{
+		Use:               "kingo",
+		Short:             "your coding agent, and your course, on this laptop",
+		Version:           version.Version,
+		SilenceUsage:      true,
+		SilenceErrors:     true,
+		CompletionOptions: cobra.CompletionOptions{HiddenDefaultCmd: true},
+		RunE: func(c *cobra.Command, _ []string) error {
+			a.writeHelp(c.OutOrStdout(), c, false)
+			return nil
+		},
+		PersistentPreRun: func(c *cobra.Command, _ []string) {
+			a.Log.Info("run", "command", c.CommandPath())
+		},
+	}
+	root.SetIn(a.In)
+	root.SetOut(a.Out)
+	root.SetErr(a.Err)
+	root.SetVersionTemplate("kingo {{.Version}}\n")
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return usageError{fmt.Sprintf("%s. See: kingo help", err)}
+	})
+	root.AddCommand(append(a.commands(), extra...)...)
+
+	defaultHelp := root.HelpFunc()
+	root.SetHelpFunc(func(c *cobra.Command, args []string) {
+		if c == root {
+			a.writeHelp(c.OutOrStdout(), root, false)
+			return
+		}
+		defaultHelp(c, args)
+	})
+	// Added as a real subcommand too: cobra wires its help command only
+	// into a root that already has subcommands.
+	help := &cobra.Command{
+		Use:         "help [all | <command>]",
+		Short:       "what kingo can do; \"kingo help all\" shows everything",
+		Annotations: map[string]string{levelKey: Student},
+		RunE: func(c *cobra.Command, args []string) error {
+			switch {
+			case len(args) == 0:
+				a.writeHelp(c.OutOrStdout(), root, false)
+				return nil
+			case len(args) == 1 && args[0] == "all":
+				a.writeHelp(c.OutOrStdout(), root, true)
+				return nil
+			}
+			target, _, err := root.Find(args)
+			if err != nil || target == root {
+				return usageError{fmt.Sprintf("kingo has no command %q. See: kingo help", strings.Join(args, " "))}
+			}
+			return target.Help()
+		},
+	}
+	root.AddCommand(help)
+	root.SetHelpCommand(help)
+	return root
+}
+
+// usageError means kingo did not understand the command line (exit 2).
+type usageError struct{ msg string }
+
+func (u usageError) Error() string { return u.msg }
+
+// friendly turns cobra's messages into the student's words.
+func friendly(err error) error {
+	msg := err.Error()
+	if rest, ok := strings.CutPrefix(msg, "unknown command "); ok {
+		name := rest
+		if i := strings.Index(rest, " for "); i >= 0 {
+			name = rest[:i]
+		}
+		return usageError{fmt.Sprintf("%s is not a kingo command. See: kingo help", name)}
+	}
+	if strings.HasPrefix(msg, "accepts ") || strings.HasPrefix(msg, "requires ") {
+		return usageError{fmt.Sprintf("%s. See: kingo help", msg)}
+	}
+	return err
+}

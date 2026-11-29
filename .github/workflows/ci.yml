@@ -1,0 +1,70 @@
+name: kingo 2.0
+
+# Only this branch. kingo 1.x keeps its own CI on main (ci.yml there).
+on:
+  push:
+    branches: [feature/kingo-2.0]
+  workflow_dispatch:
+
+concurrency:
+  group: kingo2-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then echo "not formatted: $out"; exit 1; fi
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingo-dist
+          path: dist/
+
+  # The macOS program is built on Linux. On a Mac it must carry Go's ad hoc
+  # signature and start; Apple silicon refuses unsigned programs.
+  mac-binary:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kingo-dist
+          path: dist
+      - name: signed ad hoc, and it runs
+        run: |
+          chmod +x dist/kingo-darwin-arm64
+          codesign -dv dist/kingo-darwin-arm64 2>&1 | tee signature.txt
+          grep -q "Signature=adhoc" signature.txt
+          got=$(dist/kingo-darwin-arm64 --version)
+          want="kingo $(cat dist/VERSION)"
+          echo "$got"
+          [ "$got" = "$want" ]

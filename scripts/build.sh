@@ -1,0 +1,27 @@
+#!/bin/sh
+# Builds kingo for the four platforms of the class into dist/, with a
+# SHA256SUMS file. The version comes from VERSION.
+#
+# Go signs the macOS programs itself, ad hoc, also when built on Linux
+# (src/cmd/link/internal/ld/macho.go: "machoCodeSign code-signs Mach-O file
+# fname with an ad-hoc signature"). Apple silicon needs that signature.
+set -eu
+cd "$(dirname "$0")/.."
+version=$(cat VERSION)
+rm -rf dist
+mkdir -p dist
+for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+	os=${target%/*}
+	arch=${target#*/}
+	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+		-ldflags "-s -w -X github.com/frankhuettner/kingo-pod/v2/internal/version.Version=$version" \
+		-o "dist/kingo-$os-$arch" ./cmd/kingo
+done
+cp VERSION dist/VERSION
+cd dist
+if command -v sha256sum >/dev/null 2>&1; then
+	sha256sum kingo-* >SHA256SUMS
+else
+	shasum -a 256 kingo-* >SHA256SUMS
+fi
+cat SHA256SUMS

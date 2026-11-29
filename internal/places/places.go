@@ -1,0 +1,69 @@
+// Package places knows where kingo keeps its files. kingo uses the usual
+// XDG places, on macOS too, so that it sits where other terminal tools sit
+// (Skizze, "Orte"; Frank, 29 Nov 2026: usual places unless there is a reason).
+package places
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+)
+
+// Places are kingo's own folders. Each folder named here belongs to kingo
+// alone; the parents (~/.config, ~/.local/share …) do not.
+type Places struct {
+	Home   string // the user's home folder
+	Bin    string // ~/.local/bin: the program kingo
+	Config string // ~/.config/kingo: settings.toml, keys.toml
+	Share  string // ~/.local/share/kingo: fixed copies of the agents, projects.toml, data per course
+	State  string // ~/.local/state/kingo: log, last project, locks
+	Cache  string // ~/.cache/kingo: downloads
+}
+
+// From builds the places from a home folder and the environment. An XDG
+// variable counts only when it holds an absolute path; the XDG Base
+// Directory Specification says a relative path "should" be ignored.
+func From(home string, getenv func(string) string) (Places, error) {
+	if home == "" || !filepath.IsAbs(home) {
+		return Places{}, errors.New("cannot find your home folder")
+	}
+	home = filepath.Clean(home)
+	xdg := func(name string, fallback ...string) string {
+		if v := getenv(name); v != "" && filepath.IsAbs(v) {
+			return filepath.Clean(v)
+		}
+		return filepath.Join(append([]string{home}, fallback...)...)
+	}
+	return Places{
+		Home:   home,
+		Bin:    filepath.Join(home, ".local", "bin"),
+		Config: filepath.Join(xdg("XDG_CONFIG_HOME", ".config"), "kingo"),
+		Share:  filepath.Join(xdg("XDG_DATA_HOME", ".local", "share"), "kingo"),
+		State:  filepath.Join(xdg("XDG_STATE_HOME", ".local", "state"), "kingo"),
+		Cache:  filepath.Join(xdg("XDG_CACHE_HOME", ".cache"), "kingo"),
+	}, nil
+}
+
+// Current returns the places of the user running kingo.
+func Current() (Places, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Places{}, errors.New("cannot find your home folder")
+	}
+	return From(home, os.Getenv)
+}
+
+// Program is the path of the kingo program itself.
+func (p Places) Program() string { return filepath.Join(p.Bin, "kingo") }
+
+// SettingsFile holds what `kingo setup` changes. It never holds keys.
+func (p Places) SettingsFile() string { return filepath.Join(p.Config, "settings.toml") }
+
+// KeysFile holds the keys, readable by the user only.
+func (p Places) KeysFile() string { return filepath.Join(p.Config, "keys.toml") }
+
+// ProjectsFile lists the projects kingo knows.
+func (p Places) ProjectsFile() string { return filepath.Join(p.Share, "projects.toml") }
+
+// LogFile is kingo's log. It holds command names and results, never keys.
+func (p Places) LogFile() string { return filepath.Join(p.State, "kingo.log") }
