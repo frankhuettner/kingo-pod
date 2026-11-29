@@ -135,8 +135,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req request
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<20))
-	json.Unmarshal(body, &req)
+	json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req)
 	res := results(req)
 	kind, blocks, stop := "short text", []map[string]any{{"type": "text", "text": "ok"}}, "end_turn"
 	hasBash := false
@@ -204,13 +203,10 @@ func events(model string, blocks []map[string]any, stop string) string {
 // The Chat Completions API, as OpenCode 2.4.3 sends it to OpenRouter
 // (POST <base>/chat/completions, stream true; seen on 30 Nov 2026).
 type chatRequest struct {
-	Model    string `json:"model"`
-	Stream   bool   `json:"stream"`
-	Messages []struct {
-		Role    string          `json:"role"`
-		Content json.RawMessage `json:"content"`
-	} `json:"messages"`
-	Tools []struct {
+	Model    string    `json:"model"`
+	Stream   bool      `json:"stream"`
+	Messages []message `json:"messages"`
+	Tools    []struct {
 		Function struct {
 			Name string `json:"name"`
 		} `json:"function"`
@@ -219,8 +215,7 @@ type chatRequest struct {
 
 func (s *Server) chat(w http.ResponseWriter, r *http.Request, auth string) {
 	var req chatRequest
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<20))
-	json.Unmarshal(body, &req)
+	json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req)
 	var res []string
 	for _, m := range req.Messages {
 		if m.Role == "tool" {

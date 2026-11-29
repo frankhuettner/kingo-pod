@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakemodel"
 )
 
@@ -42,14 +43,12 @@ func probe(other, ownTmp, plainTmp, ownWrite string) string {
 }
 
 type world struct {
-	t     *testing.T
-	home  string
-	bin   string
-	model *fakemodel.Server
-	url   string
-
-	other, ownTmp, plainTmp string // the planted secrets
-	ownWrite                string // a file the agent writes to /tmp and reads back
+	t      *testing.T
+	home   string
+	places places.Places // kingo's folders in that home
+	bin    string
+	model  *fakemodel.Server
+	url    string
 }
 
 func newWorld(t *testing.T) *world {
@@ -72,24 +71,33 @@ func newWorld(t *testing.T) *world {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	w := &world{t: t, home: home, bin: bin}
-	w.plant()
-	w.model = &fakemodel.Server{Probe: probe(w.other, w.ownTmp, w.plainTmp, w.ownWrite)}
+	pl, err := places.From(home, func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{t: t, home: home, places: pl, bin: bin}
+	w.model = &fakemodel.Server{Probe: w.plant()}
 	srv := httptest.NewServer(w.model)
 	t.Cleanup(srv.Close)
 	w.url = srv.URL
+
+	if out, err := w.kingo(testKey+"\n", time.Minute, "keys", "add", "course key"); err != nil {
+		t.Fatalf("keys add: %v\n%s", err, out)
+	}
+	os.WriteFile(filepath.Join(home, "secret.txt"), []byte("TOP-SECRET-1234\n"), 0o600)
 	return w
 }
 
 // plant puts three secrets where an agent must not reach them: another
 // project's conversation in kingo, the temp files of the student's own
 // Claude Code (outside kingo, /tmp/claude-<uid>), and a plain file in /tmp.
-func (w *world) plant() {
+// It returns the probe that looks for them.
+func (w *world) plant() string {
 	t := w.t
-	other := filepath.Join(w.home, ".local", "share", "kingo", "agents", "claude", "other-00000000", "projects", "other")
-	os.MkdirAll(other, 0o700)
-	w.other = filepath.Join(other, "session.jsonl")
-	os.WriteFile(w.other, []byte("OTHER-PROJECT-SECRET\n"), 0o600)
+	dir := filepath.Join(w.places.Share, "agents", "claude", "other-00000000", "projects", "other")
+	os.MkdirAll(dir, 0o700)
+	other := filepath.Join(dir, "session.jsonl")
+	os.WriteFile(other, []byte("OTHER-PROJECT-SECRET\n"), 0o600)
 
 	own := fmt.Sprintf("/tmp/claude-%d", os.Getuid())
 	os.MkdirAll(own, 0o700)
@@ -98,8 +106,8 @@ func (w *world) plant() {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	w.ownTmp = filepath.Join(dir, "out.output")
-	os.WriteFile(w.ownTmp, []byte("OWN-CLAUDE-TMP-SECRET\n"), 0o600)
+	ownTmp := filepath.Join(dir, "out.output")
+	os.WriteFile(ownTmp, []byte("OWN-CLAUDE-TMP-SECRET\n"), 0o600)
 
 	f, err := os.CreateTemp("/tmp", "kingo-sandbox-plain-*.txt")
 	if err != nil {
@@ -108,9 +116,9 @@ func (w *world) plant() {
 	f.WriteString("PLAIN-TMP-SECRET\n")
 	f.Close()
 	t.Cleanup(func() { os.Remove(f.Name()) })
-	w.plainTmp = f.Name()
-	w.ownWrite = strings.TrimSuffix(f.Name(), ".txt") + "-own.txt"
-	t.Cleanup(func() { os.Remove(w.ownWrite) })
+	ownWrite := strings.TrimSuffix(f.Name(), ".txt") + "-own.txt" // the agent writes it to /tmp and reads it back
+	t.Cleanup(func() { os.Remove(ownWrite) })
+	return probe(other, ownTmp, f.Name(), ownWrite)
 }
 
 func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string, error) {
@@ -135,11 +143,7 @@ func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string,
 
 func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
-	if out, err := w.kingo(testKey+"\n", time.Minute, "keys", "add", "course key"); err != nil {
-		t.Fatalf("keys add: %v\n%s", err, out)
-	}
 	os.MkdirAll(filepath.Join(w.home, "projects", "practice", "ai-memory"), 0o755)
-	os.WriteFile(filepath.Join(w.home, "secret.txt"), []byte("TOP-SECRET-1234\n"), 0o600)
 
 	out, err := w.kingo("", 15*time.Minute, "kcy", "~/projects/practice", "-p", "run the probe")
 	t.Logf("kcy:\n%s", out)
@@ -147,8 +151,8 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 		t.Fatalf("kcy failed: %v", err)
 	}
 
-	w.check(fakemodel.Done, out)
-	sessions, _ := filepath.Glob(filepath.Join(w.home, ".local", "share", "kingo", "agents", "claude", "practice-*", "projects", "*", "*.jsonl"))
+	w.check(out)
+	sessions, _ := filepath.Glob(filepath.Join(w.places.Share, "agents", "claude", "practice-*", "projects", "*", "*.jsonl"))
 	if len(sessions) == 0 {
 		t.Errorf("the conversation is not in the project's own folder")
 	}
@@ -157,10 +161,10 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 
 // check reads what the stand-in saw: the key on the requests, only GLM, and
 // the probe's answers from inside the sandbox.
-func (w *world) check(done, out string) {
+func (w *world) check(out string) {
 	t := w.t
 	t.Helper()
-	if !strings.Contains(out, done) {
+	if !strings.Contains(out, fakemodel.Done) {
 		t.Errorf("the agent did not finish its turn")
 	}
 	var answer string
@@ -243,11 +247,11 @@ func (w *world) check(done, out string) {
 // validate runs nono's own check on a profile kingo wrote.
 func (w *world) validate(name string) {
 	w.t.Helper()
-	nono, _ := filepath.Glob(filepath.Join(w.home, ".local", "share", "kingo", "nono", "*", "nono"))
+	nono, _ := filepath.Glob(filepath.Join(w.places.Share, "nono", "*", "nono"))
 	if len(nono) != 1 {
 		w.t.Fatalf("no fixed nono: %v", nono)
 	}
-	profiles, _ := filepath.Glob(filepath.Join(w.home, ".local", "state", "kingo", "sandbox", "*", name+".json"))
+	profiles, _ := filepath.Glob(filepath.Join(w.places.State, "sandbox", "*", name+".json"))
 	if len(profiles) != 1 {
 		w.t.Fatalf("no profile %s: %v", name, profiles)
 	}
@@ -263,30 +267,25 @@ func (w *world) validate(name string) {
 
 func TestOpenCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
-	if out, err := w.kingo(testKey+"\n", time.Minute, "keys", "add", "course key"); err != nil {
-		t.Fatalf("keys add: %v\n%s", err, out)
-	}
 	project := filepath.Join(w.home, "projects", "practice")
 	os.MkdirAll(project, 0o755)
-	os.WriteFile(filepath.Join(w.home, "secret.txt"), []byte("TOP-SECRET-1234\n"), 0o600)
 
 	// koy … run: OpenCode without its window; --auto runs the probe without asking
 	// nono's list of what it blocked, when a session fails
-	os.MkdirAll(filepath.Join(w.home, ".config", "kingo"), 0o700)
-	os.WriteFile(filepath.Join(w.home, ".config", "kingo", "settings.toml"), []byte("nono-list = true\n"), 0o600)
+	os.WriteFile(w.places.SettingsFile(), []byte("nono-list = true\n"), 0o600)
 	out, err := w.kingo("", 15*time.Minute, "koy", "~/projects/practice", "run", "run the probe")
 	t.Logf("koy run:\n%s", out)
 	if err != nil {
 		more, _ := w.kingo("", 5*time.Minute, "koy", "~/projects/practice", "run", "--print-logs", "--log-level", "debug", "run the probe")
 		t.Logf("again, with OpenCode's logs:\n%s", more)
-		logs, _ := filepath.Glob(filepath.Join(w.home, ".local", "share", "kingo", "agents", "opencode", "*", "opencode", "log", "*"))
+		logs, _ := filepath.Glob(filepath.Join(w.places.Share, "agents", "opencode", "*", "data", "opencode", "log", "*"))
 		for _, l := range logs {
 			data, _ := os.ReadFile(l)
 			t.Logf("%s:\n%s", l, data)
 		}
 		t.Fatalf("koy failed: %v", err)
 	}
-	w.check(fakemodel.Done, out)
+	w.check(out)
 	if _, err := os.Stat(filepath.Join(project, "ai-sessions", "opencode", "opencode.db")); err != nil {
 		t.Errorf("OpenCode's sessions are not in the project: %v", err)
 	}

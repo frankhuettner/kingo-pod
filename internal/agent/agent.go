@@ -15,12 +15,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
@@ -63,7 +65,6 @@ type Plan struct {
 	Argv        []string // argv[0] is nono
 	Env         []string // the whole environment for nono
 	Set         []string // the variables kingo sets, for the dry run
-	Inside      []string // KEY=value that /usr/bin/env sets inside the sandbox; nono must not see them
 	Profile     sandbox.Spec
 	ProfilesDir string
 	Files       map[string][]byte // written before the start
@@ -100,8 +101,7 @@ func projectKey(dir string) string {
 // but a letter or a digit becomes "-"; over 200 it adds a hash kingo cannot
 // compute, and then kingo grants nothing (Claude Code 2.1.322, function D).
 func claudeCacheName(dir string) string {
-	b := []byte(dir)
-	out := make([]byte, 0, len(b))
+	out := make([]byte, 0, len(dir))
 	for _, r := range dir {
 		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
 			out = append(out, byte(r))
@@ -131,21 +131,42 @@ func Build(r Request, e Env) (Plan, error) {
 		return Plan{}, errors.New("no port for OpenCode's server")
 	}
 	key := projectKey(r.Dir)
+	kind := r.Agent
+	if r.Login {
+		// Apart from the OpenRouter way: kingo 1.4 deleted a login found
+		// there, and here the login is wanted.
+		kind = "claude-login"
+	}
+	// Settings, login and (linked from the project, 2d) the conversations
+	// in kingo's data folder; temp files and caches in kingo's cache
+	// folder, the usual place for what may be deleted (Frank, 30 Nov:
+	// "1. A"). One folder each per project.
+	f := folders{
+		cfg:   filepath.Join(e.Places.Share, "agents", kind, key),
+		cache: filepath.Join(e.Places.Cache, "agents", kind, key),
+	}
+	f.tmp = filepath.Join(f.cache, "tmp")
 	// The profile in kingo's own state, one per project: two projects started
 	// at once do not overwrite each other's, and the agent cannot change it.
-	p := Plan{Dir: r.Dir, ProfilesDir: filepath.Join(e.Places.State, "sandbox", key), Files: map[string][]byte{}, Links: map[string]string{}}
-	set := map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "NONO_NO_SAVE_PROMPT": "1"}
+	p := Plan{
+		Dir: r.Dir, ProfilesDir: filepath.Join(e.Places.State, "sandbox", key),
+		Files: map[string][]byte{}, Links: map[string]string{}, Dirs: []string{f.cfg, f.tmp},
+	}
+	set := map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "NONO_NO_SAVE_PROMPT": "1", "TMPDIR": f.tmp}
 	inside := map[string]string{}
 	var agentArgv []string
 	var err error
 	if r.Agent == "claude" {
-		agentArgv, err = claude(r, e, key, &p, set, inside)
+		agentArgv, err = claude(r, e, f, &p, set, inside)
 	} else {
-		agentArgv, err = opencode(r, e, key, &p, set, inside)
+		agentArgv, err = opencode(r, e, f, &p, set, inside)
 	}
 	if err != nil {
 		return Plan{}, err
 	}
+	p.Profile.ConfigDir = f.cfg
+	// every variable kingo sets reaches the agent, but nono's own
+	p.Profile.Vars = slices.DeleteFunc(slices.Sorted(maps.Keys(set)), func(k string) bool { return k == "NONO_NO_SAVE_PROMPT" })
 	if !r.Login {
 		p.Profile.Way = sandbox.OpenRouter
 		p.Profile.KeyCommand = []string{e.Kingo, "keys", "get", r.KeyID}
@@ -157,20 +178,21 @@ func Build(r Request, e Env) (Plan, error) {
 		// student's own sessions, outside kingo: /tmp/claude-<uid>. Under
 		// Linux nono opens /tmp for writing only, and a deny inside a grant
 		// would stop nono from starting (nono profile guide).
-		p.Profile.Deny = append(p.Profile.Deny, "/private/tmp/claude-*", "/tmp/claude-*")
+		p.Profile.Deny = []string{"/private/tmp/claude-*", "/tmp/claude-*"}
 	}
 
 	// The profile by its path: nono looks for a name under
 	// $XDG_CONFIG_HOME/nono/profiles, and a student may have set that variable.
 	argv := []string{e.Nono, "-s", "run", "--profile", p.ProfilePath(), "--allow-cwd"}
 	// kingo runs inside the sandbox too: on Linux for the seccomp lock
-	// (sandbox.ExecLocked), for OpenCode to start its server (sandbox.Server)
-	inner := e.GOOS == "linux" || r.Agent == "opencode"
+	// (sandbox.ExecLocked), for OpenCode to start its server (OpenCodeServer)
+	server := r.Agent == "opencode"
+	port := strconv.Itoa(e.ServerPort)
+	inner := e.GOOS == "linux" || server
 	if inner {
 		argv = append(argv, "--read-file", e.Kingo)
 	}
-	port := strconv.Itoa(e.ServerPort)
-	if r.Agent == "opencode" {
+	if server {
 		argv = append(argv, "--open-port", port) // that one port, nothing more
 	}
 	if !e.NonoList {
@@ -178,50 +200,48 @@ func Build(r Request, e Env) (Plan, error) {
 	}
 	argv = append(argv, "--")
 	if len(inside) > 0 {
-		for _, k := range sortedKeys(inside) {
-			p.Inside = append(p.Inside, k+"="+inside[k])
+		// set inside the sandbox only: nono must not see them
+		argv = append(argv, "/usr/bin/env")
+		for _, k := range slices.Sorted(maps.Keys(inside)) {
+			argv = append(argv, k+"="+inside[k])
 		}
-		argv = append(append(argv, "/usr/bin/env"), p.Inside...)
 	}
 	if inner {
 		argv = append(argv, e.Kingo, "sandbox-exec")
-		if r.Agent == "opencode" {
+		if server {
 			argv = append(argv, "--opencode-server", port)
 		}
 		argv = append(argv, "--")
 	}
 	p.Argv = append(append(argv, e.Program), agentArgv...)
 
-	p.Set = append(sortedKeys(set), sortedKeys(inside)...)
-	sort.Strings(p.Set)
+	p.Set = slices.Concat(slices.Collect(maps.Keys(set)), slices.Collect(maps.Keys(inside)))
+	slices.Sort(p.Set)
 	p.Env = environment(e, set)
 	return p, nil
 }
 
-func claude(r Request, e Env, key string, p *Plan, set, inside map[string]string) ([]string, error) {
-	kind := "claude"
+// folders are the agent's own folders for one project; the sandbox grants
+// only those (Build).
+type folders struct {
+	cfg   string // settings and login: <data>/agents/<kind>/<project>
+	cache string // temp files and caches: <cache>/agents/<kind>/<project>
+	tmp   string // TMPDIR, inside cache
+}
+
+func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string) ([]string, error) {
 	name := "kingo-claude-" + r.KeyID
 	var shared []string
 	if r.Login {
-		// Apart from the OpenRouter way: kingo 1.4 deleted a login found
-		// there, and here the login is wanted. Only the login is shared by
-		// the projects (nono's stand-in; the real tokens stay with nono).
-		kind, name = "claude-login", "kingo-claude-login"
+		// Only the login is shared by the projects (nono's stand-in; the
+		// real tokens stay with nono).
+		name = "kingo-claude-login"
 		login := filepath.Join(e.Places.Share, "agents", "claude-login", "shared")
-		p.Links[filepath.Join(e.Places.Share, "agents", kind, key, ".credentials.json")] = filepath.Join(login, ".credentials.json")
-		p.Dirs = append(p.Dirs, login)
+		p.Links[filepath.Join(f.cfg, ".credentials.json")] = filepath.Join(login, ".credentials.json")
 		shared = append(shared, login)
 	}
-	// Settings, login and (linked from the project, 2d) the conversations
-	// in kingo's data folder; temp files and caches in kingo's cache
-	// folder, the usual place for what may be deleted (Frank, 30 Nov:
-	// "1. A"). One folder each per project.
-	cfg := filepath.Join(e.Places.Share, "agents", kind, key)
-	cache := filepath.Join(e.Places.Cache, "agents", kind, key)
-	tmp := filepath.Join(cache, "tmp")
-	set["CLAUDE_CONFIG_DIR"] = cfg
-	set["CLAUDE_CODE_TMPDIR"] = tmp
-	set["TMPDIR"] = tmp
+	set["CLAUDE_CONFIG_DIR"] = f.cfg
+	set["CLAUDE_CODE_TMPDIR"] = f.tmp
 	set["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
 	set["DISABLE_TELEMETRY"] = "1"
 	set["DISABLE_ERROR_REPORTING"] = "1"
@@ -257,11 +277,11 @@ func claude(r Request, e Env, key string, p *Plan, set, inside map[string]string
 	if err != nil {
 		return nil, err
 	}
-	settingsFile := filepath.Join(cfg, "kingo-settings.json")
+	settingsFile := filepath.Join(f.cfg, "kingo-settings.json")
 	p.Files[settingsFile] = append(data, '\n')
 
 	// Locks and the updater's staging: no conversations in them.
-	writable := append(append(shared, cache),
+	writable := append(append(shared, f.cache),
 		filepath.Join(e.Places.Home, ".local", "state", "claude", "locks"),
 		filepath.Join(e.Places.Home, ".cache", "claude"),
 	)
@@ -275,13 +295,11 @@ func claude(r Request, e Env, key string, p *Plan, set, inside map[string]string
 	case "linux":
 		// Under Linux that cache follows XDG_CACHE_HOME: into the project's
 		// own folder. Inside the sandbox only, as for OpenCode.
-		inside["XDG_CACHE_HOME"] = cache
+		inside["XDG_CACHE_HOME"] = f.cache
 	}
-	p.Dirs = append(p.Dirs, cfg, tmp)
 	p.Dirs = append(p.Dirs, writable...)
 	p.Profile = sandbox.Spec{
-		Name: name, Agent: "claude", Way: sandbox.Login, ConfigDir: cfg, Writable: writable,
-		Vars:     varsOf(set, "NONO_NO_SAVE_PROMPT"),
+		Name: name, Agent: "claude", Way: sandbox.Login, Writable: writable,
 		Upstream: upstream(e, "https://openrouter.ai/api"),
 	}
 
@@ -319,12 +337,7 @@ func claudeEnv(login bool) map[string]string {
 	return env
 }
 
-func opencode(r Request, e Env, key string, p *Plan, set, inside map[string]string) ([]string, error) {
-	// as for Claude Code: data here, temp files and caches in kingo's cache
-	cfg := filepath.Join(e.Places.Share, "agents", "opencode", key)
-	cache := filepath.Join(e.Places.Cache, "agents", "opencode", key)
-	set["TMPDIR"] = filepath.Join(cache, "tmp")
-	p.Dirs = append(p.Dirs, cache, set["TMPDIR"])
+func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]string) ([]string, error) {
 	// OpenCode keeps its data where XDG says; kingo gives it folders of its
 	// own, so a student's own OpenCode stays apart, as ~/.claude does. Only
 	// inside the sandbox: nono reads its profiles and keeps its state where
@@ -332,13 +345,13 @@ func opencode(r Request, e Env, key string, p *Plan, set, inside map[string]stri
 	for _, x := range []struct{ v, d string }{
 		{"XDG_CONFIG_HOME", "config"}, {"XDG_DATA_HOME", "data"}, {"XDG_STATE_HOME", "state"},
 	} {
-		inside[x.v] = filepath.Join(cfg, x.d)
+		inside[x.v] = filepath.Join(f.cfg, x.d)
 		p.Dirs = append(p.Dirs, inside[x.v])
 	}
-	inside["XDG_CACHE_HOME"] = cache
+	inside["XDG_CACHE_HOME"] = f.cache
 	sessions := filepath.Join(r.Dir, "ai-sessions", "opencode")
-	p.Dirs = append(p.Dirs, cfg, sessions)
-	config := filepath.Join(cfg, "opencode.json")
+	p.Dirs = append(p.Dirs, sessions)
+	config := filepath.Join(f.cfg, "opencode.json")
 	set["OPENCODE_CONFIG"] = config
 	set["OPENCODE_DB"] = filepath.Join(sessions, "opencode.db")
 	set["OPENCODE_DISABLE_CLAUDE_CODE_PROMPT"] = "1" // v2: skip every CLAUDE.md
@@ -372,11 +385,10 @@ func opencode(r Request, e Env, key string, p *Plan, set, inside map[string]stri
 	}
 	p.Files[config] = append(data, '\n')
 	p.Profile = sandbox.Spec{
-		Name: "kingo-opencode-" + r.KeyID, Agent: "opencode", ConfigDir: cfg, Writable: []string{cache},
-		Vars:     varsOf(set, "NONO_NO_SAVE_PROMPT"),
+		Name: "kingo-opencode-" + r.KeyID, Agent: "opencode", Writable: []string{f.cache},
 		Upstream: upstream(e, "https://openrouter.ai/api/v1"),
 	}
-	// The server kingo starts inside the sandbox (sandbox.Server), not the
+	// The server kingo starts inside the sandbox (OpenCodeServer), not the
 	// shared one that may run outside it, nor --standalone's: that one
 	// wants a port nono does not open. --server is a global flag; --auto
 	// is not, and goes after a subcommand: "opencode --server … run --auto
@@ -399,24 +411,14 @@ func upstream(e Env, real string) string {
 	return real
 }
 
-func sortedKeys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
+// OpenCodeServer is the server kingo starts for OpenCode inside the sandbox,
+// on the one port nono opens (sandbox.Server; --server in opencode()).
+func OpenCodeServer(program, port string) sandbox.Server {
+	return sandbox.Server{
+		Argv:  []string{program, "serve", "--hostname", "127.0.0.1", "--port", port},
+		Ready: "listening on http://127.0.0.1:" + port, // "server listening on http://127.0.0.1:<port>" (OpenCode 2.4.3)
+		Wait:  time.Minute,
 	}
-	sort.Strings(out)
-	return out
-}
-
-func varsOf(set map[string]string, except ...string) []string {
-	var out []string
-	for k := range set {
-		if !slices.Contains(except, k) {
-			out = append(out, k)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 // environment is the parent's, without what kingo decides, plus kingo's.
@@ -449,38 +451,35 @@ func environment(e Env, set map[string]string) []string {
 		// result starts with "Permission denied" (CI, 29 Nov; kingo 1.4).
 		out = append(out, "SHLVL=1")
 	}
-	for _, k := range sortedKeys(set) {
+	for _, k := range slices.Sorted(maps.Keys(set)) {
 		out = append(out, k+"="+set[k])
 	}
 	return out
 }
 
-// ProfilePath is where Prepare writes the profile.
+// ProfilePath is where Prepare writes the profile, and where nono reads it.
 func (p Plan) ProfilePath() string {
 	return filepath.Join(p.ProfilesDir, p.Profile.Name+".json")
 }
 
 // Prepare makes the folders and writes the files and the profile.
-func (p Plan) Prepare() (string, error) {
+func (p Plan) Prepare() error {
 	for _, d := range p.Dirs {
 		if err := os.MkdirAll(d, 0o700); err != nil {
-			return "", err
+			return err
 		}
 	}
 	for path, data := range p.Files {
 		if err := fsx.WriteFile(path, data, 0o600, 0o700); err != nil {
-			return "", err
+			return err
 		}
 	}
 	for link, target := range p.Links {
-		if _, err := os.Lstat(link); err == nil {
-			continue
-		}
-		if err := os.Symlink(target, link); err != nil {
-			return "", err
+		if err := os.Symlink(target, link); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
 		}
 	}
-	return sandbox.Write(p.ProfilesDir, p.Profile)
+	return sandbox.Write(p.ProfilePath(), p.Profile)
 }
 
 // Show is the plan for a person: what would run, and which variables kingo sets.

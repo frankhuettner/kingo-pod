@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -80,16 +79,9 @@ func (a *App) agentCmds() []*cobra.Command {
 					return lockFailed(err)
 				}
 			}
-			secret := make([]byte, 32)
-			if _, err := rand.Read(secret); err != nil {
-				return err
-			}
-			env := append(os.Environ(), "OPENCODE_PASSWORD="+hex.EncodeToString(secret))
-			code, err := sandbox.RunWithServer(sandbox.Server{
-				Argv:  []string{args[0], "serve", "--hostname", "127.0.0.1", "--port", port},
-				Ready: "listening on http://127.0.0.1:" + port, // "server listening on http://127.0.0.1:<port>" (OpenCode 2.4.3)
-				Wait:  time.Minute,
-			}, args, env)
+			// the server and OpenCode share a password no other program knows
+			env := append(os.Environ(), "OPENCODE_PASSWORD="+rand.Text())
+			code, err := sandbox.RunWithServer(agent.OpenCodeServer(args[0], port), args, env)
 			if err != nil {
 				return fmt.Errorf("OpenCode did not start: %w", err)
 			}
@@ -117,7 +109,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	dir, err := folder.Check(want, folder.Env{
 		Home: a.Places.Home, Cwd: cwd, Path: filepath.SplitList(a.Getenv("PATH")),
 		Private: []string{
-			a.Places.Config, a.Places.Share, a.Places.State,
+			a.Places.Config, a.Places.Share, a.Places.State, a.Places.Cache,
 			filepath.Join(a.Places.Home, ".config", "nono"), filepath.Join(a.Places.Home, ".local", "state", "nono"),
 		},
 	})
@@ -129,12 +121,6 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	}
 
 	req := agent.Request{Agent: name, Yolo: yolo, Login: login, Dir: dir.Dir, Args: args, Project: filepath.Base(dir.Dir)}
-	port := 0
-	if name == "opencode" {
-		if port, err = freePort(); err != nil {
-			return fmt.Errorf("no free port for OpenCode's server: %w", err)
-		}
-	}
 	if !login {
 		k, err := a.keyFor(ctx)
 		if err != nil {
@@ -162,6 +148,13 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if r, err := filepath.EvalSymlinks(self); err == nil {
 		self = r
 	}
+	port := 0
+	if name == "opencode" {
+		// as late as can be: until the server takes it, another program could
+		if port, err = freePort(); err != nil {
+			return fmt.Errorf("no free port for OpenCode's server: %w", err)
+		}
+	}
 	plan, err := agent.Build(req, agent.Env{
 		Places: a.Places, GOOS: a.GOOS, Kingo: self, Nono: nono, Program: prog,
 		NonoList: s.NonoList, Upstream: modelUpstream(a.Getenv), Parent: a.Environ(), WSL: a.WSL,
@@ -170,7 +163,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err != nil {
 		return err
 	}
-	if _, err := plan.Prepare(); err != nil {
+	if err := plan.Prepare(); err != nil {
 		return err
 	}
 	if a.DryRun() {

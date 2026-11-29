@@ -3,13 +3,14 @@ package sandbox
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestProfileOpenRouterClaude(t *testing.T) {
-	dir := t.TempDir()
-	path, err := Write(dir, Spec{
+	path := filepath.Join(t.TempDir(), "kingo-claude-course-key.json")
+	err := Write(path, Spec{
 		Name: "kingo-claude-course-key", Agent: "claude", Way: OpenRouter,
 		ConfigDir: "/h/.local/share/kingo/agents/claude", Readable: []string{"/h/.local/share/kingo/claude/2.1.340"},
 		Vars: []string{"CLAUDE_CONFIG_DIR"}, Upstream: "https://openrouter.ai/api",

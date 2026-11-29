@@ -23,30 +23,33 @@ func project(t *testing.T, l *laptop) string {
 	return dir
 }
 
-// agentDir is the one folder kingo made for a project under agents/<kind>.
+// only is the one path that matches the pattern.
+func only(t *testing.T, pattern string) string {
+	t.Helper()
+	m, _ := filepath.Glob(pattern)
+	if len(m) != 1 {
+		t.Fatalf("%s: %v", pattern, m)
+	}
+	return m[0]
+}
+
+// agentDir is the one folder kingo made for a project under agents/<kind>:
+// <name>-<hash>, beside the login's "shared".
 func agentDir(t *testing.T, l *laptop, kind string) string {
 	t.Helper()
-	all, _ := filepath.Glob(filepath.Join(l.places.Share, "agents", kind, "*"))
-	var dirs []string
-	for _, d := range all {
-		if filepath.Base(d) != "shared" && !strings.HasSuffix(d, ".lock") {
-			dirs = append(dirs, d)
-		}
-	}
-	if len(dirs) != 1 {
-		t.Fatalf("agents/%s: %v", kind, dirs)
-	}
-	return dirs[0]
+	return only(t, filepath.Join(l.places.Share, "agents", kind, "*-*"))
+}
+
+// cacheDir is that project's folder in kingo's cache.
+func cacheDir(t *testing.T, l *laptop, kind string) string {
+	t.Helper()
+	return filepath.Join(l.places.Cache, "agents", kind, filepath.Base(agentDir(t, l, kind)))
 }
 
 // profileFile is the profile kingo wrote for the one project.
 func profileFile(t *testing.T, l *laptop, name string) string {
 	t.Helper()
-	files, _ := filepath.Glob(filepath.Join(l.places.State, "sandbox", "*", name+".json"))
-	if len(files) != 1 {
-		t.Fatalf("profile %s: %v", name, files)
-	}
-	return files[0]
+	return only(t, filepath.Join(l.places.State, "sandbox", "*", name+".json"))
 }
 
 func readJSON(t *testing.T, path string) map[string]any {
@@ -298,10 +301,8 @@ func TestProjectsApart(t *testing.T) {
 		if !slices.Contains(allow, filepath.Join(l.places.Cache, "agents", "claude", key)) || slices.Contains(allow, l.places.Cache) {
 			t.Errorf("%s: the cache folder %v", pf, allow)
 		}
-		for _, w := range allow {
-			if w == filepath.Join(l.places.Home, "Library", "Caches", "claude-cli-nodejs") {
-				t.Errorf("the whole cache of Claude Code: %v", allow)
-			}
+		if slices.Contains(allow, filepath.Join(l.places.Home, "Library", "Caches", "claude-cli-nodejs")) {
+			t.Errorf("the whole cache of Claude Code: %v", allow)
 		}
 		if deny, _ := json.Marshal(fs["deny"]); string(deny) != `["/private/tmp/claude-*","/tmp/claude-*"]` {
 			t.Errorf("deny on a Mac: %s", deny)
@@ -318,8 +319,7 @@ func TestProjectsApartOnLinux(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
-	cache := filepath.Join(l.places.Cache, "agents", "claude", filepath.Base(agentDir(t, l, "claude")))
-	if !strings.Contains(r.out, "/usr/bin/env XDG_CACHE_HOME="+cache+" ") {
+	if !strings.Contains(r.out, "/usr/bin/env XDG_CACHE_HOME="+cacheDir(t, l, "claude")+" ") {
 		t.Errorf("Claude Code's cache is not the project's:\n%s", r.out)
 	}
 	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
@@ -352,8 +352,7 @@ func TestTempInCache(t *testing.T) {
 	if r := l.run("", "kc", dir); r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
-	key := filepath.Base(agentDir(t, l, "claude"))
-	tmp := filepath.Join(l.places.Cache, "agents", "claude", key, "tmp")
+	tmp := filepath.Join(cacheDir(t, l, "claude"), "tmp")
 	env := strings.Join(l.execEnv, "\n") + "\n"
 	for _, v := range []string{"CLAUDE_CODE_TMPDIR=", "TMPDIR="} {
 		if !strings.Contains(env, "\n"+v+tmp+"\n") {
@@ -362,5 +361,18 @@ func TestTempInCache(t *testing.T) {
 	}
 	if fi, err := os.Stat(tmp); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
 		t.Errorf("temp folder: %v %v", fi, err)
+	}
+}
+
+// kingo's cache holds every project's temp files: no project there, also
+// when XDG_CACHE_HOME is a folder that is not hidden.
+func TestNoProjectInKingosCache(t *testing.T) {
+	l := newLaptop(t)
+	project(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	l.places.Cache = filepath.Join(l.places.Home, "caches", "kingo")
+	os.MkdirAll(l.places.Cache, 0o700)
+	if r := l.run("", "kc", l.places.Cache); r.code == 0 {
+		t.Errorf("kc in kingo's cache:\n%s", r.out)
 	}
 }

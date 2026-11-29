@@ -6,7 +6,6 @@ package sandbox
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
@@ -69,6 +68,9 @@ func Profile(s Spec) map[string]any {
 			// network is not locked. No effect on a Mac (kingo 1.4).
 			"wsl2_proxy_policy": "insecure_proxy",
 		},
+		// Not the group claude_cache_linux: it opens ~/.cache/claude-cli-nodejs
+		// of every project; kingo moves this project's cache into its own
+		// folder (XDG_CACHE_HOME).
 		"groups": map[string]any{
 			"include": []any{
 				"git_config", "node_runtime", "python_runtime", "unlink_protection",
@@ -80,9 +82,6 @@ func Profile(s Spec) map[string]any {
 			"allow": allow,
 			"read":  s.Readable,
 		},
-		// Not the group claude_cache_linux: it opens ~/.cache/claude-cli-nodejs
-		// of every project; kingo moves this project's cache into its own
-		// folder (XDG_CACHE_HOME).
 		"environment": map[string]any{
 			"allow_vars": append(append([]string{}, baseVars...), s.Vars...),
 		},
@@ -146,16 +145,15 @@ func Profile(s Spec) map[string]any {
 	return p
 }
 
-// Write puts the profile where nono looks for it, in one step (a half
-// written profile was read in 19 of 400 tries in kingo 1.4).
-func Write(profilesDir string, s Spec) (string, error) {
+// Write puts the profile at path, where kingo points nono, in one step (a
+// half written profile was read in 19 of 400 tries in kingo 1.4).
+func Write(path string, s Spec) error {
 	data, err := json.MarshalIndent(Profile(s), "", "  ")
 	if err != nil {
-		return "", err
+		return err
 	}
-	path := filepath.Join(profilesDir, s.Name+".json")
 	if err := fsx.WriteFile(path, append(data, '\n'), 0o644, 0o755); err != nil {
-		return "", fmt.Errorf("cannot write the sandbox profile: %w", err)
+		return fmt.Errorf("cannot write the sandbox profile: %w", err)
 	}
-	return path, nil
+	return nil
 }

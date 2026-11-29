@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -25,7 +26,7 @@ import (
 // a student's own OpenCode service, which runs commands outside the sandbox.
 type Server struct {
 	Argv  []string
-	Ready string        // the start of a line on its output that says it listens
+	Ready string        // a part of the line on its output that says it listens
 	Wait  time.Duration // how long it may take
 }
 
@@ -36,7 +37,12 @@ func RunWithServer(s Server, argv, env []string) (int, error) {
 	if len(s.Argv) == 0 || len(argv) == 0 {
 		return 1, errors.New("no program to start")
 	}
-	srv := exec.Command(s.Argv[0], s.Argv[1:]...)
+	// Stopping it: TERM, and KILL if it has not ended after 3 s.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv := exec.CommandContext(ctx, s.Argv[0], s.Argv[1:]...)
+	srv.Cancel = func() error { return srv.Process.Signal(syscall.SIGTERM) }
+	srv.WaitDelay = 3 * time.Second
 	srv.Env = env
 	// One pipe of our own for both outputs. Not StdoutPipe: Wait would close
 	// it while the last lines are still in it. Not a buffer for stderr:
@@ -55,30 +61,20 @@ func RunWithServer(s Server, argv, env []string) (int, error) {
 	}
 	exited := make(chan struct{})
 	go func() { srv.Wait(); close(exited) }()
-	stop := func() {
-		srv.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-exited:
-		case <-time.After(3 * time.Second):
-			srv.Process.Kill()
-			<-exited
-		}
-	}
+	stop := func() { cancel(); <-exited }
 
 	ready, read := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(read)
 		sc := bufio.NewScanner(out)
-		said := false
 		for sc.Scan() {
-			line := sc.Text()
-			tail.Write([]byte(line + "\n"))
-			if !said && strings.Contains(line, s.Ready) {
-				said = true
+			tail.add(sc.Text())
+			if strings.Contains(sc.Text(), s.Ready) {
 				close(ready)
+				break
 			}
 		}
-		io.Copy(io.Discard, out)
+		io.Copy(io.Discard, out) // the server writes on; its pipe must not fill up
 	}()
 	select {
 	case <-ready:
@@ -135,24 +131,19 @@ func RunWithServer(s Server, argv, env []string) (int, error) {
 type lastLines struct {
 	mu    sync.Mutex
 	lines []string
-	part  string
 }
 
-func (l *lastLines) Write(p []byte) (int, error) {
+func (l *lastLines) add(line string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	text := l.part + string(p)
-	parts := strings.Split(text, "\n")
-	l.part = parts[len(parts)-1]
-	l.lines = append(l.lines, parts[:len(parts)-1]...)
+	l.lines = append(l.lines, line)
 	if len(l.lines) > 20 {
 		l.lines = l.lines[len(l.lines)-20:]
 	}
-	return len(p), nil
 }
 
 func (l *lastLines) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return strings.Join(append(append([]string{}, l.lines...), l.part), "\n")
+	return strings.Join(l.lines, "\n")
 }

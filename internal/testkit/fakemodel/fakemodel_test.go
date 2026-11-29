@@ -8,21 +8,25 @@ import (
 	"testing"
 )
 
+// post sends body with a key and returns the answer.
+func post(t *testing.T, url, body string) string {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer real-key")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
+}
+
 func TestTurn(t *testing.T) {
 	s := &Server{Probe: "echo hi"}
 	srv := httptest.NewServer(s)
 	defer srv.Close()
-	post := func(body string) string {
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/anthropic/v1/messages", strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer real-key")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return string(b)
-	}
+	post := func(body string) string { return post(t, srv.URL+"/anthropic/v1/messages", body) }
 	first := post(`{"stream":true,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":"go"}]}`)
 	if !strings.Contains(first, `"name":"Bash"`) || !strings.Contains(first, `echo hi`) || !strings.Contains(first, "tool_use") {
 		t.Errorf("first answer:\n%s", first)
@@ -41,17 +45,7 @@ func TestChatTurn(t *testing.T) {
 	s := &Server{Probe: "echo hi"}
 	srv := httptest.NewServer(s)
 	defer srv.Close()
-	post := func(body string) string {
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/chat/completions", strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer real-key")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return string(b)
-	}
+	post := func(body string) string { return post(t, srv.URL+"/chat/completions", body) }
 	title := post(`{"model":"z-ai/glm-5.3-flash","stream":true,"messages":[{"role":"user","content":"name it"}]}`)
 	if !strings.Contains(title, `"content":"Probe"`) || !strings.Contains(title, "[DONE]") {
 		t.Errorf("title:\n%s", title)

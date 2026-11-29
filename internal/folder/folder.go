@@ -19,7 +19,7 @@ type Env struct {
 	Home    string   // the home folder
 	Cwd     string   // where kingo was started, for relative folders
 	Path    []string // the folders of PATH
-	Private []string // kingo's and nono's own folders (keys, settings, agents' logins)
+	Private []string // kingo's and nono's own folders (keys, settings, agents' logins and temp files)
 }
 
 // Result is a folder the agent may use.
