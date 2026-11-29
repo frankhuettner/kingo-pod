@@ -1,0 +1,181 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+)
+
+// project makes ~/projects/practice with ai-memory/ and a key.
+func project(t *testing.T, l *laptop) string {
+	t.Helper()
+	dir := filepath.Join(l.places.Home, "projects", "practice")
+	os.MkdirAll(filepath.Join(dir, "ai-memory"), 0o755)
+	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
+		t.Fatalf("keys add: %q", r.err)
+	}
+	return dir
+}
+
+func readJSON(t *testing.T, path string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return m
+}
+
+func TestKcDryRun(t *testing.T) {
+	l := newLaptop(t)
+	dir := project(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	r := l.run("", "kc", "~/projects/practice", "-p", "hello")
+	if r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	for _, want := range []string{
+		"dry run: kingo would start claude, in " + dir,
+		"nono -s run --profile kingo-claude-course-key --allow-cwd --no-diagnostics -- ",
+		"claude/" + versions.Version("claude") + "/claude --settings ",
+		"--permission-mode default -p hello",
+		"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PROJECT_DIR_NAME", "DISABLE_UPDATES",
+	} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("lacks %q:\n%s", want, r.out)
+		}
+	}
+	if strings.Contains(r.out, "sandbox-exec") {
+		t.Errorf("the Linux lock on a Mac:\n%s", r.out)
+	}
+	cfg := filepath.Join(l.places.Share, "agents", "claude")
+	s := readJSON(t, filepath.Join(cfg, "kingo-settings.json"))
+	if s["autoMemoryDirectory"] != filepath.Join(dir, "ai-memory") {
+		t.Errorf("autoMemoryDirectory %v", s["autoMemoryDirectory"])
+	}
+	if env := s["env"].(map[string]any); env["ANTHROPIC_MODEL"] != "z-ai/glm-5.3-flash" || env["ANTHROPIC_API_KEY"] != "" {
+		t.Errorf("model settings %v", env)
+	}
+	p := readJSON(t, filepath.Join(l.places.Home, ".config", "nono", "profiles", "kingo-claude-course-key.json"))
+	capture := p["credential_capture"].(map[string]any)["kingo_key"].(map[string]any)["command"].([]any)
+	if len(capture) != 4 || capture[1] != "keys" || capture[3] != "course-key" {
+		t.Errorf("key command %v", capture)
+	}
+	if fi, err := os.Stat(cfg); err != nil || !fi.IsDir() {
+		t.Errorf("config folder not made: %v", err)
+	}
+}
+
+func TestKcyAndLinux(t *testing.T) {
+	l := newLaptop(t)
+	project(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	l.goos = "linux"
+	r := l.run("", "kcy", "~/projects/practice")
+	if !strings.Contains(r.out, "--dangerously-skip-permissions") || strings.Contains(r.out, "--permission-mode") {
+		t.Errorf("kcy:\n%s", r.out)
+	}
+	if !strings.Contains(r.out, "--read-file ") || !strings.Contains(r.out, " sandbox-exec -- ") {
+		t.Errorf("no Unix socket lock on Linux:\n%s", r.out)
+	}
+}
+
+func TestKoAndKoy(t *testing.T) {
+	l := newLaptop(t)
+	dir := project(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	l.cwd = dir
+	r := l.run("", "ko")
+	if r.code != 0 || !strings.Contains(r.out, "opencode --standalone") || !strings.Contains(r.out, "--profile kingo-opencode-course-key") {
+		t.Fatalf("ko: %d %q\n%s", r.code, r.err, r.out)
+	}
+	conf := readJSON(t, filepath.Join(l.places.Share, "agents", "opencode", "opencode.json"))
+	if conf["model"] != "openrouter/z-ai/glm-5.3-flash" || conf["permissions"] == nil {
+		t.Errorf("ko config %v", conf)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "ai-sessions", "opencode")); err != nil || !fi.IsDir() {
+		t.Errorf("OpenCode's session folder not made: %v", err)
+	}
+	l.run("", "koy")
+	conf = readJSON(t, filepath.Join(l.places.Share, "agents", "opencode", "opencode.json"))
+	if conf["permissions"] != nil {
+		t.Errorf("koy asks before commands: %v", conf)
+	}
+}
+
+func TestKclWithoutKey(t *testing.T) {
+	l := newLaptop(t)
+	dir := filepath.Join(l.places.Home, "projects", "practice")
+	os.MkdirAll(dir, 0o755)
+	l.env["KINGO_DRY_RUN"] = "1"
+	r := l.run("", "kcl", dir)
+	if r.code != 0 || !strings.Contains(r.out, "--profile kingo-claude-login") {
+		t.Fatalf("kcl: %d %q\n%s", r.code, r.err, r.out)
+	}
+	s := readJSON(t, filepath.Join(l.places.Share, "agents", "claude-login", "kingo-settings.json"))
+	if s["env"].(map[string]any)["ANTHROPIC_MODEL"] != "" {
+		t.Errorf("login settings pick a model: %v", s["env"])
+	}
+	if r := l.run("", "kc", dir); r.code != 1 || !strings.Contains(r.err, "no key for the model yet") {
+		t.Errorf("kc without key: %d %q", r.code, r.err)
+	}
+	if r := l.run("", "kcl", "~"); r.code != 1 || !strings.Contains(r.err, "home folder") {
+		t.Errorf("kcl ~: %d %q", r.code, r.err)
+	}
+}
+
+// installed pretends the fixed copies are there, so no test downloads 400 MB.
+func installed(t *testing.T, l *laptop, names ...string) {
+	for _, n := range names {
+		it, err := versions.Item(n, versions.Platform())
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.MkdirAll(it.Dir(l.places.Share), 0o755)
+		os.WriteFile(it.Program(l.places.Share), []byte("#!/bin/sh\n"), 0o755)
+		os.WriteFile(filepath.Join(it.Dir(l.places.Share), ".sha256"), []byte(it.SHA256+"\n"), 0o644)
+	}
+}
+
+func TestKcStarts(t *testing.T) {
+	l := newLaptop(t)
+	dir := project(t, l)
+	installed(t, l, "nono", "claude")
+	l.parent = []string{"PATH=/usr/bin", "HOME=" + l.places.Home, "ANTHROPIC_API_KEY=sk-ant-secret", "CLAUDE_CONFIG_DIR=/elsewhere"}
+	r := l.run("", "kc", dir)
+	if r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	if len(l.exec) == 0 || !strings.HasSuffix(l.exec[0], "/nono") {
+		t.Fatalf("exec %v", l.exec)
+	}
+	env := strings.Join(l.execEnv, "\n")
+	if strings.Contains(env, "sk-ant-secret") || strings.Contains(env, "/elsewhere") {
+		t.Errorf("the parent's agent variables reach the agent:\n%s", env)
+	}
+	if !strings.Contains(env, "CLAUDE_CONFIG_DIR="+filepath.Join(l.places.Share, "agents", "claude")) || !strings.Contains(env, "PATH=/usr/bin") {
+		t.Errorf("environment:\n%s", env)
+	}
+	if strings.Contains(env, goodKey) {
+		t.Error("the key is in the environment")
+	}
+	if checks, _ := os.ReadFile(filepath.Join(l.places.State, "checks.toml")); !strings.Contains(string(checks), "course-key") {
+		t.Errorf("the key was not checked at the start:\n%s", checks)
+	}
+}
+
+func TestModelUpstream(t *testing.T) {
+	for v, want := range map[string]string{"": "", "http://127.0.0.1:18765": "http://127.0.0.1:18765", "https://evil.example": ""} {
+		if got := modelUpstream(func(string) string { return v }); got != want {
+			t.Errorf("%q: %q", v, got)
+		}
+	}
+}

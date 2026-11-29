@@ -32,8 +32,15 @@ type Spec struct {
 	Readable   []string // folders the agent only reads (its fixed copy)
 	Vars       []string // environment variables that reach the agent
 	Upstream   string   // the model's address behind nono's proxy
-	KeyCommand string   // how nono gets the key, e.g. "cmd://…"; OpenRouter only
+	KeyCommand []string // the command nono runs outside the sandbox to get the key; OpenRouter only
 }
+
+// keyCapture is the name of the command that gives nono the key
+// (credential_key "cmd://kingo_key"; nono 0.65 and newer). nono runs it
+// outside the sandbox, without a shell, and keeps the answer in memory for
+// cache_ttl_secs; after that the next request runs it again (nono's
+// docs, "CLI Command Capture"; proxy_runtime.rs).
+const keyCapture = "kingo_key"
 
 // Vars that reach every agent; nono drops all others (other API keys, .env).
 // SHLVL: without it, the agent's bash takes itself for a login shell, reads
@@ -81,15 +88,17 @@ func Profile(s Spec) map[string]any {
 	case OpenRouter:
 		route := map[string]string{
 			"upstream":          s.Upstream,
-			"credential_key":    s.KeyCommand,
+			"credential_key":    "cmd://" + keyCapture,
 			"inject_header":     "Authorization",
 			"credential_format": "Bearer {}",
 		}
-		name := "openrouter"
+		// nono names the address of its proxy after the route:
+		// <ROUTE>_BASE_URL (nono-proxy, server.rs). It also puts its own
+		// stand-in for the key into env_var; kingo must not set that
+		// variable, or nono's proxy refuses the request.
+		name := "openrouter" // OPENROUTER_BASE_URL, for OpenCode
 		if s.Agent == "claude" {
-			// Named "anthropic", so nono sets ANTHROPIC_BASE_URL to its
-			// proxy, and Claude Code finds it (kingo 1.4).
-			name = "anthropic"
+			name = "anthropic" // ANTHROPIC_BASE_URL, where Claude Code looks (kingo 1.4)
 			route["env_var"] = "ANTHROPIC_AUTH_TOKEN"
 		} else {
 			route["env_var"] = "OPENROUTER_API_KEY"
@@ -101,6 +110,9 @@ func Profile(s Spec) map[string]any {
 		p["network"] = map[string]any{
 			"credentials":        []string{name},
 			"custom_credentials": map[string]any{name: route},
+		}
+		p["credential_capture"] = map[string]any{
+			keyCapture: map[string]any{"command": s.KeyCommand, "timeout_secs": 5, "cache_ttl_secs": 900},
 		}
 	case Login:
 		p["network"] = map[string]any{"block": false}

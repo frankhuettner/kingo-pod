@@ -10,7 +10,9 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -35,6 +37,12 @@ type App struct {
 	OpenRouterURL string
 	Now           func() time.Time
 	DiskEncrypted func(context.Context) (encrypted, known bool)
+
+	GOOS    string                                      // runtime.GOOS; tests set another
+	WSL     bool                                        // Linux inside Windows
+	Cwd     func() (string, error)                      // where kingo was started
+	Environ func() []string                             // the environment kingo got
+	Exec    func(path string, argv, env []string) error // replaces kingo with nono
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -52,6 +60,11 @@ func Main() int {
 		OpenRouterURL: openRouterURL(os.Getenv),
 		Now:           time.Now,
 		DiskEncrypted: keys.DiskEncrypted,
+		GOOS:          runtime.GOOS,
+		WSL:           isWSL(),
+		Cwd:           os.Getwd,
+		Environ:       os.Environ,
+		Exec:          syscall.Exec,
 	}
 	return a.Run(os.Args[1:])
 }
@@ -95,7 +108,17 @@ func (a *App) Run(args []string, extra ...*cobra.Command) int {
 // commands are kingo's commands, in the order the help lists them.
 // Each part of the build adds its own here.
 func (a *App) commands() []*cobra.Command {
-	return []*cobra.Command{a.keysCmd()}
+	return append(a.agentCmds(), a.keysCmd())
+}
+
+// isWSL reports whether this Linux runs inside Windows (WSL sets
+// WSL_DISTRO_NAME; the kernel names Microsoft).
+func isWSL() bool {
+	if os.Getenv("WSL_DISTRO_NAME") != "" {
+		return true
+	}
+	data, err := os.ReadFile("/proc/sys/kernel/osrelease")
+	return err == nil && strings.Contains(strings.ToLower(string(data)), "microsoft")
 }
 
 func (a *App) root(extra ...*cobra.Command) *cobra.Command {

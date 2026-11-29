@@ -13,7 +13,7 @@ func TestProfileOpenRouterClaude(t *testing.T) {
 		Name: "kingo-claude-course-key", Agent: "claude", Way: OpenRouter,
 		ConfigDir: "/h/.local/share/kingo/agents/claude", Readable: []string{"/h/.local/share/kingo/claude/2.1.340"},
 		Vars: []string{"CLAUDE_CONFIG_DIR"}, Upstream: "https://openrouter.ai/api",
-		KeyCommand: "cmd:///h/.local/bin/kingo keys get course-key",
+		KeyCommand: []string{"/h/.local/bin/kingo", "keys", "get", "course-key"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -25,8 +25,12 @@ func TestProfileOpenRouterClaude(t *testing.T) {
 	}
 	net := p["network"].(map[string]any)
 	route := net["custom_credentials"].(map[string]any)["anthropic"].(map[string]any)
-	if route["credential_key"] != "cmd:///h/.local/bin/kingo keys get course-key" || route["env_var"] != "ANTHROPIC_AUTH_TOKEN" {
+	if route["credential_key"] != "cmd://kingo_key" || route["env_var"] != "ANTHROPIC_AUTH_TOKEN" {
 		t.Errorf("route %v", route)
+	}
+	capture := p["credential_capture"].(map[string]any)["kingo_key"].(map[string]any)
+	if cmd := toStrings(capture["command"].([]any)); strings.Join(cmd, " ") != "/h/.local/bin/kingo keys get course-key" {
+		t.Errorf("capture %v", capture)
 	}
 	allow := p["filesystem"].(map[string]any)["allow"].([]any)
 	if allow[0] != "/h/.local/share/kingo/agents/claude" || allow[1] != "/h/.local/share/kingo/agents/claude.lock" {
@@ -48,7 +52,7 @@ func TestProfileLoginAndOpenCode(t *testing.T) {
 	if _, ok := login["credential_providers"]; !ok || login["network"].(map[string]any)["block"] != false {
 		t.Errorf("login profile %v", login)
 	}
-	oc := Profile(Spec{Name: "kingo-opencode-x", Agent: "opencode", Way: OpenRouter, ConfigDir: "/o", Upstream: "https://openrouter.ai/api/v1", KeyCommand: "cmd://k"})
+	oc := Profile(Spec{Name: "kingo-opencode-x", Agent: "opencode", Way: OpenRouter, ConfigDir: "/o", Upstream: "https://openrouter.ai/api/v1", KeyCommand: []string{"k"}})
 	creds := oc["network"].(map[string]any)["custom_credentials"].(map[string]any)
 	if _, ok := creds["openrouter"]; !ok {
 		t.Errorf("opencode routes %v", creds)

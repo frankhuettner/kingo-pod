@@ -1,0 +1,62 @@
+# The fixed copies kingo starts, with the SHA-256 of each download.
+# Raised only after a green CI and a short real run with GLM (Skizze,
+# Runde 34). Sources, checked on 30 Nov 2026:
+#   nono:        github.com/nolabs-ai/nono/releases/tag/v0.82.0 (SHA256SUMS.txt)
+#   Claude Code: downloads.claude.ai/claude-code-releases/2.1.326/manifest.json,
+#                GPG signature checked (key 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE);
+#                2.1.326 is the "stable" pointer of that day
+#   OpenCode:    github.com/anomalyco/opencode/releases/tag/v2.4.3 (SHA256SUMS);
+#                not "releases/latest", which still points to the v1 line
+
+[nono]
+version = "0.82.0"
+[nono.darwin-arm64]
+url = "https://github.com/nolabs-ai/nono/releases/download/v0.82.0/nono-v0.82.0-aarch64-apple-darwin.tar.gz"
+sha256 = "a11760b1d5e947152d1fdc6497b2aba2e4185061a56390b2f1137c83cef3b5a4"
+member = "nono"
+[nono.darwin-amd64]
+url = "https://github.com/nolabs-ai/nono/releases/download/v0.82.0/nono-v0.82.0-x86_64-apple-darwin.tar.gz"
+sha256 = "e3bfed8b5eb7e6332ffc9fc5e88ef72338ea7a9bc8a7f0700479aab395bcf635"
+member = "nono"
+[nono.linux-arm64]
+url = "https://github.com/nolabs-ai/nono/releases/download/v0.82.0/nono-v0.82.0-aarch64-unknown-linux-gnu.tar.gz"
+sha256 = "de16b663f1941b4ff8500f75f34d10a497ef1d1934281573888fb9e808dab53e"
+member = "nono"
+[nono.linux-amd64]
+url = "https://github.com/nolabs-ai/nono/releases/download/v0.82.0/nono-v0.82.0-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "81d7a5616622dcf68ca0ed2b7e6b3af08c1216fb0c42dc6d7ecfbd2bbf2d3f50"
+member = "nono"
+
+[claude]
+version = "2.1.326"
+[claude.darwin-arm64]
+url = "https://downloads.claude.ai/claude-code-releases/2.1.326/darwin-arm64/claude"
+sha256 = "e214ad76dcc0e846b03be28ed1c2734aacd4e27acb527cb7f8a9e2bed644e837"
+[claude.darwin-amd64]
+url = "https://downloads.claude.ai/claude-code-releases/2.1.326/darwin-x64/claude"
+sha256 = "bd8e26290f93353590b831600a7ced02d625018fbaa2a82d8817368d3e2d2f82"
+[claude.linux-arm64]
+url = "https://downloads.claude.ai/claude-code-releases/2.1.326/linux-arm64/claude"
+sha256 = "98d56f6ffe53469767a74864a38eaf359d62ef557a8de1b1ad524d61a66ec119"
+[claude.linux-amd64]
+url = "https://downloads.claude.ai/claude-code-releases/2.1.326/linux-x64/claude"
+sha256 = "b6b3647d981130dc44fc670846ae97b6cde531ffb667cf9c4d17cfcafb38cb37"
+
+[opencode]
+version = "2.4.3"
+[opencode.darwin-arm64]
+url = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-darwin-arm64.zip"
+sha256 = "81a7abcf4587e2d48ff814206a41ae9ff3937efec155eb4e74d4ba034e678233"
+member = "opencode"
+[opencode.darwin-amd64]
+url = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-darwin-x64.zip"
+sha256 = "59b31589021b96f6817e04c6e4d0ca5ee929233a39e11aec35f1fb89b8277aac"
+member = "opencode"
+[opencode.linux-arm64]
+url = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-arm64.tar.gz"
+sha256 = "6c7390a391917b0c241a1530b2efb40ac7255d9a2c49dd363f5c7dc8178adaeb"
+member = "opencode"
+[opencode.linux-amd64]
+url = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-linux-x64.tar.gz"
+sha256 = "1bf509e8055b00693bf14d1623fd74712a7c6c107565e2acf38044944e7535d7"
+member = "opencode"

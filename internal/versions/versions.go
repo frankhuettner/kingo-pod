@@ -1,0 +1,72 @@
+// Package versions holds the fixed copies kingo starts (versions.toml,
+// embedded in the program, so every kingo knows exactly what it fetches).
+package versions
+
+import (
+	_ "embed"
+	"fmt"
+	"runtime"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
+)
+
+//go:embed versions.toml
+var table []byte
+
+type download struct {
+	URL    string `toml:"url"`
+	SHA256 string `toml:"sha256"`
+	Member string `toml:"member"`
+}
+
+type program struct {
+	Version     string   `toml:"version"`
+	DarwinArm64 download `toml:"darwin-arm64"`
+	DarwinAmd64 download `toml:"darwin-amd64"`
+	LinuxArm64  download `toml:"linux-arm64"`
+	LinuxAmd64  download `toml:"linux-amd64"`
+}
+
+func (p program) on(platform string) (download, bool) {
+	switch platform {
+	case "darwin-arm64":
+		return p.DarwinArm64, p.DarwinArm64.URL != ""
+	case "darwin-amd64":
+		return p.DarwinAmd64, p.DarwinAmd64.URL != ""
+	case "linux-arm64":
+		return p.LinuxArm64, p.LinuxArm64.URL != ""
+	case "linux-amd64":
+		return p.LinuxAmd64, p.LinuxAmd64.URL != ""
+	}
+	return download{}, false
+}
+
+var programs map[string]program
+
+func init() {
+	if err := toml.Unmarshal(table, &programs); err != nil {
+		panic("versions.toml: " + err.Error())
+	}
+}
+
+// Platform is this laptop's platform, as versions.toml names it.
+func Platform() string { return runtime.GOOS + "-" + runtime.GOARCH }
+
+// Item returns the download of a program ("nono", "claude", "opencode")
+// for a platform.
+func Item(name, platform string) (fetch.Item, error) {
+	p, ok := programs[name]
+	if !ok {
+		return fetch.Item{}, fmt.Errorf("kingo knows no program %q", name)
+	}
+	d, ok := p.on(platform)
+	if !ok {
+		return fetch.Item{}, fmt.Errorf("kingo has no %s for %s", name, platform)
+	}
+	return fetch.Item{Name: name, Version: p.Version, URL: d.URL, SHA256: d.SHA256, Member: d.Member}, nil
+}
+
+// Version returns the fixed version of a program.
+func Version(name string) string { return programs[name].Version }

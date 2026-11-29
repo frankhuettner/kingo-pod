@@ -62,8 +62,8 @@ func TestBareKingoShowsHelp(t *testing.T) {
 	if strings.Contains(help.out, "completion") {
 		t.Errorf("help shows cobra's completion command:\n%s", help.out)
 	}
-	if strings.Contains(help.out, "kc · ko") {
-		t.Errorf("help names kc before it exists:\n%s", help.out)
+	if !strings.Contains(help.out, "kc · ko") || strings.Contains(help.out, "kingo kcy") || strings.Contains(help.out, "sandbox-exec") {
+		t.Errorf("help shows the shortcuts wrongly:\n%s", help.out)
 	}
 }
 

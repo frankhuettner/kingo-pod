@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -24,10 +25,20 @@ type laptop struct {
 	places    places.Places
 	srv       *httptest.Server
 	encrypted bool
+	env       map[string]string
+	goos      string
+	cwd       string
+	parent    []string
+	exec      []string // argv of the last exec
+	execEnv   []string
 }
 
 func newLaptop(t *testing.T) *laptop {
-	p, err := places.From(t.TempDir(), func(string) string { return "" })
+	home, err := filepath.EvalSymlinks(t.TempDir()) // macOS: /var is a link to /private/var
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := places.From(home, func(string) string { return "" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +50,7 @@ func newLaptop(t *testing.T) *laptop {
 		fmt.Fprint(w, `{"data":{"usage":2.6,"effective_budget":{"limit_usd":10,"remaining_usd":7.4,"reset_interval":"weekly","spend_usd":2.6}}}`)
 	}))
 	t.Cleanup(srv.Close)
-	return &laptop{t: t, places: p, srv: srv, encrypted: true}
+	return &laptop{t: t, places: p, srv: srv, encrypted: true, env: map[string]string{}, goos: "darwin", cwd: p.Home}
 }
 
 func (l *laptop) run(stdin string, args ...string) result {
@@ -48,10 +59,17 @@ func (l *laptop) run(stdin string, args ...string) result {
 	var out, errb bytes.Buffer
 	a := &App{
 		In: strings.NewReader(stdin), Out: &out, Err: &errb,
-		Getenv: func(string) string { return "" }, Places: l.places, Log: log,
+		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
 		HTTP: l.srv.Client(), OpenRouterURL: l.srv.URL,
 		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
 		DiskEncrypted: func(context.Context) (bool, bool) { return l.encrypted, true },
+		GOOS:          l.goos,
+		Cwd:           func() (string, error) { return l.cwd, nil },
+		Environ:       func() []string { return l.parent },
+		Exec: func(path string, argv, env []string) error {
+			l.exec, l.execEnv = argv, env
+			return nil
+		},
 	}
 	code := a.Run(args)
 	closeLog()

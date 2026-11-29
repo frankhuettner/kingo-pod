@@ -1,0 +1,347 @@
+// Package agent builds how kingo starts a coding agent inside nono: the
+// command line, the environment, the agent's settings and the sandbox
+// profile. It starts nothing itself; the command line runs it.
+//
+// What it keeps from kingo 1.4 (cmd_claude): the variables that turn off
+// traffic the student did not ask for, --permission-mode default (Claude
+// Code 2.1.283 and newer start in auto mode, where GLM refused the
+// homework's flow), a config folder of kingo's own (the student's ~/.claude
+// stays untouched), GLM through OpenRouter, and the sandbox around it all.
+package agent
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/places"
+	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
+)
+
+// Model is the model of the course, through OpenRouter (Entscheidungen,
+// 2 Nov 2026: GLM 5.3 Flash; it passes the zero-data-retention rule).
+const Model = "z-ai/glm-5.3-flash"
+
+// Request is what the student asked for: kc, kcy, kcl, kcyl, ko, koy.
+type Request struct {
+	Agent   string   // "claude" or "opencode"
+	Yolo    bool     // y: no questions before commands
+	Login   bool     // l: the student's own subscription (Claude Code only)
+	Dir     string   // the project folder, already checked
+	Args    []string // passed on to the agent
+	KeyID   string   // the OpenRouter key (not with Login)
+	Project string   // the project's name, for Claude Code's session folder
+}
+
+// Env is the laptop.
+type Env struct {
+	Places   places.Places
+	GOOS     string
+	Kingo    string   // the kingo program: nono runs it for the key; on Linux it locks the Unix sockets
+	Nono     string   // the fixed copy of nono
+	Program  string   // the fixed copy of the agent
+	NonoList bool     // show nono's list after a session that failed
+	Upstream string   // the model's address; "" means OpenRouter
+	Parent   []string // the environment kingo was started with
+	WSL      bool
+}
+
+// Plan is everything kingo does to start the agent.
+type Plan struct {
+	Dir         string
+	Argv        []string // argv[0] is nono
+	Env         []string // the whole environment for nono
+	Set         []string // the variables kingo sets, for the dry run
+	Profile     sandbox.Spec
+	ProfilesDir string
+	Files       map[string][]byte // written before the start
+	Dirs        []string          // made before the start: nono grants only folders that exist
+}
+
+// Build works out the plan.
+func Build(r Request, e Env) (Plan, error) {
+	switch {
+	case r.Agent != "claude" && r.Agent != "opencode":
+		return Plan{}, fmt.Errorf("kingo knows no agent %q", r.Agent)
+	case r.Login && r.Agent != "claude":
+		return Plan{}, errors.New("OpenCode with a login comes later (kol); start it without l for now")
+	case !r.Login && r.KeyID == "":
+		return Plan{}, errors.New("no key for the model")
+	}
+	p := Plan{Dir: r.Dir, ProfilesDir: filepath.Join(e.Places.Home, ".config", "nono", "profiles"), Files: map[string][]byte{}}
+	set := map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "NONO_NO_SAVE_PROMPT": "1"}
+	var agentArgv []string
+	var err error
+	if r.Agent == "claude" {
+		agentArgv, err = claude(r, e, &p, set)
+	} else {
+		agentArgv, err = opencode(r, e, &p, set)
+	}
+	if err != nil {
+		return Plan{}, err
+	}
+	if !r.Login {
+		p.Profile.Way = sandbox.OpenRouter
+		p.Profile.KeyCommand = []string{e.Kingo, "keys", "get", r.KeyID}
+	}
+	p.Profile.Readable = append(p.Profile.Readable, filepath.Dir(e.Program))
+
+	argv := []string{e.Nono, "-s", "run", "--profile", p.Profile.Name, "--allow-cwd"}
+	if e.GOOS == "linux" {
+		argv = append(argv, "--read-file", e.Kingo)
+	}
+	if !e.NonoList {
+		argv = append(argv, "--no-diagnostics")
+	}
+	argv = append(argv, "--")
+	if e.GOOS == "linux" {
+		// The seccomp lock (sandbox.ExecLocked) between nono and the agent.
+		argv = append(argv, e.Kingo, "sandbox-exec", "--")
+	}
+	p.Argv = append(append(argv, e.Program), agentArgv...)
+
+	for k := range set {
+		p.Set = append(p.Set, k)
+	}
+	sort.Strings(p.Set)
+	p.Env = environment(e, set)
+	return p, nil
+}
+
+func claude(r Request, e Env, p *Plan, set map[string]string) ([]string, error) {
+	cfg := filepath.Join(e.Places.Share, "agents", "claude")
+	name := "kingo-claude-" + r.KeyID
+	if r.Login {
+		// Apart from the OpenRouter way: kingo 1.4 deleted a login found
+		// there, and here the login is wanted.
+		cfg = filepath.Join(e.Places.Share, "agents", "claude-login")
+		name = "kingo-claude-login"
+	}
+	tmp := filepath.Join(cfg, "tmp")
+	set["CLAUDE_CONFIG_DIR"] = cfg
+	set["CLAUDE_CODE_TMPDIR"] = tmp
+	set["TMPDIR"] = tmp
+	set["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+	set["DISABLE_TELEMETRY"] = "1"
+	set["DISABLE_ERROR_REPORTING"] = "1"
+	set["CLAUDE_CODE_DISABLE_ARTIFACT"] = "1"
+	set["DISABLE_UPDATES"] = "1" // a fixed copy; "DISABLE_AUTOUPDATER alone isn't enough" (setup docs)
+	if r.Project != "" {
+		// Claude Code 2.1.234 and newer, only with CLAUDE_CONFIG_DIR: the
+		// sessions go to <config>/projects/<name>/ (sessions docs).
+		set["CLAUDE_CODE_PROJECT_DIR_NAME"] = r.Project
+	}
+	if !r.Login {
+		// GLM's context; Claude Code takes this only for a model it does not know.
+		set["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = "200000"
+	}
+
+	settings := map[string]any{
+		"env":                   claudeEnv(r.Login),
+		"enableArtifact":        false,
+		"disableRemoteControl":  true,
+		"skipWebFetchPreflight": true,
+		// The default 30 days would delete sessions in the project too; the
+		// docs suggest "a large value such as 3650".
+		"cleanupPeriodDays": 3650,
+		"permissions": map[string]any{"deny": []string{
+			"Read(**/.env)", "Read(**/.env.*)", "Read(~/.ssh/**)", "Read(~/.aws/**)",
+		}},
+		"sandbox": map[string]any{"enabled": false}, // nono is the sandbox
+	}
+	if mem := filepath.Join(r.Dir, "ai-memory"); isDir(mem) {
+		settings["autoMemoryDirectory"] = mem
+	}
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	settingsFile := filepath.Join(cfg, "kingo-settings.json")
+	p.Files[settingsFile] = append(data, '\n')
+
+	writable := []string{
+		filepath.Join(e.Places.Home, ".local", "state", "claude", "locks"),
+		filepath.Join(e.Places.Home, ".cache", "claude"),
+	}
+	if e.GOOS == "darwin" {
+		writable = append(writable, filepath.Join(e.Places.Home, "Library", "Caches", "claude-cli-nodejs"))
+	}
+	p.Dirs = append(p.Dirs, cfg, tmp)
+	p.Dirs = append(p.Dirs, writable...)
+	p.Profile = sandbox.Spec{
+		Name: name, Agent: "claude", Way: sandbox.Login, ConfigDir: cfg, Writable: writable,
+		Vars:     varsOf(set, "NONO_NO_SAVE_PROMPT"),
+		Upstream: upstream(e, "https://openrouter.ai/api"),
+	}
+
+	argv := []string{"--settings", settingsFile}
+	switch {
+	case r.Yolo:
+		argv = append(argv, "--dangerously-skip-permissions")
+	case !slices.ContainsFunc(r.Args, func(a string) bool { return strings.HasPrefix(a, "--permission-mode") }):
+		argv = append(argv, "--permission-mode", "default")
+	}
+	return append(argv, r.Args...), nil
+}
+
+// claudeEnv are the model settings: GLM through OpenRouter, or with a login
+// the models of the subscription (empty values: Claude Code's defaults).
+func claudeEnv(login bool) map[string]string {
+	model := Model
+	if login {
+		model = ""
+	}
+	env := map[string]string{
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+		"DISABLE_TELEMETRY":                        "1",
+		"DISABLE_ERROR_REPORTING":                  "1",
+		"DISABLE_FEEDBACK_COMMAND":                 "1",
+		"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY":      "1",
+	}
+	for _, k := range []string{"ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+		"ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"} {
+		env[k] = model
+	}
+	if !login {
+		env["ANTHROPIC_API_KEY"] = ""
+	}
+	return env
+}
+
+func opencode(r Request, e Env, p *Plan, set map[string]string) ([]string, error) {
+	cfg := filepath.Join(e.Places.Share, "agents", "opencode")
+	// OpenCode keeps its data where XDG says; kingo gives it folders of its
+	// own, so a student's own OpenCode stays apart, as ~/.claude does.
+	for _, x := range []struct{ v, d string }{
+		{"XDG_CONFIG_HOME", "config"}, {"XDG_DATA_HOME", "data"}, {"XDG_STATE_HOME", "state"}, {"XDG_CACHE_HOME", "cache"},
+	} {
+		set[x.v] = filepath.Join(cfg, x.d)
+		p.Dirs = append(p.Dirs, set[x.v])
+	}
+	sessions := filepath.Join(r.Dir, "ai-sessions", "opencode")
+	p.Dirs = append(p.Dirs, cfg, sessions)
+	config := filepath.Join(cfg, "opencode.json")
+	set["OPENCODE_CONFIG"] = config
+	set["OPENCODE_DB"] = filepath.Join(sessions, "opencode.db")
+	set["OPENCODE_DISABLE_CLAUDE_CODE_PROMPT"] = "1" // v2: skip every CLAUDE.md
+	set["OPENCODE_DISABLE_AUTOUPDATE"] = "1"         // a fixed copy
+
+	conf := map[string]any{
+		"model":  "openrouter/" + Model,
+		"update": "disable",
+		// nono's proxy for the route "openrouter" (OPENROUTER_BASE_URL);
+		// OpenCode reads {env:…} in its config (docs, "config").
+		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]any{"baseURL": "{env:OPENROUTER_BASE_URL}"}}},
+	}
+	if !r.Yolo {
+		// v2 rules: the last matching rule wins, and the base allows all.
+		conf["permissions"] = []any{map[string]string{"action": "shell", "resource": "*", "effect": "ask"}}
+	}
+	data, err := json.MarshalIndent(conf, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	p.Files[config] = append(data, '\n')
+	p.Profile = sandbox.Spec{
+		Name: "kingo-opencode-" + r.KeyID, Agent: "opencode", ConfigDir: cfg,
+		Vars:     varsOf(set, "NONO_NO_SAVE_PROMPT"),
+		Upstream: upstream(e, "https://openrouter.ai/api/v1"),
+	}
+	// --standalone: a private server inside the sandbox, not the shared one
+	// that might run outside it (OpenCode 2 docs; nono's OpenCode page).
+	return append([]string{"--standalone"}, r.Args...), nil
+}
+
+func upstream(e Env, real string) string {
+	if e.Upstream != "" {
+		return e.Upstream
+	}
+	return real
+}
+
+func varsOf(set map[string]string, except ...string) []string {
+	var out []string
+	for k := range set {
+		if !slices.Contains(except, k) {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// environment is the parent's, without what kingo decides, plus kingo's.
+func environment(e Env, set map[string]string) []string {
+	drop := func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, ours := set[k]; ours {
+			return true
+		}
+		for _, prefix := range []string{"ANTHROPIC_", "CLAUDE_", "OPENCODE_", "OPENROUTER_", "NONO_"} {
+			if strings.HasPrefix(k, prefix) {
+				return true
+			}
+		}
+		// WSL points XDG_RUNTIME_DIR at a folder that is not there, and nono
+		// then fails with "Failed to create PTY proxy" (kingo 1.4).
+		return e.WSL && k == "XDG_RUNTIME_DIR"
+	}
+	var out []string
+	for _, kv := range e.Parent {
+		if !drop(kv) {
+			out = append(out, kv)
+		}
+	}
+	keys := make([]string, 0, len(set))
+	for k := range set {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		out = append(out, k+"="+set[k])
+	}
+	return out
+}
+
+// Prepare makes the folders and writes the files and the profile.
+func (p Plan) Prepare() (string, error) {
+	for _, d := range p.Dirs {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return "", err
+		}
+	}
+	for path, data := range p.Files {
+		if err := fsx.WriteFile(path, data, 0o600, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return sandbox.Write(p.ProfilesDir, p.Profile)
+}
+
+// Show is the plan for a person: what would run, and which variables kingo sets.
+func (p Plan) Show() string {
+	q := make([]string, len(p.Argv))
+	for i, a := range p.Argv {
+		q[i] = quote(a)
+	}
+	return fmt.Sprintf("in %s:\n  %s\n  variables: %s\n  profile: %s\n",
+		p.Dir, strings.Join(q, " "), strings.Join(p.Set, " "), filepath.Join(p.ProfilesDir, p.Profile.Name+".json"))
+}
+
+func quote(s string) string {
+	if s != "" && !strings.ContainsAny(s, " \t\n'\"\\$`*?[]{}()<>|&;#~") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func isDir(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
+}
