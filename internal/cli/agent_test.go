@@ -44,7 +44,7 @@ func TestKcDryRun(t *testing.T) {
 	}
 	for _, want := range []string{
 		"dry run: kingo would start claude, in " + dir,
-		"nono -s run --profile kingo-claude-course-key --allow-cwd --no-diagnostics -- ",
+		"nono -s run --profile " + filepath.Join(l.places.Home, ".config", "nono", "profiles", "kingo-claude-course-key.json") + " --allow-cwd --no-diagnostics -- ",
 		"claude/" + versions.Version("claude") + "/claude --settings ",
 		"--permission-mode default -p hello",
 		"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PROJECT_DIR_NAME", "DISABLE_UPDATES",
@@ -94,7 +94,7 @@ func TestKoAndKoy(t *testing.T) {
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.cwd = dir
 	r := l.run("", "ko")
-	if r.code != 0 || !strings.Contains(r.out, "opencode --standalone") || !strings.Contains(r.out, "--profile kingo-opencode-course-key") {
+	if r.code != 0 || !strings.Contains(r.out, "opencode --standalone") || !strings.Contains(r.out, "/kingo-opencode-course-key.json --allow-cwd") {
 		t.Fatalf("ko: %d %q\n%s", r.code, r.err, r.out)
 	}
 	conf := readJSON(t, filepath.Join(l.places.Share, "agents", "opencode", "opencode.json"))
@@ -117,7 +117,7 @@ func TestKclWithoutKey(t *testing.T) {
 	os.MkdirAll(dir, 0o755)
 	l.env["KINGO_DRY_RUN"] = "1"
 	r := l.run("", "kcl", dir)
-	if r.code != 0 || !strings.Contains(r.out, "--profile kingo-claude-login") {
+	if r.code != 0 || !strings.Contains(r.out, "/kingo-claude-login.json --allow-cwd") {
 		t.Fatalf("kcl: %d %q\n%s", r.code, r.err, r.out)
 	}
 	s := readJSON(t, filepath.Join(l.places.Share, "agents", "claude-login", "kingo-settings.json"))
@@ -167,6 +167,9 @@ func TestKcStarts(t *testing.T) {
 	if strings.Contains(env, goodKey) {
 		t.Error("the key is in the environment")
 	}
+	if !strings.Contains(env, "SHLVL=1") {
+		t.Errorf("no SHLVL without a terminal: the agent's bash would read /etc/bash.bashrc:\n%s", env)
+	}
 	if checks, _ := os.ReadFile(filepath.Join(l.places.State, "checks.toml")); !strings.Contains(string(checks), "course-key") {
 		t.Errorf("the key was not checked at the start:\n%s", checks)
 	}
@@ -177,5 +180,29 @@ func TestModelUpstream(t *testing.T) {
 		if got := modelUpstream(func(string) string { return v }); got != want {
 			t.Errorf("%q: %q", v, got)
 		}
+	}
+}
+
+// OpenCode's XDG folders are set inside the sandbox only: nono reads its
+// profiles and keeps its state where XDG says (CI, 29 Nov).
+func TestKoXDGInsideOnly(t *testing.T) {
+	l := newLaptop(t)
+	dir := project(t, l)
+	installed(t, l, "nono", "opencode")
+	l.parent = []string{"PATH=/usr/bin", "HOME=" + l.places.Home, "SHLVL=2", "XDG_CONFIG_HOME=" + filepath.Join(l.places.Home, "mine")}
+	if r := l.run("", "koy", dir); r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	argv := strings.Join(l.exec, " ")
+	cfg := filepath.Join(l.places.Share, "agents", "opencode")
+	if !strings.Contains(argv, " -- /usr/bin/env ") || !strings.Contains(argv, "XDG_CONFIG_HOME="+filepath.Join(cfg, "config")+" ") {
+		t.Errorf("argv %s", argv)
+	}
+	env := strings.Join(l.execEnv, "\n")
+	if strings.Contains(env, cfg+"/config") || !strings.Contains(env, "XDG_CONFIG_HOME="+filepath.Join(l.places.Home, "mine")) {
+		t.Errorf("nono's XDG changed:\n%s", env)
+	}
+	if strings.Count(env, "SHLVL=") != 1 || !strings.Contains(env, "SHLVL=2") {
+		t.Errorf("SHLVL:\n%s", env)
 	}
 }

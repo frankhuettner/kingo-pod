@@ -122,6 +122,9 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 		t.Fatalf("the probe did not come back:\n%s", answer)
 	}
 	t.Logf("the probe inside the sandbox:\n%s", answer)
+	if strings.Contains(answer, "bash.bashrc") {
+		t.Errorf("the agent's bash read /etc/bash.bashrc: every command result starts with Permission denied")
+	}
 	line := func(p string) string {
 		for _, l := range strings.Split(answer, "\n") {
 			if strings.HasPrefix(l, p+"=") {
@@ -181,7 +184,10 @@ func TestProfilesAndOpenCode(t *testing.T) {
 	out, err := w.kingo("", 15*time.Minute, "koy", "~/projects/practice", "--version")
 	t.Logf("koy --version (inside nono):\n%s", out)
 	if err != nil {
-		t.Logf("OpenCode inside nono did not end cleanly: %v (to look at; not a failure yet)", err)
+		t.Errorf("OpenCode inside nono: %v", err)
+	}
+	if !strings.Contains(out, "2.4.3") {
+		t.Errorf("OpenCode did not say its version")
 	}
 	w.validate("kingo-opencode-course-key")
 }

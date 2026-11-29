@@ -58,6 +58,7 @@ type Plan struct {
 	Argv        []string // argv[0] is nono
 	Env         []string // the whole environment for nono
 	Set         []string // the variables kingo sets, for the dry run
+	Inside      []string // KEY=value that /usr/bin/env sets inside the sandbox; nono must not see them
 	Profile     sandbox.Spec
 	ProfilesDir string
 	Files       map[string][]byte // written before the start
@@ -76,12 +77,13 @@ func Build(r Request, e Env) (Plan, error) {
 	}
 	p := Plan{Dir: r.Dir, ProfilesDir: filepath.Join(e.Places.Home, ".config", "nono", "profiles"), Files: map[string][]byte{}}
 	set := map[string]string{"GIT_CONFIG_NOSYSTEM": "1", "NONO_NO_SAVE_PROMPT": "1"}
+	inside := map[string]string{}
 	var agentArgv []string
 	var err error
 	if r.Agent == "claude" {
 		agentArgv, err = claude(r, e, &p, set)
 	} else {
-		agentArgv, err = opencode(r, e, &p, set)
+		agentArgv, err = opencode(r, e, &p, set, inside)
 	}
 	if err != nil {
 		return Plan{}, err
@@ -92,7 +94,9 @@ func Build(r Request, e Env) (Plan, error) {
 	}
 	p.Profile.Readable = append(p.Profile.Readable, filepath.Dir(e.Program))
 
-	argv := []string{e.Nono, "-s", "run", "--profile", p.Profile.Name, "--allow-cwd"}
+	// The profile by its path: nono looks for a name under
+	// $XDG_CONFIG_HOME/nono/profiles, and a student may have set that variable.
+	argv := []string{e.Nono, "-s", "run", "--profile", p.ProfilePath(), "--allow-cwd"}
 	if e.GOOS == "linux" {
 		argv = append(argv, "--read-file", e.Kingo)
 	}
@@ -104,11 +108,15 @@ func Build(r Request, e Env) (Plan, error) {
 		// The seccomp lock (sandbox.ExecLocked) between nono and the agent.
 		argv = append(argv, e.Kingo, "sandbox-exec", "--")
 	}
+	if len(inside) > 0 {
+		for _, k := range sortedKeys(inside) {
+			p.Inside = append(p.Inside, k+"="+inside[k])
+		}
+		argv = append(append(argv, "/usr/bin/env"), p.Inside...)
+	}
 	p.Argv = append(append(argv, e.Program), agentArgv...)
 
-	for k := range set {
-		p.Set = append(p.Set, k)
-	}
+	p.Set = append(sortedKeys(set), sortedKeys(inside)...)
 	sort.Strings(p.Set)
 	p.Env = environment(e, set)
 	return p, nil
@@ -214,15 +222,17 @@ func claudeEnv(login bool) map[string]string {
 	return env
 }
 
-func opencode(r Request, e Env, p *Plan, set map[string]string) ([]string, error) {
+func opencode(r Request, e Env, p *Plan, set, inside map[string]string) ([]string, error) {
 	cfg := filepath.Join(e.Places.Share, "agents", "opencode")
 	// OpenCode keeps its data where XDG says; kingo gives it folders of its
-	// own, so a student's own OpenCode stays apart, as ~/.claude does.
+	// own, so a student's own OpenCode stays apart, as ~/.claude does. Only
+	// inside the sandbox: nono reads its profiles and keeps its state where
+	// XDG says too (CI, 29 Nov: "nono: Profile not found").
 	for _, x := range []struct{ v, d string }{
 		{"XDG_CONFIG_HOME", "config"}, {"XDG_DATA_HOME", "data"}, {"XDG_STATE_HOME", "state"}, {"XDG_CACHE_HOME", "cache"},
 	} {
-		set[x.v] = filepath.Join(cfg, x.d)
-		p.Dirs = append(p.Dirs, set[x.v])
+		inside[x.v] = filepath.Join(cfg, x.d)
+		p.Dirs = append(p.Dirs, inside[x.v])
 	}
 	sessions := filepath.Join(r.Dir, "ai-sessions", "opencode")
 	p.Dirs = append(p.Dirs, cfg, sessions)
@@ -265,6 +275,15 @@ func upstream(e Env, real string) string {
 	return real
 }
 
+func sortedKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func varsOf(set map[string]string, except ...string) []string {
 	var out []string
 	for k := range set {
@@ -293,20 +312,28 @@ func environment(e Env, set map[string]string) []string {
 		return e.WSL && k == "XDG_RUNTIME_DIR"
 	}
 	var out []string
+	shlvl := false
 	for _, kv := range e.Parent {
 		if !drop(kv) {
 			out = append(out, kv)
+			shlvl = shlvl || strings.HasPrefix(kv, "SHLVL=")
 		}
 	}
-	keys := make([]string, 0, len(set))
-	for k := range set {
-		keys = append(keys, k)
+	if !shlvl {
+		// A terminal sets SHLVL. Without it, the agent's bash reads
+		// /etc/bash.bashrc, which the sandbox refuses, and every command
+		// result starts with "Permission denied" (CI, 29 Nov; kingo 1.4).
+		out = append(out, "SHLVL=1")
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range sortedKeys(set) {
 		out = append(out, k+"="+set[k])
 	}
 	return out
+}
+
+// ProfilePath is where Prepare writes the profile.
+func (p Plan) ProfilePath() string {
+	return filepath.Join(p.ProfilesDir, p.Profile.Name+".json")
 }
 
 // Prepare makes the folders and writes the files and the profile.
@@ -331,7 +358,7 @@ func (p Plan) Show() string {
 		q[i] = quote(a)
 	}
 	return fmt.Sprintf("in %s:\n  %s\n  variables: %s\n  profile: %s\n",
-		p.Dir, strings.Join(q, " "), strings.Join(p.Set, " "), filepath.Join(p.ProfilesDir, p.Profile.Name+".json"))
+		p.Dir, strings.Join(q, " "), strings.Join(p.Set, " "), p.ProfilePath())
 }
 
 func quote(s string) string {
