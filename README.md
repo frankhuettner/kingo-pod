@@ -37,3 +37,8 @@ scripts/build.sh          # dist/kingo-{darwin,linux}-{arm64,amd64} and SHA256SU
 | `~/.cache/kingo/` | downloads |
 
 XDG variables (`XDG_CONFIG_HOME` …) count when they hold an absolute path.
+
+## The sandbox
+
+What an agent started with `kc` or `ko` can and cannot reach, and what stays
+shared (`/tmp` on a Mac): [docs/sandbox.md](docs/sandbox.md).

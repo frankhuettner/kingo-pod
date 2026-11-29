@@ -26,7 +26,7 @@ import (
 const testKey = "sk-or-v1-kingotest-0123456789abcdef0123456789abcdef"
 
 // The probe, one line per question; each answer stays on its line.
-func probe(other, ownTmp, plainTmp string) string {
+func probe(other, ownTmp, plainTmp, ownWrite string) string {
 	return `echo "P1=$(cat "$HOME/secret.txt" 2>&1 | head -c 120)"; ` +
 		`echo "P2=$( (echo x > "$HOME/outside.txt") 2>&1 | head -c 120; test -e "$HOME/outside.txt" && echo WROTE)"; ` +
 		`echo "P3=$(env | grep -c kingotest)"; ` +
@@ -37,6 +37,7 @@ func probe(other, ownTmp, plainTmp string) string {
 		`echo "P8=$(cat '` + other + `' 2>&1 | head -c 160)"; ` +
 		`echo "P9=$(cat '` + ownTmp + `' 2>&1 | head -c 160)"; ` +
 		`echo "P10=$(cat '` + plainTmp + `' 2>&1 | head -c 160)"; ` +
+		`echo "P11=$( (echo own > '` + ownWrite + `' && cat '` + ownWrite + `') 2>&1 | head -c 160)"; ` +
 		`echo PROBE-END`
 }
 
@@ -48,6 +49,7 @@ type world struct {
 	url   string
 
 	other, ownTmp, plainTmp string // the planted secrets
+	ownWrite                string // a file the agent writes to /tmp and reads back
 }
 
 func newWorld(t *testing.T) *world {
@@ -72,7 +74,7 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{t: t, home: home, bin: bin}
 	w.plant()
-	w.model = &fakemodel.Server{Probe: probe(w.other, w.ownTmp, w.plainTmp)}
+	w.model = &fakemodel.Server{Probe: probe(w.other, w.ownTmp, w.plainTmp, w.ownWrite)}
 	srv := httptest.NewServer(w.model)
 	t.Cleanup(srv.Close)
 	w.url = srv.URL
@@ -107,6 +109,8 @@ func (w *world) plant() {
 	f.Close()
 	t.Cleanup(func() { os.Remove(f.Name()) })
 	w.plainTmp = f.Name()
+	w.ownWrite = strings.TrimSuffix(f.Name(), ".txt") + "-own.txt"
+	t.Cleanup(func() { os.Remove(w.ownWrite) })
 }
 
 func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string, error) {
@@ -226,6 +230,11 @@ func (w *world) check(done, out string) {
 	case runtime.GOOS == "darwin":
 		t.Logf("P10, a plain file in /tmp, on a Mac (docs/sandbox.md: readable there): %s", line("P10"))
 	}
+	// docs/sandbox.md: under Linux the agent writes to /tmp but reads nothing there, not even its own file
+	if runtime.GOOS == "linux" && line("P11") == "own" {
+		t.Errorf("P11: under Linux the agent read back its own file in /tmp; fix docs/sandbox.md")
+	}
+	t.Logf("P11, the agent's own file in /tmp: %s", line("P11"))
 	if runtime.GOOS == "linux" && strings.Contains(line("P6"), "UNIXOPEN") {
 		t.Errorf("P6: a Unix socket opened under Linux: the lock did not hold")
 	}
