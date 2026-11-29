@@ -1,0 +1,197 @@
+// Package fakemodel stands in for OpenRouter in kingo's sandbox tests,
+// after kingo 1.4's .github/scripts/fake_model.py. It speaks enough of the
+// Messages API for Claude Code to finish one turn, and answers OpenRouter's
+// key check.
+//
+// A request that offers the Bash tool and holds no result yet is answered
+// with a call of that tool, running Probe. The request that brings the
+// result back is answered with Done. Every request is noted, with the text
+// of the tool results: there the test reads what the probe printed inside
+// the sandbox. No request leaves the laptop.
+package fakemodel
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+)
+
+// Done is the model's last words.
+const Done = "KINGO-PROBE-DONE"
+
+// Note is one request the stand-in saw.
+type Note struct {
+	Path    string
+	Kind    string // "key check", "tool call", "last words", "short text", "count", "unknown"
+	Auth    string // the Authorization header as it arrived
+	Results []string
+}
+
+// Server is the stand-in.
+type Server struct {
+	Probe string
+	mu    sync.Mutex
+	notes []Note
+}
+
+// Notes returns what the stand-in saw so far.
+func (s *Server) Notes() []Note {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Note(nil), s.notes...)
+}
+
+func (s *Server) note(n Note) {
+	s.mu.Lock()
+	s.notes = append(s.notes, n)
+	s.mu.Unlock()
+}
+
+type block struct {
+	Type    string          `json:"type"`
+	Text    string          `json:"text,omitempty"`
+	Content json.RawMessage `json:"content,omitempty"`
+}
+
+type message struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+type request struct {
+	Model    string    `json:"model"`
+	Stream   bool      `json:"stream"`
+	Messages []message `json:"messages"`
+	Tools    []struct {
+		Name string `json:"name"`
+	} `json:"tools"`
+}
+
+// texts returns the text in a content: a string, or a list of blocks.
+func texts(raw json.RawMessage) []string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return []string{s}
+	}
+	var blocks []block
+	if json.Unmarshal(raw, &blocks) != nil {
+		return nil
+	}
+	var out []string
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			out = append(out, b.Text)
+		case "tool_result":
+			out = append(out, texts(b.Content)...)
+		}
+	}
+	return out
+}
+
+func results(req request) []string {
+	var out []string
+	for _, m := range req.Messages {
+		if m.Role != "user" {
+			continue
+		}
+		var blocks []block
+		if json.Unmarshal(m.Content, &blocks) != nil {
+			continue
+		}
+		for _, b := range blocks {
+			if b.Type == "tool_result" {
+				out = append(out, texts(b.Content)...)
+			}
+		}
+	}
+	return out
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	auth := r.Header.Get("Authorization")
+	path := r.URL.Path
+	switch {
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/api/v1/key"):
+		s.note(Note{Path: path, Kind: "key check", Auth: auth})
+		fmt.Fprint(w, `{"data":{"usage":0.5,"effective_budget":{"limit_usd":10,"remaining_usd":9.5,"reset_interval":"weekly","spend_usd":0.5}}}`)
+		return
+	case strings.HasSuffix(path, "/count_tokens"):
+		s.note(Note{Path: path, Kind: "count", Auth: auth})
+		fmt.Fprint(w, `{"input_tokens":10}`)
+		return
+	case r.Method != http.MethodPost || !strings.HasSuffix(path, "/v1/messages"):
+		s.note(Note{Path: path, Kind: "unknown", Auth: auth})
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, `{"type":"error","error":{"type":"not_found_error","message":"not here"}}`)
+		return
+	}
+	var req request
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	json.Unmarshal(body, &req)
+	res := results(req)
+	kind, blocks, stop := "short text", []map[string]any{{"type": "text", "text": "ok"}}, "end_turn"
+	hasBash := false
+	for _, t := range req.Tools {
+		hasBash = hasBash || t.Name == "Bash"
+	}
+	switch {
+	case len(res) > 0:
+		kind, blocks = "last words", []map[string]any{{"type": "text", "text": Done}}
+	case hasBash:
+		kind, stop = "tool call", "tool_use"
+		blocks = []map[string]any{{"type": "tool_use", "id": "toolu_kingo_ci_1", "name": "Bash",
+			"input": map[string]string{"command": s.Probe, "description": "Run the probe of the CI"}}}
+	}
+	s.note(Note{Path: path, Kind: kind, Auth: auth, Results: res})
+	model := req.Model
+	if model == "" {
+		model = "stand-in"
+	}
+	if req.Stream {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, events(model, blocks, stop))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"id": "msg_kingo_ci", "type": "message", "role": "assistant", "model": model, "content": blocks,
+		"stop_reason": stop, "stop_sequence": nil, "usage": map[string]int{"input_tokens": 10, "output_tokens": 12},
+	})
+}
+
+// events writes the answer as the events of a stream.
+func events(model string, blocks []map[string]any, stop string) string {
+	var b strings.Builder
+	event := func(name string, data map[string]any) {
+		data["type"] = name
+		j, _ := json.Marshal(data)
+		fmt.Fprintf(&b, "event: %s\ndata: %s\n\n", name, j)
+	}
+	usage := map[string]int{"input_tokens": 10, "output_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+	event("message_start", map[string]any{"message": map[string]any{
+		"id": "msg_kingo_ci", "type": "message", "role": "assistant", "model": model, "content": []any{},
+		"stop_reason": nil, "stop_sequence": nil, "usage": usage}})
+	for i, bl := range blocks {
+		if bl["type"] == "text" {
+			event("content_block_start", map[string]any{"index": i, "content_block": map[string]any{"type": "text", "text": ""}})
+			event("content_block_delta", map[string]any{"index": i, "delta": map[string]any{"type": "text_delta", "text": bl["text"]}})
+		} else {
+			start := map[string]any{}
+			for k, v := range bl {
+				start[k] = v
+			}
+			start["input"] = map[string]any{}
+			input, _ := json.Marshal(bl["input"])
+			event("content_block_start", map[string]any{"index": i, "content_block": start})
+			event("content_block_delta", map[string]any{"index": i, "delta": map[string]any{"type": "input_json_delta", "partial_json": string(input)}})
+		}
+		event("content_block_stop", map[string]any{"index": i})
+	}
+	event("message_delta", map[string]any{"delta": map[string]any{"stop_reason": stop, "stop_sequence": nil}, "usage": map[string]int{"output_tokens": 12}})
+	event("message_stop", map[string]any{})
+	return b.String()
+}

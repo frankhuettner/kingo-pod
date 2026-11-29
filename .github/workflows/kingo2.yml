@@ -68,3 +68,20 @@ jobs:
           want="kingo $(cat dist/VERSION)"
           echo "$got"
           [ "$got" = "$want" ]
+
+  # The real nono and the real Claude Code, started by kingo, with a
+  # stand-in for OpenRouter (test/sandbox). It downloads the fixed copies.
+  sandbox:
+    name: sandbox (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test -tags sandbox -v -timeout 25m ./test/sandbox
