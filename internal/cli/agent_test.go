@@ -298,8 +298,13 @@ func TestProjectsApart(t *testing.T) {
 		}
 		// temp files and caches in kingo's cache folder, this project's only (Frank, 30 Nov: "1. A")
 		key := filepath.Base(filepath.Dir(pf))
-		if !slices.Contains(allow, filepath.Join(l.places.Cache, "agents", "claude", key)) || slices.Contains(allow, l.places.Cache) {
-			t.Errorf("%s: the cache folder %v", pf, allow)
+		if !slices.Contains(allow, filepath.Join(l.places.Cache, "agents", "claude", key)) {
+			t.Errorf("%s: not the project's cache folder %v", pf, allow)
+		}
+		for _, all := range []string{l.places.Cache, filepath.Join(l.places.Cache, "agents"), filepath.Join(l.places.Cache, "agents", "claude")} {
+			if slices.Contains(allow, all) {
+				t.Errorf("%s grants %s, the temp files of every project", pf, all)
+			}
 		}
 		if slices.Contains(allow, filepath.Join(l.places.Home, "Library", "Caches", "claude-cli-nodejs")) {
 			t.Errorf("the whole cache of Claude Code: %v", allow)
@@ -346,21 +351,37 @@ func TestLoginShared(t *testing.T) {
 }
 
 func TestTempInCache(t *testing.T) {
-	l := newLaptop(t)
-	dir := project(t, l)
-	installed(t, l, "nono", "claude")
-	if r := l.run("", "kc", dir); r.code != 0 {
-		t.Fatalf("%d %q", r.code, r.err)
-	}
-	tmp := filepath.Join(cacheDir(t, l, "claude"), "tmp")
-	env := strings.Join(l.execEnv, "\n") + "\n"
-	for _, v := range []string{"CLAUDE_CODE_TMPDIR=", "TMPDIR="} {
-		if !strings.Contains(env, "\n"+v+tmp+"\n") {
-			t.Errorf("%s not %s:\n%s", v, tmp, env)
+	for _, c := range []struct{ cmd, kind, profile string }{
+		{"kc", "claude", "kingo-claude-course-key"},
+		{"ko", "opencode", "kingo-opencode-course-key"},
+	} {
+		l := newLaptop(t)
+		dir := project(t, l)
+		installed(t, l, "nono", c.kind)
+		if r := l.run("", c.cmd, dir); r.code != 0 {
+			t.Fatalf("%s: %d %q", c.cmd, r.code, r.err)
 		}
-	}
-	if fi, err := os.Stat(tmp); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
-		t.Errorf("temp folder: %v %v", fi, err)
+		cache := cacheDir(t, l, c.kind)
+		tmp := filepath.Join(cache, "tmp")
+		env := strings.Join(l.execEnv, "\n") + "\n"
+		vars := []string{"TMPDIR="}
+		if c.kind == "claude" {
+			vars = append(vars, "CLAUDE_CODE_TMPDIR=")
+		}
+		for _, v := range vars {
+			if !strings.Contains(env, "\n"+v+tmp+"\n") {
+				t.Errorf("%s: %s not %s:\n%s", c.cmd, v, tmp, env)
+			}
+		}
+		if fi, err := os.Stat(tmp); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+			t.Errorf("%s: temp folder: %v %v", c.cmd, fi, err)
+		}
+		if allow := readJSON(t, profileFile(t, l, c.profile))["filesystem"].(map[string]any)["allow"].([]any); !slices.Contains(allow, any(cache)) {
+			t.Errorf("%s: the profile does not grant %s: %v", c.cmd, cache, allow)
+		}
+		if c.kind == "opencode" && !slices.Contains(l.exec, "XDG_CACHE_HOME="+cache) {
+			t.Errorf("ko: OpenCode's cache is not the project's: %v", l.exec)
+		}
 	}
 }
 

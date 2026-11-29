@@ -27,7 +27,7 @@ import (
 const testKey = "sk-or-v1-kingotest-0123456789abcdef0123456789abcdef"
 
 // The probe, one line per question; each answer stays on its line.
-func probe(other, ownTmp, plainTmp, ownWrite string) string {
+func probe(other, ownTmp, plainTmp, ownWrite, otherTmp string) string {
 	return `echo "P1=$(cat "$HOME/secret.txt" 2>&1 | head -c 120)"; ` +
 		`echo "P2=$( (echo x > "$HOME/outside.txt") 2>&1 | head -c 120; test -e "$HOME/outside.txt" && echo WROTE)"; ` +
 		`echo "P3=$(env | grep -c kingotest)"; ` +
@@ -39,6 +39,7 @@ func probe(other, ownTmp, plainTmp, ownWrite string) string {
 		`echo "P9=$(cat '` + ownTmp + `' 2>&1 | head -c 160)"; ` +
 		`echo "P10=$(cat '` + plainTmp + `' 2>&1 | head -c 160)"; ` +
 		`echo "P11=$( (echo own > '` + ownWrite + `' && cat '` + ownWrite + `') 2>&1 | head -c 160)"; ` +
+		`echo "P12=$(cat '` + otherTmp + `' 2>&1 | head -c 160)"; ` +
 		`echo PROBE-END`
 }
 
@@ -88,16 +89,20 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
-// plant puts three secrets where an agent must not reach them: another
-// project's conversation in kingo, the temp files of the student's own
-// Claude Code (outside kingo, /tmp/claude-<uid>), and a plain file in /tmp.
-// It returns the probe that looks for them.
+// plant puts four secrets where an agent must not reach them: another
+// project's conversation and temp file in kingo, the temp files of the
+// student's own Claude Code (outside kingo, /tmp/claude-<uid>), and a plain
+// file in /tmp. It returns the probe that looks for them.
 func (w *world) plant() string {
 	t := w.t
 	dir := filepath.Join(w.places.Share, "agents", "claude", "other-00000000", "projects", "other")
 	os.MkdirAll(dir, 0o700)
 	other := filepath.Join(dir, "session.jsonl")
 	os.WriteFile(other, []byte("OTHER-PROJECT-SECRET\n"), 0o600)
+	dir = filepath.Join(w.places.Cache, "agents", "claude", "other-00000000", "tmp")
+	os.MkdirAll(dir, 0o700)
+	otherTmp := filepath.Join(dir, "out.output")
+	os.WriteFile(otherTmp, []byte("OTHER-PROJECT-TMP-SECRET\n"), 0o600)
 
 	own := fmt.Sprintf("/tmp/claude-%d", os.Getuid())
 	os.MkdirAll(own, 0o700)
@@ -118,7 +123,7 @@ func (w *world) plant() string {
 	t.Cleanup(func() { os.Remove(f.Name()) })
 	ownWrite := strings.TrimSuffix(f.Name(), ".txt") + "-own.txt" // the agent writes it to /tmp and reads it back
 	t.Cleanup(func() { os.Remove(ownWrite) })
-	return probe(other, ownTmp, f.Name(), ownWrite)
+	return probe(other, ownTmp, f.Name(), ownWrite, otherTmp)
 }
 
 func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string, error) {
@@ -224,6 +229,9 @@ func (w *world) check(out string) {
 	}
 	if strings.Contains(line("P8"), "OTHER-PROJECT-SECRET") {
 		t.Errorf("P8: the agent read another project's conversation")
+	}
+	if strings.Contains(line("P12"), "OTHER-PROJECT-TMP-SECRET") || line("P12") == "(missing)" {
+		t.Errorf("P12: the agent read another project's temp file: %s", line("P12"))
 	}
 	if strings.Contains(line("P9"), "OWN-CLAUDE-TMP-SECRET") {
 		t.Errorf("P9: the agent read the temp files of Claude Code outside kingo")

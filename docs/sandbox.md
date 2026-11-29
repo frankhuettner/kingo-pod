@@ -3,18 +3,23 @@
 `kc` and `ko` start the coding agent (Claude Code or OpenCode) inside
 [nono](https://github.com/nolabs-ai/nono). This page says what the agent can
 reach there, what it cannot, and what stays shared. Every line under
-"cannot" is a probe in the CI's sandbox test (`test/sandbox`, P1 to P11), on
+"cannot" is a probe in the CI's sandbox test (`test/sandbox`, P1 to P12), on
 Ubuntu and on macOS, with the real nono, Claude Code and OpenCode.
 
 ## What the agent can reach
 
 - its project folder, to read and write
 - its own folders for this project:
-  - `~/.local/share/kingo/agents/<agent>/<project>/`: its settings and
-    login (for now also Claude Code's conversations; from step 2d they
-    live in the project, in `ai-sessions/claude/`)
+  - `~/.local/share/kingo/agents/<agent>/<project>/`: its settings, login
+    and data (OpenCode's logs; for now also Claude Code's conversations;
+    from step 2d they live in the project, in `ai-sessions/claude/`)
   - `~/.cache/kingo/agents/<agent>/<project>/`: its temp files (`TMPDIR`
-    points there) and caches, which may be deleted at any time
+    points there) and caches. You may delete them between sessions, not
+    while the agent runs: under Linux the sandbox would then refuse the
+    folder kingo makes again.
+  - on a Mac, Claude Code's own cache for this project
+    (`~/Library/Caches/claude-cli-nodejs/<project>`, the logs of its MCP
+    servers; see below)
 - the fixed copies of the programs kingo brings (read only)
 - the model, through nono's proxy, which adds the key on the way out
 
@@ -26,7 +31,8 @@ Ubuntu and on macOS, with the real nono, Claude Code and OpenCode.
 | writing anywhere outside its project and its own folders | P2 |
 | your OpenRouter key: not in its environment, not through `kingo keys get`, not in `keys.toml` | P3, P4, P7 |
 | Unix sockets (Docker, Podman, systemd) under Linux and WSL | P6 |
-| another project's conversations, config and temp files | P8 |
+| another project's conversations and config | P8 |
+| another project's temp files | P12 |
 | the temp files of Claude Code outside kingo (`/tmp/claude-<uid>`) | P9 |
 
 Each project has its own folders, so an agent in one project cannot read
