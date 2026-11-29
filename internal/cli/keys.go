@@ -1,0 +1,330 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"path/filepath"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
+)
+
+// keysCmd is `kingo keys`: the list is the menu; direct forms serve
+// workbooks and scripts (Skizze, Runde 29).
+func (a *App) keysCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:         "keys",
+		Short:       "your keys: add, replace, remove, check",
+		Annotations: map[string]string{levelKey: Student},
+		Args:        cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			return a.keysMenu(c.Context())
+		},
+	}
+	var replace bool
+	add := &cobra.Command{
+		Use:   "add <name>",
+		Short: "add a key; kingo asks for it, or reads it from a pipe",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			return a.keysAdd(c.Context(), args[0], replace)
+		},
+	}
+	add.Flags().BoolVar(&replace, "replace", false, "replace a key with the same name without asking")
+	check := &cobra.Command{
+		Use:   "check [<name>]",
+		Short: "ask the provider whether a key works and what it may still spend",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			name := ""
+			if len(args) == 1 {
+				name = args[0]
+			}
+			return a.keysCheck(c.Context(), name)
+		},
+	}
+	var yes bool
+	remove := &cobra.Command{
+		Use:   "remove <name>",
+		Short: "remove a key",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			return a.keysRemove(args[0], yes)
+		},
+	}
+	remove.Flags().BoolVar(&yes, "yes", false, "remove without asking")
+	get := &cobra.Command{
+		Use:    "get <name>",
+		Short:  "print a key, for the sandbox (nono) only",
+		Hidden: true,
+		Args:   cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return a.keysGet(args[0])
+		},
+	}
+	cmd.AddCommand(add, check, remove, get)
+	return cmd
+}
+
+func (a *App) loadKeys() (*keys.File, keys.Checks, error) {
+	f, err := keys.Load(a.Places.KeysFile())
+	if err != nil {
+		return nil, nil, err
+	}
+	return f, keys.LoadChecks(a.checksFile()), nil
+}
+
+func (a *App) checksFile() string { return filepath.Join(a.Places.State, "checks.toml") }
+
+// checkKey asks the provider about one key and remembers what it said.
+func (a *App) checkKey(ctx context.Context, k keys.Key, checks keys.Checks, wait time.Duration) (keys.Credit, error) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	credit, err := keys.CheckOpenRouter(ctx, a.HTTP, a.OpenRouterURL, k.Value)
+	switch {
+	case err == nil:
+		checks[k.ID()] = keys.Check{Checked: a.Now(), Credit: credit}
+	case errors.Is(err, keys.ErrRejected):
+		checks[k.ID()] = keys.Check{Checked: a.Now(), Rejected: true}
+	}
+	return credit, err
+}
+
+func (a *App) keysAdd(ctx context.Context, name string, replace bool) error {
+	if err := keys.CheckName(name); err != nil {
+		return usageError{err.Error()}
+	}
+	f, checks, err := a.loadKeys()
+	if err != nil {
+		return err
+	}
+	if old, ok := f.Find(name); ok && !replace {
+		if !a.interactive() {
+			return fmt.Errorf("you already have a key named %q. To replace it: kingo keys add %q --replace", old.Name, old.Name)
+		}
+		yes, err := a.confirm(fmt.Sprintf("Replace your key %q (%s)?", old.Name, keys.Mask(old.Value)))
+		if err != nil {
+			return err
+		}
+		if !yes {
+			fmt.Fprintln(a.Out, "Nothing changed.")
+			return nil
+		}
+	}
+	value, err := a.askSecret("Paste your OpenRouter key (it stays hidden), then press Enter")
+	if err != nil {
+		return err
+	}
+	if value == "" {
+		return errors.New("no key given; nothing changed")
+	}
+	k := keys.Key{Name: name, Kind: "openrouter", Value: value, Added: a.Now()}
+	credit, cerr := a.checkKey(ctx, k, checks, 10*time.Second)
+	if errors.Is(cerr, keys.ErrRejected) {
+		return errors.New("OpenRouter does not accept this key. Copy all of it and try again; nothing changed")
+	}
+	if err := f.Put(k); err != nil {
+		return err
+	}
+	if err := f.Save(a.Places.KeysFile()); err != nil {
+		return err
+	}
+	checks.Save(a.checksFile())
+	fmt.Fprintf(a.Out, "✓ Saved %q (openrouter, %s).\n", k.Name, keys.Mask(k.Value))
+	switch {
+	case cerr == nil:
+		fmt.Fprintf(a.Out, "  %s\n", credit)
+	case errors.Is(cerr, keys.ErrOffline):
+		fmt.Fprintln(a.Out, "! kingo could not reach OpenRouter. It checks the key at your next start.")
+	default:
+		fmt.Fprintf(a.Out, "! kingo could not check the key: %v\n", cerr)
+	}
+	a.diskNote(ctx)
+	return nil
+}
+
+// diskNote warns once per change of keys when the disk is not encrypted.
+func (a *App) diskNote(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if encrypted, known := a.DiskEncrypted(ctx); known && !encrypted {
+		fmt.Fprintf(a.Out, "! Your disk is not encrypted: anyone with your laptop can read your keys.\n  %s\n", keys.DiskAdvice)
+	}
+}
+
+func (a *App) keysCheck(ctx context.Context, name string) error {
+	f, checks, err := a.loadKeys()
+	if err != nil {
+		return err
+	}
+	list := f.Keys
+	if name != "" {
+		k, ok := f.Find(name)
+		if !ok {
+			return a.noKey(f, name)
+		}
+		list = []keys.Key{k}
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(a.Out, "No keys yet. Add one: kingo keys add \"course key\"")
+		return nil
+	}
+	failed := false
+	for _, k := range list {
+		credit, err := a.checkKey(ctx, k, checks, 10*time.Second)
+		switch {
+		case err == nil:
+			sign := "✓"
+			if credit.Low() {
+				sign = "!"
+			}
+			fmt.Fprintf(a.Out, "%s %s: %s\n", sign, k.Name, credit)
+		case errors.Is(err, keys.ErrRejected):
+			failed = true
+			fmt.Fprintf(a.Out, "✗ %s: OpenRouter does not accept it. Replace it: kingo keys add %q --replace\n", k.Name, k.Name)
+		case errors.Is(err, keys.ErrOffline):
+			fmt.Fprintf(a.Out, "! %s: no answer from OpenRouter; are you online?\n", k.Name)
+		default:
+			failed = true
+			fmt.Fprintf(a.Out, "✗ %s: %v\n", k.Name, err)
+		}
+	}
+	checks.Save(a.checksFile())
+	if failed {
+		return errors.New("a key does not work")
+	}
+	return nil
+}
+
+func (a *App) keysRemove(name string, yes bool) error {
+	f, checks, err := a.loadKeys()
+	if err != nil {
+		return err
+	}
+	k, ok := f.Find(name)
+	if !ok {
+		return a.noKey(f, name)
+	}
+	if !yes {
+		if !a.interactive() {
+			return fmt.Errorf("to remove %q without a question: kingo keys remove %q --yes", k.Name, k.Name)
+		}
+		sure, err := a.confirm(fmt.Sprintf("Remove your key %q (%s)?", k.Name, keys.Mask(k.Value)))
+		if err != nil {
+			return err
+		}
+		if !sure {
+			fmt.Fprintln(a.Out, "Nothing changed.")
+			return nil
+		}
+	}
+	f.Remove(k.Name)
+	if err := f.Save(a.Places.KeysFile()); err != nil {
+		return err
+	}
+	delete(checks, k.ID())
+	checks.Save(a.checksFile())
+	fmt.Fprintf(a.Out, "✓ Removed %q.\n", k.Name)
+	return nil
+}
+
+// keysGet prints one key and nothing else. nono runs it outside the
+// sandbox (cmd://) and puts the key into the agent's requests.
+func (a *App) keysGet(name string) error {
+	f, err := keys.Load(a.Places.KeysFile())
+	if err != nil {
+		return err
+	}
+	k, ok := f.Find(name)
+	if !ok {
+		return fmt.Errorf("no key %q", name)
+	}
+	_, err = io.WriteString(a.Out, k.Value)
+	return err
+}
+
+func (a *App) noKey(f *keys.File, name string) error {
+	if len(f.Keys) == 0 {
+		return fmt.Errorf("you have no key %q, and no keys yet. Add one: kingo keys add %q", name, name)
+	}
+	return fmt.Errorf("you have no key %q. See your keys: kingo keys", name)
+}
+
+// writeKeys prints the list, without the keys themselves.
+func (a *App) writeKeys(w io.Writer, f *keys.File, checks keys.Checks) {
+	if len(f.Keys) == 0 {
+		fmt.Fprintln(w, "No keys yet. Add one: kingo keys add \"course key\"")
+		return
+	}
+	fmt.Fprintln(w, "Your keys")
+	for _, k := range f.Keys {
+		fmt.Fprintf(w, "  %-14s %s\n", k.Name, a.keyLine(k, checks))
+	}
+}
+
+func (a *App) keyLine(k keys.Key, checks keys.Checks) string {
+	s := k.Kind + " · " + keys.Mask(k.Value) + " · "
+	c, ok := checks[k.ID()]
+	switch {
+	case !ok:
+		return s + "not checked yet"
+	case c.Rejected:
+		return s + "OpenRouter does not accept it (" + when(c.Checked, a.Now()) + ")"
+	}
+	return s + c.Credit.String() + " (checked " + when(c.Checked, a.Now()) + ")"
+}
+
+func (a *App) keysMenu(ctx context.Context) error {
+	f, checks, err := a.loadKeys()
+	if err != nil {
+		return err
+	}
+	if !a.interactive() {
+		a.writeKeys(a.Out, f, checks)
+		return nil
+	}
+	var list []choice
+	for _, k := range f.Keys {
+		list = append(list, choice{fmt.Sprintf("%-14s %s", k.Name, a.keyLine(k, checks)), k.ID()})
+	}
+	list = append(list, choice{"+ Add a key", "+"})
+	picked, err := a.choose("Your keys  (↑ ↓ Enter, Esc to leave)", list)
+	if err != nil {
+		return err
+	}
+	if picked == "+" {
+		suggest := "course key"
+		if len(f.Keys) > 0 {
+			suggest = "my own"
+		}
+		name, err := a.askText("A short name for the key", suggest, keys.CheckName)
+		if err != nil {
+			return err
+		}
+		if name == "" {
+			name = suggest
+		}
+		return a.keysAdd(ctx, name, false)
+	}
+	k, _ := f.Find(picked)
+	what, err := a.choose(k.Name+": what now?", []choice{
+		{"Check it now", "check"},
+		{"Replace it", "replace"},
+		{"Remove it", "remove"},
+	})
+	if err != nil {
+		return err
+	}
+	switch what {
+	case "check":
+		return a.keysCheck(ctx, k.Name)
+	case "replace":
+		return a.keysAdd(ctx, k.Name, true)
+	default:
+		return a.keysRemove(k.Name, false)
+	}
+}

@@ -3,15 +3,19 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
@@ -26,6 +30,11 @@ type App struct {
 	Getenv func(string) string
 	Places places.Places
 	Log    *slog.Logger
+
+	HTTP          *http.Client
+	OpenRouterURL string
+	Now           func() time.Time
+	DiskEncrypted func(context.Context) (encrypted, known bool)
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -37,8 +46,24 @@ func Main() int {
 	}
 	log, closeLog := logx.Open(p.LogFile())
 	defer closeLog()
-	a := &App{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Getenv: os.Getenv, Places: p, Log: log}
+	a := &App{
+		In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Getenv: os.Getenv, Places: p, Log: log,
+		HTTP:          &http.Client{},
+		OpenRouterURL: openRouterURL(os.Getenv),
+		Now:           time.Now,
+		DiskEncrypted: keys.DiskEncrypted,
+	}
 	return a.Run(os.Args[1:])
+}
+
+// openRouterURL is OpenRouter's, unless a test points kingo to a fake
+// server on this laptop (KINGO_OPENROUTER_URL=http://127.0.0.1:…). Other
+// addresses are ignored, so the variable cannot send a key elsewhere.
+func openRouterURL(getenv func(string) string) string {
+	if v := getenv("KINGO_OPENROUTER_URL"); strings.HasPrefix(v, "http://127.0.0.1:") {
+		return v
+	}
+	return keys.OpenRouterURL
 }
 
 // DryRun reports whether kingo only prints what it would do
@@ -70,7 +95,7 @@ func (a *App) Run(args []string, extra ...*cobra.Command) int {
 // commands are kingo's commands, in the order the help lists them.
 // Each part of the build adds its own here.
 func (a *App) commands() []*cobra.Command {
-	return nil
+	return []*cobra.Command{a.keysCmd()}
 }
 
 func (a *App) root(extra ...*cobra.Command) *cobra.Command {

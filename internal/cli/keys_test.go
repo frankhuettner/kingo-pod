@@ -1,0 +1,205 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/places"
+)
+
+const goodKey = "sk-or-v1-0123456789abcdef0123456789abcdef3f9a"
+
+// laptop is one fake laptop: a home folder that lasts across commands,
+// and a fake OpenRouter.
+type laptop struct {
+	t         *testing.T
+	places    places.Places
+	srv       *httptest.Server
+	encrypted bool
+}
+
+func newLaptop(t *testing.T) *laptop {
+	p, err := places.From(t.TempDir(), func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+goodKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		fmt.Fprint(w, `{"data":{"usage":2.6,"effective_budget":{"limit_usd":10,"remaining_usd":7.4,"reset_interval":"weekly","spend_usd":2.6}}}`)
+	}))
+	t.Cleanup(srv.Close)
+	return &laptop{t: t, places: p, srv: srv, encrypted: true}
+}
+
+func (l *laptop) run(stdin string, args ...string) result {
+	l.t.Helper()
+	log, closeLog := logx.Open(l.places.LogFile())
+	var out, errb bytes.Buffer
+	a := &App{
+		In: strings.NewReader(stdin), Out: &out, Err: &errb,
+		Getenv: func(string) string { return "" }, Places: l.places, Log: log,
+		HTTP: l.srv.Client(), OpenRouterURL: l.srv.URL,
+		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
+		DiskEncrypted: func(context.Context) (bool, bool) { return l.encrypted, true },
+	}
+	code := a.Run(args)
+	closeLog()
+	data, _ := os.ReadFile(l.places.LogFile())
+	return result{code, out.String(), errb.String(), string(data)}
+}
+
+func TestKeysWithoutKeys(t *testing.T) {
+	l := newLaptop(t)
+	r := l.run("", "keys")
+	if r.code != 0 || !strings.Contains(r.out, `No keys yet. Add one: kingo keys add "course key"`) {
+		t.Errorf("%d %q %q", r.code, r.out, r.err)
+	}
+	if r := l.run("", "help"); !strings.Contains(r.out, "kingo keys") {
+		t.Errorf("help lacks kingo keys:\n%s", r.out)
+	}
+}
+
+func TestKeysAddGetCheckRemove(t *testing.T) {
+	l := newLaptop(t)
+	l.encrypted = false
+	r := l.run(goodKey+"\n", "keys", "add", "course key")
+	if r.code != 0 {
+		t.Fatalf("add: %d %q %q", r.code, r.out, r.err)
+	}
+	for _, want := range []string{`✓ Saved "course key" (openrouter, sk-or-v1-…3f9a).`, "$7.40 of $10 left this week", "Your disk is not encrypted"} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("add output lacks %q:\n%s", want, r.out)
+		}
+	}
+	fi, err := os.Stat(l.places.KeysFile())
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("keys.toml: %v %v", fi, err)
+	}
+
+	r = l.run("", "keys", "get", "course-key")
+	if r.code != 0 || r.out != goodKey {
+		t.Errorf("get: %d %q", r.code, r.out)
+	}
+	if r := l.run("", "keys", "get", "nope"); r.code != 1 {
+		t.Errorf("get nope: %d", r.code)
+	}
+
+	r = l.run("", "keys")
+	if !strings.Contains(r.out, "course key") || !strings.Contains(r.out, "sk-or-v1-…3f9a") || !strings.Contains(r.out, "checked today 11:40") {
+		t.Errorf("list:\n%s", r.out)
+	}
+	if strings.Contains(r.out, goodKey) {
+		t.Errorf("list shows the key:\n%s", r.out)
+	}
+
+	r = l.run("", "keys", "check")
+	if r.code != 0 || !strings.Contains(r.out, "✓ course key: $7.40 of $10 left this week") {
+		t.Errorf("check: %d %q %q", r.code, r.out, r.err)
+	}
+
+	r = l.run("", "keys", "remove", "course key")
+	if r.code != 1 || !strings.Contains(r.err, "--yes") {
+		t.Errorf("remove without --yes: %d %q", r.code, r.err)
+	}
+	r = l.run("", "keys", "remove", "course key", "--yes")
+	if r.code != 0 || !strings.Contains(r.out, `✓ Removed "course key".`) {
+		t.Errorf("remove: %d %q %q", r.code, r.out, r.err)
+	}
+	if r := l.run("", "keys"); !strings.Contains(r.out, "No keys yet") {
+		t.Errorf("after remove:\n%s", r.out)
+	}
+
+	log, _ := os.ReadFile(l.places.LogFile())
+	if strings.Contains(string(log), goodKey) {
+		t.Errorf("log holds the key:\n%s", log)
+	}
+}
+
+func TestKeysAddRejectedKey(t *testing.T) {
+	l := newLaptop(t)
+	r := l.run("sk-or-v1-wrongwrongwrongwrong\n", "keys", "add", "course key")
+	if r.code != 1 || !strings.Contains(r.err, "OpenRouter does not accept this key") {
+		t.Errorf("%d %q %q", r.code, r.out, r.err)
+	}
+	if _, err := os.Stat(l.places.KeysFile()); err == nil {
+		t.Error("a rejected key was saved")
+	}
+}
+
+func TestKeysAddTwice(t *testing.T) {
+	l := newLaptop(t)
+	l.run(goodKey+"\n", "keys", "add", "course key")
+	r := l.run(goodKey+"\n", "keys", "add", "Course Key")
+	if r.code != 1 || !strings.Contains(r.err, "--replace") {
+		t.Errorf("second add: %d %q", r.code, r.err)
+	}
+	r = l.run(goodKey+"\n", "keys", "add", "Course Key", "--replace")
+	if r.code != 0 {
+		t.Errorf("replace: %d %q", r.code, r.err)
+	}
+	if r := l.run("", "keys"); strings.Count(r.out, "openrouter") != 1 || !strings.Contains(r.out, "Course Key") {
+		t.Errorf("after replace:\n%s", r.out)
+	}
+}
+
+func TestKeysAddOffline(t *testing.T) {
+	l := newLaptop(t)
+	l.srv.Close()
+	r := l.run(goodKey+"\n", "keys", "add", "course key")
+	if r.code != 0 || !strings.Contains(r.out, "could not reach OpenRouter") {
+		t.Errorf("%d %q %q", r.code, r.out, r.err)
+	}
+	if r := l.run("", "keys"); !strings.Contains(r.out, "not checked yet") {
+		t.Errorf("list:\n%s", r.out)
+	}
+}
+
+func TestKeysBadInput(t *testing.T) {
+	l := newLaptop(t)
+	if r := l.run("", "keys", "add", "a/b"); r.code != 2 {
+		t.Errorf("bad name: %d %q", r.code, r.err)
+	}
+	if r := l.run("", "keys", "add", "course key"); r.code != 1 || !strings.Contains(r.err, "no key") {
+		t.Errorf("empty input: %d %q", r.code, r.err)
+	}
+	if r := l.run("", "keys", "add"); r.code != 2 {
+		t.Errorf("no name: %d %q", r.code, r.err)
+	}
+}
+
+func TestOpenRouterURL(t *testing.T) {
+	for v, want := range map[string]string{
+		"":                           "https://openrouter.ai/api/v1/key",
+		"http://127.0.0.1:8080/key":  "http://127.0.0.1:8080/key",
+		"https://evil.example/steal": "https://openrouter.ai/api/v1/key",
+	} {
+		if got := openRouterURL(func(string) string { return v }); got != want {
+			t.Errorf("%q: got %q", v, got)
+		}
+	}
+}
+
+func TestWhen(t *testing.T) {
+	now := time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local)
+	for at, want := range map[time.Time]string{
+		now.Add(-time.Hour):      "today 10:40",
+		now.Add(-20 * time.Hour): "yesterday 15:40",
+		now.AddDate(0, 0, -5):    "25 Feb",
+		now.AddDate(-1, 0, 0):    "2 Mar 2026",
+	} {
+		if got := when(at, now); got != want {
+			t.Errorf("when(%v) = %q, want %q", at, got, want)
+		}
+	}
+}

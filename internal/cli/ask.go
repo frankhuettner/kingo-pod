@@ -1,0 +1,89 @@
+package cli
+
+import (
+	"bufio"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/huh"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/ui"
+)
+
+// errAborted means the student pressed Esc or Ctrl-C in a menu.
+var errAborted = errors.New("stopped; nothing changed")
+
+func (a *App) interactive() bool { return ui.Interactive(a.In, a.Out) }
+
+func (a *App) runForm(fields ...huh.Field) error {
+	err := huh.NewForm(huh.NewGroup(fields...)).WithInput(a.In).WithOutput(a.Out).Run()
+	if errors.Is(err, huh.ErrUserAborted) {
+		return errAborted
+	}
+	return err
+}
+
+// askSecret asks for a key. In a terminal the key stays hidden; from a pipe
+// (a workbook script) kingo reads one line.
+func (a *App) askSecret(title string) (string, error) {
+	if !a.interactive() {
+		line, err := bufio.NewReader(a.In).ReadString('\n')
+		if err != nil && line == "" {
+			return "", errors.New("no key on the input; nothing changed")
+		}
+		return strings.TrimSpace(line), nil
+	}
+	var v string
+	err := a.runForm(huh.NewInput().Title(title).EchoMode(huh.EchoModePassword).Value(&v))
+	return strings.TrimSpace(v), err
+}
+
+// askText asks for a short text, with a check.
+func (a *App) askText(title, placeholder string, check func(string) error) (string, error) {
+	var v string
+	in := huh.NewInput().Title(title).Placeholder(placeholder).Value(&v)
+	if check != nil {
+		in = in.Validate(check)
+	}
+	err := a.runForm(in)
+	return strings.TrimSpace(v), err
+}
+
+// confirm asks a yes/no question; the safe answer is the default.
+func (a *App) confirm(title string) (bool, error) {
+	var yes bool
+	err := a.runForm(huh.NewConfirm().Title(title).Affirmative("Yes").Negative("No").Value(&yes))
+	return yes, err
+}
+
+// choice is one entry of a menu.
+type choice struct{ label, value string }
+
+// choose shows a menu; the list is the menu (Skizze, Runde 29).
+func (a *App) choose(title string, choices []choice) (string, error) {
+	opts := make([]huh.Option[string], len(choices))
+	for i, c := range choices {
+		opts[i] = huh.NewOption(c.label, c.value)
+	}
+	var v string
+	err := a.runForm(huh.NewSelect[string]().Title(title).Options(opts...).Value(&v))
+	return v, err
+}
+
+// when says a time the way students say it: "today 11:40",
+// "yesterday 16:40", "2 Mar".
+func when(t, now time.Time) string {
+	t = t.In(now.Location())
+	y1, m1, d1 := t.Date()
+	y2, m2, d2 := now.Date()
+	switch {
+	case y1 == y2 && m1 == m2 && d1 == d2:
+		return "today " + t.Format("15:04")
+	case t.Add(24*time.Hour).Format("2006-01-02") == now.Format("2006-01-02"):
+		return "yesterday " + t.Format("15:04")
+	case y1 == y2:
+		return t.Format("2 Jan")
+	}
+	return t.Format("2 Jan 2006")
+}
