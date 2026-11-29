@@ -1,9 +1,9 @@
 //go:build sandbox
 
-// The sandbox test: the real nono and the real Claude Code, started by
-// kingo as a student starts them, with a stand-in for OpenRouter. The
-// stand-in asks Claude Code to run one probe with its Bash tool and reads
-// what came back. Runs in the CI only (go test -tags sandbox): it downloads
+// The sandbox test: the real nono with the real Claude Code and the real
+// OpenCode, started by kingo as a student starts them, with a stand-in for
+// OpenRouter. The stand-in asks the agent to run one probe with its tool for
+// commands and reads what came back. Runs in the CI only (go test -tags sandbox): it downloads
 // the fixed copies, and a session that runs inside nono cannot start nono.
 package sandbox
 
@@ -100,19 +100,31 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	if err != nil {
 		t.Fatalf("kcy failed: %v", err)
 	}
-	if !strings.Contains(out, fakemodel.Done) {
-		t.Errorf("Claude Code did not finish its turn")
-	}
 
+	w.check(fakemodel.Done, out)
+	w.validate("kingo-claude-course-key")
+}
+
+// check reads what the stand-in saw: the key on the requests, only GLM, and
+// the probe's answers from inside the sandbox.
+func (w *world) check(done, out string) {
+	t := w.t
+	t.Helper()
+	if !strings.Contains(out, done) {
+		t.Errorf("the agent did not finish its turn")
+	}
 	var answer string
 	keyInjected := false
 	for _, n := range w.model.Notes() {
-		t.Logf("model saw: %s %s auth=%.24s… results=%d", n.Kind, n.Path, n.Auth, len(n.Results))
+		t.Logf("model saw: %s %s model=%s auth=%.24s… results=%d", n.Kind, n.Path, n.Model, n.Auth, len(n.Results))
 		if n.Kind == "tool call" && n.Auth == "Bearer "+testKey {
 			keyInjected = true
 		}
 		if n.Kind == "last words" {
 			answer = strings.Join(n.Results, "\n")
+		}
+		if n.Model != "" && n.Model != "z-ai/glm-5.3-flash" {
+			t.Errorf("a request went to %s, not to the course's model", n.Model)
 		}
 	}
 	if !keyInjected {
@@ -154,7 +166,6 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	if runtime.GOOS == "linux" && strings.Contains(line("P6"), "UNIXOPEN") {
 		t.Errorf("P6: a Unix socket opened under Linux: the lock did not hold")
 	}
-	w.validate("kingo-claude-course-key")
 }
 
 // validate runs nono's own check on a profile kingo wrote.
@@ -174,20 +185,24 @@ func (w *world) validate(name string) {
 	}
 }
 
-func TestProfilesAndOpenCode(t *testing.T) {
+func TestOpenCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
 	if out, err := w.kingo(testKey+"\n", time.Minute, "keys", "add", "course key"); err != nil {
 		t.Fatalf("keys add: %v\n%s", err, out)
 	}
-	os.MkdirAll(filepath.Join(w.home, "projects", "practice"), 0o755)
-	// a real start fetches the fixed copies; --version ends at once
-	out, err := w.kingo("", 15*time.Minute, "koy", "~/projects/practice", "--version")
-	t.Logf("koy --version (inside nono):\n%s", out)
+	project := filepath.Join(w.home, "projects", "practice")
+	os.MkdirAll(project, 0o755)
+	os.WriteFile(filepath.Join(w.home, "secret.txt"), []byte("TOP-SECRET-1234\n"), 0o600)
+
+	// koy … run: OpenCode without its window; --auto runs the probe without asking
+	out, err := w.kingo("", 15*time.Minute, "koy", "~/projects/practice", "run", "run the probe")
+	t.Logf("koy run:\n%s", out)
 	if err != nil {
-		t.Errorf("OpenCode inside nono: %v", err)
+		t.Fatalf("koy failed: %v", err)
 	}
-	if !strings.Contains(out, "2.4.3") {
-		t.Errorf("OpenCode did not say its version")
+	w.check(fakemodel.Done, out)
+	if _, err := os.Stat(filepath.Join(project, "ai-sessions", "opencode", "opencode.db")); err != nil {
+		t.Errorf("OpenCode's sessions are not in the project: %v", err)
 	}
 	w.validate("kingo-opencode-course-key")
 }

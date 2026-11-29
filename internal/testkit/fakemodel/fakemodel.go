@@ -1,10 +1,11 @@
 // Package fakemodel stands in for OpenRouter in kingo's sandbox tests,
 // after kingo 1.4's .github/scripts/fake_model.py. It speaks enough of the
-// Messages API for Claude Code to finish one turn, and answers OpenRouter's
-// key check.
+// Messages API for Claude Code and of the Chat Completions API for OpenCode
+// to finish one turn, and answers OpenRouter's key check.
 //
-// A request that offers the Bash tool and holds no result yet is answered
-// with a call of that tool, running Probe. The request that brings the
+// A request that offers the agent's tool for commands (Claude Code: Bash;
+// OpenCode 2: shell) and holds no result yet is answered with a call of
+// that tool, running Probe. The request that brings the
 // result back is answered with Done. Every request is noted, with the text
 // of the tool results: there the test reads what the probe printed inside
 // the sandbox. No request leaves the laptop.
@@ -25,6 +26,7 @@ const Done = "KINGO-PROBE-DONE"
 // Note is one request the stand-in saw.
 type Note struct {
 	Path    string
+	Model   string
 	Kind    string // "key check", "tool call", "last words", "short text", "count", "unknown"
 	Auth    string // the Authorization header as it arrived
 	Results []string
@@ -123,6 +125,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.note(Note{Path: path, Kind: "count", Auth: auth})
 		fmt.Fprint(w, `{"input_tokens":10}`)
 		return
+	case r.Method == http.MethodPost && strings.HasSuffix(path, "/chat/completions"):
+		s.chat(w, r, auth)
+		return
 	case r.Method != http.MethodPost || !strings.HasSuffix(path, "/v1/messages"):
 		s.note(Note{Path: path, Kind: "unknown", Auth: auth})
 		w.WriteHeader(http.StatusNotFound)
@@ -146,7 +151,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		blocks = []map[string]any{{"type": "tool_use", "id": "toolu_kingo_ci_1", "name": "Bash",
 			"input": map[string]string{"command": s.Probe, "description": "Run the probe of the CI"}}}
 	}
-	s.note(Note{Path: path, Kind: kind, Auth: auth, Results: res})
+	s.note(Note{Path: path, Model: req.Model, Kind: kind, Auth: auth, Results: res})
 	model := req.Model
 	if model == "" {
 		model = "stand-in"
@@ -194,4 +199,78 @@ func events(model string, blocks []map[string]any, stop string) string {
 	event("message_delta", map[string]any{"delta": map[string]any{"stop_reason": stop, "stop_sequence": nil}, "usage": map[string]int{"output_tokens": 12}})
 	event("message_stop", map[string]any{})
 	return b.String()
+}
+
+// The Chat Completions API, as OpenCode 2.4.3 sends it to OpenRouter
+// (POST <base>/chat/completions, stream true; seen on 30 Nov 2026).
+type chatRequest struct {
+	Model    string `json:"model"`
+	Stream   bool   `json:"stream"`
+	Messages []struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	} `json:"messages"`
+	Tools []struct {
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	} `json:"tools"`
+}
+
+func (s *Server) chat(w http.ResponseWriter, r *http.Request, auth string) {
+	var req chatRequest
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	json.Unmarshal(body, &req)
+	var res []string
+	for _, m := range req.Messages {
+		if m.Role == "tool" {
+			res = append(res, texts(m.Content)...)
+		}
+	}
+	hasShell := false
+	for _, t := range req.Tools {
+		hasShell = hasShell || t.Function.Name == "shell"
+	}
+	kind, text, finish := "short text", "Probe", "stop"
+	var calls []map[string]any
+	switch {
+	case len(res) > 0:
+		kind, text = "last words", Done
+	case hasShell:
+		// the shell tool takes only command (and workdir, timeout,
+		// background); no other field: "additionalProperties": false
+		args, _ := json.Marshal(map[string]string{"command": s.Probe})
+		kind, text, finish = "tool call", "", "tool_calls"
+		calls = []map[string]any{{"index": 0, "id": "call_kingo_ci_1", "type": "function",
+			"function": map[string]any{"name": "shell", "arguments": string(args)}}}
+	}
+	s.note(Note{Path: r.URL.Path, Model: req.Model, Kind: kind, Auth: auth, Results: res})
+	usage := map[string]int{"prompt_tokens": 10, "completion_tokens": 12, "total_tokens": 22}
+	if !req.Stream {
+		msg := map[string]any{"role": "assistant", "content": text}
+		if calls != nil {
+			msg["content"], msg["tool_calls"] = nil, calls
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"id": "chatcmpl-kingo", "object": "chat.completion", "created": 0,
+			"model": req.Model, "choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": finish}}, "usage": usage})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	chunk := func(choices []any, extra map[string]any) {
+		c := map[string]any{"id": "chatcmpl-kingo", "object": "chat.completion.chunk", "created": 0, "model": req.Model, "choices": choices}
+		for k, v := range extra {
+			c[k] = v
+		}
+		j, _ := json.Marshal(c)
+		fmt.Fprintf(w, "data: %s\n\n", j)
+	}
+	delta := map[string]any{"role": "assistant", "content": text}
+	if calls != nil {
+		delta = map[string]any{"role": "assistant", "tool_calls": calls}
+	}
+	chunk([]any{map[string]any{"index": 0, "delta": delta, "finish_reason": nil}}, nil)
+	chunk([]any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": finish}}, nil)
+	chunk([]any{}, map[string]any{"usage": usage})
+	io.WriteString(w, "data: [DONE]\n\n")
 }

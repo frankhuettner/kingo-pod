@@ -97,17 +97,33 @@ func TestKoAndKoy(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.out, "opencode --standalone") || !strings.Contains(r.out, "/kingo-opencode-course-key.json --allow-cwd") {
 		t.Fatalf("ko: %d %q\n%s", r.code, r.err, r.out)
 	}
+	if strings.Contains(r.out, "--auto") {
+		t.Errorf("ko does not ask before commands:\n%s", r.out)
+	}
 	conf := readJSON(t, filepath.Join(l.places.Share, "agents", "opencode", "opencode.json"))
 	if conf["model"] != "openrouter/z-ai/glm-5.3-flash" || conf["permissions"] == nil {
 		t.Errorf("ko config %v", conf)
 	}
+	if title := conf["agents"].(map[string]any)["title"].(map[string]any)["model"]; title != "openrouter/z-ai/glm-5.3-flash" {
+		t.Errorf("the titles go to %v", title)
+	}
 	if fi, err := os.Stat(filepath.Join(dir, "ai-sessions", "opencode")); err != nil || !fi.IsDir() {
 		t.Errorf("OpenCode's session folder not made: %v", err)
 	}
-	l.run("", "koy")
+	for args, want := range map[string]string{
+		"":           "opencode --standalone --auto\n",
+		"run hello":  "opencode --standalone run --auto hello\n",
+		"--continue": "opencode --standalone --auto --continue\n",
+		"models":     "opencode --standalone models\n",
+	} {
+		r := l.run("", append([]string{"koy", dir}, strings.Fields(args)...)...)
+		if !strings.Contains(r.out, want) {
+			t.Errorf("koy %s: want %q in\n%s", args, want, r.out)
+		}
+	}
 	conf = readJSON(t, filepath.Join(l.places.Share, "agents", "opencode", "opencode.json"))
-	if conf["permissions"] != nil {
-		t.Errorf("koy asks before commands: %v", conf)
+	if conf["permissions"] == nil {
+		t.Errorf("koy changed the config that ko uses: %v", conf)
 	}
 }
 

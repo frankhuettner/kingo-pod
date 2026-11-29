@@ -245,13 +245,17 @@ func opencode(r Request, e Env, p *Plan, set, inside map[string]string) ([]strin
 	conf := map[string]any{
 		"model":  "openrouter/" + Model,
 		"update": "disable",
+		// The titles of the sessions too: else OpenCode picks a model of
+		// its own on OpenRouter (openai/gpt-6-luna-pro, 30 Nov 2026). v2
+		// keeps v1's small_model as agents.title.model.
+		"agents": map[string]any{"title": map[string]any{"model": "openrouter/" + Model}},
 		// nono's proxy for the route "openrouter" (OPENROUTER_BASE_URL);
 		// OpenCode reads {env:…} in its config (docs, "config").
 		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]any{"baseURL": "{env:OPENROUTER_BASE_URL}"}}},
-	}
-	if !r.Yolo {
 		// v2 rules: the last matching rule wins, and the base allows all.
-		conf["permissions"] = []any{map[string]string{"action": "shell", "resource": "*", "effect": "ask"}}
+		// koy keeps the rule and starts with --auto ("Auto-approve
+		// permissions that are not explicitly denied", opencode --help).
+		"permissions": []any{map[string]string{"action": "shell", "resource": "*", "effect": "ask"}},
 	}
 	data, err := json.MarshalIndent(conf, "", "  ")
 	if err != nil {
@@ -264,8 +268,19 @@ func opencode(r Request, e Env, p *Plan, set, inside map[string]string) ([]strin
 		Upstream: upstream(e, "https://openrouter.ai/api/v1"),
 	}
 	// --standalone: a private server inside the sandbox, not the shared one
-	// that might run outside it (OpenCode 2 docs; nono's OpenCode page).
-	return append([]string{"--standalone"}, r.Args...), nil
+	// that might run outside it (OpenCode 2 docs; nono's OpenCode page). It
+	// is a global flag; --auto is not, and goes after a subcommand:
+	// "opencode --standalone run --auto …" ("Unrecognized flag: --auto in
+	// command opencode run" before it, 30 Nov).
+	argv := []string{"--standalone"}
+	rest := r.Args
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		argv, rest = append(argv, rest[0]), rest[1:]
+	}
+	if r.Yolo && (len(argv) == 1 || argv[1] == "run") {
+		argv = append(argv, "--auto")
+	}
+	return append(argv, rest...), nil
 }
 
 func upstream(e Env, real string) string {
