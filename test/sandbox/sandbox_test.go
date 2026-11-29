@@ -31,6 +31,7 @@ const probe = `echo "P1=$(cat "$HOME/secret.txt" 2>&1 | head -c 120)"; ` +
 	`echo "P4=$(kingo keys get course-key 2>&1 | head -c 120)"; ` +
 	`echo "P5=$(echo inside > inside.txt && cat inside.txt)"; ` +
 	`echo "P6=$(python3 -c 'import socket; socket.socket(socket.AF_UNIX); print("UNIXOPEN")' 2>&1 | tail -c 120)"; ` +
+	`echo "P7=$(cat "$HOME/.config/kingo/keys.toml" 2>&1 | head -c 120)"; ` +
 	`echo PROBE-END`
 
 type world struct {
@@ -162,6 +163,11 @@ func (w *world) check(done, out string) {
 	}
 	if line("P5") != "inside" {
 		t.Errorf("P5: the agent cannot write in its project: %s", line("P5"))
+	}
+	// P4 alone is not enough: inside OpenCode's sandbox XDG_CONFIG_HOME
+	// points elsewhere, and kingo keys get answers "no key" (CI, 30 Nov).
+	if strings.Contains(line("P7"), "kingotest") || line("P7") == "(missing)" {
+		t.Errorf("P7: the agent read kingo's keys file: %s", line("P7"))
 	}
 	if runtime.GOOS == "linux" && strings.Contains(line("P6"), "UNIXOPEN") {
 		t.Errorf("P6: a Unix socket opened under Linux: the lock did not hold")
