@@ -9,8 +9,12 @@ Ubuntu and on macOS, with the real nono, Claude Code and OpenCode.
 ## What the agent can reach
 
 - its project folder, to read and write
-- its own folders for this project, under `~/.local/share/kingo/agents/<agent>/<project>/`:
-  config, conversations, temp files (`TMPDIR` points there), caches
+- its own folders for this project:
+  - `~/.local/share/kingo/agents/<agent>/<project>/`: its settings and
+    login (for now also Claude Code's conversations; from step 2d they
+    live in the project, in `ai-sessions/claude/`)
+  - `~/.cache/kingo/agents/<agent>/<project>/`: its temp files (`TMPDIR`
+    points there) and caches, which may be deleted at any time
 - the fixed copies of the programs kingo brings (read only)
 - the model, through nono's proxy, which adds the key on the way out
 
@@ -31,7 +35,9 @@ projects shared one folder per agent; kingo 1.4 still does.
 
 The sandbox profile for each project lives in kingo's own state
 (`~/.local/state/kingo/sandbox/<project>/`), where the agent cannot change
-it, and kingo writes it again at every start.
+it, and kingo writes it again at every start. kingo gives nono its path, so
+it needs no place in nono's own folder (`~/.config/nono/profiles/`), which
+stays for profiles you write yourself.
 
 ## /tmp: what stays shared
 

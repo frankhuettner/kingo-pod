@@ -32,9 +32,9 @@ scripts/build.sh          # dist/kingo-{darwin,linux}-{arm64,amd64} and SHA256SU
 |---|---|
 | `~/.local/bin/kingo` | the program |
 | `~/.config/kingo/` | `settings.toml`, `keys.toml` (readable by you only) |
-| `~/.local/share/kingo/` | fixed copies of nono, Claude Code, OpenCode; `projects.toml` |
-| `~/.local/state/kingo/` | `kingo.log`, the last project |
-| `~/.cache/kingo/` | downloads |
+| `~/.local/share/kingo/` | fixed copies of nono, Claude Code, OpenCode; `projects.toml`; `agents/<agent>/<project>/`: the agents' settings and login |
+| `~/.local/state/kingo/` | `kingo.log`, the last project; `sandbox/<project>/`: the sandbox profiles |
+| `~/.cache/kingo/` | downloads; `agents/<agent>/<project>/`: the agents' temp files and caches |
 
 XDG variables (`XDG_CONFIG_HOME` …) count when they hold an absolute path.
 

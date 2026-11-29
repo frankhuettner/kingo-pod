@@ -199,21 +199,26 @@ func Build(r Request, e Env) (Plan, error) {
 }
 
 func claude(r Request, e Env, key string, p *Plan, set, inside map[string]string) ([]string, error) {
-	cfg := filepath.Join(e.Places.Share, "agents", "claude", key)
+	kind := "claude"
 	name := "kingo-claude-" + r.KeyID
 	var shared []string
 	if r.Login {
 		// Apart from the OpenRouter way: kingo 1.4 deleted a login found
 		// there, and here the login is wanted. Only the login is shared by
 		// the projects (nono's stand-in; the real tokens stay with nono).
-		cfg = filepath.Join(e.Places.Share, "agents", "claude-login", key)
-		name = "kingo-claude-login"
+		kind, name = "claude-login", "kingo-claude-login"
 		login := filepath.Join(e.Places.Share, "agents", "claude-login", "shared")
-		p.Links[filepath.Join(cfg, ".credentials.json")] = filepath.Join(login, ".credentials.json")
+		p.Links[filepath.Join(e.Places.Share, "agents", kind, key, ".credentials.json")] = filepath.Join(login, ".credentials.json")
 		p.Dirs = append(p.Dirs, login)
 		shared = append(shared, login)
 	}
-	tmp := filepath.Join(cfg, "tmp")
+	// Settings, login and (linked from the project, 2d) the conversations
+	// in kingo's data folder; temp files and caches in kingo's cache
+	// folder, the usual place for what may be deleted (Frank, 30 Nov:
+	// "1. A"). One folder each per project.
+	cfg := filepath.Join(e.Places.Share, "agents", kind, key)
+	cache := filepath.Join(e.Places.Cache, "agents", kind, key)
+	tmp := filepath.Join(cache, "tmp")
 	set["CLAUDE_CONFIG_DIR"] = cfg
 	set["CLAUDE_CODE_TMPDIR"] = tmp
 	set["TMPDIR"] = tmp
@@ -256,7 +261,7 @@ func claude(r Request, e Env, key string, p *Plan, set, inside map[string]string
 	p.Files[settingsFile] = append(data, '\n')
 
 	// Locks and the updater's staging: no conversations in them.
-	writable := append(shared,
+	writable := append(append(shared, cache),
 		filepath.Join(e.Places.Home, ".local", "state", "claude", "locks"),
 		filepath.Join(e.Places.Home, ".cache", "claude"),
 	)
@@ -270,8 +275,7 @@ func claude(r Request, e Env, key string, p *Plan, set, inside map[string]string
 	case "linux":
 		// Under Linux that cache follows XDG_CACHE_HOME: into the project's
 		// own folder. Inside the sandbox only, as for OpenCode.
-		inside["XDG_CACHE_HOME"] = filepath.Join(cfg, "cache")
-		p.Dirs = append(p.Dirs, inside["XDG_CACHE_HOME"])
+		inside["XDG_CACHE_HOME"] = cache
 	}
 	p.Dirs = append(p.Dirs, cfg, tmp)
 	p.Dirs = append(p.Dirs, writable...)
@@ -316,19 +320,22 @@ func claudeEnv(login bool) map[string]string {
 }
 
 func opencode(r Request, e Env, key string, p *Plan, set, inside map[string]string) ([]string, error) {
+	// as for Claude Code: data here, temp files and caches in kingo's cache
 	cfg := filepath.Join(e.Places.Share, "agents", "opencode", key)
-	set["TMPDIR"] = filepath.Join(cfg, "tmp")
-	p.Dirs = append(p.Dirs, set["TMPDIR"])
+	cache := filepath.Join(e.Places.Cache, "agents", "opencode", key)
+	set["TMPDIR"] = filepath.Join(cache, "tmp")
+	p.Dirs = append(p.Dirs, cache, set["TMPDIR"])
 	// OpenCode keeps its data where XDG says; kingo gives it folders of its
 	// own, so a student's own OpenCode stays apart, as ~/.claude does. Only
 	// inside the sandbox: nono reads its profiles and keeps its state where
 	// XDG says too (CI, 29 Nov: "nono: Profile not found").
 	for _, x := range []struct{ v, d string }{
-		{"XDG_CONFIG_HOME", "config"}, {"XDG_DATA_HOME", "data"}, {"XDG_STATE_HOME", "state"}, {"XDG_CACHE_HOME", "cache"},
+		{"XDG_CONFIG_HOME", "config"}, {"XDG_DATA_HOME", "data"}, {"XDG_STATE_HOME", "state"},
 	} {
 		inside[x.v] = filepath.Join(cfg, x.d)
 		p.Dirs = append(p.Dirs, inside[x.v])
 	}
+	inside["XDG_CACHE_HOME"] = cache
 	sessions := filepath.Join(r.Dir, "ai-sessions", "opencode")
 	p.Dirs = append(p.Dirs, cfg, sessions)
 	config := filepath.Join(cfg, "opencode.json")
@@ -365,7 +372,7 @@ func opencode(r Request, e Env, key string, p *Plan, set, inside map[string]stri
 	}
 	p.Files[config] = append(data, '\n')
 	p.Profile = sandbox.Spec{
-		Name: "kingo-opencode-" + r.KeyID, Agent: "opencode", ConfigDir: cfg,
+		Name: "kingo-opencode-" + r.KeyID, Agent: "opencode", ConfigDir: cfg, Writable: []string{cache},
 		Vars:     varsOf(set, "NONO_NO_SAVE_PROMPT"),
 		Upstream: upstream(e, "https://openrouter.ai/api/v1"),
 	}

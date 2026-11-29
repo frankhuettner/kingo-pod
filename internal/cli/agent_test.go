@@ -293,6 +293,11 @@ func TestProjectsApart(t *testing.T) {
 		if mine != 1 || slices.Contains(allow, filepath.Join(l.places.Share, "agents", "claude")) {
 			t.Errorf("%s grants %v", pf, allow)
 		}
+		// temp files and caches in kingo's cache folder, this project's only (Frank, 30 Nov: "1. A")
+		key := filepath.Base(filepath.Dir(pf))
+		if !slices.Contains(allow, filepath.Join(l.places.Cache, "agents", "claude", key)) || slices.Contains(allow, l.places.Cache) {
+			t.Errorf("%s: the cache folder %v", pf, allow)
+		}
 		for _, w := range allow {
 			if w == filepath.Join(l.places.Home, "Library", "Caches", "claude-cli-nodejs") {
 				t.Errorf("the whole cache of Claude Code: %v", allow)
@@ -313,8 +318,8 @@ func TestProjectsApartOnLinux(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
-	cfg := agentDir(t, l, "claude")
-	if !strings.Contains(r.out, "/usr/bin/env XDG_CACHE_HOME="+filepath.Join(cfg, "cache")+" ") {
+	cache := filepath.Join(l.places.Cache, "agents", "claude", filepath.Base(agentDir(t, l, "claude")))
+	if !strings.Contains(r.out, "/usr/bin/env XDG_CACHE_HOME="+cache+" ") {
 		t.Errorf("Claude Code's cache is not the project's:\n%s", r.out)
 	}
 	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
@@ -337,5 +342,25 @@ func TestLoginShared(t *testing.T) {
 	link := filepath.Join(agentDir(t, l, "claude-login"), ".credentials.json")
 	if target, err := os.Readlink(link); err != nil || target != filepath.Join(l.places.Share, "agents", "claude-login", "shared", ".credentials.json") {
 		t.Errorf("the login is not shared: %q %v", target, err)
+	}
+}
+
+func TestTempInCache(t *testing.T) {
+	l := newLaptop(t)
+	dir := project(t, l)
+	installed(t, l, "nono", "claude")
+	if r := l.run("", "kc", dir); r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	key := filepath.Base(agentDir(t, l, "claude"))
+	tmp := filepath.Join(l.places.Cache, "agents", "claude", key, "tmp")
+	env := strings.Join(l.execEnv, "\n") + "\n"
+	for _, v := range []string{"CLAUDE_CODE_TMPDIR=", "TMPDIR="} {
+		if !strings.Contains(env, "\n"+v+tmp+"\n") {
+			t.Errorf("%s not %s:\n%s", v, tmp, env)
+		}
+	}
+	if fi, err := os.Stat(tmp); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Errorf("temp folder: %v %v", fi, err)
 	}
 }

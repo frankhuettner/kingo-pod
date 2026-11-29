@@ -17,7 +17,7 @@ type Places struct {
 	Config string // ~/.config/kingo: settings.toml, keys.toml
 	Share  string // ~/.local/share/kingo: fixed copies of the agents, projects.toml, data per course
 	State  string // ~/.local/state/kingo: log, last project, locks
-	Cache  string // ~/.cache/kingo: downloads
+	Cache  string // ~/.cache/kingo: downloads; the agents' temp files and caches, per project
 }
 
 // From builds the places from a home folder and the environment. An XDG
