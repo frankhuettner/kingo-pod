@@ -142,6 +142,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.note(Note{Path: path, Kind: "key check", Auth: auth})
 		fmt.Fprint(w, `{"data":{"usage":0.5,"effective_budget":{"limit_usd":10,"remaining_usd":9.5,"reset_interval":"weekly","spend_usd":0.5}}}`)
 		return
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/v1/models"): // Anthropic's key check
+		s.note(Note{Path: path, Kind: "key check", Auth: auth})
+		fmt.Fprint(w, `{"data":[],"has_more":false}`)
+		return
 	case strings.HasSuffix(path, "/count_tokens"):
 		s.note(Note{Path: path, Kind: "count", Auth: auth})
 		fmt.Fprint(w, `{"input_tokens":10}`)

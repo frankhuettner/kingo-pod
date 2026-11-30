@@ -44,3 +44,17 @@ func TestPrepareReplacesLinks(t *testing.T) {
 		t.Error("a link outside the project and the agent's folder: no error")
 	}
 }
+
+// An Anthropic key reaches Claude Code only; a kind kingo cannot route
+// reaches no agent.
+func TestBuildRefusesKeyKinds(t *testing.T) {
+	e := Env{ServerPort: 4096}
+	for _, r := range []Request{
+		{Agent: "opencode", KeyID: "claude", KeyKind: "anthropic", ID: "abcdefghij"},
+		{Agent: "claude", KeyID: "naver", KeyKind: "naver", ID: "abcdefghij"},
+	} {
+		if _, err := Build(r, e); err == nil {
+			t.Errorf("%+v: no error", r)
+		}
+	}
+}

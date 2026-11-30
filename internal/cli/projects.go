@@ -256,9 +256,9 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 	if name == "" {
 		name = filepath.Base(dir)
 	}
-	keyID := ""
+	var key *keys.Key
 	if !np.keyLater {
-		keyID, err = a.pickKey(f, np.key, "", name, "kingo projects new "+quoteArg(a.short(dir))+" --key \"my own\"")
+		key, err = a.pickKey(f, np.key, nil, "claude", name, "kingo projects new "+quoteArg(a.short(dir))+" --key \"my own\"")
 		if err != nil {
 			return nil, err
 		}
@@ -285,8 +285,8 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 			a.commit(dir, project.MsgNew, c.OutOfGit()...)
 		}
 	}
-	if keyID != "" {
-		p.Keys = map[string]string{"openrouter": keyID}
+	if key != nil {
+		p.Keys = map[string]string{key.Kind: key.ID()}
 	}
 	l.Add(*p)
 	if err := a.saveProjects(l); err != nil {
@@ -313,57 +313,6 @@ func (a *App) commit(dir, message string, outOfGit ...string) {
 	if s.Why != "" && s.Why != "this folder has no git" {
 		fmt.Fprintf(a.Err, "! kingo did not commit your files: %s.\n", s.Why)
 	}
-}
-
-// pickKey is the key a project uses, by its ID: the one named, else the one
-// it has, else the only one; with several, the student chooses. No key yet
-// is no error here: kc says what to do.
-func (a *App) pickKey(f *keys.File, name, current, project, hint string) (string, error) {
-	if name != "" {
-		k, ok := f.Find(name)
-		if !ok {
-			return "", a.noKey(f, name)
-		}
-		return k.ID(), nil
-	}
-	k, choose := projectKey(f, current)
-	switch {
-	case k != nil:
-		return k.ID(), nil
-	case !choose:
-		return "", nil
-	}
-	var list []choice
-	for _, k := range f.Keys {
-		if k.Kind == "openrouter" {
-			list = append(list, choice{fmt.Sprintf("%-14s %s", k.Name, keys.Mask(k.Value)), k.ID()})
-		}
-	}
-	if !a.interactive() {
-		return "", fmt.Errorf("you have %d keys for the model; say which one %s uses: %s", len(list), project, hint)
-	}
-	return a.choose(fmt.Sprintf("Which key should %s use?", project), list)
-}
-
-// projectKey is the key kc takes for a project without asking: the one it
-// has (current), else the only one. choose: there are several, and the
-// student picks (kc asks; kingo status says so).
-func projectKey(f *keys.File, current string) (k *keys.Key, choose bool) {
-	var mine []*keys.Key
-	for i := range f.Keys {
-		if f.Keys[i].Kind == "openrouter" {
-			mine = append(mine, &f.Keys[i])
-		}
-	}
-	for _, k := range mine {
-		if k.ID() == current {
-			return k, false
-		}
-	}
-	if len(mine) == 1 {
-		return mine[0], false
-	}
-	return nil, len(mine) > 1
 }
 
 func (a *App) projectsNew(want, keyName string) error {
@@ -526,13 +475,7 @@ func (a *App) projectLine(p project.Project, f *keys.File) string {
 	if !isDir(p.Dir) {
 		return parts[0] + " · the folder is gone"
 	}
-	key := "no key yet"
-	for _, k := range f.Keys {
-		if k.ID() == p.Keys["openrouter"] {
-			key = "key: " + k.Name
-		}
-	}
-	parts = append(parts, key)
+	parts = append(parts, projectKeysLine(p, f))
 	if p.ID == a.last() {
 		parts = append(parts, "used last")
 	}
@@ -598,40 +541,4 @@ func (a *App) projectsMenu(ctx context.Context) error {
 	default:
 		return a.projectsRemove(p.Dir, false)
 	}
-}
-
-// projectKeys picks the key a project uses.
-func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) error {
-	var list []choice
-	for _, k := range f.Keys {
-		if k.Kind != "openrouter" {
-			continue
-		}
-		label := fmt.Sprintf("%-14s %s", k.Name, keys.Mask(k.Value))
-		if k.ID() == p.Keys["openrouter"] {
-			label += " · now"
-		}
-		list = append(list, choice{label, k.ID()})
-	}
-	if len(list) == 0 {
-		fmt.Fprintln(a.Out, "No keys yet. Add one: kingo keys add \"course key\"")
-		return nil
-	}
-	picked, err := a.choose(fmt.Sprintf("Which key should %s use?", p.Name), list)
-	if err != nil {
-		return err
-	}
-	if p.Keys == nil {
-		p.Keys = map[string]string{}
-	}
-	p.Keys["openrouter"] = picked
-	if err := a.saveProjects(l); err != nil {
-		return err
-	}
-	for _, k := range f.Keys {
-		if k.ID() == picked {
-			fmt.Fprintf(a.Out, "✓ %s uses %q now.\n", p.Name, k.Name)
-		}
-	}
-	return nil
 }

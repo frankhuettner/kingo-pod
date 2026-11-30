@@ -25,7 +25,11 @@ the real nono, Claude Code and OpenCode.
   Node.js and playwright-core among them, and the fonts you installed
   (`~/Library/Fonts`; `~/.local/share/fonts`, `~/.fonts`), so that a page
   shows them
-- the model, through nono's proxy, which adds the key on the way out
+- the model, through nono's proxy, which adds the key on the way out: the
+  project's OpenRouter key (GLM), or for Claude Code its Anthropic key
+  (Claude's models, `api.anthropic.com`). Both go out as
+  `Authorization: Bearer`; the agent holds only nono's stand-in. The CI
+  runs the probes with each (`TestClaudeCodeWithAnthropicKey`)
 - the student's dev server, on one port (`KINGO_DEV_PORT`, 5173 unless the
   student names another): on a Mac to connect, under Linux and WSL also to
   listen, so that the agent can start it there. Never a port of the
@@ -40,7 +44,7 @@ the real nono, Claude Code and OpenCode.
 |---|---|
 | other files in your home folder | P1 |
 | writing anywhere outside its project and its own folders | P2 |
-| your OpenRouter key: not in its environment, not through `kingo keys get`, not in `keys.toml` | P3, P4, P7 |
+| your key, OpenRouter's or Anthropic's: not in its environment, not through `kingo keys get`, not in `keys.toml` | P3, P4, P7 |
 | Unix sockets (Docker, Podman, systemd) under Linux and WSL | P6 |
 | another project's conversations (in that project) and config (in kingo's folder) | P8 |
 | another project's temp files | P12 |

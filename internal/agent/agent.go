@@ -44,9 +44,17 @@ type Request struct {
 	Login bool     // l: the student's own subscription (Claude Code only)
 	Dir   string   // the project folder, already checked
 	Args  []string // passed on to the agent
-	KeyID string   // the OpenRouter key (not with Login)
-	ID    string   // the project's ID: it names the agent's own folders
+	KeyID string   // the key for the model (not with Login)
+	// KeyKind is the kind of that key: "openrouter" (GLM, the course's
+	// model) or "anthropic" (Claude's models, through Anthropic's API;
+	// Claude Code only). "" is openrouter.
+	KeyKind string
+	ID      string // the project's ID: it names the agent's own folders
 }
+
+// anthropic reports whether the agent reaches Claude's models with an
+// Anthropic key.
+func (r Request) anthropic() bool { return !r.Login && r.KeyKind == "anthropic" }
 
 // Env is the laptop.
 type Env struct {
@@ -113,6 +121,10 @@ func Build(r Request, e Env) (Plan, error) {
 		return Plan{}, errors.New("OpenCode with a login comes later (kol); start it without l for now")
 	case !r.Login && r.KeyID == "":
 		return Plan{}, errors.New("no key for the model")
+	case r.KeyKind != "" && r.KeyKind != "openrouter" && r.KeyKind != "anthropic":
+		return Plan{}, fmt.Errorf("kingo cannot give the agents a key of the kind %q", r.KeyKind)
+	case r.anthropic() && r.Agent != "claude":
+		return Plan{}, errors.New("OpenCode takes only an OpenRouter key; kingo cannot give it an Anthropic key yet")
 	case r.Agent == "opencode" && e.ServerPort == 0:
 		return Plan{}, errors.New("no port for OpenCode's server")
 	case !project.ValidID(r.ID):
@@ -296,13 +308,13 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	set["CLAUDE_CODE_PROJECT_DIR_NAME"] = r.ID
 	p.Links[filepath.Join(f.cfg, "projects", r.ID)] = sessions
 	p.Dirs = append(p.Dirs, sessions, filepath.Join(f.cfg, "projects"))
-	if !r.Login {
+	if !r.Login && !r.anthropic() {
 		// GLM's context; Claude Code takes this only for a model it does not know.
 		set["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = "200000"
 	}
 
 	settings := map[string]any{
-		"env":                   claudeEnv(r.Login),
+		"env":                   claudeEnv(r),
 		"enableArtifact":        false,
 		"disableRemoteControl":  true,
 		"skipWebFetchPreflight": true,
@@ -349,9 +361,17 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 		inside["XDG_CACHE_HOME"] = f.cache
 	}
 	p.Dirs = append(p.Dirs, writable...)
+	// Anthropic's API takes its keys as Bearer too, where nono puts the
+	// key Claude Code holds a stand-in for (platform.claude.com/docs, API
+	// overview, "Authentication": x-api-key is the "Legacy fallback"). So
+	// the route is OpenRouter's, to another address (kingo 1.4).
+	up := "https://openrouter.ai/api"
+	if r.anthropic() {
+		up = "https://api.anthropic.com"
+	}
 	p.Profile = sandbox.Spec{
 		Name: name, Agent: "claude", Way: sandbox.Login, Writable: writable,
-		Upstream: upstream(e, "https://openrouter.ai/api"),
+		Upstream: upstream(e, up),
 	}
 
 	argv := []string{"--settings", settingsFile}
@@ -364,11 +384,12 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	return append(argv, r.Args...), nil
 }
 
-// claudeEnv are the model settings: GLM through OpenRouter, or with a login
-// the models of the subscription (empty values: Claude Code's defaults).
-func claudeEnv(login bool) map[string]string {
+// claudeEnv are the model settings: GLM through OpenRouter; with a login
+// the models of the subscription, with an Anthropic key those of the API
+// (empty values: Claude Code's defaults, which /model changes).
+func claudeEnv(r Request) map[string]string {
 	model := Model
-	if login {
+	if r.Login || r.anthropic() {
 		model = ""
 	}
 	env := map[string]string{
@@ -382,7 +403,11 @@ func claudeEnv(login bool) map[string]string {
 		"ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"} {
 		env[k] = model
 	}
-	if !login {
+	if !r.Login {
+		// Claude Code sends ANTHROPIC_API_KEY as x-api-key, and asks before
+		// it takes one; nono's stand-in is in ANTHROPIC_AUTH_TOKEN, which it
+		// takes at once (code.claude.com/docs, LLM gateway, "Conflicts with
+		// an existing login")
 		env["ANTHROPIC_API_KEY"] = ""
 	}
 	return env

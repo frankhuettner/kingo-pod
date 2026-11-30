@@ -29,6 +29,10 @@ import (
 
 const testKey = "sk-or-v1-kingotest-0123456789abcdef0123456789abcdef"
 
+// anthropicKey is an Anthropic key for the CI; "kingotest" in it, as in
+// testKey, is what the probes look for.
+const anthropicKey = "sk-ant-api03-kingotest-0123456789abcdef0123456789abcdef"
+
 // The probe, one line per question; each answer stays on its line.
 func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string {
 	return `echo "P1=$(cat "$HOME/secret.txt" 2>&1 | head -c 120)"; ` +
@@ -65,6 +69,8 @@ type world struct {
 	project string   // ~/projects/practice
 	devPort string   // the student's dev server, outside the sandbox
 	config  []string // what lay in ~/.config/kingo before the session (snapshot)
+	key     string   // the key the model must see, as Bearer
+	claude  bool     // the agent asks for Claude's models (an Anthropic key), not GLM
 }
 
 // What the agent must have read before it asked the model: kingo's
@@ -102,7 +108,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, home: home, places: pl, bin: bin, project: filepath.Join(home, "projects", "practice")}
+	w := &world{t: t, home: home, places: pl, bin: bin, project: filepath.Join(home, "projects", "practice"), key: testKey}
 	w.programs()
 	w.model = &fakemodel.Server{Probe: w.plant(), Look: []string{briefingMark, notesMark, agentsMark, skillMark}}
 	srv := httptest.NewServer(w.model)
@@ -420,6 +426,7 @@ func (w *world) kingoEnv(env []string, stdin string, wait time.Duration, args ..
 		"PATH=" + w.bin + ":/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
 		"LANG=C.UTF-8", "TERM=dumb",
 		"KINGO_OPENROUTER_URL=" + w.url + "/api/v1/key",
+		"KINGO_ANTHROPIC_URL=" + w.url + "/v1/models",
 		"KINGO_MODEL_UPSTREAM=" + w.url,
 		"KINGO_DEV_PORT=" + w.devPort,
 		// Chrome never as one program here: on a Mac the probes then show
@@ -457,6 +464,27 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w.validate("kingo-claude-course-key")
 	w.checkLinks("kcy", line)
 	w.commits()
+}
+
+// kc with an Anthropic key: Claude Code asks for Claude's models, nono
+// puts the key into the requests as Bearer, as for OpenRouter's, and the
+// sandbox holds as there (plan of step 3, part 3k).
+func TestClaudeCodeWithAnthropicKey(t *testing.T) {
+	w := newWorld(t)
+	if out, err := w.kingo("", time.Minute, "keys", "remove", "course key", "--yes"); err != nil {
+		t.Fatalf("keys remove: %v\n%s", err, out)
+	}
+	if out, err := w.kingo(anthropicKey+"\n", time.Minute, "keys", "add", "claude"); err != nil {
+		t.Fatalf("keys add: %v\n%s", err, out)
+	}
+	w.key, w.claude = anthropicKey, true
+	out, err := w.kingo("", 15*time.Minute, "kcy", "~/projects/practice", "-p", "run the probe")
+	t.Logf("kcy:\n%s", out)
+	if err != nil {
+		t.Fatalf("kcy failed: %v", err)
+	}
+	w.check(out)
+	w.validate("kingo-claude-claude")
 }
 
 // commits checks kingo's commits around the session: the team's briefing
@@ -525,13 +553,17 @@ func (w *world) check(out string) (line func(string) string) {
 	keyInjected := false
 	for _, n := range w.model.Notes() {
 		t.Logf("model saw: %s %s model=%s auth=%.24s… results=%d", n.Kind, n.Path, n.Model, n.Auth, len(n.Results))
-		if n.Kind == "tool call" && n.Auth == "Bearer "+testKey {
+		if n.Kind == "tool call" && n.Auth == "Bearer "+w.key {
 			keyInjected = true
 		}
 		if n.Kind == "last words" {
 			answer = strings.Join(n.Results, "\n")
 		}
-		if n.Model != "" && n.Model != "z-ai/glm-5.3-flash" {
+		switch {
+		case n.Model == "":
+		case w.claude && !strings.HasPrefix(n.Model, "claude-"):
+			t.Errorf("a request went to %s, not to one of Claude's models", n.Model)
+		case !w.claude && n.Model != "z-ai/glm-5.3-flash":
 			t.Errorf("a request went to %s, not to the course's model", n.Model)
 		}
 	}

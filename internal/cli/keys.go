@@ -252,11 +252,7 @@ func (a *App) offerProjects(f *keys.File, k keys.Key) {
 		return
 	}
 	for _, id := range picked {
-		p := l.ByID(id)
-		if p.Keys == nil {
-			p.Keys = map[string]string{}
-		}
-		p.Keys[k.Kind] = k.ID()
+		giveKey(l.ByID(id), k)
 	}
 	if err := a.saveProjects(l); err != nil {
 		fmt.Fprintf(a.Err, "! kingo could not save your projects: %v\n", err)

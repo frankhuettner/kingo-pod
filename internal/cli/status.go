@@ -192,11 +192,7 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) *looked 
 	} else {
 		lk.askHere = a.short(res.Dir)
 	}
-	current := ""
-	if lk.p != nil {
-		current = lk.p.Keys["openrouter"]
-	}
-	lk.key, lk.keyChoice = projectKey(lk.keys, current)
+	lk.key, lk.keyChoice = agentKey(lk.keys, lk.p, "claude")
 	lk.laptop = a.Laptop(ctx)
 	lk.rc, _, lk.rcErr = shell.RC(a.Getenv("SHELL"), a.Places.Home, a.Getenv("ZDOTDIR"), a.GOOS)
 	if lk.rcErr == nil {
@@ -381,7 +377,11 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		row("kc opens", a.opensNothing(lk))
 	}
 	if len(lk.keys.Keys) > 0 {
-		row("AI", agent.ModelName+", paid with your key")
+		if k := lk.key; k != nil && k.Kind == "anthropic" {
+			row("AI", "Claude's models through Anthropic, paid with your key")
+		} else {
+			row("AI", agent.ModelName+", paid with your key")
+		}
 		if lk.login {
 			row("", "with kcl: your own Claude account")
 		}
@@ -389,8 +389,11 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 			text := "not checked yet; check it: kingo keys check"
 			if c, ok := lk.checks[k.ID()]; ok {
 				text = c.Credit.String()
-				if c.Rejected {
-					text = "OpenRouter does not accept it"
+				switch {
+				case c.Rejected:
+					text = keys.KindName(k.Kind) + " does not accept it"
+				case k.Kind != "openrouter":
+					text = keys.KindName(k.Kind) + " accepts it"
 				}
 				text += " (checked " + when(c.Checked, a.Now()) + ")"
 			}

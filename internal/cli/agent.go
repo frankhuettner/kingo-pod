@@ -115,11 +115,11 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 
 	req := agent.Request{Agent: name, Yolo: yolo, Login: login, Dir: p.Dir, Args: args, ID: p.ID}
 	if !login {
-		k, err := a.keyFor(ctx, p)
+		k, err := a.keyFor(ctx, p, name)
 		if err != nil {
 			return err
 		}
-		req.KeyID = k.ID()
+		req.KeyID, req.KeyKind = k.ID(), k.Kind
 	}
 	if err := a.saveProjects(l); err != nil {
 		return err
@@ -199,28 +199,22 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 // keyFor is the project's OpenRouter key, checked in a few seconds; without
 // an answer the agent starts anyway (Runde 34: offline is fine). A project
 // without a key takes the only one, or the one the student picks.
-func (a *App) keyFor(ctx context.Context, p *project.Project) (keys.Key, error) {
+func (a *App) keyFor(ctx context.Context, p *project.Project, agentName string) (keys.Key, error) {
 	f, checks, err := a.loadKeys()
 	if err != nil {
 		return keys.Key{}, err
 	}
-	id, err := a.pickKey(f, "", p.Keys["openrouter"], p.Name, "kingo projects, then "+p.Name+", then Keys")
-	if err != nil {
+	picked, err := a.pickKey(f, "", p, agentName, p.Name, "kingo projects, then "+p.Name+", then Keys")
+	switch {
+	case err != nil:
 		return keys.Key{}, err
-	}
-	if id == "" {
+	case picked == nil && agentName == "opencode" && slices.ContainsFunc(f.Keys, func(k keys.Key) bool { return k.Kind == "anthropic" }):
+		return keys.Key{}, errOnlyAnthropic
+	case picked == nil:
 		return keys.Key{}, errors.New("you " + noKeyYet)
 	}
-	if p.Keys == nil {
-		p.Keys = map[string]string{}
-	}
-	p.Keys["openrouter"] = id
-	var k keys.Key
-	for _, x := range f.Keys {
-		if x.ID() == id {
-			k = x
-		}
-	}
+	k := *picked
+	giveKey(p, k)
 	if a.DryRun() {
 		return k, nil
 	}
