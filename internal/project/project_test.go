@@ -188,12 +188,12 @@ func TestEnsureKeepsAForeignAgentsMD(t *testing.T) {
 }
 
 func TestWithBlock(t *testing.T) {
-	block := gitignoreBlock()
+	ours := startMark + "\n" + gitignoreBody() + endMark + "\n"
 	for _, c := range []struct{ old, want string }{
-		{"", block},
-		{"data/", "data/\n\n" + block},
-		{"data/\n", "data/\n\n" + block},
-		{"a\n# kingo: start\nold\n# kingo: end\nb\n", "a\n" + block + "b\n"},
+		{"", ours},
+		{"data/", "data/\n\n" + ours},
+		{"data/\n", "data/\n\n" + ours},
+		{"a\n# kingo: start\nold\n# kingo: end\nb\n", "a\n" + ours + "b\n"},
 	} {
 		got, err := withBlock(c.old)
 		if err != nil || got != c.want {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/block"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
 
@@ -275,44 +276,15 @@ var ignored = []string{
 	".ipynb_checkpoints/",
 }
 
-func gitignoreBlock() string {
-	return startMark + "\n# kingo writes the lines up to \"" + endMark + "\"; put your own lines outside them.\n" +
-		strings.Join(ignored, "\n") + "\n" + endMark + "\n"
+func gitignoreBody() string {
+	return "# kingo writes the lines up to \"" + endMark + "\"; put your own lines outside them.\n" +
+		strings.Join(ignored, "\n") + "\n"
 }
 
 // withBlock is the .gitignore with kingo's block in it: the old block
-// replaced, or a new one at the end. A mark without its partner is an
-// error: kingo does not guess where its block ends.
+// replaced, or a new one at the end.
 func withBlock(old string) (string, error) {
-	lines := strings.SplitAfter(old, "\n")
-	start, end := -1, -1
-	for i, l := range lines {
-		switch strings.TrimSpace(l) {
-		case startMark:
-			if start >= 0 {
-				return "", fmt.Errorf("it has %q twice", startMark)
-			}
-			start = i
-		case endMark:
-			if end >= 0 {
-				return "", fmt.Errorf("it has %q twice", endMark)
-			}
-			end = i
-		}
-	}
-	switch {
-	case start < 0 && end < 0:
-		if old != "" && !strings.HasSuffix(old, "\n") {
-			old += "\n"
-		}
-		if old != "" && !strings.HasSuffix(old, "\n\n") {
-			old += "\n"
-		}
-		return old + gitignoreBlock(), nil
-	case start < 0 || end < 0 || end < start:
-		return "", fmt.Errorf("it has %q without %q after it", startMark, endMark)
-	}
-	return strings.Join(lines[:start], "") + gitignoreBlock() + strings.Join(lines[end+1:], ""), nil
+	return block.Set(old, startMark, endMark, gitignoreBody())
 }
 
 func writeGitignore(dir string) error {
