@@ -9,7 +9,7 @@ import (
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func TestEveryProgramOnEveryPlatform(t *testing.T) {
-	for _, name := range []string{"nono", "claude", "opencode"} {
+	for _, name := range Names {
 		if Version(name) == "" {
 			t.Errorf("%s: no version", name)
 		}
@@ -24,6 +24,9 @@ func TestEveryProgramOnEveryPlatform(t *testing.T) {
 			}
 			if !strings.Contains(it.URL, it.Version) {
 				t.Errorf("%s %s: the address does not name version %s: %s", name, platform, it.Version, it.URL)
+			}
+			if it.Tree != "" && (it.Main == "" || !strings.HasSuffix(it.URL, ".zip") && !strings.HasSuffix(it.URL, ".tgz")) {
+				t.Errorf("%s %s: a folder without its main file, or not an archive: %+v", name, platform, it)
 			}
 		}
 	}

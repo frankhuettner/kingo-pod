@@ -30,7 +30,7 @@ func run(t *testing.T, args []string, extra ...*cobra.Command) result {
 	log, closeLog := logx.Open(p.LogFile())
 	var out, errb bytes.Buffer
 	a := &App{In: strings.NewReader(""), Out: &out, Err: &errb, Getenv: func(string) string { return "" }, Places: p, Log: log,
-		HTTP: http.DefaultClient, OpenRouterURL: "http://127.0.0.1:1/none", Now: time.Now,
+		HTTP: localOnly(http.DefaultClient), OpenRouterURL: "http://127.0.0.1:1/none", Now: time.Now,
 		DiskEncrypted: func(context.Context) (bool, bool) { return true, true }}
 	code := a.Run(args, extra...)
 	closeLog()

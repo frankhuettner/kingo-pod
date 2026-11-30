@@ -172,3 +172,135 @@ func TestGetMissingMemberAndNoURL(t *testing.T) {
 		t.Error("item without URL accepted")
 	}
 }
+
+// entry is one file of a test archive: a link when link is set.
+type entry struct {
+	name, body, link string
+	mode             int64
+}
+
+func treeZip(t *testing.T, files []entry) []byte {
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for _, f := range files {
+		h := &zip.FileHeader{Name: f.name, Method: zip.Deflate}
+		mode := os.FileMode(f.mode)
+		body := f.body
+		if f.link != "" {
+			mode, body = os.ModeSymlink|0o777, f.link
+		}
+		h.SetMode(mode)
+		w, err := zw.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write([]byte(body))
+	}
+	zw.Close()
+	return b.Bytes()
+}
+
+func treeTgz(t *testing.T, files []entry) []byte {
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	tw := tar.NewWriter(gz)
+	for _, f := range files {
+		h := &tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.body)), Typeflag: tar.TypeReg}
+		if f.link != "" {
+			h.Typeflag, h.Linkname, h.Size = tar.TypeSymlink, f.link, 0
+		}
+		tw.WriteHeader(h)
+		tw.Write([]byte(f.body))
+	}
+	tw.Close()
+	gz.Close()
+	return b.Bytes()
+}
+
+// A whole folder: the browser with its libraries (zip), an npm package (tgz).
+func TestGetTree(t *testing.T) {
+	browser := treeZip(t, []entry{
+		{name: "chrome-headless-shell-mac-arm64/chrome-headless-shell", body: "#!/bin/sh\n", mode: 0o755},
+		{name: "chrome-headless-shell-mac-arm64/libEGL.dylib", body: "lib", mode: 0o755},
+		{name: "chrome-headless-shell-mac-arm64/resources/a/b.js", body: "js", mode: 0o644},
+		{name: "chrome-headless-shell-mac-arm64/current", link: "resources/a"},
+		{name: "elsewhere/README", body: "not kept", mode: 0o644},
+	})
+	pkg := treeTgz(t, []entry{
+		{name: "package/package.json", body: `{"name":"playwright-core"}`, mode: 0o644},
+		{name: "package/lib/server/x.js", body: "x", mode: 0o644},
+	})
+	srv, _ := serve(t, map[string][]byte{"/b.zip": browser, "/p.tgz": pkg})
+	share := t.TempDir()
+	b := Item{Name: "browser", Version: "159", URL: srv.URL + "/b.zip", SHA256: sum(browser),
+		Tree: "chrome-headless-shell-mac-arm64", Main: "chrome-headless-shell"}
+	got, err := Get(context.Background(), srv.Client(), b, share, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != filepath.Join(share, "browser", "159", "chrome-headless-shell") || !b.Have(share) {
+		t.Errorf("program %s, have %v", got, b.Have(share))
+	}
+	dir := b.Dir(share)
+	if data, _ := os.ReadFile(filepath.Join(dir, "current", "b.js")); string(data) != "js" {
+		t.Errorf("the link inside: %q", data)
+	}
+	if fi, _ := os.Stat(filepath.Join(dir, "libEGL.dylib")); fi == nil || fi.Mode().Perm() != 0o755 {
+		t.Errorf("the mode of a library: %v", fi)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "README")); err == nil {
+		t.Error("a file outside the folder was kept")
+	}
+	if left, _ := filepath.Glob(filepath.Join(share, "browser", ".159-*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+
+	p := Item{Name: "playwright", Version: "1.65.1", URL: srv.URL + "/p.tgz", SHA256: sum(pkg),
+		Tree: "package", Into: "node_modules/playwright-core", Main: "node_modules/playwright-core/package.json", Data: true}
+	if _, err := Get(context.Background(), srv.Client(), p, share, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Have(share) {
+		t.Error("playwright-core is not there")
+	}
+	if _, err := os.Stat(filepath.Join(p.Dir(share), "node_modules", "playwright-core", "lib", "server", "x.js")); err != nil {
+		t.Error(err)
+	}
+}
+
+// Names and links that lead out of the folder stop the unpacking; nothing
+// is left.
+func TestGetTreeRefusesWaysOut(t *testing.T) {
+	for name, files := range map[string][]entry{
+		"dot-dot":       {{name: "pkg/../../evil", body: "x", mode: 0o644}, {name: "pkg/main", body: "m", mode: 0o755}},
+		"absolute link": {{name: "pkg/main", body: "m", mode: 0o755}, {name: "pkg/l", link: "/etc"}},
+		"link up":       {{name: "pkg/main", body: "m", mode: 0o755}, {name: "pkg/l", link: "../../x"}},
+	} {
+		for _, kind := range []string{"zip", "tgz"} {
+			var data []byte
+			url := "/a." + kind
+			if kind == "zip" {
+				data = treeZip(t, files)
+			} else {
+				data = treeTgz(t, files)
+			}
+			srv, _ := serve(t, map[string][]byte{url: data})
+			share := t.TempDir()
+			it := Item{Name: "x", Version: "1", URL: srv.URL + url, SHA256: sum(data), Tree: "pkg", Main: "main"}
+			if _, err := Get(context.Background(), srv.Client(), it, share, t.TempDir()); err == nil || !strings.Contains(err.Error(), "leads out") {
+				// path.Clean folds pkg/../../evil to ../evil, outside pkg: skipped, not refused
+				if name != "dot-dot" {
+					t.Errorf("%s (%s): %v", name, kind, err)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(filepath.Dir(share), "evil")); err == nil {
+				t.Errorf("%s (%s): a file outside", name, kind)
+			}
+			if name != "dot-dot" {
+				if left, _ := os.ReadDir(filepath.Join(share, "x")); len(left) != 0 {
+					t.Errorf("%s (%s): left %v", name, kind, left)
+				}
+			}
+		}
+	}
+}

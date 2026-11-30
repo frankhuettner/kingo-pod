@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/machine"
@@ -53,7 +55,13 @@ type App struct {
 	Root    func() bool // kingo runs as root (sudo)
 	// Restart runs another kingo in place of this one (after kingo update).
 	Restart func(path string, argv []string) error
-	Laptop  func(context.Context) machine.Info // what kingo status says about the laptop
+	// Terminal runs a program in the student's terminal and waits: sudo
+	// apt-get, which asks for the password.
+	Terminal func(name string, args ...string) error
+	// BrowserNeeds are the packages of the system the browser at path
+	// lacks (Linux; browser.Missing).
+	BrowserNeeds func(ctx context.Context, path string) []string
+	Laptop       func(context.Context) machine.Info // what kingo status says about the laptop
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -81,6 +89,12 @@ func Main() int {
 		Restart:       func(path string, argv []string) error { return syscall.Exec(path, argv, os.Environ()) },
 	}
 	a.Open = a.openFolder
+	a.Terminal = func(name string, args ...string) error {
+		cmd := exec.Command(name, args...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
+		return cmd.Run()
+	}
+	a.BrowserNeeds = func(ctx context.Context, path string) []string { return browser.Missing(ctx, a.GOOS, path) }
 	a.Laptop = func(ctx context.Context) machine.Info { return machine.Read(ctx, a.GOOS, a.WSL, a.Places.Home) }
 	return a.Run(os.Args[1:])
 }

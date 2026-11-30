@@ -200,7 +200,7 @@ func installed(t *testing.T, l *laptop, names ...string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		os.MkdirAll(it.Dir(l.places.Programs()), 0o755)
+		os.MkdirAll(filepath.Dir(it.Program(l.places.Programs())), 0o755)
 		os.WriteFile(it.Program(l.places.Programs()), []byte("#!/bin/sh\n"), 0o755)
 		os.WriteFile(filepath.Join(it.Dir(l.places.Programs()), ".sha256"), []byte(it.SHA256+"\n"), 0o644)
 	}

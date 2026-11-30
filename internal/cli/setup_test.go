@@ -23,7 +23,7 @@ func setupLaptop(t *testing.T) *laptop {
 	l := newLaptop(t)
 	l.env["SHELL"] = "/bin/bash"
 	l.parent = []string{"PATH=/usr/bin:/bin"}
-	installed(t, l, "nono", "claude", "opencode")
+	installed(t, l, versions.Names...)
 	os.MkdirAll(l.places.Bin, 0o755)
 	os.WriteFile(l.places.Program(), []byte("#!/bin/sh\n"), 0o755)
 	return l
@@ -315,5 +315,37 @@ func TestUninstallFindsTheFile(t *testing.T) {
 	delete(l.env, "ZDOTDIR")
 	if r := l.run("", "uninstall", "--yes"); r.code != 0 || !strings.Contains(r.out, "Took kingo's lines out of ~/.config/zsh/.zshrc") {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)
+	}
+}
+
+// Under Linux, setup names the packages Chrome for look lacks; without a
+// terminal it installs nothing itself (Frank, 30 Nov: ask as 1.4 did).
+func TestSetupNamesThePackagesOfTheBrowser(t *testing.T) {
+	l := setupLaptop(t)
+	l.goos = "linux"
+	l.needs = []string{"libnss3", "fonts-noto-cjk"}
+	r := l.run("", "setup")
+	if r.code != 0 {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	if !strings.Contains(r.err, "need a few packages of your Linux. Install them once, in this terminal:\n  sudo apt-get install -y libnss3 fonts-noto-cjk\n") {
+		t.Errorf("setup:\n%s", r.err)
+	}
+	if len(l.terminal) != 0 {
+		t.Errorf("installed without a terminal: %v", l.terminal)
+	}
+	practice(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	if r := l.run("", "kc"); !strings.Contains(r.err, "! look and clickthrough need a few packages of the system first. Install them once: sudo apt-get install -y libnss3 fonts-noto-cjk") {
+		t.Errorf("kc:\n%s", r.err)
+	}
+	delete(l.env, "KINGO_DRY_RUN")
+	fakeNono(t, l, "ok", 0)
+	if r := l.run("", "doctor"); !strings.Contains(r.out, "! Chrome for look needs a few packages of your Linux. Install them once: sudo apt-get install -y libnss3 fonts-noto-cjk") {
+		t.Errorf("doctor:\n%s", r.out)
+	}
+	l.goos = "darwin"
+	if r := l.run("", "doctor"); strings.Contains(r.out, "packages") {
+		t.Errorf("a Mac:\n%s", r.out)
 	}
 }

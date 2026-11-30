@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -90,6 +91,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w := &world{t: t, home: home, places: pl, bin: bin, project: filepath.Join(home, "projects", "practice")}
+	w.programs()
 	w.model = &fakemodel.Server{Probe: w.plant(), Look: []string{briefingMark, notesMark, agentsMark, skillMark}}
 	srv := httptest.NewServer(w.model)
 	t.Cleanup(srv.Close)
@@ -105,6 +107,41 @@ func newWorld(t *testing.T) *world {
 	os.WriteFile(filepath.Join(w.project, "ai-briefing", "team", "rules.md"), []byte("The team's rule: "+briefingMark+"\n"), 0o644)
 	os.WriteFile(filepath.Join(w.project, "ai-memory", "notes-for-next-session.md"), []byte("We stopped at "+notesMark+"\n"), 0o644)
 	return w
+}
+
+// shared holds the fixed copies once for all tests: the browser alone is
+// 216 MB, and each test has a home of its own.
+var (
+	sharedOnce sync.Once
+	shared     string
+	sharedErr  error
+)
+
+// programs puts the fixed copies into this test's home: the first test
+// gets them with kingo update, the others copy them.
+func (w *world) programs() {
+	w.t.Helper()
+	sharedOnce.Do(func() {
+		if out, err := w.kingo("", 20*time.Minute, "update", "--programs"); err != nil {
+			sharedErr = fmt.Errorf("kingo update --programs: %v\n%s", err, out)
+			return
+		}
+		shared = filepath.Join(filepath.Dir(w.home), "kingo-sandbox-programs")
+		os.RemoveAll(shared)
+		if out, err := exec.Command("cp", "-R", w.places.Programs(), shared).CombinedOutput(); err != nil {
+			sharedErr = fmt.Errorf("cp: %v\n%s", err, out)
+		}
+	})
+	if sharedErr != nil {
+		w.t.Fatal(sharedErr)
+	}
+	if _, err := os.Stat(w.places.Programs()); err == nil {
+		return // the first test: they are there
+	}
+	os.MkdirAll(filepath.Dir(w.places.Programs()), 0o755)
+	if out, err := exec.Command("cp", "-R", shared, w.places.Programs()).CombinedOutput(); err != nil {
+		w.t.Fatalf("cp: %v\n%s", err, out)
+	}
 }
 
 // plant puts secrets where an agent must not reach them: another project's

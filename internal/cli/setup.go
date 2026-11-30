@@ -123,12 +123,14 @@ func (a *App) setup(ctx context.Context, yes bool) error {
 	if err := settings.Save(a.Places.SettingsFile(), s); err != nil {
 		return err
 	}
-	// both agents now, so that the first kc starts at once (Gesamtbild, 1)
+	// both agents and the browser now, so that the first kc starts at once
+	// (Gesamtbild, 1; the browser: Frank, 30 Nov, "In setup")
 	for _, name := range versions.Names {
 		if _, err := a.program(ctx, name); err != nil {
-			fmt.Fprintf(a.Err, "! kingo could not get %s now: %v. It tries again when you start it.\n", label(name), err)
+			fmt.Fprintf(a.Err, "! kingo could not get %s now: %v. It tries again when you start kc.\n", label(name), err)
 		}
 	}
+	a.offerPackages(ctx)
 	if key != "" {
 		if err := a.saveKey(ctx, f, checks, "course key", key, false); err != nil {
 			fmt.Fprintf(a.Err, "! %v. Add it later: kingo keys add \"course key\"\n", err)

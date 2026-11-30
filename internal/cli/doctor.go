@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
@@ -71,8 +72,10 @@ func (a *App) doctor(ctx context.Context) error {
 	show(a.internetFinding(lk))
 	show(a.terminalFinding(lk))
 	show(sandbox)
-	show(a.programFinding("claude"))
-	show(a.programFinding("opencode"))
+	for _, name := range versions.Names[1:] { // nono: the sandbox line
+		show(a.programFinding(name))
+	}
+	show(a.packagesFinding(ctx))
 	show(key)
 	show(a.roomFinding(lk.laptop))
 	show(disk)
@@ -183,6 +186,13 @@ func (a *App) sandboxFinding(ctx context.Context) finding {
 func lastLine(out []byte) string {
 	lines := strings.Split(strings.TrimSpace(string(bytes.ToValidUTF8(out, nil))), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+func (a *App) packagesFinding(ctx context.Context) finding {
+	if pkgs := a.browserNeeds(ctx); len(pkgs) > 0 {
+		return finding{warn, "Chrome for look needs a few packages of your Linux. Install them once: " + browser.InstallLine(pkgs)}
+	}
+	return finding{}
 }
 
 func (a *App) programFinding(name string) finding {

@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -16,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
+	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -138,6 +140,18 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err != nil {
 		return err
 	}
+	// what look and clickthrough need; without it only they do not work
+	for _, tool := range versions.Names {
+		if slices.Contains(versions.Agents, tool) {
+			continue
+		}
+		if _, err := a.program(ctx, tool); err != nil {
+			fmt.Fprintf(a.Err, "! kingo could not get %s now (%v), so look and clickthrough do not work in this session.\n", label(tool), err)
+		}
+	}
+	if pkgs := a.browserNeeds(ctx); len(pkgs) > 0 {
+		fmt.Fprintf(a.Err, "! look and clickthrough need a few packages of the system first. Install them once: %s\n", browser.InstallLine(pkgs))
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -256,8 +270,54 @@ func label(name string) string {
 		return "Claude Code"
 	case "opencode":
 		return "OpenCode"
+	case "browser":
+		return "Chrome (for look)"
+	case "node":
+		return "Node.js"
+	case "playwright":
+		return "playwright-core"
 	}
 	return name
+}
+
+// browserNeeds are the packages of the system the browser lacks: Linux
+// only, and only when the browser is there.
+func (a *App) browserNeeds(ctx context.Context) []string {
+	it, err := versions.Item("browser", versions.Platform())
+	if a.GOOS != "linux" || err != nil || !it.Have(a.Places.Programs()) {
+		return nil
+	}
+	return a.BrowserNeeds(ctx, it.Program(a.Places.Programs()))
+}
+
+// offerPackages asks to install what the browser lacks (kingo 1.4: a
+// warning before the agent starts scrolls away). Without a terminal, or
+// after a no, it names the line.
+func (a *App) offerPackages(ctx context.Context) {
+	pkgs := a.browserNeeds(ctx)
+	if len(pkgs) == 0 {
+		return
+	}
+	line := browser.InstallLine(pkgs)
+	if a.interactive() && browser.CanInstall() {
+		yes, err := a.confirmWith("Chrome for look needs a few packages of your Linux: "+strings.Join(pkgs, " ")+". Install them now?",
+			"It asks for your Linux password (sudo apt-get).")
+		if err == nil && yes {
+			args := append([]string{"apt-get", "install", "-y"}, pkgs...)
+			// a fresh Ubuntu may lack the lists of packages: then once more after apt-get update
+			if a.Terminal("sudo", args...) != nil {
+				if a.Terminal("sudo", "apt-get", "update") == nil {
+					a.Terminal("sudo", args...)
+				}
+			}
+			if pkgs = a.browserNeeds(ctx); len(pkgs) == 0 {
+				fmt.Fprintln(a.Out, "✓ Installed: look can show pages now.")
+				return
+			}
+			line = browser.InstallLine(pkgs)
+		}
+	}
+	fmt.Fprintf(a.Err, "! look and clickthrough need a few packages of your Linux. Install them once, in this terminal:\n  %s\n", line)
 }
 
 // freePort asks the system for a port no program uses now; OpenCode's

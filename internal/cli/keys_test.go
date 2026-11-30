@@ -40,6 +40,9 @@ type laptop struct {
 	root      bool
 	machine   machine.Info
 	restarts  [][]string // kingo update started another kingo
+	terminal  [][]string // programs run in the terminal (sudo apt-get)
+	needs     []string   // packages the browser lacks (Linux)
+	installs  func()     // what sudo apt-get does
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -66,6 +69,25 @@ func newLaptop(t *testing.T) *laptop {
 			MemTotal: 16 << 30, MemUsed: 8 << 30, DiskTotal: 500e9, DiskFree: 200e9}}
 }
 
+// localOnly is a client that reaches this laptop only: no test downloads
+// a browser, nor asks GitHub or OpenRouter.
+func localOnly(c *http.Client) *http.Client {
+	next := c.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	return &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Hostname() != "127.0.0.1" {
+			return nil, fmt.Errorf("a test may not reach %s", r.URL.Host)
+		}
+		return next.RoundTrip(r)
+	})}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func (l *laptop) run(stdin string, args ...string) result {
 	l.t.Helper()
 	log, closeLog := logx.Open(l.places.LogFile())
@@ -73,7 +95,7 @@ func (l *laptop) run(stdin string, args ...string) result {
 	a := &App{
 		In: strings.NewReader(stdin), Out: &out, Err: &errb,
 		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
-		HTTP: l.srv.Client(), OpenRouterURL: l.srv.URL,
+		HTTP: localOnly(l.srv.Client()), OpenRouterURL: l.srv.URL,
 		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
 		DiskEncrypted: func(context.Context) (bool, bool) { return l.encrypted, true },
 		GOOS:          l.goos,
@@ -97,6 +119,14 @@ func (l *laptop) run(stdin string, args ...string) result {
 			return nil
 		},
 		Laptop: func(context.Context) machine.Info { return l.machine },
+		Terminal: func(name string, args ...string) error {
+			l.terminal = append(l.terminal, append([]string{name}, args...))
+			if l.installs != nil {
+				l.installs()
+			}
+			return nil
+		},
+		BrowserNeeds: func(context.Context, string) []string { return l.needs },
 	}
 	code := a.Run(args)
 	closeLog()
