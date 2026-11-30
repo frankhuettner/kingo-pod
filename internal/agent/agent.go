@@ -216,6 +216,11 @@ type folders struct {
 	tmp   string // TMPDIR, inside cache
 }
 
+// LoginDir holds the login of kcl, one for all projects.
+func LoginDir(p places.Places) string {
+	return filepath.Join(p.Share, "agents", "claude-login", "shared")
+}
+
 func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string) ([]string, error) {
 	name := "kingo-claude-" + r.KeyID
 	var shared []string
@@ -223,7 +228,7 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 		// Only the login is shared by the projects (nono's stand-in; the
 		// real tokens stay with nono).
 		name = "kingo-claude-login"
-		login := filepath.Join(e.Places.Share, "agents", "claude-login", "shared")
+		login := LoginDir(e.Places)
 		p.Links[filepath.Join(f.cfg, ".credentials.json")] = filepath.Join(login, ".credentials.json")
 		shared = append(shared, login)
 	}

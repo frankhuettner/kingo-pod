@@ -205,7 +205,7 @@ func (a *App) keyFor(ctx context.Context, p *project.Project) (keys.Key, error) 
 		return keys.Key{}, err
 	}
 	if id == "" {
-		return keys.Key{}, errors.New("you have no key for the model yet. Add one: kingo keys add \"course key\"")
+		return keys.Key{}, errors.New("you " + noKeyYet)
 	}
 	if p.Keys == nil {
 		p.Keys = map[string]string{}
@@ -224,7 +224,7 @@ func (a *App) keyFor(ctx context.Context, p *project.Project) (keys.Key, error) 
 	checks.Save(a.checksFile())
 	switch {
 	case errors.Is(err, keys.ErrRejected):
-		return keys.Key{}, fmt.Errorf("OpenRouter does not accept your key %q any more. Replace it: kingo keys add %q --replace", k.Name, k.Name)
+		return keys.Key{}, errors.New(rejected(k.Name))
 	case errors.Is(err, keys.ErrOffline):
 		fmt.Fprintln(a.Err, "! offline, skipped: kingo could not check your key")
 	case err != nil:
@@ -244,7 +244,7 @@ func (a *App) program(ctx context.Context, name string) (string, error) {
 	if it.Have(a.Places.Programs()) || a.DryRun() {
 		return it.Program(a.Places.Programs()), nil
 	}
-	fmt.Fprintf(a.Err, "Getting %s %s, once …\n", label(name), it.Version)
+	fmt.Fprintf(a.Err, "Getting %s %s …\n", label(name), it.Version)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	return fetch.Get(ctx, a.HTTP, it, a.Places.Programs(), a.Places.Cache)
@@ -274,7 +274,7 @@ func freePort() (int, error) {
 // modelUpstream lets a test put a fake model in OpenRouter's place, but only
 // on this laptop (KINGO_MODEL_UPSTREAM=http://127.0.0.1:…).
 func modelUpstream(getenv func(string) string) string {
-	if v := getenv("KINGO_MODEL_UPSTREAM"); strings.HasPrefix(v, "http://127.0.0.1:") {
+	if v := getenv("KINGO_MODEL_UPSTREAM"); onThisLaptop(v, false) {
 		return v
 	}
 	return ""

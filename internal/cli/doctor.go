@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -38,10 +39,18 @@ const clockSkew = 5 * time.Minute
 
 func (a *App) doctor(ctx context.Context) error {
 	fmt.Fprint(a.Out, "kingo doctor checks kingo, the sandbox and the agents on this laptop.\n\n")
-	lk, err := a.look(ctx, 10*time.Second)
+	lk, err := a.look(ctx, 10*time.Second, false)
 	if err != nil {
 		return err
 	}
+	// the slow ones at once, next to the question to GitHub
+	var sandbox, key, disk finding
+	var wg sync.WaitGroup
+	wg.Go(func() { sandbox = a.sandboxFinding(ctx) })
+	wg.Go(func() { key = a.liveKeyFinding(ctx, lk) })
+	wg.Go(func() { disk = a.diskFinding(ctx) })
+	wg.Wait()
+	lk.wait()
 	var need, broken int
 	show := func(f finding) {
 		if f.text == "" {
@@ -59,12 +68,12 @@ func (a *App) doctor(ctx context.Context) error {
 	show(a.kingoFinding(lk))
 	show(a.internetFinding(lk))
 	show(a.terminalFinding(lk))
-	show(a.sandboxFinding(ctx))
+	show(sandbox)
 	show(a.programFinding("claude"))
 	show(a.programFinding("opencode"))
-	show(a.liveKeyFinding(ctx, lk))
+	show(key)
 	show(a.roomFinding(lk.laptop))
-	show(a.diskFinding(ctx))
+	show(disk)
 	show(a.foldersFinding(lk))
 	show(a.rightClickFinding(lk))
 	fmt.Fprintln(a.Out)
@@ -145,9 +154,7 @@ func (a *App) sandboxFinding(ctx context.Context) finding {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, it.Program(a.Places.Programs()), "setup", "--check-only")
 	cmd.Dir = a.Places.Home
-	if a.Environ != nil {
-		cmd.Env = a.Environ()
-	}
+	cmd.Env = a.Environ()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		why := lastLine(out)
@@ -175,31 +182,25 @@ func (a *App) programFinding(name string) finding {
 	return finding{good, fmt.Sprintf("%s %s", label(name), it.Version)}
 }
 
-// liveKeyFinding asks OpenRouter now about the key kc would take.
+// liveKeyFinding asks OpenRouter now about the key kc takes; checkKey
+// records the answer, which keyFinding then reads as status does.
 func (a *App) liveKeyFinding(ctx context.Context, lk *looked) finding {
-	k := keyOf(lk.keys, lk.p)
+	k := lk.key
 	if k == nil {
-		return a.keyFinding(lk.keys, lk.checks, lk.p)
+		return a.keyFinding(lk)
 	}
-	credit, err := a.checkKey(ctx, *k, lk.checks, 10*time.Second)
+	_, err := a.checkKey(ctx, *k, lk.checks, 10*time.Second)
 	lk.checks.Save(a.checksFile())
 	switch {
-	case errors.Is(err, keys.ErrRejected):
-		return finding{bad, fmt.Sprintf("OpenRouter does not accept your key %q any more. Replace it: kingo keys add %q --replace", k.Name, k.Name)}
 	case errors.Is(err, keys.ErrOffline):
 		return finding{warn, fmt.Sprintf("kingo could not reach OpenRouter to check your key %q. Check the internet connection", k.Name)}
-	case err != nil:
+	case err != nil && !errors.Is(err, keys.ErrRejected):
 		return finding{warn, fmt.Sprintf("kingo could not check your key %q: %v", k.Name, err)}
-	case credit.Low():
-		return finding{warn, fmt.Sprintf("Your key %q is nearly used up: %s. %s", k.Name, credit, refill(credit))}
 	}
-	return finding{good, fmt.Sprintf("Your key %q works: %s", k.Name, credit)}
+	return a.keyFinding(lk)
 }
 
 func (a *App) diskFinding(ctx context.Context) finding {
-	if a.DiskEncrypted == nil {
-		return finding{}
-	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	encrypted, known := a.DiskEncrypted(ctx)

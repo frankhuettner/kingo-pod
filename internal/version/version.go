@@ -3,6 +3,7 @@
 package version
 
 import (
+	"cmp"
 	"fmt"
 	"strconv"
 	"strings"
@@ -24,7 +25,7 @@ func Compare(a, b string) (int, error) {
 		return 0, err
 	}
 	for i := range 3 {
-		if c := cmpInt(pa.core[i], pb.core[i]); c != 0 {
+		if c := cmp.Compare(pa.core[i], pb.core[i]); c != 0 {
 			return c, nil
 		}
 	}
@@ -41,7 +42,7 @@ func Compare(a, b string) (int, error) {
 			return c, nil
 		}
 	}
-	return cmpInt(len(pa.pre), len(pb.pre)), nil
+	return cmp.Compare(len(pa.pre), len(pb.pre)), nil
 }
 
 // Valid reports whether v is a version Compare understands.
@@ -84,25 +85,10 @@ func parse(v string) (parsed, error) {
 
 // number reads a numeric part; semver allows no leading zero.
 func number(s string) (int, error) {
-	if s == "" || (len(s) > 1 && s[0] == '0') {
+	if s == "" || len(s) > 1 && s[0] == '0' || strings.Trim(s, "0123456789") != "" {
 		return 0, strconv.ErrSyntax
 	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return 0, strconv.ErrSyntax
-		}
-	}
 	return strconv.Atoi(s)
-}
-
-func cmpInt(a, b int) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }
 
 // cmpPart compares two parts of a pre-release: numbers by value, other
@@ -112,7 +98,7 @@ func cmpPart(a, b string) int {
 	nb, eb := number(b)
 	switch {
 	case ea == nil && eb == nil:
-		return cmpInt(na, nb)
+		return cmp.Compare(na, nb)
 	case ea == nil:
 		return -1
 	case eb == nil:

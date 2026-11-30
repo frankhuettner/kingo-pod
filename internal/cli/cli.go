@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"slices"
@@ -88,10 +89,28 @@ func Main() int {
 // server on this laptop (KINGO_OPENROUTER_URL=http://127.0.0.1:…). Other
 // addresses are ignored, so the variable cannot send a key elsewhere.
 func openRouterURL(getenv func(string) string) string {
-	if v := getenv("KINGO_OPENROUTER_URL"); strings.HasPrefix(v, "http://127.0.0.1:") {
+	if v := getenv("KINGO_OPENROUTER_URL"); onThisLaptop(v, false) {
 		return v
 	}
 	return keys.OpenRouterURL
+}
+
+// onThisLaptop reports whether v is an address on this laptop, the only
+// kind a test may put in place of a real server: http://127.0.0.1:<port>/…,
+// and with file also file:///…. It reads v as the HTTP client does, so
+// http://127.0.0.1:1@example.com/ (host: example.com) is not one.
+func onThisLaptop(v string, file bool) bool {
+	u, err := url.Parse(v)
+	if err != nil || u.User != nil || u.Opaque != "" {
+		return false
+	}
+	switch u.Scheme {
+	case "http":
+		return u.Host == "127.0.0.1:"+u.Port() && u.Port() != ""
+	case "file":
+		return file && u.Host == "" && strings.HasPrefix(u.Path, "/")
+	}
+	return false
 }
 
 // DryRun reports whether kingo only prints what it would do

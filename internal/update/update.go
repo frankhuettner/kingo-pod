@@ -11,8 +11,6 @@ package update
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
@@ -32,9 +31,6 @@ const Source = "https://raw.githubusercontent.com/frankhuettner/kingo-pod/featur
 
 // Releases is where the programs of each release are (as in install.sh).
 const Releases = "https://github.com/frankhuettner/kingo-pod/releases/download"
-
-// MaxSize is the largest kingo program kingo accepts (it is about 20 MB).
-const MaxSize = 128 << 20
 
 // Release is what install.sh names.
 type Release struct {
@@ -92,49 +88,22 @@ func From(from, v string) string {
 	return Releases + "/v" + v
 }
 
-// Replace downloads the program at src, checks its SHA-256, and puts it at
+// Replace downloads kingo v from src, checks its SHA-256, and puts it at
 // dest in one step: a program that does not match never replaces kingo.
-func Replace(ctx context.Context, client *http.Client, src, sum, dest string) error {
+func Replace(ctx context.Context, client *http.Client, src, v, sum, dest string) error {
 	if len(sum) != 64 {
 		return errors.New("kingo knows no SHA-256 for this laptop's program")
 	}
-	body, _, err := open(ctx, client, src)
+	// next to dest, so that the rename is one step on the same disk
+	file, err := fetch.Download(ctx, client, fetch.Item{Name: "kingo", Version: v, URL: src, SHA256: sum}, filepath.Dir(dest))
 	if err != nil {
 		return err
 	}
-	defer body.Close()
-	f, err := os.CreateTemp(filepath.Dir(dest), ".kingo-update-*")
-	if err != nil {
-		return fmt.Errorf("kingo cannot write next to itself, in %s: %w", filepath.Dir(dest), err)
-	}
-	done := false
-	defer func() {
-		if !done {
-			os.Remove(f.Name())
-		}
-	}()
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(body, MaxSize+1))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	switch {
-	case err != nil:
-		return fmt.Errorf("the download stopped: %w", err)
-	case n > MaxSize:
-		return fmt.Errorf("the download is larger than %d MB, so it is not kingo", MaxSize>>20)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		return fmt.Errorf("the download is not the kingo it should be (SHA-256 %s), so kingo stayed as it was", got)
-	}
-	if err := os.Chmod(f.Name(), 0o755); err != nil {
+	defer os.Remove(file) // gone after the rename
+	if err := os.Chmod(file, 0o755); err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), dest); err != nil {
-		return err
-	}
-	done = true
-	return nil
+	return os.Rename(file, dest)
 }
 
 // open reads an http(s) address, or a file:// one (the CI's own build).

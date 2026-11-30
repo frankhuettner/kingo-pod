@@ -16,6 +16,7 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/rightclick"
 	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
 	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
+	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
 
 // The setup (Skizze, Runde 3, answer 5): the installer runs it once, and
@@ -123,7 +124,7 @@ func (a *App) setup(ctx context.Context, yes bool) error {
 		return err
 	}
 	// both agents now, so that the first kc starts at once (Gesamtbild, 1)
-	for _, name := range []string{"nono", "claude", "opencode"} {
+	for _, name := range versions.Names {
 		if _, err := a.program(ctx, name); err != nil {
 			fmt.Fprintf(a.Err, "! kingo could not get %s now: %v. It tries again when you start it.\n", label(name), err)
 		}
@@ -194,12 +195,11 @@ func (a *App) writeShortcuts(ctx context.Context, s settings.Settings, ask bool)
 			fmt.Fprintf(a.Out, "Kept yours: kingo leaves %s out.\n", n)
 		}
 	}
-	res, err := shell.Write(rc, shell.Body(kind, a.Places.Program(), keep, s.TabCompletion), a.Now())
+	res, err := a.writeBlock(rc, kind, keep, s)
 	if err != nil {
 		fmt.Fprintf(a.Err, "! kingo could not write %s: %v\n", a.short(rc), err)
 		return
 	}
-	a.rememberRC(rc)
 	var short []string
 	for _, n := range keep {
 		if n != "kingo" {
@@ -217,6 +217,16 @@ func (a *App) writeShortcuts(ctx context.Context, s settings.Settings, ask bool)
 	if res.From != "" {
 		fmt.Fprintf(a.Out, "  kingo made this file; it reads ~/%s first, as bash did before.\n", res.From)
 	}
+}
+
+// writeBlock writes kingo's block with these names, as this kingo writes
+// it, and notes the file for kingo uninstall.
+func (a *App) writeBlock(rc, kind string, names []string, s settings.Settings) (shell.Result, error) {
+	res, err := shell.Write(rc, shell.Body(kind, a.Places.Program(), names, s.TabCompletion), a.Now())
+	if err == nil {
+		a.rememberRC(rc)
+	}
+	return res, err
 }
 
 // rcFilesFile lists the files kingo wrote its block into, for uninstall: a
@@ -260,13 +270,9 @@ func (a *App) rcFiles() []string {
 const pbs = "/System/Library/CoreServices/pbs"
 
 func (a *App) writeRightClick(want []string) {
-	made, removed, err := rightclick.Write(a.Places.Home, a.Places.Program(), want)
-	if err != nil {
+	if _, err := a.syncRightClick(want); err != nil {
 		fmt.Fprintf(a.Err, "! %v\n", err)
 		return
-	}
-	if len(made)+len(removed) > 0 {
-		a.Command(pbs, "-update")
 	}
 	if len(want) == 0 {
 		fmt.Fprintln(a.Out, "✓ No right-click entries.")
@@ -277,6 +283,17 @@ func (a *App) writeRightClick(want []string) {
 		titles = append(titles, rightclick.Title(n))
 	}
 	fmt.Fprintf(a.Out, "✓ Right-click on a folder in the Finder, then Quick Actions: %s\n", strings.Join(titles, "; "))
+}
+
+// syncRightClick makes the right-click entries those in want, as this kingo
+// writes them, and tells the Finder when something changed.
+func (a *App) syncRightClick(want []string) (changed bool, err error) {
+	made, removed, err := rightclick.Write(a.Places.Home, a.Places.Program(), want)
+	if err != nil || len(made)+len(removed) == 0 {
+		return false, err
+	}
+	a.Command(pbs, "-update")
+	return true, nil
 }
 
 // rightClick opens Terminal with the shortcut in each folder: a .command

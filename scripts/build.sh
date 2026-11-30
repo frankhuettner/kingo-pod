@@ -1,6 +1,8 @@
 #!/bin/sh
-# Builds kingo for the four platforms of the class into dist/, with a
-# SHA256SUMS file. The version comes from VERSION.
+# Builds kingo for the four platforms of the class into dist/ (or the
+# folder named: scripts/build.sh <folder>), with a SHA256SUMS file. The
+# version comes from VERSION; KINGO_VERSION names another one (the CI's
+# newer kingo for the test of kingo update).
 #
 # Go signs the macOS programs itself, ad hoc, also when built on Linux
 # (src/cmd/link/internal/ld/macho.go: "machoCodeSign code-signs Mach-O file
@@ -11,22 +13,23 @@
 # can build again and check the sums in install.sh.
 set -eu
 cd "$(dirname "$0")/.."
-version=$(cat VERSION)
+out=${1:-dist}
+version=${KINGO_VERSION:-$(cat VERSION)}
 # exactly the Go of go.mod, and nothing from the shell that changes the code
 GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)
 export GOTOOLCHAIN
 unset GOFLAGS GOAMD64 GOARM64 GOEXPERIMENT GOARM
-rm -rf dist
-mkdir -p dist
+mkdir -p "$out"
+rm -f "$out"/kingo-* "$out/SHA256SUMS" "$out/VERSION"
 for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
 	os=${target%/*}
 	arch=${target#*/}
 	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
 		-ldflags "-s -w -X github.com/frankhuettner/kingo-pod/v2/internal/version.Version=$version" \
-		-o "dist/kingo-$os-$arch" ./cmd/kingo
+		-o "$out/kingo-$os-$arch" ./cmd/kingo
 done
-cp VERSION dist/VERSION
-cd dist
+echo "$version" >"$out/VERSION"
+cd "$out"
 if command -v sha256sum >/dev/null 2>&1; then
 	sha256sum kingo-* >SHA256SUMS
 else

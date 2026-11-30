@@ -136,11 +136,11 @@ func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
 		return p, l, nil
 	}
 	if want == "" {
-		p, moved, why := a.pick(l, cwd)
-		switch {
-		case moved:
+		p, why := a.pick(l, cwd)
+		switch why {
+		case movedFolder:
 			fmt.Fprintf(a.Err, "kingo found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
-		case why == usedLast:
+		case usedLast:
 			fmt.Fprintf(a.Err, "Opening %s (%s), the project you used last.\n", p.Name, a.short(p.Dir))
 		}
 		if p != nil {
@@ -180,23 +180,35 @@ func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
 	return p, l, err
 }
 
+// reason says why kc opens a project when no folder is named.
+type reason int
+
 const (
-	inFolder = "you are in its folder"
-	usedLast = "it is the project you used last"
+	none reason = iota
+	inFolder
+	movedFolder
+	usedLast
 )
+
+func (r reason) String() string {
+	return [...]string{"", "you are in its folder", "you are in its folder, which moved", "it is the project you used last"}[r]
+}
 
 // pick is the project kc opens without a folder, and why: the one whose
 // folder the student is in, else the one used last; nil if none.
-func (a *App) pick(l *project.List, cwd string) (p *project.Project, moved bool, why string) {
+func (a *App) pick(l *project.List, cwd string) (*project.Project, reason) {
 	if real, err := filepath.EvalSymlinks(cwd); err == nil && cwd != "" {
 		if p, moved := l.Find(real, a.Places.Home); p != nil {
-			return p, moved, inFolder
+			if moved {
+				return p, movedFolder
+			}
+			return p, inFolder
 		}
 	}
 	if p := l.ByID(a.last()); p != nil && isDir(p.Dir) {
-		return p, false, usedLast
+		return p, usedLast
 	}
-	return nil, false, ""
+	return nil, none
 }
 
 // quoteArg quotes a folder for the shell when it needs it.
@@ -279,12 +291,6 @@ func (a *App) commit(dir, message string) {
 // it has, else the only one; with several, the student chooses. No key yet
 // is no error here: kc says what to do.
 func (a *App) pickKey(f *keys.File, name, current, project, hint string) (string, error) {
-	var mine []keys.Key
-	for _, k := range f.Keys {
-		if k.Kind == "openrouter" {
-			mine = append(mine, k)
-		}
-	}
 	if name != "" {
 		k, ok := f.Find(name)
 		if !ok {
@@ -292,24 +298,44 @@ func (a *App) pickKey(f *keys.File, name, current, project, hint string) (string
 		}
 		return k.ID(), nil
 	}
-	for _, k := range mine {
-		if k.ID() == current {
-			return current, nil
-		}
-	}
+	k, choose := projectKey(f, current)
 	switch {
-	case len(mine) == 0:
+	case k != nil:
+		return k.ID(), nil
+	case !choose:
 		return "", nil
-	case len(mine) == 1:
-		return mine[0].ID(), nil
-	case !a.interactive():
-		return "", fmt.Errorf("you have %d keys for the model; say which one %s uses: %s", len(mine), project, hint)
 	}
 	var list []choice
-	for _, k := range mine {
-		list = append(list, choice{fmt.Sprintf("%-14s %s", k.Name, keys.Mask(k.Value)), k.ID()})
+	for _, k := range f.Keys {
+		if k.Kind == "openrouter" {
+			list = append(list, choice{fmt.Sprintf("%-14s %s", k.Name, keys.Mask(k.Value)), k.ID()})
+		}
+	}
+	if !a.interactive() {
+		return "", fmt.Errorf("you have %d keys for the model; say which one %s uses: %s", len(list), project, hint)
 	}
 	return a.choose(fmt.Sprintf("Which key should %s use?", project), list)
+}
+
+// projectKey is the key kc takes for a project without asking: the one it
+// has (current), else the only one. choose: there are several, and the
+// student picks (kc asks; kingo status says so).
+func projectKey(f *keys.File, current string) (k *keys.Key, choose bool) {
+	var mine []*keys.Key
+	for i := range f.Keys {
+		if f.Keys[i].Kind == "openrouter" {
+			mine = append(mine, &f.Keys[i])
+		}
+	}
+	for _, k := range mine {
+		if k.ID() == current {
+			return k, false
+		}
+	}
+	if len(mine) == 1 {
+		return mine[0], false
+	}
+	return nil, len(mine) > 1
 }
 
 func (a *App) projectsNew(want, keyName string) error {

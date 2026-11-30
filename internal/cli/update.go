@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -9,8 +10,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
-	"github.com/frankhuettner/kingo-pod/v2/internal/rightclick"
 	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
 	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
 	"github.com/frankhuettner/kingo-pod/v2/internal/update"
@@ -23,25 +22,21 @@ import (
 // (Skizze, Runde 27: "Nie zurück").
 
 // updateSource is install.sh of the curl line; a test may name its own,
-// on this laptop only (KINGO_UPDATE_FROM=file://… or http://127.0.0.1:…).
+// on this laptop only (KINGO_UPDATE_FROM=file:///… or http://127.0.0.1:…).
 func (a *App) updateSource() string {
-	if v := a.Getenv("KINGO_UPDATE_FROM"); local(v) {
-		return v
-	}
-	return update.Source
+	return cmp.Or(a.localEnv("KINGO_UPDATE_FROM"), update.Source)
 }
 
 // installFrom is where the programs of a release are; as in install.sh,
 // KINGO_INSTALL_FROM names the CI's own build (here: on this laptop only).
-func (a *App) installFrom() string {
-	if v := a.Getenv("KINGO_INSTALL_FROM"); local(v) {
+func (a *App) installFrom() string { return a.localEnv("KINGO_INSTALL_FROM") }
+
+// localEnv is the variable when it names an address on this laptop, else "".
+func (a *App) localEnv(name string) string {
+	if v := a.Getenv(name); onThisLaptop(v, true) {
 		return v
 	}
 	return ""
-}
-
-func local(v string) bool {
-	return strings.HasPrefix(v, "file:///") || strings.HasPrefix(v, "http://127.0.0.1:")
 }
 
 func (a *App) updateCmd() *cobra.Command {
@@ -104,7 +99,7 @@ func (a *App) updateSelf(ctx context.Context) (done bool, err error) {
 		return false, nil
 	}
 	fmt.Fprintf(a.Out, "Getting kingo %s …\n", r.Version)
-	if err := update.Replace(ctx, a.HTTP, src, r.SHA256[platform], dest); err != nil {
+	if err := update.Replace(ctx, a.HTTP, src, r.Version, r.SHA256[platform], dest); err != nil {
 		return false, fmt.Errorf("kingo stayed at %s: %w", v, err)
 	}
 	a.Log.Info("updated", "from", v, "to", r.Version)
@@ -117,25 +112,15 @@ func (a *App) updateSelf(ctx context.Context) (done bool, err error) {
 // changed. Old versions of the agents go (fetch.Get).
 func (a *App) updatePrograms(ctx context.Context) error {
 	var failed []string
-	for _, name := range []string{"nono", "claude", "opencode"} {
+	for _, name := range versions.Names {
 		it, err := versions.Item(name, versions.Platform())
-		if err != nil {
-			fmt.Fprintf(a.Err, "! %v\n", err)
-			failed = append(failed, label(name))
-			continue
-		}
-		if it.Have(a.Places.Programs()) {
-			fmt.Fprintf(a.Out, "✓ %s %s\n", label(name), it.Version)
-			continue
-		}
-		if a.DryRun() {
+		if err == nil && a.DryRun() && !it.Have(a.Places.Programs()) {
 			fmt.Fprintf(a.Out, "dry run: kingo would get %s %s\n", label(name), it.Version)
 			continue
 		}
-		fmt.Fprintf(a.Out, "Getting %s %s …\n", label(name), it.Version)
-		get, cancel := context.WithTimeout(ctx, 20*time.Minute)
-		_, err = fetch.Get(get, a.HTTP, it, a.Places.Programs(), a.Places.Cache)
-		cancel()
+		if err == nil {
+			_, err = a.program(ctx, name)
+		}
 		if err != nil {
 			fmt.Fprintf(a.Err, "! %v\n", err)
 			failed = append(failed, label(name))
@@ -153,40 +138,49 @@ func (a *App) updatePrograms(ctx context.Context) error {
 }
 
 // refresh writes kingo's lines and the right-click entries as this kingo
-// writes them, with the names the student chose before; it adds nothing.
+// writes them, with the names and entries the student chose in kingo
+// setup; before kingo setup there are none to refresh.
 func (a *App) refresh() {
+	if _, err := os.Stat(a.Places.SettingsFile()); err != nil {
+		return
+	}
 	s, err := settings.Load(a.Places.SettingsFile())
 	if err != nil {
 		fmt.Fprintf(a.Err, "! %v\n", err)
 		return
 	}
-	if rc, kind, err := shell.RC(a.Getenv("SHELL"), a.Places.Home, a.Getenv("ZDOTDIR"), a.GOOS); err == nil {
-		if names, err := shell.Have(rc); err == nil && len(names) > 0 {
-			res, err := shell.Write(rc, shell.Body(kind, a.Places.Program(), names, s.TabCompletion), a.Now())
-			switch {
-			case err != nil:
-				fmt.Fprintf(a.Err, "! kingo could not write %s: %v\n", a.short(rc), err)
-			case res.Changed:
-				fmt.Fprintf(a.Out, "✓ kingo's lines in %s are new; they work in a new terminal.\n", a.short(rc))
-				if res.Backup != "" {
-					fmt.Fprintf(a.Out, "  The file as it was before: %s\n", a.short(res.Backup))
-				}
-			}
-		}
-	}
+	a.refreshBlock(s)
 	if a.GOOS != "darwin" {
 		return
 	}
-	mine, err := rightclick.Mine(a.Places.Home)
-	if err != nil || len(mine) == 0 {
-		return // none, or the student took them away
-	}
-	made, removed, err := rightclick.Write(a.Places.Home, a.Places.Program(), s.RightClick)
-	switch {
+	switch changed, err := a.syncRightClick(s.RightClick); {
 	case err != nil:
 		fmt.Fprintf(a.Err, "! %v\n", err)
-	case len(made)+len(removed) > 0:
-		a.Command(pbs, "-update")
+	case changed:
 		fmt.Fprintln(a.Out, "✓ The right-click entries are new.")
+	}
+}
+
+// refreshBlock writes kingo's block again, with the names in it now. A file
+// without the block, or with one kingo cannot read, stays as it is:
+// kingo setup and kingo status say what to do.
+func (a *App) refreshBlock(s settings.Settings) {
+	rc, kind, err := shell.RC(a.Getenv("SHELL"), a.Places.Home, a.Getenv("ZDOTDIR"), a.GOOS)
+	if err != nil {
+		return
+	}
+	names, err := shell.Have(rc)
+	if err != nil || len(names) == 0 {
+		return
+	}
+	res, err := a.writeBlock(rc, kind, names, s)
+	switch {
+	case err != nil:
+		fmt.Fprintf(a.Err, "! kingo could not write %s: %v\n", a.short(rc), err)
+	case res.Changed:
+		fmt.Fprintf(a.Out, "✓ kingo's lines in %s are new; they work in a new terminal.\n", a.short(rc))
+		if res.Backup != "" {
+			fmt.Fprintf(a.Out, "  The file as it was before: %s\n", a.short(res.Backup))
+		}
 	}
 }

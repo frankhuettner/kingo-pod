@@ -310,7 +310,7 @@ func TestUpdate(t *testing.T) {
 	// a damaged download replaces nothing
 	rel.damaged = true
 	r := l.run("", "update")
-	if r.code != 1 || !strings.Contains(r.err, "kingo stayed at 2.0.0-rc.1: the download is not the kingo it should be") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo stayed at 2.0.0-rc.1: the download of kingo 2.0.0-rc.2 is not the file kingo knows") {
 		t.Errorf("damaged: %d %q %q", r.code, r.out, r.err)
 	}
 	if now, _ := os.ReadFile(program); string(now) != string(before) || len(l.restarts) != 0 {
@@ -392,6 +392,7 @@ func TestUpdateSourceStaysLocal(t *testing.T) {
 	for v, ok := range map[string]bool{
 		"file:///tmp/install.sh": true, "http://127.0.0.1:8080/install.sh": true,
 		"https://example.com/install.sh": false, "http://127.0.0.1.example.com/x": false, "file://host/x": false, "": false,
+		"http://127.0.0.1:1@example.com/install.sh": false, "file:relative/x": false, "http://127.0.0.1/x": false,
 	} {
 		l.env["KINGO_UPDATE_FROM"], l.env["KINGO_INSTALL_FROM"] = v, v
 		a := &App{Getenv: func(k string) string { return l.env[k] }}

@@ -65,7 +65,7 @@ func Get(ctx context.Context, client *http.Client, it Item, share, cache string)
 	if it.URL == "" || len(it.SHA256) != 64 {
 		return "", fmt.Errorf("kingo has no download of %s %s for this laptop", it.Name, it.Version)
 	}
-	file, err := download(ctx, client, it, cache)
+	file, err := Download(ctx, client, it, cache)
 	if err != nil {
 		return "", err
 	}
@@ -84,28 +84,27 @@ func Get(ctx context.Context, client *http.Client, it Item, share, cache string)
 	return it.Program(share), nil
 }
 
-func download(ctx context.Context, client *http.Client, it Item, cache string) (string, error) {
-	if err := os.MkdirAll(cache, 0o700); err != nil {
+// Download gets it.URL into a new file in dir and checks its SHA-256; a
+// file that does not match is thrown away. A file:// address reads a file
+// on this laptop (the CI's own build of kingo).
+func Download(ctx context.Context, client *http.Client, it Item, dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, it.URL, nil)
+	body, err := open(ctx, client, it)
 	if err != nil {
 		return "", err
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("cannot download %s: %w", it.Name, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("cannot download %s: the server answered %d", it.Name, resp.StatusCode)
-	}
-	f, err := os.CreateTemp(cache, it.Name+"-*.download")
+	defer body.Close()
+	f, err := os.CreateTemp(dir, it.Name+"-*.download")
 	if err != nil {
 		return "", err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, MaxSize+1))
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(body, MaxSize+1))
+	if err == nil {
+		err = f.Sync()
+	}
 	f.Close()
 	if err == nil && n > MaxSize {
 		err = fmt.Errorf("the download of %s is larger than %d MB", it.Name, MaxSize>>20)
@@ -120,6 +119,25 @@ func download(ctx context.Context, client *http.Client, it Item, cache string) (
 		return "", err
 	}
 	return f.Name(), nil
+}
+
+func open(ctx context.Context, client *http.Client, it Item) (io.ReadCloser, error) {
+	if path, ok := strings.CutPrefix(it.URL, "file://"); ok {
+		return os.Open(path)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, it.URL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("cannot download %s: %w", it.Name, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("cannot download %s: the server answered %d", it.Name, resp.StatusCode)
+	}
+	return resp.Body, nil
 }
 
 // install puts the program at dest, from a plain file or from an archive.

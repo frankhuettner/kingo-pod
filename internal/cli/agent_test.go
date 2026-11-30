@@ -237,7 +237,8 @@ func TestKcStarts(t *testing.T) {
 }
 
 func TestModelUpstream(t *testing.T) {
-	for v, want := range map[string]string{"": "", "http://127.0.0.1:18765": "http://127.0.0.1:18765", "https://evil.example": ""} {
+	for v, want := range map[string]string{"": "", "http://127.0.0.1:18765": "http://127.0.0.1:18765", "https://evil.example": "",
+		"http://127.0.0.1:18765@evil.example": ""} {
 		if got := modelUpstream(func(string) string { return v }); got != want {
 			t.Errorf("%q: %q", v, got)
 		}

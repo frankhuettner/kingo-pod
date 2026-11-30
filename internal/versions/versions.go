@@ -51,6 +51,9 @@ func init() {
 	}
 }
 
+// Names are the programs kingo gets, in the order it names them.
+var Names = []string{"nono", "claude", "opencode"}
+
 // Platform is this laptop's platform, as versions.toml names it.
 func Platform() string { return runtime.GOOS + "-" + runtime.GOARCH }
 

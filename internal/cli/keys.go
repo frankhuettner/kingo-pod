@@ -70,6 +70,13 @@ func (a *App) keysCmd() *cobra.Command {
 	return cmd
 }
 
+// The texts about a key that kc, kingo status and kingo doctor share.
+const noKeyYet = `have no key for the model yet. Add one: kingo keys add "course key"`
+
+func rejected(name string) string {
+	return fmt.Sprintf("OpenRouter does not accept your key %q any more. Replace it: kingo keys add %q --replace", name, name)
+}
+
 func (a *App) loadKeys() (*keys.File, keys.Checks, error) {
 	f, err := keys.Load(a.Places.KeysFile())
 	if err != nil {

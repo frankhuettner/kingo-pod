@@ -23,25 +23,9 @@ grep -q "has no release yet" "$work/out" || fail "$(cat "$work/out")"
 
 scripts/stamp-install.sh "$dist" install.sh "$work/install.sh"
 
-# a newer kingo for kingo update: this laptop's program, as version 99.0.0
-case "$(uname -s)-$(uname -m)" in
-Darwin-arm64) platform=darwin-arm64 ;;
-Darwin-x86_64) platform=darwin-amd64 ;;
-Linux-aarch64 | Linux-arm64) platform=linux-arm64 ;;
-*) platform=linux-amd64 ;;
-esac
+# a newer kingo for kingo update, built as a release is, as version 99.0.0
 next=$work/next
-mkdir -p "$next"
-CGO_ENABLED=0 go build -trimpath -buildvcs=false \
-	-ldflags "-X github.com/frankhuettner/kingo-pod/v2/internal/version.Version=99.0.0" \
-	-o "$next/kingo-$platform" ./cmd/kingo
-if command -v sha256sum >/dev/null 2>&1; then
-	sum=$(sha256sum "$next/kingo-$platform" | cut -d ' ' -f 1)
-else
-	sum=$(shasum -a 256 "$next/kingo-$platform" | cut -d ' ' -f 1)
-fi
-echo 99.0.0 >"$next/VERSION"
-for p in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64; do echo "$sum  kingo-$p"; done >"$next/SHA256SUMS"
+KINGO_VERSION=99.0.0 scripts/build.sh "$next" >/dev/null
 scripts/stamp-install.sh "$next" install.sh "$next/install.sh"
 
 export HOME="$work/home"
@@ -125,7 +109,7 @@ grep -q "^✓ kingo 99.0.0, in place of $version.$" "$work/update" || fail "king
 grep -q "^✓ OpenCode " "$work/update" || fail "kingo update: the new kingo did not get its agents"
 "$kingo" update | tee "$work/update"
 grep -q "^✓ kingo 99.0.0 is the newest.$" "$work/update" || fail "kingo update again"
-if ls "$HOME/.local/bin"/.kingo-update-* >/dev/null 2>&1; then fail "a half update stayed"; fi
+if ls "$HOME/.local/bin"/kingo-*.download >/dev/null 2>&1; then fail "a half update stayed"; fi
 
 echo "== kingo uninstall"
 "$kingo" uninstall --yes

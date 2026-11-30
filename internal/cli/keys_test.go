@@ -228,6 +228,12 @@ func TestOpenRouterURL(t *testing.T) {
 		"":                           "https://openrouter.ai/api/v1/key",
 		"http://127.0.0.1:8080/key":  "http://127.0.0.1:8080/key",
 		"https://evil.example/steal": "https://openrouter.ai/api/v1/key",
+		// as the HTTP client reads them, these go to example.com
+		"http://127.0.0.1:1@example.com/key":   "https://openrouter.ai/api/v1/key",
+		"http://127.0.0.1:@example.com/key":    "https://openrouter.ai/api/v1/key",
+		"http://127.0.0.1:80.example.com/key":  "https://openrouter.ai/api/v1/key",
+		"http://127.0.0.1:8080\\@example.com/": "https://openrouter.ai/api/v1/key",
+		"file:///tmp/key":                      "https://openrouter.ai/api/v1/key",
 	} {
 		if got := openRouterURL(func(string) string { return v }); got != want {
 			t.Errorf("%q: got %q", v, got)

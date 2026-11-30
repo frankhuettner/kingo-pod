@@ -88,13 +88,13 @@ func TestNewestAndReplace(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "kingo")
 	os.WriteFile(dest, []byte("old"), 0o755)
-	if err := Replace(ctx, srv.Client(), From(srv.URL+"/bad", "9.9.9")+"/kingo-linux-amd64", sum, dest); err == nil || !strings.Contains(err.Error(), "not the kingo it should be") {
+	if err := Replace(ctx, srv.Client(), From(srv.URL+"/bad", "9.9.9")+"/kingo-linux-amd64", "9.9.9", sum, dest); err == nil || !strings.Contains(err.Error(), "the download of kingo 9.9.9 is not the file kingo knows") {
 		t.Errorf("damaged: %v", err)
 	}
 	if data, _ := os.ReadFile(dest); string(data) != "old" {
 		t.Errorf("a damaged download replaced kingo: %q", data)
 	}
-	if err := Replace(ctx, srv.Client(), From(srv.URL+"/", "")+"/v9.9.9/kingo-linux-amd64", sum, dest); err != nil {
+	if err := Replace(ctx, srv.Client(), From(srv.URL+"/", "")+"/v9.9.9/kingo-linux-amd64", "9.9.9", sum, dest); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(dest); string(data) != string(program) {
@@ -103,11 +103,20 @@ func TestNewestAndReplace(t *testing.T) {
 	if fi, _ := os.Stat(dest); fi.Mode().Perm() != 0o755 {
 		t.Errorf("mode %v", fi.Mode())
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, ".kingo-update-*")); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(dir, "kingo-*.download")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}
 
-	// file:// as in the CI
+	// file:// as in the CI, for the program too
+	os.WriteFile(filepath.Join(dir, "next"), program, 0o644)
+	os.WriteFile(dest, []byte("old"), 0o755)
+	if err := Replace(ctx, nil, "file://"+filepath.Join(dir, "next"), "9.9.9", sum, dest); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(dest); string(data) != string(program) {
+		t.Errorf("not replaced from a file: %q", data)
+	}
+
 	os.WriteFile(filepath.Join(dir, "install.sh"), []byte("version=\"9.9.10\"\n"), 0o644)
 	if r, _, err := Newest(ctx, srv.Client(), "file://"+filepath.Join(dir, "install.sh")); err != nil || r.Version != "9.9.10" {
 		t.Errorf("file: %+v %v", r, err)
