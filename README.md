@@ -61,7 +61,9 @@ go run ./cmd/kingo help all
 scripts/build.sh          # dist/kingo-{darwin,linux}-{arm64,amd64} and SHA256SUMS
 ```
 
-`KINGO_DRY_RUN=1` makes kingo print what it would do instead of doing it.
+`KINGO_DRY_RUN=1`: `kc` and `ko` print the sandbox and the command line
+instead of starting the agent, kingo downloads nothing and checks no key,
+and a right-click entry writes its file but opens no Terminal.
 
 The CI also runs the line itself, with its own build, in a fresh home
 folder on Ubuntu and macOS (`test/install/run.sh`).

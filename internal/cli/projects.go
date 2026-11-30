@@ -96,8 +96,14 @@ func (a *App) cwd() string {
 
 // short writes a folder the way the student types it: ~/projects/practice.
 func (a *App) short(dir string) string {
-	if rel, err := filepath.Rel(a.Places.Home, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-		return "~/" + rel
+	homes := []string{a.Places.Home}
+	if real, err := filepath.EvalSymlinks(a.Places.Home); err == nil && real != a.Places.Home {
+		homes = append(homes, real) // a home reached through a link (/var is /private/var on a Mac)
+	}
+	for _, home := range homes {
+		if rel, err := filepath.Rel(home, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			return "~/" + rel
+		}
 	}
 	return dir
 }

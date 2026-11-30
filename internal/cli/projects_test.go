@@ -10,6 +10,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
 
@@ -303,5 +304,21 @@ func TestProjectInsideARepository(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(repo, "practice", ".git")); err == nil {
 		t.Error("kingo started git inside a repository")
+	}
+}
+
+func TestShortThroughALink(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	a := &App{Places: places.Places{Home: link}}
+	resolved, _ := filepath.EvalSymlinks(real)
+	if got := a.short(filepath.Join(resolved, "projects", "practice")); got != "~/projects/practice" {
+		t.Errorf("%s", got)
+	}
+	if got := a.short("/opt/x"); got != "/opt/x" {
+		t.Errorf("%s", got)
 	}
 }
