@@ -130,7 +130,7 @@ func TestCheckName(t *testing.T) {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
-	for _, name := range []string{"", "a", "ABP", "Abp", "-ab", "ab-", "1abc", "ab--c", "abp-try", "a b", "a_b", "a.b",
+	for _, name := range []string{"", "a", "ABP", "Abp", "-ab", "ab-", "1abc", "ab--c", "abp-preview", "a b", "a_b", "a.b",
 		"ü-kurs", strings.Repeat("a", 29), "..", "a/b"} {
 		if err := CheckName(name); err == nil || !strings.Contains(err.Error(), "For example: abp-fmba-2027") {
 			t.Errorf("%q: %v", name, err)

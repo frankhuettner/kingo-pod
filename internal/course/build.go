@@ -222,7 +222,7 @@ func (c *Contents) Since(b *Built) (added, changed, gone []string) {
 
 // Copy puts the course into dir, a new empty folder, as a student's kingo
 // has it after Unpack, but straight from the course folder: for kingo
-// course try, which needs no file (plan of step 3, 3d). Each file must
+// course preview, which needs no file (plan of step 3, 3d). Each file must
 // still be as Collect found it.
 func (c *Contents) Copy(dir string) error {
 	src, err := os.OpenRoot(c.Dir)

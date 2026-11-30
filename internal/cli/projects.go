@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -504,9 +505,20 @@ func (a *App) writeProjects(w io.Writer, l *project.List, f *keys.File) {
 		return
 	}
 	fmt.Fprintln(w, "Your projects")
+	width := nameWidth(l)
 	for _, p := range l.Projects {
-		fmt.Fprintf(w, "  %-16s %s\n", p.Name, a.projectLine(p, f))
+		fmt.Fprintf(w, "  %-*s %s\n", width, p.Name, a.projectLine(p, f))
 	}
+}
+
+// nameWidth is the width of the column of project names: 16, or the
+// longest name, such as "abp-fmba-2027-preview".
+func nameWidth(l *project.List) int {
+	width := 16
+	for _, p := range l.Projects {
+		width = max(width, utf8.RuneCountInString(p.Name))
+	}
+	return width
 }
 
 func (a *App) projectLine(p project.Project, f *keys.File) string {
@@ -542,7 +554,7 @@ func (a *App) projectsMenu(ctx context.Context) error {
 	}
 	var list []choice
 	for _, p := range l.Projects {
-		list = append(list, choice{fmt.Sprintf("%-16s %s", p.Name, a.projectLine(p, f)), p.ID})
+		list = append(list, choice{fmt.Sprintf("%-*s %s", nameWidth(l), p.Name, a.projectLine(p, f)), p.ID})
 	}
 	list = append(list, choice{"+ New project", "+"})
 	picked, err := a.choose("Your projects  (↑ ↓ Enter, Esc to leave)", list)

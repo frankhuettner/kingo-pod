@@ -13,14 +13,14 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
-// courseTry puts the course, as it is in its folder, into a test project
+// coursePreview puts the course, as it is in its folder, into a preview project
 // (plan of step 3, 3d; Skizze, "Kurs machen"): the first time as kingo
 // install will, after that as an update, with the message the students
 // see. It reads the folder with the rules of kingo course build, but
-// makes no file and signs nothing. The test project and its copy of the
-// course are named <course>-try, so they never touch a real project of
-// the course. fresh makes the test project anew, as a new student gets it.
-func (a *App) courseTry(args []string, fresh bool) error {
+// makes no file and signs nothing. The preview project and its copy of the
+// course are named <course>-preview, so they never touch a real project of
+// the course. fresh makes the preview project anew, as a new student gets it.
+func (a *App) coursePreview(args []string, fresh bool) error {
 	dir, err := a.courseDir(args)
 	if err != nil {
 		return err
@@ -29,16 +29,16 @@ func (a *App) courseTry(args []string, fresh bool) error {
 	if err != nil {
 		return err
 	}
-	name := c.Name + course.TrySuffix
-	place := a.Places.Try(c.Name)
+	name := c.Name + course.PreviewSuffix
+	place := a.Places.Preview(c.Name)
 	l, err := a.loadProjects()
 	if err != nil {
 		return err
 	}
-	p := tryProject(l, name)
+	p := previewProject(l, name)
 	switch {
 	case p != nil && fresh:
-		if err := a.dropTry(l, p, place); err != nil {
+		if err := a.dropPreview(l, p, place); err != nil {
 			return err
 		}
 		p = nil
@@ -49,7 +49,7 @@ func (a *App) courseTry(args []string, fresh bool) error {
 		p = nil
 	case p != nil && p.CourseVersion != "":
 		if cmp, err := version.Compare(c.Spec.Version, p.CourseVersion); err == nil && cmp < 0 {
-			return fmt.Errorf("%s says version %s, lower than %s in the test project. Your students' kingo never goes back to a lower version. To see the course anew: kingo course try --fresh",
+			return fmt.Errorf("%s says version %s, lower than %s in the preview project. Your students' kingo never goes back to a lower version. To see the course anew: kingo course preview --fresh",
 				course.SpecFile, c.Spec.Version, p.CourseVersion)
 		}
 	}
@@ -67,22 +67,22 @@ func (a *App) courseTry(args []string, fresh bool) error {
 		return err
 	}
 	if p == nil {
-		p, err = a.makeTry(l, name, place)
+		p, err = a.makePreview(l, name, place)
 	} else {
-		err = a.tryAgain(l, p)
+		err = a.previewAgain(l, p)
 	}
 	if err != nil {
 		return err
 	}
 	a.sayLeft(c)
-	fmt.Fprintf(a.Out, "\nOpen the test project as your students will: kc %s\n", quoteArg(a.short(p.Dir)))
+	fmt.Fprintf(a.Out, "\nOpen the preview project as your students will: kc %s\n", quoteArg(a.short(p.Dir)))
 	fmt.Fprintln(a.Out, "Your students get the course only from the file: kingo course build")
 	return nil
 }
 
-// tryProject is the test project of kingo course try with the course
-// name (<course>-try), or nil.
-func tryProject(l *project.List, name string) *project.Project {
+// previewProject is the preview project of kingo course preview with the course
+// name (<course>-preview), or nil.
+func previewProject(l *project.List, name string) *project.Project {
 	for i := range l.Projects {
 		if l.Projects[i].Course == name {
 			return &l.Projects[i]
@@ -91,10 +91,10 @@ func tryProject(l *project.List, name string) *project.Project {
 	return nil
 }
 
-// makeTry makes the test project at place, with the course name in it, as
+// makePreview makes the preview project at place, with the course name in it, as
 // kingo install will make a student's project. Its key it leaves to kc.
-func (a *App) makeTry(l *project.List, name, place string) (*project.Project, error) {
-	if err := a.tryPlaceFree(place); err != nil {
+func (a *App) makePreview(l *project.List, name, place string) (*project.Project, error) {
+	if err := a.previewPlaceFree(place); err != nil {
 		return nil, err
 	}
 	made, err := makeDirs(place)
@@ -111,14 +111,14 @@ func (a *App) makeTry(l *project.List, name, place string) (*project.Project, er
 	return a.makeProject(l, projectToMake{dir: res.Dir, name: name, keyLater: true, course: name})
 }
 
-// tryAgain puts the course into the test project p once more: for a new
+// previewAgain puts the course into the preview project p once more: for a new
 // version like an update, with the message the students see; for the same
-// version, what changed since the last try. Either way the project gets the
+// version, what changed since the last preview. Either way the project gets the
 // folder as it is.
-func (a *App) tryAgain(l *project.List, p *project.Project) error {
+func (a *App) previewAgain(l *project.List, p *project.Project) error {
 	c, spec := a.projectCourse(p)
 	if spec == nil { // projectCourse said why
-		return errors.New("kingo could not put the course into the test project")
+		return errors.New("kingo could not put the course into the preview project")
 	}
 	c.New = true // also at the same version
 	placed, err := a.place(p, c)
@@ -129,47 +129,47 @@ func (a *App) tryAgain(l *project.List, p *project.Project) error {
 	case p.CourseVersion != spec.Version:
 		a.sayCourse(p, spec, placed)
 	case len(placed.Changed) == 0:
-		fmt.Fprintf(a.Err, "✓ Nothing changed in %s %s since your last try.\n", p.Course, spec.Version)
+		fmt.Fprintf(a.Err, "✓ Nothing changed in %s %s since your last preview.\n", p.Course, spec.Version)
 	default:
-		fmt.Fprintf(a.Err, "✓ %s %s again, with what changed since your last try:\n", p.Course, spec.Version)
+		fmt.Fprintf(a.Err, "✓ %s %s again, with what changed since your last preview:\n", p.Course, spec.Version)
 		a.sayFiles(placed.Changed)
 	}
 	p.CourseVersion = spec.Version
 	return a.saveProjects(l)
 }
 
-// tryPlaceFree says whether kingo may make the test project at place:
+// previewPlaceFree says whether kingo may make the preview project at place:
 // nothing there, or an empty folder.
-func (a *App) tryPlaceFree(place string) error {
+func (a *App) previewPlaceFree(place string) error {
 	fi, err := os.Lstat(place)
 	if err != nil {
 		return nil
 	}
 	if entries, _ := os.ReadDir(place); !fi.IsDir() || len(entries) > 0 {
-		return fmt.Errorf("%s is there already, and it is not the test project of kingo course try. Move it away, then try again",
+		return fmt.Errorf("%s is there already, and it is not kingo's preview project of this course. Move it away, then try again",
 			a.short(place))
 	}
 	return nil
 }
 
-// dropTry deletes the test project p for kingo course try --fresh: its
+// dropPreview deletes the preview project p for kingo course preview --fresh: its
 // folder, if it is at its place, and what kingo keeps for it. A folder the
 // teacher moved stays where it is; then the place must be free first, so
 // that kingo forgets the old project only when it can make the new one.
-func (a *App) dropTry(l *project.List, p *project.Project, place string) error {
+func (a *App) dropPreview(l *project.List, p *project.Project, place string) error {
 	// p.Dir is a real path (folder.Check); place may lead through a link,
 	// as /tmp does on a Mac
 	if real, err := filepath.EvalSymlinks(place); err == nil && real == p.Dir {
 		if err := os.RemoveAll(p.Dir); err != nil {
-			return fmt.Errorf("kingo could not delete the test project %s: %w", a.short(place), err)
+			return fmt.Errorf("kingo could not delete the preview project %s: %w", a.short(place), err)
 		}
-		fmt.Fprintf(a.Out, "✓ kingo deleted the test project %s.\n", a.short(place))
+		fmt.Fprintf(a.Out, "✓ kingo deleted the preview project %s.\n", a.short(place))
 	} else {
-		if err := a.tryPlaceFree(place); err != nil {
+		if err := a.previewPlaceFree(place); err != nil {
 			return err
 		}
 		if isDir(p.Dir) {
-			fmt.Fprintf(a.Out, "kingo leaves the old test project where you moved it, %s, and makes a new one.\n", a.short(p.Dir))
+			fmt.Fprintf(a.Out, "kingo leaves the old preview project where you moved it, %s, and makes a new one.\n", a.short(p.Dir))
 		}
 	}
 	return a.forget(l, p.ID)

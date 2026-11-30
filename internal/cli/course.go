@@ -42,18 +42,18 @@ func (a *App) courseCmd() *cobra.Command {
 	}
 	password := build.Flags().Bool("password", false, "lock the course with a password, or give it a new one")
 	build.RunE = func(_ *cobra.Command, args []string) error { return a.courseBuild(args, *password) }
-	try := &cobra.Command{
-		Use:   "try [<folder>]",
-		Short: "see the course as your students will, in a test project: ~/kingo-try/<course>",
-		Long: "Puts the course, as it is in its folder, into a test project, as your students' kingo will:\n" +
+	preview := &cobra.Command{
+		Use:   "preview [<folder>]",
+		Short: "see the course as your students will, in a preview project: ~/kingo-preview/<course>",
+		Long: "Puts the course, as it is in its folder, into a preview project, as your students' kingo will:\n" +
 			"the first time like an install, after that like an update, with the same message.\n" +
 			"It needs no file, and your students see nothing of it.\n" +
 			"Without a folder, kingo takes the course you are in.",
 		Args: cobra.MaximumNArgs(1),
 	}
-	fresh := try.Flags().Bool("fresh", false, "make the test project anew, as a new student gets it")
-	try.RunE = func(_ *cobra.Command, args []string) error { return a.courseTry(args, *fresh) }
-	c.AddCommand(try, build)
+	fresh := preview.Flags().Bool("fresh", false, "make the preview project anew, as a new student gets it")
+	preview.RunE = func(_ *cobra.Command, args []string) error { return a.coursePreview(args, *fresh) }
+	c.AddCommand(preview, build)
 	return c
 }
 

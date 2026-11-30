@@ -64,10 +64,10 @@ func (p Places) Courses() string { return filepath.Join(p.Share, "courses") }
 // can make kingo delete the student's files.
 func (p Places) Written(id string) string { return filepath.Join(p.Share, "written", id+".toml") }
 
-// Try is the test project of kingo course try for the course name: in the
-// home folder, where a teacher looks at it as a student would look at a
-// course's project (Skizze, "Kurs machen").
-func (p Places) Try(name string) string { return filepath.Join(p.Home, "kingo-try", name) }
+// Preview is the preview project of kingo course preview for the course
+// name: in the home folder, where a teacher looks at it as a student would
+// look at a course's project (Skizze, "Kurs machen").
+func (p Places) Preview(name string) string { return filepath.Join(p.Home, "kingo-preview", name) }
 
 // Program is the path of the kingo program itself.
 func (p Places) Program() string { return filepath.Join(p.Bin, "kingo") }

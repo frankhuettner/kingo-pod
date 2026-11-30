@@ -176,7 +176,7 @@ func TestPackSeesAChange(t *testing.T) {
 	}
 }
 
-// Copy gives the test project of kingo course try the course as a
+// Copy gives the preview project of kingo course preview the course as a
 // student's kingo has it after Unpack: the same files and folders.
 func TestCopy(t *testing.T) {
 	c, key := testCourse(t)
