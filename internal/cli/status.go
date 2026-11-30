@@ -2,12 +2,14 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -202,11 +204,8 @@ func (a *App) problems(lk *looked) []finding {
 		add(a.rightClickFinding(lk))
 	}
 	add(a.kingoFinding(lk))
-	for i := 1; i < len(out); i++ { // bad before warn, else in order
-		for j := i; j > 0 && out[j].sign > out[j-1].sign; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
+	// bad before warn, else in this order
+	slices.SortStableFunc(out, func(x, y finding) int { return cmp.Compare(y.sign, x.sign) })
 	return out
 }
 
@@ -249,7 +248,7 @@ func (a *App) roomFinding(in machine.Info) finding {
 	case in.DiskFree < roomLow:
 		return finding{warn, fmt.Sprintf("Little room left on your laptop (%s free). Delete files you no longer need%s", free, trash(a.GOOS))}
 	}
-	return finding{good, free + " free"}
+	return finding{good, free + " free on the laptop"}
 }
 
 func trash(goos string) string {
