@@ -94,6 +94,20 @@ func (a *App) cwd() string {
 	return cwd
 }
 
+// full is a folder the student names, as a full path: ~ and ~/… from the
+// home folder, any other relative path from where kingo was started.
+func (a *App) full(want string) string {
+	switch {
+	case want == "~":
+		return a.Places.Home
+	case strings.HasPrefix(want, "~/"):
+		return filepath.Join(a.Places.Home, want[2:])
+	case !filepath.IsAbs(want) && a.cwd() != "":
+		return filepath.Join(a.cwd(), want)
+	}
+	return filepath.Clean(want)
+}
+
 // short writes a folder the way the student types it: ~/projects/practice.
 func (a *App) short(dir string) string {
 	homes := []string{a.Places.Home}
@@ -342,15 +356,7 @@ func (a *App) projectsNew(want, keyName string) error {
 	if strings.HasPrefix(want, "-") {
 		return usageError{fmt.Sprintf("%s is not a folder. Name a folder, for example ~/projects/practice", want)}
 	}
-	full := want
-	switch {
-	case want == "~":
-		full = a.Places.Home
-	case strings.HasPrefix(want, "~/"):
-		full = filepath.Join(a.Places.Home, want[2:])
-	case !filepath.IsAbs(want) && a.cwd() != "":
-		full = filepath.Join(a.cwd(), want)
-	}
+	full := a.full(want)
 	made, err := makeDirs(full)
 	if err != nil {
 		return fmt.Errorf("kingo could not make the folder %s: %w", want, err)
@@ -406,13 +412,7 @@ func makeDirs(dir string) ([]string, error) {
 // findProject is the project a student names by its folder, also when the
 // folder is gone.
 func (a *App) findProject(l *project.List, want string) *project.Project {
-	full := want
-	if strings.HasPrefix(want, "~/") {
-		full = filepath.Join(a.Places.Home, want[2:])
-	} else if !filepath.IsAbs(want) && a.cwd() != "" {
-		full = filepath.Join(a.cwd(), want)
-	}
-	full = filepath.Clean(full)
+	full := a.full(want)
 	for i := range l.Projects {
 		if l.Projects[i].Dir == full {
 			return &l.Projects[i]

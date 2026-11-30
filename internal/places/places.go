@@ -16,7 +16,7 @@ import (
 type Places struct {
 	Home   string // the user's home folder
 	Bin    string // ~/.local/bin: the program kingo
-	Config string // ~/.config/kingo: settings.toml, keys.toml
+	Config string // ~/.config/kingo: settings.toml, keys.toml, course-keys/
 	Share  string // ~/.local/share/kingo: fixed copies of the agents, projects.toml, data per course
 	State  string // ~/.local/state/kingo: log, last project, locks
 	Cache  string // ~/.cache/kingo: downloads; the agents' temp files and caches, per project
@@ -74,3 +74,11 @@ func (p Places) ProjectsFile() string { return filepath.Join(p.Share, "projects.
 
 // LogFile is kingo's log. It holds command names and results, never keys.
 func (p Places) LogFile() string { return filepath.Join(p.State, "kingo.log") }
+
+// CourseKey holds a teacher's signing key for the course name, readable by
+// the user only. Never in the course folder, which often sits in git; in a
+// folder of its own, because kingo 1.x reads ~/.config/kingo/*.key (plan of
+// step 3, "Wo was liegt").
+func (p Places) CourseKey(name string) string {
+	return filepath.Join(p.Config, "course-keys", name+".key")
+}

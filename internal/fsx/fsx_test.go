@@ -1,6 +1,8 @@
 package fsx
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,6 +39,36 @@ func TestWriteFile(t *testing.T) {
 
 // WriteFileIn replaces a link at its name and never writes through a link
 // that leads out of the folder.
+func TestWriteNew(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "keys", "om-2027.key")
+	if err := WriteNew(path, []byte("first"), 0o600, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteNew(path, []byte("second"), 0o600, 0o700); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("second: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "first" {
+		t.Errorf("got %q", got)
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+	// a link there counts as there: WriteNew neither follows nor replaces it
+	link := filepath.Join(dir, "keys", "link.key")
+	os.Symlink(filepath.Join(dir, "elsewhere"), link)
+	if err := WriteNew(link, []byte("x"), 0o600, 0o700); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("link: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "elsewhere")); err == nil {
+		t.Error("WriteNew followed the link")
+	}
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	if len(entries) != 2 {
+		t.Errorf("left behind: %v", entries)
+	}
+}
+
 func TestWriteFileIn(t *testing.T) {
 	dir, outside := t.TempDir(), t.TempDir()
 	secret := filepath.Join(outside, "keys.toml")

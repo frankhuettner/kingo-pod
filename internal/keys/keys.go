@@ -30,6 +30,11 @@ import (
 // Kinds are the kinds of key kingo knows. A course may name more later.
 var Kinds = []string{"openrouter"}
 
+// ForAgents are the kinds of key kingo can give the agents. Each needs its
+// own route in nono's proxy (internal/sandbox), which puts the key into the
+// agent's requests.
+var ForAgents = []string{"openrouter"}
+
 // Key is one key with its short name ("course key", "my own").
 type Key struct {
 	Name  string    `toml:"name"`

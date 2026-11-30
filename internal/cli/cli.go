@@ -167,7 +167,8 @@ func init() {
 func (a *App) commands() []*cobra.Command {
 	return slices.Concat(a.agentCmds(),
 		[]*cobra.Command{a.statusCmd(), a.projectsCmd(), a.keysCmd(), a.updateCmd(), a.doctorCmd()},
-		a.setupCmds())
+		a.setupCmds(),
+		[]*cobra.Command{a.courseCmd()})
 }
 
 // isWSL reports whether this Linux runs inside Windows (WSL sets

@@ -1,0 +1,343 @@
+// Package course is a kingo course: a folder that a teacher fills with
+// material, a briefing and skills for the AI and the keys the course needs,
+// and then builds into one signed file for the students (Skizze, "Kurs
+// machen"; plan of step 3).
+package course
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
+	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+)
+
+// SpecFile describes the course; it sits at the top of the course folder.
+const SpecFile = "kingo-course.toml"
+
+// Folders are what a course brings into each student's project.
+var Folders = []string{"course-material", "ai-briefing", "ai-skills"}
+
+// Targets are who may use a key of the course: the agents, and Langflow
+// and n8n, which come with the apps (step 4 of the build).
+var Targets = []string{"agents", "langflow", "n8n"}
+
+// later are the parts of kingo-course.toml that come with the apps (step
+// 4): this kingo cannot do them yet (Skizze, "Kurs machen").
+var later = map[string]string{
+	"port-offset": "port-offset",
+	"apps":        "[apps]",
+	"reset":       "[reset]",
+	"commands":    "[commands]",
+}
+
+// Spec is what kingo-course.toml says.
+type Spec struct {
+	Title   string         `toml:"title"`
+	Version string         `toml:"version"`
+	Changes string         `toml:"changes"` // one sentence, shown when the version arrives
+	Keys    map[string]Use `toml:"keys"`    // by kind: "openrouter"
+	Ignore  Ignore         `toml:"gitignore"`
+}
+
+// Use says who uses a key of the course.
+type Use struct {
+	For []string `toml:"for"`
+}
+
+// Ignore holds the course's lines for each project's .gitignore.
+type Ignore struct {
+	Lines []string `toml:"lines"`
+}
+
+// Course is a course folder and what its kingo-course.toml says.
+type Course struct {
+	Name string // the folder's name (Skizze, Runde 18: "name ist ordner")
+	Dir  string
+	Spec
+}
+
+// Load reads the course in dir.
+func Load(dir string) (*Course, error) {
+	name := filepath.Base(dir)
+	if err := CheckName(name); err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, SpecFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%s has no %s, so it is no course. Make one with: kingo course new <folder>", dir, SpecFile)
+	}
+	if err != nil {
+		return nil, err
+	}
+	s, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	return &Course{Name: name, Dir: dir, Spec: s}, nil
+}
+
+// LaterError says that kingo-course.toml holds a part that comes with a
+// later kingo (Field: "[apps]"), or one that kingo does not know at all.
+// A student's kingo says "needs a newer kingo" for it (plan of step 3).
+type LaterError struct {
+	Line  int
+	Field string
+	Known bool // a part of a later kingo, not a typing slip
+}
+
+func (e *LaterError) Error() string {
+	if e.Known {
+		return at(e.Line, fmt.Sprintf("%s comes with a later kingo; this one cannot do it yet. Put # in front of its lines for now", e.Field))
+	}
+	return at(e.Line, fmt.Sprintf("kingo does not know %q. Check how it is spelled; if a newer kingo knows it: kingo update", e.Field))
+}
+
+// at puts the file and the line in front of msg: "kingo-course.toml, line 7: …".
+func at(line int, msg string) string {
+	if line <= 0 {
+		return SpecFile + ": " + msg
+	}
+	return fmt.Sprintf("%s, line %d: %s", SpecFile, line, msg)
+}
+
+// Parse reads and checks kingo-course.toml. Each error names its line.
+func Parse(data []byte) (Spec, error) {
+	var s Spec
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&s); err != nil {
+		var strict *toml.StrictMissingError
+		if errors.As(err, &strict) && len(strict.Errors) > 0 {
+			e := strict.Errors[0]
+			row, _ := e.Position()
+			field := positions(data).named(row, e.Key())
+			if name, ok := later[e.Key()[0]]; ok {
+				return s, &LaterError{Line: row, Field: name, Known: true}
+			}
+			return s, &LaterError{Line: row, Field: field}
+		}
+		var bad *toml.DecodeError
+		if errors.As(err, &bad) {
+			row, _ := bad.Position()
+			msg := strings.TrimPrefix(bad.Error(), "toml: ")
+			if strings.HasPrefix(msg, "cannot decode TOML") && len(bad.Key()) > 0 {
+				msg = strings.Join(bad.Key(), ".") + ` has the wrong kind of value: text goes in quotes ("1.0.0"), a list in [ ]`
+			}
+			return s, errors.New(at(row, msg))
+		}
+		return s, errors.New(at(0, err.Error()))
+	}
+	lines := positions(data)
+	fail := func(msg string, key ...string) error { return errors.New(at(lines.of(key...), msg)) }
+
+	if err := CheckText(s.Title, 80); err != nil {
+		return s, fail("title: "+err.Error(), "title")
+	}
+	switch {
+	case s.Version == "":
+		return s, fail(`version: missing. Write one, for example version = "1.0.0"`, "version")
+	case !version.Valid(s.Version) || len(s.Version) > 40:
+		return s, fail(fmt.Sprintf("version %q is not a version like 1.0.0 or 1.2.3", s.Version), "version")
+	}
+	if err := CheckText(s.Changes, 300); err != nil {
+		return s, fail("changes: "+err.Error()+". Write one sentence on what is new in this version", "changes")
+	}
+
+	if len(s.Keys) > 20 {
+		return s, fail("[keys]: at most 20 keys", "keys")
+	}
+	for _, kind := range slices.Sorted(maps.Keys(s.Keys)) {
+		use := s.Keys[kind]
+		if err := checkKind(kind); err != nil {
+			return s, fail(err.Error(), "keys", kind)
+		}
+		if len(use.For) == 0 {
+			return s, fail(fmt.Sprintf(`%s: say who uses the key, for example %s = { for = ["agents"] }`, kind, kind), "keys", kind)
+		}
+		for i, t := range use.For {
+			switch {
+			case !slices.Contains(Targets, t):
+				return s, fail(fmt.Sprintf("%s: %q is not one of %s", kind, t, strings.Join(quoted(Targets), ", ")), "keys", kind, "for")
+			case slices.Contains(use.For[:i], t):
+				return s, fail(fmt.Sprintf("%s: %q twice", kind, t), "keys", kind, "for")
+			case t == "agents" && !slices.Contains(keys.ForAgents, kind):
+				return s, fail(fmt.Sprintf("%s: kingo cannot give a key of this kind to the agents yet; it can for %s", kind, strings.Join(keys.ForAgents, ", ")), "keys", kind, "for")
+			}
+		}
+	}
+
+	if len(s.Ignore.Lines) > 200 {
+		return s, fail("[gitignore] lines: at most 200 lines", "gitignore", "lines")
+	}
+	for _, l := range s.Ignore.Lines {
+		switch {
+		case strings.TrimSpace(l) == "":
+			return s, fail("[gitignore] lines: an empty line. Take it out", "gitignore", "lines")
+		case strings.HasPrefix(strings.TrimSpace(l), "!"):
+			return s, fail(fmt.Sprintf("[gitignore] lines: %q starts with !, which would bring files back into git, maybe .env. kingo does not take such lines", l), "gitignore", "lines")
+		case len(l) > 200:
+			return s, fail("[gitignore] lines: a line has more than 200 characters", "gitignore", "lines")
+		case strings.ContainsFunc(l, hidden):
+			return s, fail(fmt.Sprintf("[gitignore] lines: %q holds a character that does not show, such as a line break", l), "gitignore", "lines")
+		}
+	}
+	return s, nil
+}
+
+// CheckName says whether name can be a course's name: a to z, 0 to 9 and
+// hyphens, from a letter to a letter or digit, at most 28 characters, so
+// that "<name>-try" still fits (plan of step 3, gap 1). The first letter
+// gives the course's ports (Skizze, "Ports").
+func CheckName(name string) error {
+	ok := len(name) >= 2 && len(name) <= 28 && name[0] >= 'a' && name[0] <= 'z' &&
+		name[len(name)-1] != '-' && !strings.HasSuffix(name, "-try") && !strings.Contains(name, "--")
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			ok = false
+		}
+	}
+	if ok {
+		return nil
+	}
+	return fmt.Errorf("%q cannot be the name of a course. The name of a course is the name of its folder: "+
+		"2 to 28 characters, a to z, 0 to 9 and -, starting with a letter, not ending in -try. For example: abp-fmba-2027", name)
+}
+
+// checkKind says whether kind can name a kind of key: as a key's id, a to
+// z, 0 to 9 and hyphens, from a letter, at most 32 characters.
+func checkKind(kind string) error {
+	ok := len(kind) >= 1 && len(kind) <= 32 && kind[0] >= 'a' && kind[0] <= 'z'
+	for _, r := range kind {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			ok = false
+		}
+	}
+	if ok {
+		return nil
+	}
+	return fmt.Errorf("%q cannot name a kind of key: a to z, 0 to 9 and -, starting with a letter, for example openrouter", kind)
+}
+
+// CheckText says whether s can be a line that kingo shows: not empty, at
+// most max characters, and nothing that does not show or that turns text
+// around, so that a course cannot hide or fake a part of what kingo says.
+func CheckText(s string, max int) error {
+	switch {
+	case strings.TrimSpace(s) == "":
+		return errors.New("missing")
+	case !utf8.ValidString(s):
+		return errors.New("not valid text (UTF-8)")
+	case utf8.RuneCountInString(s) > max:
+		return fmt.Errorf("at most %d characters", max)
+	case strings.ContainsFunc(s, hidden):
+		return errors.New("holds a character that does not show, such as a line break")
+	}
+	return nil
+}
+
+// hidden is a character that does not show as itself in a terminal: a
+// control character (line break, escape) or a format character (U+202E
+// turns the text after it around).
+func hidden(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
+
+func quoted(list []string) []string {
+	out := make([]string, len(list))
+	for i, s := range list {
+		out[i] = fmt.Sprintf("%q", s)
+	}
+	return out
+}
+
+// lineMap knows the line of each key in kingo-course.toml: "title",
+// "keys.openrouter", "keys.openrouter.for".
+type lineMap map[string]int
+
+// of is the line of the key, or of the nearest table around it.
+func (m lineMap) of(key ...string) int {
+	for n := len(key); n > 0; n-- {
+		if l, ok := m[strings.Join(key[:n], ".")]; ok {
+			return l
+		}
+	}
+	return 0
+}
+
+// named is the full name of the key on line row whose name ends like key.
+// go-toml leaves out the key in a table of tables ("keys.name" for
+// "keys.openrouter.name").
+func (m lineMap) named(row int, key []string) string {
+	best := strings.Join(key, ".")
+	last := "." + key[len(key)-1]
+	for name, l := range m {
+		if l == row && strings.HasSuffix(name, last) && len(name) > len(best) {
+			best = name
+		}
+	}
+	return best
+}
+
+// positions reads where each key stands, with go-toml's parser (the
+// decoder knows only where it failed).
+func positions(data []byte) lineMap {
+	m := lineMap{}
+	var p unstable.Parser
+	p.Reset(data)
+	var table []string
+	var add func(prefix []string, n *unstable.Node)
+	add = func(prefix []string, n *unstable.Node) {
+		key, line := names(&p, n.Key())
+		full := slices.Concat(prefix, key)
+		for i := range full {
+			if _, ok := m[strings.Join(full[:i+1], ".")]; !ok {
+				m[strings.Join(full[:i+1], ".")] = line
+			}
+		}
+		if v := n.Value(); v != nil && v.Kind == unstable.InlineTable {
+			for c := v.Children(); c.Next(); {
+				if c.Node().Kind == unstable.KeyValue {
+					add(full, c.Node())
+				}
+			}
+		}
+	}
+	for p.NextExpression() {
+		e := p.Expression()
+		switch e.Kind {
+		case unstable.Table, unstable.ArrayTable:
+			var line int
+			table, line = names(&p, e.Key())
+			if _, ok := m[strings.Join(table, ".")]; !ok && len(table) > 0 {
+				m[strings.Join(table, ".")] = line
+			}
+		case unstable.KeyValue:
+			add(table, e)
+		}
+	}
+	return m
+}
+
+// names are the parts of a key and the line it starts on.
+func names(p *unstable.Parser, it unstable.Iterator) ([]string, int) {
+	var parts []string
+	line := 0
+	for it.Next() {
+		n := it.Node()
+		if line == 0 {
+			line = p.Shape(n.Raw).Start.Line
+		}
+		parts = append(parts, string(n.Data))
+	}
+	return parts, line
+}

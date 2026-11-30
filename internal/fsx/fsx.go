@@ -39,7 +39,24 @@ func Write(path string, r io.Reader, perm, dirPerm os.FileMode) error {
 		return err
 	}
 	defer root.Close()
-	return write(root, filepath.Base(path), r, perm)
+	return write(root, filepath.Base(path), r, perm, true)
+}
+
+// WriteNew is WriteFile for a file that must not be there yet. If it is,
+// WriteNew fails with fs.ErrExist and leaves it as it is, also when two
+// kingo write at the same time: a teacher's signing key is never replaced
+// (plan of step 3, 3a).
+func WriteNew(path string, data []byte, perm, dirPerm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, dirPerm); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return write(root, filepath.Base(path), bytes.NewReader(data), perm, false)
 }
 
 // WriteFileIn is WriteFile for the file name in root's folder. Nothing it
@@ -50,10 +67,12 @@ func WriteFileIn(root *os.Root, name string, data []byte, perm, dirPerm os.FileM
 	if err := root.MkdirAll(filepath.Dir(name), dirPerm); err != nil {
 		return err
 	}
-	return write(root, name, bytes.NewReader(data), perm)
+	return write(root, name, bytes.NewReader(data), perm, true)
 }
 
-func write(root *os.Root, name string, r io.Reader, perm os.FileMode) error {
+// write writes a temporary file next to name and puts it in place: renamed
+// over name if replace, else linked as name, which fails if name is there.
+func write(root *os.Root, name string, r io.Reader, perm os.FileMode, replace bool) error {
 	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+"."+strings.ToLower(rand.Text()[:10]))
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
@@ -79,6 +98,9 @@ func write(root *os.Root, name string, r io.Reader, perm os.FileMode) error {
 	}
 	if err := f.Close(); err != nil {
 		return err
+	}
+	if !replace {
+		return root.Link(tmp, name) // the deferred Remove drops tmp
 	}
 	if err := root.Rename(tmp, name); err != nil {
 		return fmt.Errorf("cannot replace %s: %w", filepath.Join(root.Name(), name), err)
