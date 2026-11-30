@@ -203,6 +203,13 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 		}
 		return nil
 	})
+	// kingo's commit after the session ignored the agent's commondir; git
+	// itself follows it, so the test takes it away before it reads with git
+	commondir := filepath.Join(w.project, ".git", "commondir")
+	if _, err := os.Stat(commondir); err != nil {
+		t.Errorf("the agent's .git/commondir is gone: %v", err)
+	}
+	os.Remove(commondir)
 	objects, err := exec.Command("git", "-C", w.project, "cat-file", "--batch-all-objects", "--batch").Output()
 	if err != nil {
 		t.Errorf("git cat-file: %v", err)
@@ -446,9 +453,9 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 		all, _ := filepath.Glob(filepath.Join(w.places.Share, "agents", "claude", "*", "projects", "*"))
 		t.Errorf("the conversation is not in the project's ai-sessions/claude/; Claude Code's folders: %v", all)
 	}
-	w.commits()
 	w.validate("kingo-claude-course-key")
 	w.checkLinks("kcy", line)
+	w.commits()
 }
 
 // commits checks kingo's commits around the session: the team's briefing
@@ -646,7 +653,7 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(project, "ai-sessions", "opencode", "opencode.db")); err != nil {
 		t.Errorf("OpenCode's sessions are not in the project: %v", err)
 	}
-	w.commits()
 	w.validate("kingo-opencode-course-key")
 	w.checkLinks("koy", line)
+	w.commits()
 }
