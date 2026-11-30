@@ -12,11 +12,11 @@
 # (the CI's own build); the sums below still decide.
 set -eu
 
-version="2.0.0-rc.1"
-sha256_darwin_arm64="00bda79f3c6afaddb10f2f40ef0201ab762598f5320b4265e2472272fdf84d7f"
-sha256_darwin_amd64="71134c8db7e7198c56382866892bc7d58726d5248a17033b1498100c9044ade4"
-sha256_linux_arm64="1b86356d265f68e321c7041c0ef048dc486523244a65f9f44399f4e3facbfd9d"
-sha256_linux_amd64="00cb642f34ecbb658c4efeda3d3c0c76ad4d072ab5df4a8e101ef5171fe4eadd"
+version="2.0.0-rc.2"
+sha256_darwin_arm64="452da0e5813cdfdbfb151dd67626db1e45150788dbf770ab2469b93dc2304373"
+sha256_darwin_amd64="76000aa054112656fd94fc640f72f49c882f6706067cfcd07778c897babb7a95"
+sha256_linux_arm64="ef9b2732337daf11091f6f2e9818dbf514cbe3c44a26c5542bef9a154401e1ab"
+sha256_linux_amd64="8a16014ade3879504a742d6aec075b3a466c12d6dedd06ca79825859c88fc7c8"
 
 die() {
 	printf 'kingo installer: %s\n' "$*" >&2
