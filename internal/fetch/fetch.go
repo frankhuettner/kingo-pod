@@ -149,8 +149,29 @@ func (f readFunc) Read(p []byte) (int, error) { return f(p) }
 // file that does not match is thrown away. A file:// address reads a file
 // on this laptop (the CI's own build of kingo).
 func Download(ctx context.Context, client *http.Client, it Item, dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	path, sum, err := save(ctx, client, it.URL, it.Name, dir)
+	if err != nil {
 		return "", err
+	}
+	if sum != strings.ToLower(it.SHA256) {
+		os.Remove(path)
+		return "", fmt.Errorf("the download of %s %s is not the file kingo knows (SHA-256 %s); kingo threw it away", it.Name, it.Version, sum)
+	}
+	return path, nil
+}
+
+// Save gets src into a new file in dir, as Download does, for a file that
+// carries its own check: a course file is signed (internal/course).
+func Save(ctx context.Context, client *http.Client, src, name, dir string) (string, error) {
+	path, _, err := save(ctx, client, src, name, dir)
+	return path, err
+}
+
+// save gets src into a new file in dir, at most MaxSize, and gives up when
+// nothing comes for a minute. It returns the file and its SHA-256.
+func save(ctx context.Context, client *http.Client, src, name, dir string) (path, sum string, err error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", err
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -162,14 +183,14 @@ func Download(ctx context.Context, client *http.Client, it Item, dir string) (st
 		}
 		return err
 	}
-	body, _, err := Open(ctx, client, it.URL)
+	body, _, err := Open(ctx, client, src)
 	if err != nil {
-		return "", fmt.Errorf("cannot download %s: %w", it.Name, stalled(err))
+		return "", "", fmt.Errorf("cannot download %s: %w", name, stalled(err))
 	}
 	defer body.Close()
-	f, err := os.CreateTemp(dir, it.Name+"-*.download")
+	f, err := os.CreateTemp(dir, name+"-*.download")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	h := sha256.New()
 	watched := readFunc(func(p []byte) (int, error) {
@@ -178,25 +199,20 @@ func Download(ctx context.Context, client *http.Client, it Item, dir string) (st
 	})
 	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(watched, MaxSize+1))
 	if err != nil {
-		err = fmt.Errorf("the download of %s stopped: %w", it.Name, stalled(err))
+		err = fmt.Errorf("the download of %s stopped: %w", name, stalled(err))
 	}
 	if err == nil {
 		err = f.Sync()
 	}
 	f.Close()
 	if err == nil && n > MaxSize {
-		err = fmt.Errorf("the download of %s is larger than %d MB", it.Name, MaxSize>>20)
-	}
-	if err == nil {
-		if got := hex.EncodeToString(h.Sum(nil)); got != strings.ToLower(it.SHA256) {
-			err = fmt.Errorf("the download of %s %s is not the file kingo knows (SHA-256 %s); kingo threw it away", it.Name, it.Version, got)
-		}
+		err = fmt.Errorf("the download of %s is larger than %d MB", name, MaxSize>>20)
 	}
 	if err != nil {
 		os.Remove(f.Name())
-		return "", err
+		return "", "", err
 	}
-	return f.Name(), nil
+	return f.Name(), hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // Open reads an http(s) address, or a file:/// one on this laptop (the

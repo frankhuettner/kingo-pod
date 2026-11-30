@@ -32,6 +32,7 @@ type laptop struct {
 	t         *testing.T
 	places    places.Places
 	srv       *httptest.Server
+	tls       *httptest.Server // a course's server, with https (tlsServer)
 	encrypted bool
 	env       map[string]string
 	goos      string
@@ -96,7 +97,7 @@ func localOnly(c *http.Client) *http.Client {
 		next = http.DefaultTransport
 	}
 	return &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
-		if !onThisLaptop(r.URL.String(), false) {
+		if !onThisLaptop(r.URL.String(), false) && !(r.URL.Scheme == "https" && r.URL.Host == "127.0.0.1:"+r.URL.Port()) {
 			return nil, fmt.Errorf("a test may not reach %s", r.URL.Host)
 		}
 		return next.RoundTrip(r)
@@ -114,7 +115,7 @@ func (l *laptop) run(stdin string, args ...string) result {
 	a := &App{
 		In: strings.NewReader(stdin), Out: &out, Err: &errb,
 		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
-		HTTP: localOnly(l.srv.Client()), OpenRouterURL: l.srv.URL, AnthropicURL: l.srv.URL + "/v1/models",
+		HTTP: localOnly(l.client()), OpenRouterURL: l.srv.URL, AnthropicURL: l.srv.URL + "/v1/models",
 		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
 		DiskEncrypted: func(context.Context) (bool, bool) { return l.encrypted, true },
 		GOOS:          l.goos,
@@ -362,4 +363,13 @@ func TestKeysOfAnyKind(t *testing.T) {
 	if r = l.run("", "keys", "get", "naver"); r.out != "naver-0123456789abcdef" {
 		t.Errorf("get: %q", r.out)
 	}
+}
+
+// client reaches the fake OpenRouter, and a course's server with https
+// when the test has one: its client trusts that server's certificate.
+func (l *laptop) client() *http.Client {
+	if l.tls != nil {
+		return l.tls.Client()
+	}
+	return l.srv.Client()
 }

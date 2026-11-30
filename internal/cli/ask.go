@@ -28,9 +28,19 @@ func (a *App) runForm(fields ...huh.Field) error {
 
 // askSecret asks for a key or a password. In a terminal it stays hidden;
 // from a pipe (a workbook script) kingo reads one line.
+// lines reads the input line by line, one reader for all questions: a new
+// reader for each would take more than its line from a pipe, and the next
+// question would find nothing.
+func (a *App) lines() *bufio.Reader {
+	if a.inLines == nil {
+		a.inLines = bufio.NewReader(a.In)
+	}
+	return a.inLines
+}
+
 func (a *App) askSecret(title string) (string, error) {
 	if !a.interactive() {
-		line, err := bufio.NewReader(a.In).ReadString('\n')
+		line, err := a.lines().ReadString('\n')
 		if err != nil && line == "" {
 			what := "key"
 			if strings.Contains(strings.ToLower(title), "password") {

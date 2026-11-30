@@ -3,6 +3,10 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh | sh
 #
+# With a course, its address goes at the end (your teacher gives the line):
+#
+#   curl -fsSL …/install.sh | sh -s -- https://example.edu/abp-fmba-2027.kingo
+#
 # It puts kingo into ~/.local/bin, checks it against the SHA-256 below, and
 # starts `kingo setup`, which asks a few questions. No admin password, and
 # nothing outside your home folder. On Windows, run it in Ubuntu (WSL).
@@ -73,9 +77,13 @@ mv -f "$tmp" "$bin/kingo"
 trap - EXIT
 printf '✓ kingo %s is in ~/.local/bin.\n\n' "$version"
 
+# The course's address, if the line has one (curl … | sh -s -- <address>):
+# kingo setup gets it as one argument and checks it; nothing here runs it.
+course=${1-}
+
 # kingo setup asks in the terminal, also when this script came through a
 # pipe (curl … | sh), whose input is the script itself.
 if (exec </dev/tty) 2>/dev/null; then
-	exec "$bin/kingo" setup </dev/tty
+	exec "$bin/kingo" setup ${course:+--course "$course"} </dev/tty
 fi
-exec "$bin/kingo" setup
+exec "$bin/kingo" setup ${course:+--course "$course"}

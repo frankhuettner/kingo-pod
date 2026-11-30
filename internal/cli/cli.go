@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -31,12 +32,14 @@ import (
 // App is one run of kingo. Tests build one with their own streams, places
 // and environment.
 type App struct {
-	In     io.Reader
-	Out    io.Writer
-	Err    io.Writer
-	Getenv func(string) string
-	Places places.Places
-	Log    *slog.Logger
+	In io.Reader
+	// inLines reads In from a pipe, line by line (lines)
+	inLines *bufio.Reader
+	Out     io.Writer
+	Err     io.Writer
+	Getenv  func(string) string
+	Places  places.Places
+	Log     *slog.Logger
 
 	HTTP          *http.Client
 	OpenRouterURL string
@@ -168,7 +171,7 @@ func init() {
 // Each part of the build adds its own here.
 func (a *App) commands() []*cobra.Command {
 	return slices.Concat(a.agentCmds(),
-		[]*cobra.Command{a.statusCmd(), a.projectsCmd(), a.keysCmd(), a.updateCmd(), a.doctorCmd()},
+		[]*cobra.Command{a.statusCmd(), a.projectsCmd(), a.keysCmd(), a.updateCmd(), a.doctorCmd(), a.installCmd()},
 		a.setupCmds(),
 		[]*cobra.Command{a.courseCmd()})
 }

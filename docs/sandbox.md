@@ -53,6 +53,10 @@ the real nono, Claude Code and OpenCode.
 | a hard link in the project to a file outside, such as kingo's keys | H1 |
 | through kingo, which runs outside the sandbox: a link the agent put in the project, for kingo to read or write through at its next start (see below) | S1 |
 
+kingo keeps the passwords of the courses it installed beside the keys, in
+`~/.config/kingo/courses.toml`. The sandbox grants nothing in that folder;
+P7 shows it for `keys.toml` there.
+
 Each project has its own folders, so an agent in one project cannot read
 what an agent did in another, even with the same key. Before 30 Nov 2026 all
 projects shared one folder per agent; kingo 1.4 still does. The folders are

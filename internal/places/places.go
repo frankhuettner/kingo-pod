@@ -59,6 +59,11 @@ func Current() (Places, error) {
 // course, in it one per version (plan of step 3, "Wo was liegt").
 func (p Places) Courses() string { return filepath.Join(p.Share, "courses") }
 
+// CoursesFile lists the courses kingo installed, with their addresses,
+// keys and passwords: beside the keys, readable by the student only (plan
+// of step 3, "Wo was liegt").
+func (p Places) CoursesFile() string { return filepath.Join(p.Config, "courses.toml") }
+
 // Written is the list of the files kingo wrote from a course into the
 // project id, with their SHA-256: outside the project, so that no agent
 // can make kingo delete the student's files.

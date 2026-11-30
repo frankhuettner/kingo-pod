@@ -23,13 +23,15 @@ import (
 // `kingo setup` asks the same again; `kingo uninstall` takes it all out.
 func (a *App) setupCmds() []*cobra.Command {
 	var yes bool
+	var courseSrc string
 	setup := &cobra.Command{
-		Use:   "setup [--yes]",
-		Short: "set up kingo: shortcuts, right-click, Tab completion, commits",
+		Use:   "setup [--yes] [--course <address>]",
+		Short: "set up kingo: shortcuts, right-click, Tab completion, commits, your course",
 		Args:  cobra.NoArgs,
-		RunE:  func(c *cobra.Command, _ []string) error { return a.setup(c.Context(), yes) },
+		RunE:  func(c *cobra.Command, _ []string) error { return a.setup(c.Context(), yes, courseSrc) },
 	}
 	setup.Flags().BoolVar(&yes, "yes", false, "no questions: keep the choices as they are")
+	setup.Flags().StringVar(&courseSrc, "course", "", "install the course at this address (the installer's line passes it)")
 
 	var sure, all bool
 	uninstall := &cobra.Command{
@@ -51,7 +53,7 @@ func (a *App) setupCmds() []*cobra.Command {
 	return []*cobra.Command{setup, uninstall, rightClick}
 }
 
-func (a *App) setup(ctx context.Context, yes bool) error {
+func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 	if a.Root() {
 		// with sudo, the files in the home folder would belong to root, and
 		// kingo would fail for the student later
@@ -71,14 +73,25 @@ func (a *App) setup(ctx context.Context, yes bool) error {
 	}
 	ask := a.interactive() && !yes
 	where := ""
-	if len(l.Projects) == 0 {
+	if len(l.Projects) == 0 && courseSrc == "" {
 		where = "~/projects/practice" // the installer's suggestion (plan, gap 5)
 	}
 	hasKey := slices.ContainsFunc(f.Keys, func(k keys.Key) bool { return k.Kind == "openrouter" })
 	key := ""
 	if ask {
 		fmt.Fprintln(a.Out, "kingo setup: what kingo sets up on this laptop. Enter takes what is shown.")
-		fmt.Fprintln(a.Out, "Course: none, just the coding agent.")
+		if courseSrc == "" {
+			// Plan of step 3, "Installieren": without an address, setup asks.
+			v, err := a.askText("Course: paste its address from your teacher, or press Enter for none", "", nil)
+			if err != nil {
+				return err
+			}
+			if courseSrc = strings.TrimSpace(v); courseSrc != "" {
+				where = ""
+			}
+		} else {
+			fmt.Fprintf(a.Out, "Course: %s\n", courseSrc)
+		}
 		if where != "" {
 			v, err := a.askText("Where should your project be?", where, nil)
 			if err != nil {
@@ -113,7 +126,7 @@ func (a *App) setup(ctx context.Context, yes bool) error {
 			return err
 		}
 		s.TabCompletion, s.Commits, s.NonoList = slices.Contains(picked, "tab"), slices.Contains(picked, "commits"), slices.Contains(picked, "nono-list")
-		if !hasKey {
+		if !hasKey && courseSrc == "" { // a course asks for the keys it needs
 			if key, err = a.askSecret("Paste your course key from OpenRouter (it stays hidden). Enter skips"); err != nil {
 				return err
 			}
@@ -137,6 +150,14 @@ func (a *App) setup(ctx context.Context, yes bool) error {
 			fmt.Fprintf(a.Err, "! %v. Add it later: kingo keys add \"course key\"\n", err)
 		} else {
 			hasKey = true
+		}
+	}
+	if courseSrc != "" {
+		if _, err := a.install(ctx, courseSrc, false); err != nil {
+			fmt.Fprintf(a.Err, "! %v\n  Install the course later: kingo install %s\n", err, quoteArg(courseSrc))
+		}
+		if f, _, err := a.loadKeys(); err == nil {
+			hasKey = slices.ContainsFunc(f.Keys, func(k keys.Key) bool { return slices.Contains(keys.ForAgents, k.Kind) })
 		}
 	}
 	if where != "" {

@@ -189,6 +189,17 @@ func Check(r io.ReaderAt, size int64, want Want) (*File, error) {
 	return &File{Head: h, Key: pub, r: r, size: size}, nil
 }
 
+// PeekHead reads the head of the course file in r, unchecked: only so
+// that kingo knows which course it is, and what it knows of it, before
+// Check checks the file against that.
+func PeekHead(r io.ReaderAt, size int64) (Head, error) {
+	h, _, _, err := readHead(tar.NewReader(io.NewSectionReader(r, 0, size)))
+	if err == nil && CheckName(h.Course) != nil {
+		err = refused("its course name is damaged")
+	}
+	return h, err
+}
+
 // readHead reads the first two parts, the head and its signature. The
 // format comes first, so that a newer one says so.
 func readHead(tr *tar.Reader) (h Head, raw, sig []byte, err error) {
