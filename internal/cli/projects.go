@@ -552,6 +552,7 @@ func (a *App) projectsMenu(ctx context.Context) error {
 		{"Open with OpenCode", "ko"},
 		{"Show the folder", "show"},
 		{"Keys", "keys"},
+		{"Folders", "folders"},
 		{"Remove …", "remove"},
 	})
 	if err != nil {
@@ -570,6 +571,8 @@ func (a *App) projectsMenu(ctx context.Context) error {
 		return nil
 	case "keys":
 		return a.projectKeys(l, p, f)
+	case "folders":
+		return a.projectFolders(l, p)
 	default:
 		return a.projectsRemove(p.Dir, false)
 	}

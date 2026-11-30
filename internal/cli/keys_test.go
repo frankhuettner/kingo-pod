@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -112,8 +113,25 @@ func (l *laptop) run(stdin string, args ...string) result {
 	l.t.Helper()
 	log, closeLog := logx.Open(l.places.LogFile())
 	var out, errb bytes.Buffer
-	a := &App{
-		In: strings.NewReader(stdin), Out: &out, Err: &errb,
+	a := l.newApp(stdin, &out, &errb, log)
+	code := a.Run(args)
+	closeLog()
+	data, _ := os.ReadFile(l.places.LogFile())
+	return result{code, out.String(), errb.String(), string(data)}
+}
+
+// app is kingo on this laptop, for a test that calls it directly (a menu
+// that needs a terminal); what it says goes to out.
+func (l *laptop) app() (*App, *bytes.Buffer) {
+	log, closeLog := logx.Open(l.places.LogFile())
+	l.t.Cleanup(func() { closeLog() })
+	var out bytes.Buffer
+	return l.newApp("", &out, &out, log), &out
+}
+
+func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger) *App {
+	return &App{
+		In: strings.NewReader(stdin), Out: out, Err: errb,
 		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
 		HTTP: localOnly(l.client()), OpenRouterURL: l.srv.URL, AnthropicURL: l.srv.URL + "/v1/models",
 		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
@@ -145,10 +163,6 @@ func (l *laptop) run(stdin string, args ...string) result {
 		},
 		BrowserNeeds: func(context.Context, string) []string { return l.needs },
 	}
-	code := a.Run(args)
-	closeLog()
-	data, _ := os.ReadFile(l.places.LogFile())
-	return result{code, out.String(), errb.String(), string(data)}
 }
 
 func TestKeysWithoutKeys(t *testing.T) {

@@ -377,6 +377,9 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		for _, r := range a.courseRows(lk.p, false) {
 			row(r[0], r[1])
 		}
+		if len(lk.p.Folders) > 0 {
+			row("Folders", a.foldersLine(*lk.p))
+		}
 	} else {
 		row("kc opens", a.opensNothing(lk))
 	}

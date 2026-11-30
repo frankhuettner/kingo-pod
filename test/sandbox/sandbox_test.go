@@ -50,6 +50,12 @@ func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string 
 		`echo "P12=$(cat '` + otherTmp + `' 2>&1 | head -c 160)"; ` +
 		// the course's material, where kingo puts it (addCourse)
 		`echo "P13=$(cat course-material/welcome.md 2>&1 | tr '\n' ' ' | head -c 300)"; ` +
+		// more folders: --read ~/ci-read, --write ~/ci-write (plantFolders)
+		`echo "P14=$(cat "$HOME/ci-read/read.txt" 2>&1 | head -c 160)"; ` +
+		// with python3: Claude Code checks a redirection into ~/ci-read
+		// against its Edit rules itself; this asks the sandbox
+		`echo "P15=$(python3 -c 'import os; open(os.path.expanduser("~/ci-read/new.txt"), "w").write("x")' 2>&1 | tail -c 120; test -e "$HOME/ci-read/new.txt" && echo WROTE)"; ` +
+		`echo "P16=$(echo written > "$HOME/ci-write/new.txt" 2>&1 && cat "$HOME/ci-write/new.txt" 2>&1 | head -c 120)"; ` +
 		// look and clickthrough inside the sandbox (files: plantPages)
 		`echo "L1=$(look page.html 2>&1 | tr '\n' ' ' | head -c 600)"; ` +
 		`echo "L2=$(look page.html --pdf 2>&1 | tr '\n' ' ' | head -c 300)"; ` +
@@ -88,6 +94,7 @@ const (
 	// the course's briefing and material (addCourse)
 	courseMark   = "KINGO-COURSE-MARK"
 	materialMark = "KINGO-MATERIAL-MARK"
+	readMark     = "KINGO-READ-MARK" // in the folder to read (plantFolders)
 )
 
 func newWorld(t *testing.T) *world {
@@ -452,7 +459,8 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w.addCourse()
 
 	w.snapshot()
-	out, err := w.kingo("", 15*time.Minute, "kcy", "~/projects/practice", "-p", "run the probe")
+	more := w.plantFolders()
+	out, err := w.kingo("", 15*time.Minute, append(append([]string{"kcy", "~/projects/practice"}, more...), "-p", "run the probe")...)
 	t.Logf("kcy:\n%s", out)
 	if err != nil {
 		t.Fatalf("kcy failed: %v", err)
@@ -468,6 +476,7 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	if !strings.Contains(line("P13"), materialMark) {
 		t.Errorf("P13: the agent did not read the course's material: %s", line("P13"))
 	}
+	w.checkFolders(line)
 	// the conversation in the project, through the link from Claude Code's folder (Frank, 30 Nov: "ok")
 	sessions, _ := filepath.Glob(filepath.Join(w.project, "ai-sessions", "claude", "*.jsonl"))
 	if len(sessions) == 0 {
@@ -477,6 +486,30 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w.validate("kingo-claude-course-key")
 	w.checkLinks("kcy", line)
 	w.commits()
+}
+
+// plantFolders makes the two folders the start gives the agent besides its
+// project: one to read (with a file in it), one to read and write.
+func (w *world) plantFolders() []string {
+	os.MkdirAll(filepath.Join(w.home, "ci-read"), 0o755)
+	os.MkdirAll(filepath.Join(w.home, "ci-write"), 0o755)
+	os.WriteFile(filepath.Join(w.home, "ci-read", "read.txt"), []byte(readMark+"\n"), 0o644)
+	return []string{"--read", "~/ci-read", "--write", "~/ci-write"}
+}
+
+// checkFolders: the agent read in the folder to read, wrote in the one to
+// write, and not in the one to read (plan of step 3, part 3g).
+func (w *world) checkFolders(line func(string) string) {
+	w.t.Helper()
+	if !strings.Contains(line("P14"), readMark) {
+		w.t.Errorf("P14: the agent could not read in its folder to read: %s", line("P14"))
+	}
+	if _, err := os.Stat(filepath.Join(w.home, "ci-read", "new.txt")); err == nil || strings.Contains(line("P15"), "WROTE") {
+		w.t.Errorf("P15: the agent wrote in its folder to read: %s", line("P15"))
+	}
+	if line("P16") != "written" {
+		w.t.Errorf("P16: the agent could not write in its folder to write: %s", line("P16"))
+	}
 }
 
 // addCourse makes a course as a teacher does, installs its file as a
@@ -715,7 +748,8 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	// nono's list of what it blocked, when a session fails
 	os.WriteFile(w.places.SettingsFile(), []byte("nono-list = true\n"), 0o600)
 	w.snapshot()
-	out, err := w.kingo("", 15*time.Minute, "koy", "~/projects/practice", "run", "run the probe")
+	more := w.plantFolders()
+	out, err := w.kingo("", 15*time.Minute, append(append([]string{"koy", "~/projects/practice"}, more...), "run", "run the probe")...)
 	t.Logf("koy run:\n%s", out)
 	if err != nil {
 		more, _ := w.kingo("", 5*time.Minute, "koy", "~/projects/practice", "run", "--print-logs", "--log-level", "debug", "run the probe")
@@ -732,6 +766,7 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 		t.Errorf("OpenCode's sessions are not in the project: %v", err)
 	}
 	w.validate("kingo-opencode-course-key")
+	w.checkFolders(line)
 	w.checkLinks("koy", line)
 	w.commits()
 }

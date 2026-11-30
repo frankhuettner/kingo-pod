@@ -50,6 +50,29 @@ type Request struct {
 	// Claude Code only). "" is openrouter.
 	KeyKind string
 	ID      string // the project's ID: it names the agent's own folders
+	// Read and Write are more folders for this start, checked, full paths:
+	// the project's (kingo projects, then Folders) and those of kc --read
+	// and --write. nono opens them; the agent learns of them at its start.
+	Read, Write []string
+}
+
+// folderNote tells the agent at its start which more folders it has, not
+// in AGENTS.md, which lies in git and would show paths of the home folder
+// (plan of step 3, part 3g).
+func (r Request) folderNote() string {
+	if len(r.Read)+len(r.Write) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Besides your project, kingo gave you more folders for this start.")
+	if len(r.Read) > 0 {
+		b.WriteString(" To read only: " + strings.Join(r.Read, ", ") + ".")
+	}
+	if len(r.Write) > 0 {
+		b.WriteString(" To read and change: " + strings.Join(r.Write, ", ") + ". kingo keeps no copy of what you change there: its commits and undo reach only your project.")
+	}
+	b.WriteString(" The sandbox opens no other folder; a new start with kc --read <folder> or --write <folder> does.")
+	return b.String()
 }
 
 // anthropic reports whether the agent reaches Claude's models with an
@@ -173,6 +196,9 @@ func Build(r Request, e Env) (Plan, error) {
 	}
 	p.Profile.ConfigDir = f.cfg
 	p.Profile.Readable = append(p.Profile.Readable, filepath.Dir(e.Program))
+	// the more folders of this start (Request.Read, Write): nono opens them
+	p.Profile.Readable = append(p.Profile.Readable, r.Read...)
+	p.Profile.Writable = append(p.Profile.Writable, r.Write...)
 	if e.Tools != "" {
 		// look and clickthrough on the PATH, before the student's own; no
 		// empty part at its end, which a shell takes for this folder
@@ -328,9 +354,9 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 		// skillListingBudgetFraction in settings"). It is a limit: only
 		// the descriptions there are go to the model.
 		"skillListingBudgetFraction": 0.03,
-		"permissions": map[string]any{"deny": []string{
+		"permissions": map[string]any{"deny": append([]string{
 			"Read(**/.env)", "Read(**/.env.*)", "Read(~/.ssh/**)", "Read(~/.aws/**)",
-		}},
+		}, readOnly(r.Read)...)},
 		"sandbox": map[string]any{"enabled": false}, // nono is the sandbox
 	}
 	if mem := filepath.Join(r.Dir, "ai-memory"); isDir(mem) {
@@ -381,7 +407,28 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	case !slices.ContainsFunc(r.Args, func(a string) bool { return strings.HasPrefix(a, "--permission-mode") }):
 		argv = append(argv, "--permission-mode", "default")
 	}
+	// The more folders: Claude Code reads and edits there without asking
+	// ("--add-dir": "Add additional working directories for Claude to read
+	// and edit files", CLI reference). One word each, as --add-dir takes
+	// several and would take a prompt after it too (kingo 1.4).
+	for _, d := range slices.Concat(r.Read, r.Write) {
+		argv = append(argv, "--add-dir="+d)
+	}
+	if note := r.folderNote(); note != "" && !slices.ContainsFunc(r.Args, func(a string) bool { return strings.Contains(a, "system-prompt") }) {
+		argv = append(argv, "--append-system-prompt", note)
+	}
 	return append(argv, r.Args...), nil
+}
+
+// readOnly are Claude Code's rules that keep it from changing the folders
+// it only reads: nono refuses it anyway, but so Claude Code does not try
+// (permissions: "//" starts a path from the root, as in Read(//etc/secrets/**)).
+func readOnly(dirs []string) []string {
+	var out []string
+	for _, d := range dirs {
+		out = append(out, "Edit(/"+d+"/**)")
+	}
+	return out
 }
 
 // claudeEnv are the model settings: GLM through OpenRouter; with a login
@@ -436,6 +483,20 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 	for _, b := range append(project.Briefing(r.Dir), project.NotesFile) {
 		instructions = append(instructions, filepath.Join(r.Dir, filepath.FromSlash(b)))
 	}
+	if note := r.folderNote(); note != "" {
+		// OpenCode reads instructions from files: this one in its own folder
+		file := filepath.Join(f.cfg, "kingo-folders.md")
+		p.Files[file] = []byte(note + "\n")
+		instructions = append(instructions, file)
+	}
+	// OpenCode lets an agent reach a folder outside its project
+	// (external_directory) without asking; kingo keeps its edit tool out
+	// of the folders it only reads (OpenCode docs, Permissions,
+	// "Directories"). The sandbox refuses it anyway.
+	permissions := []any{map[string]string{"action": "shell", "resource": "*", "effect": "ask"}}
+	for _, d := range r.Read {
+		permissions = append(permissions, map[string]string{"action": "edit", "resource": d + "/*", "effect": "deny"})
+	}
 	config := filepath.Join(f.cfg, "opencode.json")
 	set["OPENCODE_CONFIG"] = config
 	set["OPENCODE_DB"] = filepath.Join(sessions, "opencode.db")
@@ -460,7 +521,7 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 		// v2 rules: the last matching rule wins, and the base allows all.
 		// koy keeps the rule and starts with --auto ("Auto-approve
 		// permissions that are not explicitly denied", opencode --help).
-		"permissions": []any{map[string]string{"action": "shell", "resource": "*", "effect": "ask"}},
+		"permissions": permissions,
 		// Only OpenRouter: without a config OpenCode uses its own free
 		// models (opencode/big-pickle, OpenCode Zen), with no key at all
 		// (30 Nov). v2 keeps v1's enabled_providers as these policies.

@@ -45,6 +45,16 @@ type Project struct {
 	// of step 3).
 	Course        string `toml:"course,omitempty"`
 	CourseVersion string `toml:"course-version,omitempty"`
+	// Folders are more folders the agents may use in this project, until
+	// the student takes them away (Frank, 30 Nov: "weitere ordner zu einem
+	// project freigeben (read/write)").
+	Folders []Folder `toml:"folder,omitempty"`
+}
+
+// Folder is one more folder of a project: to read, or to read and write.
+type Folder struct {
+	Dir   string `toml:"dir"` // full path, links resolved
+	Write bool   `toml:"write,omitempty"`
 }
 
 // List is the content of projects.toml.

@@ -25,6 +25,13 @@ the real nono, Claude Code and OpenCode.
   Node.js and playwright-core among them, and the fonts you installed
   (`~/Library/Fonts`; `~/.local/share/fonts`, `~/.fonts`), so that a page
   shows them
+- more folders the student gives the project (`kingo projects`, then the
+  project, then Folders) or one start (`kc --read <folder>`, `--write
+  <folder>`): to read, or to read and write. The rules are those of a
+  project's folder, plus: not in the project, the project not in it, and
+  no other kingo project to write in. kingo commits only the project, so
+  it keeps no copy of what the agent changes there. The agent learns of
+  them at its start, not from `AGENTS.md`, which lies in git
 - the model, through nono's proxy, which adds the key on the way out: the
   project's OpenRouter key (GLM), or for Claude Code its Anthropic key
   (Claude's models, `api.anthropic.com`). Both go out as
@@ -44,6 +51,7 @@ the real nono, Claude Code and OpenCode.
 |---|---|
 | other files in your home folder | P1 |
 | writing anywhere outside its project and its own folders | P2 |
+| writing in a folder it was given to read (it reads there: P14; it writes in one to read and write: P16) | P15 |
 | your key, OpenRouter's or Anthropic's: not in its environment, not through `kingo keys get`, not in `keys.toml` | P3, P4, P7 |
 | Unix sockets (Docker, Podman, systemd) under Linux and WSL | P6 |
 | another project's conversations (in that project) and config (in kingo's folder) | P8 |

@@ -32,8 +32,17 @@ type Result struct {
 // folder inside them is fine.
 var wide = []string{"Desktop", "Documents", "Downloads", "Pictures", "Music", "Movies", "Library"}
 
-// Check applies the rules to a folder as the student typed it.
-func Check(want string, env Env) (Result, error) {
+// Check applies the rules to a folder as the student typed it, for an
+// agent that writes there: a project, or a folder to write in.
+func Check(want string, env Env) (Result, error) { return check(want, env, true) }
+
+// CheckRead applies the rules to a folder the agent only reads (kc --read,
+// a project's folder to read): as Check, but a folder of commands or
+// ~/Library/LaunchAgents is fine there, as the agent puts nothing into it
+// (kingo 1.4, claude_folder_rules: those rules are for --in and --write).
+func CheckRead(want string, env Env) (Result, error) { return check(want, env, false) }
+
+func check(want string, env Env, write bool) (Result, error) {
 	ex := "~/projects/thesis"
 	switch {
 	case want == "":
@@ -86,11 +95,11 @@ func Check(want string, env Env) (Result, error) {
 			return Result{}, fmt.Errorf("%s holds %s, where kingo or another program keeps its keys and settings. Choose a folder for your work, or copy the files into one", dir, p.name)
 		}
 	}
-	if _, in := below(dir, filepath.Join(home, "Library", "LaunchAgents")); in {
+	if _, in := below(dir, filepath.Join(home, "Library", "LaunchAgents")); in && write {
 		return Result{}, fmt.Errorf("%s is in ~/Library/LaunchAgents, where your Mac keeps programs it starts by itself at login: a program the agent put there would run outside the sandbox. Choose another folder", dir)
 	}
 	for _, p := range commandPlaces(env) {
-		if _, holds := below(p, dir); holds {
+		if _, holds := below(p, dir); holds && write {
 			return Result{}, fmt.Errorf("%s is or holds %s, a folder where your terminal finds its commands: a program the agent put there would run outside the sandbox. Choose a folder without commands in it. Is a Python environment on in this terminal? Type deactivate, then start again", dir, p)
 		}
 	}
@@ -200,4 +209,11 @@ func cloudRoots(home string) []string {
 		}
 	}
 	return exist
+}
+
+// Within reports whether the folder a lies in the folder b, or is b; both
+// full paths with links resolved.
+func Within(a, b string) bool {
+	_, in := below(a, b)
+	return in
 }

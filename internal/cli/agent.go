@@ -46,7 +46,7 @@ func (a *App) agentCmds() []*cobra.Command {
 	for _, s := range shortcuts {
 		s := s
 		out = append(out, &cobra.Command{
-			Use:                s.name + " [<folder>] [what the agent gets]",
+			Use:                s.name + " [<folder>] [--read <folder>] [--write <folder>] [what the agent gets]",
 			Short:              "start " + s.agent + " in the sandbox",
 			Hidden:             true, // the help names them on one line: kc · ko
 			DisableFlagParsing: true, // everything after the folder goes to the agent
@@ -98,19 +98,23 @@ func (a *App) agentCmds() []*cobra.Command {
 }
 
 func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, args []string) error {
-	want := ""
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		want, args = args[0], args[1:]
+	want, read, write, args, err := splitFolders(args)
+	if err != nil {
+		return err
 	}
 	p, l, err := a.projectFor(want)
 	if err != nil || p == nil {
+		return err
+	}
+	read, write, err = a.startFolders(l, p, read, write)
+	if err != nil {
 		return err
 	}
 	// a new version of the course: asked beside the check of the key
 	lk := a.lookAtCourse(ctx, p)
 	defer lk.close()
 
-	req := agent.Request{Agent: name, Yolo: yolo, Login: login, Dir: p.Dir, Args: args, ID: p.ID}
+	req := agent.Request{Agent: name, Yolo: yolo, Login: login, Dir: p.Dir, Args: args, ID: p.ID, Read: read, Write: write}
 	if !login {
 		k, err := a.keyFor(ctx, p, name)
 		if err != nil {
