@@ -17,8 +17,8 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
-	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
 	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
 	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
@@ -99,35 +99,32 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		want, args = args[0], args[1:]
 	}
-	cwd, err := a.Cwd()
-	if err != nil {
-		cwd = ""
+	p, l, err := a.projectFor(want)
+	if err != nil || p == nil {
+		return err
 	}
-	if want == "" {
-		want = cwd
-	}
-	dir, err := folder.Check(want, folder.Env{
-		Home: a.Places.Home, Cwd: cwd, Path: filepath.SplitList(a.Getenv("PATH")),
-		Private: []string{
-			a.Places.Config, a.Places.Share, a.Places.State, a.Places.Cache,
-			filepath.Join(a.Places.Home, ".config", "nono"), filepath.Join(a.Places.Home, ".local", "state", "nono"),
-		},
-	})
+	// kingo's files again at each start: new briefing files and skills
+	sum, notes, err := project.Ensure(p.Dir, p.ID, p.AgentsMD, a.Now())
 	if err != nil {
 		return err
 	}
-	if dir.Warning != "" {
-		fmt.Fprintln(a.Err, "! "+dir.Warning)
+	for _, n := range notes {
+		fmt.Fprintln(a.Err, "! "+n)
 	}
+	p.AgentsMD = sum
 
-	req := agent.Request{Agent: name, Yolo: yolo, Login: login, Dir: dir.Dir, Args: args, Project: filepath.Base(dir.Dir)}
+	req := agent.Request{Agent: name, Yolo: yolo, Login: login, Dir: p.Dir, Args: args, ID: p.ID}
 	if !login {
-		k, err := a.keyFor(ctx)
+		k, err := a.keyFor(ctx, p)
 		if err != nil {
 			return err
 		}
 		req.KeyID = k.ID()
 	}
+	if err := a.saveProjects(l); err != nil {
+		return err
+	}
+	a.setLast(p.ID)
 
 	s, err := settings.Load(a.Places.SettingsFile())
 	if err != nil {
@@ -175,32 +172,51 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		if err != nil {
 			return err
 		}
-		_ = unlock // the lock stays with nono's process: exec keeps the process number
+		defer unlock()
 	}
-	if err := os.Chdir(plan.Dir); err != nil {
-		return err
+	// kingo waits for the session, to commit after it (Skizze, "Projekt-Ordner")
+	if s.Commits {
+		a.commit(p.Dir, project.MsgBefore)
 	}
 	a.Log.Info("start", "agent", name, "yolo", yolo, "login", login)
-	return a.Exec(plan.Argv[0], plan.Argv, plan.Env)
+	code, err := a.Spawn(plan.Dir, plan.Argv[0], plan.Argv, plan.Env)
+	if s.Commits {
+		a.commit(p.Dir, project.MsgAfter)
+	}
+	if err != nil {
+		return fmt.Errorf("the sandbox did not start: %w", err)
+	}
+	if code != 0 {
+		return exitCode(code)
+	}
+	return nil
 }
 
-// keyFor picks the OpenRouter key and checks it in a few seconds; without
-// an answer the agent starts anyway (Runde 34: offline is fine).
-func (a *App) keyFor(ctx context.Context) (keys.Key, error) {
+// keyFor is the project's OpenRouter key, checked in a few seconds; without
+// an answer the agent starts anyway (Runde 34: offline is fine). A project
+// without a key takes the only one, or the one the student picks.
+func (a *App) keyFor(ctx context.Context, p *project.Project) (keys.Key, error) {
 	f, checks, err := a.loadKeys()
 	if err != nil {
 		return keys.Key{}, err
 	}
-	var mine []keys.Key
-	for _, k := range f.Keys {
-		if k.Kind == "openrouter" {
-			mine = append(mine, k)
-		}
+	id, err := a.pickKey(f, "", p.Keys["openrouter"], p.Name, "kingo projects, then "+p.Name+", then Keys")
+	if err != nil {
+		return keys.Key{}, err
 	}
-	if len(mine) == 0 {
+	if id == "" {
 		return keys.Key{}, errors.New("you have no key for the model yet. Add one: kingo keys add \"course key\"")
 	}
-	k := mine[0] // one key per kind per project comes with kingo projects (2d)
+	if p.Keys == nil {
+		p.Keys = map[string]string{}
+	}
+	p.Keys["openrouter"] = id
+	var k keys.Key
+	for _, x := range f.Keys {
+		if x.ID() == id {
+			k = x
+		}
+	}
 	if a.DryRun() {
 		return k, nil
 	}

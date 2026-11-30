@@ -8,12 +8,12 @@ Ubuntu and on macOS, with the real nono, Claude Code and OpenCode.
 
 ## What the agent can reach
 
-- its project folder, to read and write
-- its own folders for this project:
-  - `~/.local/share/kingo/agents/<agent>/<project>/`: its settings, login
-    and data (OpenCode's logs; for now also Claude Code's conversations;
-    from step 2d they live in the project, in `ai-sessions/claude/`)
-  - `~/.cache/kingo/agents/<agent>/<project>/`: its temp files (`TMPDIR`
+- its project folder, to read and write; the conversations live there too,
+  in `ai-sessions/` (Claude Code's folder links there)
+- its own folders for this project, named after the project's ID:
+  - `~/.local/share/kingo/agents/<agent>/<project ID>/`: its settings,
+    login and data (OpenCode's logs)
+  - `~/.cache/kingo/agents/<agent>/<project ID>/`: its temp files (`TMPDIR`
     points there) and caches. You may delete them between sessions, not
     while the agent runs: under Linux the sandbox would then refuse the
     folder kingo makes again.
@@ -31,16 +31,18 @@ Ubuntu and on macOS, with the real nono, Claude Code and OpenCode.
 | writing anywhere outside its project and its own folders | P2 |
 | your OpenRouter key: not in its environment, not through `kingo keys get`, not in `keys.toml` | P3, P4, P7 |
 | Unix sockets (Docker, Podman, systemd) under Linux and WSL | P6 |
-| another project's conversations and config | P8 |
+| another project's conversations (in that project) and config (in kingo's folder) | P8 |
 | another project's temp files | P12 |
 | the temp files of Claude Code outside kingo (`/tmp/claude-<uid>`) | P9 |
 
 Each project has its own folders, so an agent in one project cannot read
 what an agent did in another, even with the same key. Before 30 Nov 2026 all
-projects shared one folder per agent; kingo 1.4 still does.
+projects shared one folder per agent; kingo 1.4 still does. The folders are
+named after the project's ID, which kingo writes into the first line of the
+project's `AGENTS.md`: a project folder that moved keeps them.
 
 The sandbox profile for each project lives in kingo's own state
-(`~/.local/state/kingo/sandbox/<project>/`), where the agent cannot change
+(`~/.local/state/kingo/sandbox/<project ID>/`), where the agent cannot change
 it, and kingo writes it again at every start. kingo gives nono its path, so
 it needs no place in nono's own folder (`~/.config/nono/profiles/`), which
 stays for profiles you write yourself.

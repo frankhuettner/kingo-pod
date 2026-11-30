@@ -10,8 +10,6 @@
 package agent
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +24,7 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
 )
 
@@ -35,13 +34,13 @@ const Model = "z-ai/glm-5.3-flash"
 
 // Request is what the student asked for: kc, kcy, kcl, kcyl, ko, koy.
 type Request struct {
-	Agent   string   // "claude" or "opencode"
-	Yolo    bool     // y: no questions before commands
-	Login   bool     // l: the student's own subscription (Claude Code only)
-	Dir     string   // the project folder, already checked
-	Args    []string // passed on to the agent
-	KeyID   string   // the OpenRouter key (not with Login)
-	Project string   // the project's name, for Claude Code's session folder
+	Agent string   // "claude" or "opencode"
+	Yolo  bool     // y: no questions before commands
+	Login bool     // l: the student's own subscription (Claude Code only)
+	Dir   string   // the project folder, already checked
+	Args  []string // passed on to the agent
+	KeyID string   // the OpenRouter key (not with Login)
+	ID    string   // the project's ID: it names the agent's own folders
 }
 
 // Env is the laptop.
@@ -70,30 +69,6 @@ type Plan struct {
 	Files       map[string][]byte // written before the start
 	Links       map[string]string // link → target, made before the start if missing
 	Dirs        []string          // made before the start: nono grants only folders that exist
-}
-
-// Each project has its own folders for the agent: its config, its
-// conversations, its temp files, its caches; the sandbox grants only those.
-// Before (and in kingo 1.4) all projects shared one config folder, so an
-// agent in one project could read the conversations of every other one,
-// a GLM session those of a session with confidential data (Frank, 30 Nov
-// 2026: "mach kingo 2 sauber"). See docs/sandbox.md.
-//
-// projectKey names those folders. Until projects have their own ID (2d), it
-// comes from the folder's path: its name, readable, and a short hash.
-func projectKey(dir string) string {
-	name := strings.ToLower(filepath.Base(dir))
-	name = strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
-			return r
-		}
-		return '-'
-	}, name)
-	if len(name) > 40 {
-		name = name[:40]
-	}
-	sum := sha256.Sum256([]byte(dir))
-	return name + "-" + hex.EncodeToString(sum[:4])
 }
 
 // claudeCacheName is the name Claude Code gives a folder under its cache
@@ -129,18 +104,27 @@ func Build(r Request, e Env) (Plan, error) {
 		return Plan{}, errors.New("no key for the model")
 	case r.Agent == "opencode" && e.ServerPort == 0:
 		return Plan{}, errors.New("no port for OpenCode's server")
+	case !project.ValidID(r.ID):
+		return Plan{}, errors.New("no project ID")
 	}
-	key := projectKey(r.Dir)
+	// Each project has its own folders for the agent: its config, its temp
+	// files, its caches; the sandbox grants only those. Before (and in kingo
+	// 1.4) all projects shared one config folder, so an agent in one project
+	// could read the conversations of every other one, a GLM session those of
+	// a session with confidential data (Frank, 30 Nov 2026: "mach kingo 2
+	// sauber"). They are named after the project's ID, so a moved folder
+	// keeps them (docs/sandbox.md).
+	key := r.ID
 	kind := r.Agent
 	if r.Login {
 		// Apart from the OpenRouter way: kingo 1.4 deleted a login found
 		// there, and here the login is wanted.
 		kind = "claude-login"
 	}
-	// Settings, login and (linked from the project, 2d) the conversations
-	// in kingo's data folder; temp files and caches in kingo's cache
-	// folder, the usual place for what may be deleted (Frank, 30 Nov:
-	// "1. A"). One folder each per project.
+	// Settings and login in kingo's data folder; temp files and caches in
+	// kingo's cache folder, the usual place for what may be deleted (Frank,
+	// 30 Nov: "1. A"). One folder each per project. The conversations live
+	// in the project (ai-sessions/), so they stay when kingo's folders go.
 	f := folders{
 		cfg:   filepath.Join(e.Places.Share, "agents", kind, key),
 		cache: filepath.Join(e.Places.Cache, "agents", kind, key),
@@ -247,11 +231,15 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	set["DISABLE_ERROR_REPORTING"] = "1"
 	set["CLAUDE_CODE_DISABLE_ARTIFACT"] = "1"
 	set["DISABLE_UPDATES"] = "1" // a fixed copy; "DISABLE_AUTOUPDATER alone isn't enough" (setup docs)
-	if r.Project != "" {
-		// Claude Code 2.1.234 and newer, only with CLAUDE_CONFIG_DIR: the
-		// sessions go to <config>/projects/<name>/ (sessions docs).
-		set["CLAUDE_CODE_PROJECT_DIR_NAME"] = r.Project
-	}
+	// Claude Code 2.1.234 and newer, only with CLAUDE_CONFIG_DIR: the
+	// sessions go to <config>/projects/<name>/ (sessions docs, "Name the
+	// project directory yourself"). That folder is a link into the project:
+	// the conversations stay with it (Frank, 30 Nov: "ok"). kingo makes it
+	// again at each start, as the folder may have moved.
+	sessions := filepath.Join(r.Dir, "ai-sessions", "claude")
+	set["CLAUDE_CODE_PROJECT_DIR_NAME"] = r.ID
+	p.Links[filepath.Join(f.cfg, "projects", r.ID)] = sessions
+	p.Dirs = append(p.Dirs, sessions, filepath.Join(f.cfg, "projects"))
 	if !r.Login {
 		// GLM's context; Claude Code takes this only for a model it does not know.
 		set["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = "200000"
@@ -351,6 +339,15 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 	inside["XDG_CACHE_HOME"] = f.cache
 	sessions := filepath.Join(r.Dir, "ai-sessions", "opencode")
 	p.Dirs = append(p.Dirs, sessions)
+	// The briefing and the notes of the last session: OpenCode reads the
+	// @-lines of AGENTS.md as text (Skizze, Runde 9). Absolute files, as the
+	// project's folder name may hold what a glob would read otherwise
+	// (OpenCode 2.4.3, config/plugin/instruction.ts: "Keep literal
+	// directories working").
+	var instructions []string
+	for _, b := range append(project.Briefing(r.Dir), project.NotesFile) {
+		instructions = append(instructions, filepath.Join(r.Dir, filepath.FromSlash(b)))
+	}
 	config := filepath.Join(f.cfg, "opencode.json")
 	set["OPENCODE_CONFIG"] = config
 	set["OPENCODE_DB"] = filepath.Join(sessions, "opencode.db")
@@ -358,8 +355,13 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 	set["OPENCODE_DISABLE_AUTOUPDATE"] = "1"         // a fixed copy
 
 	conf := map[string]any{
-		"model":  "openrouter/" + Model,
-		"update": "disable",
+		"model":        "openrouter/" + Model,
+		"update":       "disable",
+		"instructions": instructions,
+		// OpenCode looks for SKILL.md in each folder named here, down to six
+		// levels, and follows links (2.4.3, config/plugin/skill-scan.ts):
+		// both from-kingo/ and team/; the later one wins a name.
+		"skills": []string{filepath.Join(r.Dir, "ai-skills")},
 		// The titles of the sessions too: else OpenCode picks a model of
 		// its own on OpenRouter (openai/gpt-6-luna-pro, 30 Nov 2026). v2
 		// keeps v1's small_model as agents.title.model.
@@ -475,11 +477,30 @@ func (p Plan) Prepare() error {
 		}
 	}
 	for link, target := range p.Links {
-		if err := os.Symlink(target, link); err != nil && !errors.Is(err, fs.ErrExist) {
+		if err := makeLink(link, target); err != nil {
 			return err
 		}
 	}
 	return sandbox.Write(p.ProfilePath(), p.Profile)
+}
+
+// makeLink makes link point to target. A link to elsewhere (a project that
+// moved) is replaced; a file in its place stays: an agent may have written
+// its login there itself.
+func makeLink(link, target string) error {
+	old, err := os.Readlink(link)
+	switch {
+	case err == nil && old == target:
+		return nil
+	case err == nil:
+		if err := os.Remove(link); err != nil {
+			return err
+		}
+	}
+	if err := os.Symlink(target, link); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return nil
 }
 
 // Show is the plan for a person: what would run, and which variables kingo sets.

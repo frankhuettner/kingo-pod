@@ -63,3 +63,15 @@ func TestChatTurn(t *testing.T) {
 		t.Errorf("notes %+v", notes)
 	}
 }
+
+func TestLook(t *testing.T) {
+	s := &Server{Look: []string{"BRIEFING-MARK", "SKILL-MARK"}}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	post(t, srv.URL+"/anthropic/v1/messages", `{"system":"read BRIEFING-MARK","messages":[{"role":"user","content":"go"}]}`)
+	post(t, srv.URL+"/chat/completions", `{"tools":[{"type":"function","function":{"name":"skill","description":"SKILL-MARK"}}],"messages":[]}`)
+	notes := s.Notes()
+	if len(notes) != 2 || len(notes[0].Saw) != 1 || notes[0].Saw[0] != "BRIEFING-MARK" || len(notes[1].Saw) != 1 || notes[1].Saw[0] != "SKILL-MARK" {
+		t.Errorf("notes %+v", notes)
+	}
+}

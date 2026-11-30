@@ -51,10 +51,28 @@ func (a *App) askText(title, placeholder string, check func(string) error) (stri
 }
 
 // confirm asks a yes/no question; the safe answer is the default.
-func (a *App) confirm(title string) (bool, error) {
+func (a *App) confirm(title string) (bool, error) { return a.confirmWith(title, "") }
+
+// confirmWith asks a yes/no question with a line that says what "yes" does.
+func (a *App) confirmWith(title, what string) (bool, error) {
 	var yes bool
-	err := a.runForm(huh.NewConfirm().Title(title).Affirmative("Yes").Negative("No").Value(&yes))
+	c := huh.NewConfirm().Title(title).Affirmative("Yes").Negative("No").Value(&yes)
+	if what != "" {
+		c = c.Description(what)
+	}
+	err := a.runForm(c)
 	return yes, err
+}
+
+// chooseSome shows a list to tick; nothing ticked is an answer too.
+func (a *App) chooseSome(title string, choices []choice) ([]string, error) {
+	opts := make([]huh.Option[string], len(choices))
+	for i, c := range choices {
+		opts[i] = huh.NewOption(c.label, c.value)
+	}
+	var v []string
+	err := a.runForm(huh.NewMultiSelect[string]().Title(title).Options(opts...).Value(&v))
+	return v, err
 }
 
 // choice is one entry of a menu.

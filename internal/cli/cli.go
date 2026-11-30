@@ -12,7 +12,6 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -38,11 +37,13 @@ type App struct {
 	Now           func() time.Time
 	DiskEncrypted func(context.Context) (encrypted, known bool)
 
-	GOOS    string                                      // runtime.GOOS; tests set another
-	WSL     bool                                        // Linux inside Windows
-	Cwd     func() (string, error)                      // where kingo was started
-	Environ func() []string                             // the environment kingo got
-	Exec    func(path string, argv, env []string) error // replaces kingo with nono
+	GOOS    string                 // runtime.GOOS; tests set another
+	WSL     bool                   // Linux inside Windows
+	Cwd     func() (string, error) // where kingo was started
+	Environ func() []string        // the environment kingo got
+	// Spawn runs nono in dir and waits for it; kingo commits after the session.
+	Spawn func(dir, path string, argv, env []string) (int, error)
+	Open  func(dir string) error // shows a folder in the Finder or the Explorer
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -64,8 +65,9 @@ func Main() int {
 		WSL:           isWSL(),
 		Cwd:           os.Getwd,
 		Environ:       os.Environ,
-		Exec:          syscall.Exec,
+		Spawn:         spawn,
 	}
+	a.Open = a.openFolder
 	return a.Run(os.Args[1:])
 }
 
@@ -112,7 +114,7 @@ func (a *App) Run(args []string, extra ...*cobra.Command) int {
 // commands are kingo's commands, in the order the help lists them.
 // Each part of the build adds its own here.
 func (a *App) commands() []*cobra.Command {
-	return append(a.agentCmds(), a.keysCmd())
+	return append(a.agentCmds(), a.projectsCmd(), a.keysCmd())
 }
 
 // isWSL reports whether this Linux runs inside Windows (WSL sets

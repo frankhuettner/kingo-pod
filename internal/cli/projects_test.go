@@ -1,0 +1,294 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+)
+
+func projects(t *testing.T, l *laptop) *project.List {
+	t.Helper()
+	list, err := project.Load(l.places.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+// subjects are the messages of the commits in dir, the newest first.
+func subjects(t *testing.T, dir string) []string {
+	t.Helper()
+	repo, err := git.PlainOpen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	iter, err := repo.Log(&git.LogOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	iter.ForEach(func(c *object.Commit) error { out = append(out, strings.TrimSpace(c.Message)); return nil })
+	return out
+}
+
+func TestProjectsNew(t *testing.T) {
+	l := newLaptop(t)
+	if r := l.run("", "projects"); r.code != 0 || !strings.Contains(r.out, "No projects yet. Make one: kingo projects new ~/projects/practice") {
+		t.Errorf("no projects: %d %q", r.code, r.out)
+	}
+	l.run(goodKey+"\n", "keys", "add", "course key")
+	r := l.run("", "projects", "new", "~/projects/practice")
+	dir := filepath.Join(l.places.Home, "projects", "practice")
+	if r.code != 0 || !strings.Contains(r.out, "✓ practice is a kingo project now (~/projects/practice).") || !strings.Contains(r.out, "Open it with: kc ~/projects/practice") {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	for _, f := range []string{"AGENTS.md", ".gitignore", ".git", project.NotesFile, "ai-briefing/team", "ai-sessions/claude"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Errorf("no %s: %v", f, err)
+		}
+	}
+	list := projects(t, l)
+	if len(list.Projects) != 1 {
+		t.Fatalf("%+v", list)
+	}
+	p := list.Projects[0]
+	if p.Name != "practice" || p.Dir != dir || project.ReadID(dir) != p.ID || p.Keys["openrouter"] != "course-key" || p.AgentsMD == "" {
+		t.Errorf("%+v", p)
+	}
+	if got := subjects(t, dir); !slices.Equal(got, []string{project.MsgNew}) {
+		t.Errorf("commits %v", got)
+	}
+	if r := l.run("", "projects"); !strings.Contains(r.out, "practice         ~/projects/practice · key: course key · used last") {
+		t.Errorf("list:\n%s", r.out)
+	}
+	if r := l.run("", "projects", "new", dir); r.code != 0 || !strings.Contains(r.out, "is a kingo project already") || len(projects(t, l).Projects) != 1 {
+		t.Errorf("again: %d %q", r.code, r.out)
+	}
+}
+
+func TestProjectsNewRefused(t *testing.T) {
+	l := newLaptop(t)
+	for _, want := range []string{"~", "~/.ssh/work", "~/Desktop", "-x"} {
+		if r := l.run("", "projects", "new", want); r.code == 0 {
+			t.Errorf("%s: %q", want, r.out)
+		}
+	}
+	// kingo made ~/.ssh/work to check it, and took it away again
+	if _, err := os.Stat(filepath.Join(l.places.Home, ".ssh")); err == nil {
+		t.Error("~/.ssh is left behind")
+	}
+	if len(projects(t, l).Projects) != 0 {
+		t.Error("a refused folder is on the list")
+	}
+}
+
+func TestKcNotAProject(t *testing.T) {
+	l := newLaptop(t)
+	practice(t, l)
+	plain := filepath.Join(l.places.Home, "projects", "plain")
+	os.MkdirAll(plain, 0o755)
+	r := l.run("", "kc", plain)
+	if r.code != 1 || !strings.Contains(r.err, "~/projects/plain is not a kingo project yet. Make it one: kingo projects new ~/projects/plain") {
+		t.Errorf("%d %q", r.code, r.err)
+	}
+	if _, err := os.Stat(filepath.Join(plain, "AGENTS.md")); err == nil {
+		t.Error("kingo changed a folder without asking")
+	}
+}
+
+func TestKcWithoutFolder(t *testing.T) {
+	l := newLaptop(t)
+	a := practice(t, l)
+	b := newProject(t, l, "other")
+	l.env["KINGO_DRY_RUN"] = "1"
+	// in no project's folder: the one used last
+	r := l.run("", "kc")
+	if r.code != 0 || !strings.Contains(r.out, "in "+b+":") || !strings.Contains(r.err, "Opening other (~/projects/other), the project you used last.") {
+		t.Errorf("last: %d %q\n%s", r.code, r.err, r.out)
+	}
+	// in a project's folder, also deeper: that one
+	os.MkdirAll(filepath.Join(a, "src"), 0o755)
+	l.cwd = filepath.Join(a, "src")
+	if r := l.run("", "kc"); r.code != 0 || !strings.Contains(r.out, "in "+a+":") {
+		t.Errorf("in a folder of practice: %d %q\n%s", r.code, r.err, r.out)
+	}
+	l.cwd = l.places.Home
+	if r := l.run("", "kc"); !strings.Contains(r.out, "in "+a+":") {
+		t.Errorf("practice is the last one now:\n%s", r.out)
+	}
+}
+
+func TestKcCommits(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	installed(t, l, "nono", "claude")
+	os.WriteFile(filepath.Join(dir, "draft.md"), []byte("before\n"), 0o644)
+	l.during = func() { os.WriteFile(filepath.Join(dir, "by-agent.md"), []byte("after\n"), 0o644) }
+	l.exitCode = 3
+	r := l.run("", "kc", dir)
+	if r.code != 3 {
+		t.Errorf("the agent's exit code: %d %q", r.code, r.err)
+	}
+	if l.execDir != dir {
+		t.Errorf("nono runs in %q", l.execDir)
+	}
+	if got := subjects(t, dir); !slices.Equal(got, []string{project.MsgAfter, project.MsgBefore, project.MsgNew}) {
+		t.Errorf("commits %v", got)
+	}
+	// commits off (kingo setup): none
+	os.WriteFile(l.places.SettingsFile(), []byte("commits = false\n"), 0o644)
+	l.during = func() { os.WriteFile(filepath.Join(dir, "more.md"), []byte("x\n"), 0o644) }
+	l.run("", "kc", dir)
+	if got := subjects(t, dir); len(got) != 3 {
+		t.Errorf("commits with commits = false: %v", got)
+	}
+}
+
+func TestSessionsInProject(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	installed(t, l, "nono", "claude")
+	if r := l.run("", "kc", dir); r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	id := projects(t, l).Projects[0].ID
+	cfg := agentDir(t, l, "claude")
+	if filepath.Base(cfg) != id {
+		t.Errorf("the agent's folder %s is not named after the ID %s", cfg, id)
+	}
+	if target, err := os.Readlink(filepath.Join(cfg, "projects", id)); err != nil || target != filepath.Join(dir, "ai-sessions", "claude") {
+		t.Errorf("sessions link %q %v", target, err)
+	}
+	if !slices.Contains(l.execEnv, "CLAUDE_CODE_PROJECT_DIR_NAME="+id) {
+		t.Errorf("env %v", l.execEnv)
+	}
+	if s := readJSON(t, filepath.Join(cfg, "kingo-settings.json")); s["autoMemoryDirectory"] != filepath.Join(dir, "ai-memory") {
+		t.Errorf("autoMemoryDirectory %v", s["autoMemoryDirectory"])
+	}
+}
+
+func TestKoReadsBriefingAndSkills(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	os.WriteFile(filepath.Join(dir, "ai-briefing", "team", "rules.md"), []byte("Use English.\n"), 0o644)
+	l.env["KINGO_DRY_RUN"] = "1"
+	if r := l.run("", "ko", dir); r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	conf := readJSON(t, filepath.Join(agentDir(t, l, "opencode"), "opencode.json"))
+	var got []string
+	for _, x := range conf["instructions"].([]any) {
+		got = append(got, x.(string))
+	}
+	want := []string{filepath.Join(dir, "ai-briefing", "team", "rules.md"), filepath.Join(dir, "ai-memory", "notes-for-next-session.md")}
+	if !slices.Equal(got, want) {
+		t.Errorf("instructions %v", got)
+	}
+	if skills := conf["skills"].([]any); len(skills) != 1 || skills[0] != filepath.Join(dir, "ai-skills") {
+		t.Errorf("skills %v", skills)
+	}
+	if agents, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md")); !strings.Contains(string(agents), "- @ai-briefing/team/rules.md\n") {
+		t.Errorf("AGENTS.md:\n%s", agents)
+	}
+}
+
+func TestMovedProject(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	l.run("", "kc", dir)
+	cfg := agentDir(t, l, "claude")
+	moved := filepath.Join(l.places.Home, "work", "practice")
+	os.MkdirAll(filepath.Dir(moved), 0o755)
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	r := l.run("", "kc", moved)
+	if r.code != 0 || !strings.Contains(r.err, "kingo found the project practice in its new folder, ~/work/practice.") {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	if agentDir(t, l, "claude") != cfg {
+		t.Error("the moved project got new agent folders")
+	}
+	if p := projects(t, l).Projects[0]; p.Dir != moved {
+		t.Errorf("the list did not follow: %+v", p)
+	}
+	if target, _ := os.Readlink(filepath.Join(cfg, "projects", filepath.Base(cfg))); target != filepath.Join(moved, "ai-sessions", "claude") {
+		t.Errorf("the sessions link did not follow: %q", target)
+	}
+}
+
+func TestKeyPerProject(t *testing.T) {
+	l := newLaptop(t)
+	practice(t, l)
+	r := l.run(goodKey+"\n", "keys", "add", "my own")
+	if r.code != 0 || !strings.Contains(r.out, "Your projects keep their keys. To give one this key: kingo projects") {
+		t.Errorf("second key: %d %q", r.code, r.out)
+	}
+	if r := l.run("", "projects", "new", "~/projects/thesis"); r.code != 1 || !strings.Contains(r.err, `--key "my own"`) {
+		t.Errorf("two keys, none named: %d %q", r.code, r.err)
+	}
+	if r := l.run("", "projects", "new", "~/projects/thesis", "--key", "my own"); r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	l.env["KINGO_DRY_RUN"] = "1"
+	if r := l.run("", "kc", "~/projects/thesis"); !strings.Contains(r.out, "/kingo-claude-my-own.json") {
+		t.Errorf("thesis does not use its key:\n%s", r.out)
+	}
+	if r := l.run("", "kc", "~/projects/practice"); !strings.Contains(r.out, "/kingo-claude-course-key.json") {
+		t.Errorf("practice does not keep its key:\n%s", r.out)
+	}
+	// its key gone: with two left kingo cannot guess
+	if r := l.run(goodKey+"\n", "keys", "add", "spare"); r.code != 0 {
+		t.Fatalf("keys add spare: %q", r.err)
+	}
+	l.run("", "keys", "remove", "course key", "--yes")
+	if r := l.run("", "kc", "~/projects/practice"); r.code != 1 || !strings.Contains(r.err, "say which one practice uses") {
+		t.Errorf("practice without its key: %d %q", r.code, r.err)
+	}
+}
+
+func TestProjectsRemove(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	l.run("", "kc", dir)
+	cfg := agentDir(t, l, "claude")
+	if r := l.run("", "projects", "remove", "~/projects/practice"); r.code != 1 || !strings.Contains(r.err, "--yes") {
+		t.Errorf("without --yes: %d %q", r.code, r.err)
+	}
+	r := l.run("", "projects", "remove", "~/projects/practice", "--yes")
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo forgot practice. The folder ~/projects/practice stays as it is.") {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	if len(projects(t, l).Projects) != 0 {
+		t.Error("still on the list")
+	}
+	if _, err := os.Stat(cfg); err == nil {
+		t.Error("the agent's folder is still there")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		t.Errorf("the project's folder lost its files: %v", err)
+	}
+}
+
+func TestProjectInsideARepository(t *testing.T) {
+	l := newLaptop(t)
+	repo := filepath.Join(l.places.Home, "GitHub", "thesis")
+	os.MkdirAll(repo, 0o755)
+	project.Init(repo)
+	r := l.run("", "projects", "new", "~/GitHub/thesis/practice")
+	if r.code != 0 || !strings.Contains(r.out, "inside the git repository ~/GitHub/thesis: kingo does not start git here and does not commit") {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "practice", ".git")); err == nil {
+		t.Error("kingo started git inside a repository")
+	}
+}

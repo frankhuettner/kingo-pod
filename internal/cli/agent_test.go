@@ -12,15 +12,22 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
 
-// project makes ~/projects/practice with ai-memory/ and a key.
-func project(t *testing.T, l *laptop) string {
+// practice adds a key and makes the project ~/projects/practice.
+func practice(t *testing.T, l *laptop) string {
 	t.Helper()
-	dir := filepath.Join(l.places.Home, "projects", "practice")
-	os.MkdirAll(filepath.Join(dir, "ai-memory"), 0o755)
 	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
 		t.Fatalf("keys add: %q", r.err)
 	}
-	return dir
+	return newProject(t, l, "practice")
+}
+
+// newProject makes the project ~/projects/<name>.
+func newProject(t *testing.T, l *laptop, name string) string {
+	t.Helper()
+	if r := l.run("", "projects", "new", "~/projects/"+name); r.code != 0 {
+		t.Fatalf("projects new: %d %q %q", r.code, r.out, r.err)
+	}
+	return filepath.Join(l.places.Home, "projects", name)
 }
 
 // only is the one path that matches the pattern.
@@ -34,10 +41,10 @@ func only(t *testing.T, pattern string) string {
 }
 
 // agentDir is the one folder kingo made for a project under agents/<kind>:
-// <name>-<hash>, beside the login's "shared".
+// the project's ID, beside the login's "shared".
 func agentDir(t *testing.T, l *laptop, kind string) string {
 	t.Helper()
-	return only(t, filepath.Join(l.places.Share, "agents", kind, "*-*"))
+	return only(t, filepath.Join(l.places.Share, "agents", kind, "??????????"))
 }
 
 // cacheDir is that project's folder in kingo's cache.
@@ -67,7 +74,7 @@ func readJSON(t *testing.T, path string) map[string]any {
 
 func TestKcDryRun(t *testing.T) {
 	l := newLaptop(t)
-	dir := project(t, l)
+	dir := practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
 	r := l.run("", "kc", "~/projects/practice", "-p", "hello")
 	if r.code != 0 {
@@ -107,7 +114,7 @@ func TestKcDryRun(t *testing.T) {
 
 func TestKcyAndLinux(t *testing.T) {
 	l := newLaptop(t)
-	project(t, l)
+	practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.goos = "linux"
 	r := l.run("", "kcy", "~/projects/practice")
@@ -121,7 +128,7 @@ func TestKcyAndLinux(t *testing.T) {
 
 func TestKoAndKoy(t *testing.T) {
 	l := newLaptop(t)
-	dir := project(t, l)
+	dir := practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.cwd = dir
 	r := l.run("", "ko")
@@ -168,8 +175,7 @@ func TestKoAndKoy(t *testing.T) {
 
 func TestKclWithoutKey(t *testing.T) {
 	l := newLaptop(t)
-	dir := filepath.Join(l.places.Home, "projects", "practice")
-	os.MkdirAll(dir, 0o755)
+	dir := newProject(t, l, "practice")
 	l.env["KINGO_DRY_RUN"] = "1"
 	r := l.run("", "kcl", dir)
 	if r.code != 0 || !strings.Contains(r.out, "/kingo-claude-login.json --allow-cwd") {
@@ -202,7 +208,7 @@ func installed(t *testing.T, l *laptop, names ...string) {
 
 func TestKcStarts(t *testing.T) {
 	l := newLaptop(t)
-	dir := project(t, l)
+	dir := practice(t, l)
 	installed(t, l, "nono", "claude")
 	l.parent = []string{"PATH=/usr/bin", "HOME=" + l.places.Home, "ANTHROPIC_API_KEY=sk-ant-secret", "CLAUDE_CONFIG_DIR=/elsewhere"}
 	r := l.run("", "kc", dir)
@@ -242,7 +248,7 @@ func TestModelUpstream(t *testing.T) {
 // profiles and keeps its state where XDG says (CI, 29 Nov).
 func TestKoXDGInsideOnly(t *testing.T) {
 	l := newLaptop(t)
-	dir := project(t, l)
+	dir := practice(t, l)
 	installed(t, l, "nono", "opencode")
 	l.parent = []string{"PATH=/usr/bin", "HOME=" + l.places.Home, "SHLVL=2", "XDG_CONFIG_HOME=" + filepath.Join(l.places.Home, "mine")}
 	if r := l.run("", "koy", dir); r.code != 0 {
@@ -267,9 +273,8 @@ func TestKoXDGInsideOnly(t *testing.T) {
 // 2 sauber"; docs/sandbox.md).
 func TestProjectsApart(t *testing.T) {
 	l := newLaptop(t)
-	a := project(t, l)
-	b := filepath.Join(l.places.Home, "projects", "other")
-	os.MkdirAll(b, 0o755)
+	a := practice(t, l)
+	b := newProject(t, l, "other")
 	l.env["KINGO_DRY_RUN"] = "1"
 	for _, dir := range []string{a, b} {
 		if r := l.run("", "kc", dir); r.code != 0 {
@@ -317,7 +322,7 @@ func TestProjectsApart(t *testing.T) {
 
 func TestProjectsApartOnLinux(t *testing.T) {
 	l := newLaptop(t)
-	dir := project(t, l)
+	dir := practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.goos = "linux"
 	r := l.run("", "kc", dir)
@@ -338,8 +343,7 @@ func TestProjectsApartOnLinux(t *testing.T) {
 
 func TestLoginShared(t *testing.T) {
 	l := newLaptop(t)
-	dir := filepath.Join(l.places.Home, "projects", "practice")
-	os.MkdirAll(dir, 0o755)
+	dir := newProject(t, l, "practice")
 	l.env["KINGO_DRY_RUN"] = "1"
 	if r := l.run("", "kcl", dir); r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
@@ -356,7 +360,7 @@ func TestTempInCache(t *testing.T) {
 		{"ko", "opencode", "kingo-opencode-course-key"},
 	} {
 		l := newLaptop(t)
-		dir := project(t, l)
+		dir := practice(t, l)
 		installed(t, l, "nono", c.kind)
 		if r := l.run("", c.cmd, dir); r.code != 0 {
 			t.Fatalf("%s: %d %q", c.cmd, r.code, r.err)
@@ -389,7 +393,7 @@ func TestTempInCache(t *testing.T) {
 // when XDG_CACHE_HOME is a folder that is not hidden.
 func TestNoProjectInKingosCache(t *testing.T) {
 	l := newLaptop(t)
-	project(t, l)
+	practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.places.Cache = filepath.Join(l.places.Home, "caches", "kingo")
 	os.MkdirAll(l.places.Cache, 0o700)

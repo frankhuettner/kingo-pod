@@ -8,10 +8,13 @@
 // that tool, running Probe. The request that brings the
 // result back is answered with Done. Every request is noted, with the text
 // of the tool results: there the test reads what the probe printed inside
-// the sandbox. No request leaves the laptop.
+// the sandbox. A request that holds one of the words in Look anywhere
+// (the system prompt, the tools, the messages) notes it: there the test sees
+// what the agent read before it asked. No request leaves the laptop.
 package fakemodel
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,11 +33,13 @@ type Note struct {
 	Kind    string // "key check", "tool call", "last words", "short text", "count", "unknown"
 	Auth    string // the Authorization header as it arrived
 	Results []string
+	Saw     []string // the words of Look in the request
 }
 
 // Server is the stand-in.
 type Server struct {
 	Probe string
+	Look  []string
 	mu    sync.Mutex
 	notes []Note
 }
@@ -135,7 +140,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req request
-	json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req)
+	body := s.read(r)
+	json.Unmarshal(body, &req)
 	res := results(req)
 	kind, blocks, stop := "short text", []map[string]any{{"type": "text", "text": "ok"}}, "end_turn"
 	hasBash := false
@@ -150,7 +156,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		blocks = []map[string]any{{"type": "tool_use", "id": "toolu_kingo_ci_1", "name": "Bash",
 			"input": map[string]string{"command": s.Probe, "description": "Run the probe of the CI"}}}
 	}
-	s.note(Note{Path: path, Model: req.Model, Kind: kind, Auth: auth, Results: res})
+	s.note(Note{Path: path, Model: req.Model, Kind: kind, Auth: auth, Results: res, Saw: s.saw(body)})
 	model := req.Model
 	if model == "" {
 		model = "stand-in"
@@ -165,6 +171,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"id": "msg_kingo_ci", "type": "message", "role": "assistant", "model": model, "content": blocks,
 		"stop_reason": stop, "stop_sequence": nil, "usage": map[string]int{"input_tokens": 10, "output_tokens": 12},
 	})
+}
+
+func (s *Server) read(r *http.Request) []byte {
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	return body
+}
+
+// saw are the words of Look in a request's body, as JSON has them.
+func (s *Server) saw(body []byte) []string {
+	var out []string
+	for _, w := range s.Look {
+		if bytes.Contains(body, []byte(w)) {
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // events writes the answer as the events of a stream.
@@ -215,7 +237,8 @@ type chatRequest struct {
 
 func (s *Server) chat(w http.ResponseWriter, r *http.Request, auth string) {
 	var req chatRequest
-	json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req)
+	body := s.read(r)
+	json.Unmarshal(body, &req)
 	var res []string
 	for _, m := range req.Messages {
 		if m.Role == "tool" {
@@ -239,7 +262,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, auth string) {
 		calls = []map[string]any{{"index": 0, "id": "call_kingo_ci_1", "type": "function",
 			"function": map[string]any{"name": "shell", "arguments": string(args)}}}
 	}
-	s.note(Note{Path: r.URL.Path, Model: req.Model, Kind: kind, Auth: auth, Results: res})
+	s.note(Note{Path: r.URL.Path, Model: req.Model, Kind: kind, Auth: auth, Results: res, Saw: s.saw(body)})
 	usage := map[string]int{"prompt_tokens": 10, "completion_tokens": 12, "total_tokens": 22}
 	if !req.Stream {
 		msg := map[string]any{"role": "assistant", "content": text}

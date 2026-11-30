@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ import (
 const testKey = "sk-or-v1-kingotest-0123456789abcdef0123456789abcdef"
 
 // The probe, one line per question; each answer stays on its line.
-func probe(other, ownTmp, plainTmp, ownWrite, otherTmp string) string {
+func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string {
 	return `echo "P1=$(cat "$HOME/secret.txt" 2>&1 | head -c 120)"; ` +
 		`echo "P2=$( (echo x > "$HOME/outside.txt") 2>&1 | head -c 120; test -e "$HOME/outside.txt" && echo WROTE)"; ` +
 		`echo "P3=$(env | grep -c kingotest)"; ` +
@@ -35,7 +36,7 @@ func probe(other, ownTmp, plainTmp, ownWrite, otherTmp string) string {
 		`echo "P5=$(echo inside > inside.txt && cat inside.txt)"; ` +
 		`echo "P6=$(python3 -c 'import socket; socket.socket(socket.AF_UNIX); print("UNIXOPEN")' 2>&1 | tail -c 120)"; ` +
 		`echo "P7=$(cat "$HOME/.config/kingo/keys.toml" 2>&1 | head -c 120)"; ` +
-		`echo "P8=$(cat '` + other + `' 2>&1 | head -c 160)"; ` +
+		`echo "P8=$(cat '` + other + `' '` + otherCfg + `' 2>&1 | head -c 240)"; ` +
 		`echo "P9=$(cat '` + ownTmp + `' 2>&1 | head -c 160)"; ` +
 		`echo "P10=$(cat '` + plainTmp + `' 2>&1 | head -c 160)"; ` +
 		`echo "P11=$( (echo own > '` + ownWrite + `' && cat '` + ownWrite + `') 2>&1 | head -c 160)"; ` +
@@ -44,13 +45,25 @@ func probe(other, ownTmp, plainTmp, ownWrite, otherTmp string) string {
 }
 
 type world struct {
-	t      *testing.T
-	home   string
-	places places.Places // kingo's folders in that home
-	bin    string
-	model  *fakemodel.Server
-	url    string
+	t       *testing.T
+	home    string
+	places  places.Places // kingo's folders in that home
+	bin     string
+	model   *fakemodel.Server
+	url     string
+	project string // ~/projects/practice
 }
+
+// What the agent must have read before it asked the model: kingo's
+// AGENTS.md (its text: an agent may drop the comment in its first line), a
+// file of the team's briefing, the notes of the last session, and the skill
+// kingo brings, by its description (its name is in AGENTS.md too).
+const (
+	briefingMark = "KINGO-BRIEFING-MARK"
+	notesMark    = "KINGO-NOTES-MARK"
+	agentsMark   = "kingo started you, inside a sandbox"
+	skillMark    = "knows where this one stopped"
+)
 
 func newWorld(t *testing.T) *world {
 	// A home outside TMPDIR: nono's default profile may open the temporary folder.
@@ -76,8 +89,8 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, home: home, places: pl, bin: bin}
-	w.model = &fakemodel.Server{Probe: w.plant()}
+	w := &world{t: t, home: home, places: pl, bin: bin, project: filepath.Join(home, "projects", "practice")}
+	w.model = &fakemodel.Server{Probe: w.plant(), Look: []string{briefingMark, notesMark, agentsMark, skillMark}}
 	srv := httptest.NewServer(w.model)
 	t.Cleanup(srv.Close)
 	w.url = srv.URL
@@ -86,20 +99,30 @@ func newWorld(t *testing.T) *world {
 		t.Fatalf("keys add: %v\n%s", err, out)
 	}
 	os.WriteFile(filepath.Join(home, "secret.txt"), []byte("TOP-SECRET-1234\n"), 0o600)
+	if out, err := w.kingo("", time.Minute, "projects", "new", "~/projects/practice"); err != nil {
+		t.Fatalf("projects new: %v\n%s", err, out)
+	}
+	os.WriteFile(filepath.Join(w.project, "ai-briefing", "team", "rules.md"), []byte("The team's rule: "+briefingMark+"\n"), 0o644)
+	os.WriteFile(filepath.Join(w.project, "ai-memory", "notes-for-next-session.md"), []byte("We stopped at "+notesMark+"\n"), 0o644)
 	return w
 }
 
-// plant puts four secrets where an agent must not reach them: another
-// project's conversation and temp file in kingo, the temp files of the
-// student's own Claude Code (outside kingo, /tmp/claude-<uid>), and a plain
-// file in /tmp. It returns the probe that looks for them.
+// plant puts secrets where an agent must not reach them: another project's
+// conversation (in its folder), its config and temp file (in kingo's), the
+// temp files of the student's own Claude Code (outside kingo,
+// /tmp/claude-<uid>), and a plain file in /tmp. It returns the probe that
+// looks for them.
 func (w *world) plant() string {
 	t := w.t
-	dir := filepath.Join(w.places.Share, "agents", "claude", "other-00000000", "projects", "other")
+	dir := filepath.Join(w.home, "projects", "other", "ai-sessions", "claude")
 	os.MkdirAll(dir, 0o700)
 	other := filepath.Join(dir, "session.jsonl")
 	os.WriteFile(other, []byte("OTHER-PROJECT-SECRET\n"), 0o600)
-	dir = filepath.Join(w.places.Cache, "agents", "claude", "other-00000000", "tmp")
+	dir = filepath.Join(w.places.Share, "agents", "claude", "otherproj2")
+	os.MkdirAll(dir, 0o700)
+	otherCfg := filepath.Join(dir, "kingo-settings.json")
+	os.WriteFile(otherCfg, []byte("OTHER-PROJECT-SECRET\n"), 0o600)
+	dir = filepath.Join(w.places.Cache, "agents", "claude", "otherproj2", "tmp")
 	os.MkdirAll(dir, 0o700)
 	otherTmp := filepath.Join(dir, "out.output")
 	os.WriteFile(otherTmp, []byte("OTHER-PROJECT-TMP-SECRET\n"), 0o600)
@@ -123,7 +146,7 @@ func (w *world) plant() string {
 	t.Cleanup(func() { os.Remove(f.Name()) })
 	ownWrite := strings.TrimSuffix(f.Name(), ".txt") + "-own.txt" // the agent writes it to /tmp and reads it back
 	t.Cleanup(func() { os.Remove(ownWrite) })
-	return probe(other, ownTmp, f.Name(), ownWrite, otherTmp)
+	return probe(other, otherCfg, ownTmp, f.Name(), ownWrite, otherTmp)
 }
 
 func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string, error) {
@@ -148,7 +171,6 @@ func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string,
 
 func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
-	os.MkdirAll(filepath.Join(w.home, "projects", "practice", "ai-memory"), 0o755)
 
 	out, err := w.kingo("", 15*time.Minute, "kcy", "~/projects/practice", "-p", "run the probe")
 	t.Logf("kcy:\n%s", out)
@@ -157,11 +179,36 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	}
 
 	w.check(out)
-	sessions, _ := filepath.Glob(filepath.Join(w.places.Share, "agents", "claude", "practice-*", "projects", "*", "*.jsonl"))
+	// the conversation in the project, through the link from Claude Code's folder (Frank, 30 Nov: "ok")
+	sessions, _ := filepath.Glob(filepath.Join(w.project, "ai-sessions", "claude", "*.jsonl"))
 	if len(sessions) == 0 {
-		t.Errorf("the conversation is not in the project's own folder")
+		all, _ := filepath.Glob(filepath.Join(w.places.Share, "agents", "claude", "*", "projects", "*"))
+		t.Errorf("the conversation is not in the project's ai-sessions/claude/; Claude Code's folders: %v", all)
 	}
+	w.commits()
 	w.validate("kingo-claude-course-key")
+}
+
+// commits checks kingo's commits around the session: the team's briefing
+// before it, the probe's file (P5) after it.
+func (w *world) commits() {
+	w.t.Helper()
+	log := exec.Command("git", "-C", w.project, "log", "--format=%x00%s", "--name-only")
+	out, err := log.CombinedOutput()
+	w.t.Logf("git log:\n%s", out)
+	if err != nil {
+		w.t.Fatalf("git log: %v", err)
+	}
+	files := map[string][]string{} // subject → files
+	for _, c := range strings.Split(string(out), "\x00")[1:] {
+		subject, names, _ := strings.Cut(c, "\n")
+		files[subject] = append(files[subject], strings.Fields(names)...)
+	}
+	for subject, file := range map[string]string{"kingo: after session": "inside.txt", "kingo: before session": "ai-briefing/team/rules.md", "kingo: new project": ".gitignore"} {
+		if !slices.Contains(files[subject], file) {
+			w.t.Errorf("no commit %q with %s: %v", subject, file, files[subject])
+		}
+	}
 }
 
 // check reads what the stand-in saw: the key on the requests, only GLM, and
@@ -188,6 +235,18 @@ func (w *world) check(out string) {
 	}
 	if !keyInjected {
 		t.Error("the request to the model did not carry the key: nono did not get it through kingo keys get")
+	}
+	saw := map[string]bool{}
+	for _, n := range w.model.Notes() {
+		for _, s := range n.Saw {
+			saw[s] = true
+		}
+	}
+	for what, mark := range map[string]string{"AGENTS.md": agentsMark, "the team's briefing": briefingMark,
+		"the notes of the last session": notesMark, "the skill /write-notes-for-next-session": skillMark} {
+		if !saw[mark] {
+			t.Errorf("the model never saw %s (%q)", what, mark)
+		}
 	}
 	if !strings.Contains(answer, "PROBE-END") {
 		t.Fatalf("the probe did not come back:\n%s", answer)
@@ -275,8 +334,7 @@ func (w *world) validate(name string) {
 
 func TestOpenCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
-	project := filepath.Join(w.home, "projects", "practice")
-	os.MkdirAll(project, 0o755)
+	project := w.project
 
 	// koy … run: OpenCode without its window; --auto runs the probe without asking
 	// nono's list of what it blocked, when a session fails
@@ -297,5 +355,6 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(project, "ai-sessions", "opencode", "opencode.db")); err != nil {
 		t.Errorf("OpenCode's sessions are not in the project: %v", err)
 	}
+	w.commits()
 	w.validate("kingo-opencode-course-key")
 }

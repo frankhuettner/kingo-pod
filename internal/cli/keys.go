@@ -102,7 +102,8 @@ func (a *App) keysAdd(ctx context.Context, name string, replace bool) error {
 	if err != nil {
 		return err
 	}
-	if old, ok := f.Find(name); ok && !replace {
+	old, existed := f.Find(name)
+	if existed && !replace {
 		if !a.interactive() {
 			return fmt.Errorf("you already have a key named %q. To replace it: kingo keys add %q --replace", old.Name, old.Name)
 		}
@@ -143,8 +144,51 @@ func (a *App) keysAdd(ctx context.Context, name string, replace bool) error {
 	default:
 		fmt.Fprintf(a.Out, "! kingo could not check the key: %v\n", cerr)
 	}
+	if !existed {
+		a.offerProjects(f, k)
+	}
 	a.diskNote(ctx)
 	return nil
+}
+
+// offerProjects lets the student tick the projects that use a new key, once
+// there are two of its kind; with one key kingo never asks (Skizze, "Keys
+// pro Projekt").
+func (a *App) offerProjects(f *keys.File, k keys.Key) {
+	n := 0
+	for _, x := range f.Keys {
+		if x.Kind == k.Kind {
+			n++
+		}
+	}
+	l, err := a.loadProjects()
+	if n < 2 || err != nil || len(l.Projects) == 0 {
+		return
+	}
+	if !a.interactive() {
+		fmt.Fprintln(a.Out, "  Your projects keep their keys. To give one this key: kingo projects")
+		return
+	}
+	var list []choice
+	for _, p := range l.Projects {
+		list = append(list, choice{fmt.Sprintf("%-16s %s", p.Name, a.short(p.Dir)), p.ID})
+	}
+	picked, err := a.chooseSome(fmt.Sprintf("Which projects should use %q?  (Space ticks, Enter saves)", k.Name), list)
+	if err != nil || len(picked) == 0 {
+		return
+	}
+	for _, id := range picked {
+		p := l.ByID(id)
+		if p.Keys == nil {
+			p.Keys = map[string]string{}
+		}
+		p.Keys[k.Kind] = k.ID()
+	}
+	if err := a.saveProjects(l); err != nil {
+		fmt.Fprintf(a.Err, "! kingo could not save your projects: %v\n", err)
+		return
+	}
+	fmt.Fprintf(a.Out, "✓ %d of your projects use %q now.\n", len(picked), k.Name)
 }
 
 // diskNote warns once per change of keys when the disk is not encrypted.

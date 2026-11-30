@@ -29,8 +29,12 @@ type laptop struct {
 	goos      string
 	cwd       string
 	parent    []string
-	exec      []string // argv of the last exec
+	exec      []string // argv of the last start of nono
 	execEnv   []string
+	execDir   string
+	during    func() // what the agent does in the session
+	exitCode  int    // and how it ends
+	opened    string // the folder kingo showed
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -66,10 +70,14 @@ func (l *laptop) run(stdin string, args ...string) result {
 		GOOS:          l.goos,
 		Cwd:           func() (string, error) { return l.cwd, nil },
 		Environ:       func() []string { return l.parent },
-		Exec: func(path string, argv, env []string) error {
-			l.exec, l.execEnv = argv, env
-			return nil
+		Spawn: func(dir, path string, argv, env []string) (int, error) {
+			l.exec, l.execEnv, l.execDir = argv, env, dir
+			if l.during != nil {
+				l.during()
+			}
+			return l.exitCode, nil
 		},
+		Open: func(dir string) error { l.opened = dir; return nil },
 	}
 	code := a.Run(args)
 	closeLog()

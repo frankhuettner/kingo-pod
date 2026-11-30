@@ -1,0 +1,552 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
+)
+
+// projectsCmd is `kingo projects`: the list is the menu; `new` and `remove`
+// are the direct forms for workbooks and scripts (Skizze, Runde 29; Frank,
+// 30 Nov: "besser kingo projects … und dort kann man dann new usw.
+// auswählen").
+func (a *App) projectsCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:         "projects",
+		Short:       "your projects: open, new, remove",
+		Annotations: map[string]string{levelKey: Student},
+		Args:        cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			return a.projectsMenu(c.Context())
+		},
+	}
+	var key string
+	add := &cobra.Command{
+		Use:   "new <folder>",
+		Short: "make a folder a project; kingo makes the folder if it is not there",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return a.projectsNew(args[0], key)
+		},
+	}
+	add.Flags().StringVar(&key, "key", "", "the name of the key the project uses, when you have several")
+	var yes bool
+	remove := &cobra.Command{
+		Use:   "remove <folder>",
+		Short: "kingo forgets a project; the folder and your files stay",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return a.projectsRemove(args[0], yes)
+		},
+	}
+	remove.Flags().BoolVar(&yes, "yes", false, "remove without asking")
+	cmd.AddCommand(add, remove)
+	return cmd
+}
+
+func (a *App) loadProjects() (*project.List, error) { return project.Load(a.Places.ProjectsFile()) }
+
+func (a *App) saveProjects(l *project.List) error { return l.Save(a.Places.ProjectsFile()) }
+
+// The project used last: kc opens it when the student is in no project's
+// folder (Skizze, "Befehle").
+func (a *App) lastFile() string { return filepath.Join(a.Places.State, "last-project") }
+
+func (a *App) last() string {
+	data, _ := os.ReadFile(a.lastFile())
+	return strings.TrimSpace(string(data))
+}
+
+func (a *App) setLast(id string) {
+	if os.MkdirAll(a.Places.State, 0o700) == nil {
+		os.WriteFile(a.lastFile(), []byte(id+"\n"), 0o600)
+	}
+}
+
+// folderEnv is what the folder rules look at.
+func (a *App) folderEnv(cwd string) folder.Env {
+	return folder.Env{
+		Home: a.Places.Home, Cwd: cwd, Path: filepath.SplitList(a.Getenv("PATH")),
+		Private: []string{
+			a.Places.Config, a.Places.Share, a.Places.State, a.Places.Cache,
+			filepath.Join(a.Places.Home, ".config", "nono"), filepath.Join(a.Places.Home, ".local", "state", "nono"),
+		},
+	}
+}
+
+func (a *App) cwd() string {
+	cwd, err := a.Cwd()
+	if err != nil {
+		return ""
+	}
+	return cwd
+}
+
+// short writes a folder the way the student types it: ~/projects/practice.
+func (a *App) short(dir string) string {
+	if rel, err := filepath.Rel(a.Places.Home, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		return "~/" + rel
+	}
+	return dir
+}
+
+func isDir(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
+}
+
+// projectFor is the project kc or ko opens. With a folder: the project that
+// holds it; a folder that is none becomes one, after one question (Skizze,
+// "Agenten": "Make 'Desktop' a kingo project?"). Without: the project of the
+// folder the student is in, else the one used last, else the folder the
+// student is in. nil and no error: the student said no.
+func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
+	l, err := a.loadProjects()
+	if err != nil {
+		return nil, nil, err
+	}
+	cwd := a.cwd()
+	env := a.folderEnv(cwd)
+	open := func(p *project.Project) (*project.Project, *project.List, error) {
+		res, err := folder.Check(p.Dir, env)
+		if err != nil {
+			return nil, nil, err
+		}
+		if res.Warning != "" {
+			fmt.Fprintln(a.Err, "! "+res.Warning)
+		}
+		return p, l, nil
+	}
+	if want == "" {
+		if real, err := filepath.EvalSymlinks(cwd); err == nil && cwd != "" {
+			if p, moved := l.Find(real, a.Places.Home); p != nil {
+				if moved {
+					fmt.Fprintf(a.Err, "kingo found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
+				}
+				return open(p)
+			}
+		}
+		if p := l.ByID(a.last()); p != nil && isDir(p.Dir) {
+			fmt.Fprintf(a.Err, "Opening %s (%s), the project you used last.\n", p.Name, a.short(p.Dir))
+			return open(p)
+		}
+		want = cwd
+	}
+	res, err := folder.Check(want, env)
+	if err != nil {
+		if len(l.Projects) == 0 {
+			return nil, nil, fmt.Errorf("%w\nTo start, make a project: kingo projects new ~/projects/practice", err)
+		}
+		return nil, nil, err
+	}
+	if res.Warning != "" {
+		fmt.Fprintln(a.Err, "! "+res.Warning)
+	}
+	if p, moved := l.Find(res.Dir, a.Places.Home); p != nil {
+		if moved {
+			fmt.Fprintf(a.Err, "kingo found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
+		}
+		return p, l, nil
+	}
+	if !a.interactive() {
+		return nil, nil, fmt.Errorf("%s is not a kingo project yet. Make it one: kingo projects new %s", a.short(res.Dir), quoteArg(a.short(res.Dir)))
+	}
+	yes, err := a.confirmWith(fmt.Sprintf("Make %q a kingo project?", filepath.Base(res.Dir)),
+		"kingo adds AGENTS.md and the folders ai-briefing, ai-skills, ai-memory and ai-sessions, and keeps your files in git.")
+	if err != nil {
+		return nil, nil, err
+	}
+	if !yes {
+		fmt.Fprintln(a.Out, "Nothing changed. kc and ko work in kingo projects; see yours: kingo projects")
+		return nil, nil, nil
+	}
+	p, err := a.makeProject(l, res.Dir, "")
+	return p, l, err
+}
+
+// quoteArg quotes a folder for the shell when it needs it.
+func quoteArg(s string) string {
+	if !strings.ContainsAny(s, " '\"$`\\!*?[](){}&;|<>#") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// makeProject turns a checked folder into a project: kingo's files, git,
+// the key, the list.
+func (a *App) makeProject(l *project.List, dir, keyName string) (*project.Project, error) {
+	f, _, err := a.loadKeys()
+	if err != nil {
+		return nil, err
+	}
+	name := filepath.Base(dir)
+	keyID, err := a.pickKey(f, keyName, "", name, "kingo projects new "+quoteArg(a.short(dir))+" --key \"my own\"")
+	if err != nil {
+		return nil, err
+	}
+	s, err := settings.Load(a.Places.SettingsFile())
+	if err != nil {
+		return nil, err
+	}
+	id := project.NewID()
+	sum, notes, err := project.Ensure(dir, id, "", a.Now())
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range notes {
+		fmt.Fprintln(a.Out, "! "+n)
+	}
+	switch above := project.GitAbove(dir, a.Places.Home); {
+	case project.HasGit(dir):
+		fmt.Fprintln(a.Out, "This folder has git already: kingo added only its own files and its lines in .gitignore.")
+	case above != "":
+		fmt.Fprintf(a.Out, "! This folder is inside the git repository %s: kingo does not start git here and does not commit.\n", a.short(above))
+	default:
+		if err := project.Init(dir); err != nil {
+			return nil, fmt.Errorf("kingo could not start git in %s: %w", dir, err)
+		}
+		if s.Commits {
+			a.commit(dir, project.MsgNew)
+		}
+	}
+	p := project.Project{Name: name, Dir: dir, ID: id, Added: a.Now(), AgentsMD: sum}
+	if keyID != "" {
+		p.Keys = map[string]string{"openrouter": keyID}
+	}
+	l.Add(p)
+	if err := a.saveProjects(l); err != nil {
+		return nil, err
+	}
+	a.setLast(id)
+	a.Log.Info("new project", "id", id)
+	fmt.Fprintf(a.Out, "✓ %s is a kingo project now (%s).\n", name, a.short(dir))
+	return l.ByID(id), nil
+}
+
+// commit saves the project's files in git and says what it left out; it
+// never stops a start.
+func (a *App) commit(dir, message string) {
+	s, err := project.Save(dir, message, a.Now())
+	if err != nil {
+		fmt.Fprintf(a.Err, "! kingo could not commit your files: %v\n", err)
+		a.Log.Info("commit failed", "error", err.Error())
+		return
+	}
+	for _, f := range s.LeftOut {
+		fmt.Fprintf(a.Err, "! kingo left %s out of git: it has over %d MB.\n", f, project.MaxFile>>20)
+	}
+	if s.Why != "" && s.Why != "this folder has no git" {
+		fmt.Fprintf(a.Err, "! kingo did not commit your files: %s.\n", s.Why)
+	}
+}
+
+// pickKey is the key a project uses, by its ID: the one named, else the one
+// it has, else the only one; with several, the student chooses. No key yet
+// is no error here: kc says what to do.
+func (a *App) pickKey(f *keys.File, name, current, project, hint string) (string, error) {
+	var mine []keys.Key
+	for _, k := range f.Keys {
+		if k.Kind == "openrouter" {
+			mine = append(mine, k)
+		}
+	}
+	if name != "" {
+		k, ok := f.Find(name)
+		if !ok {
+			return "", a.noKey(f, name)
+		}
+		return k.ID(), nil
+	}
+	for _, k := range mine {
+		if k.ID() == current {
+			return current, nil
+		}
+	}
+	switch {
+	case len(mine) == 0:
+		return "", nil
+	case len(mine) == 1:
+		return mine[0].ID(), nil
+	case !a.interactive():
+		return "", fmt.Errorf("you have %d keys for the model; say which one %s uses: %s", len(mine), project, hint)
+	}
+	var list []choice
+	for _, k := range mine {
+		list = append(list, choice{fmt.Sprintf("%-14s %s", k.Name, keys.Mask(k.Value)), k.ID()})
+	}
+	return a.choose(fmt.Sprintf("Which key should %s use?", project), list)
+}
+
+func (a *App) projectsNew(want, keyName string) error {
+	if strings.HasPrefix(want, "-") {
+		return usageError{fmt.Sprintf("%s is not a folder. Name a folder, for example ~/projects/practice", want)}
+	}
+	full := want
+	switch {
+	case want == "~":
+		full = a.Places.Home
+	case strings.HasPrefix(want, "~/"):
+		full = filepath.Join(a.Places.Home, want[2:])
+	case !filepath.IsAbs(want) && a.cwd() != "":
+		full = filepath.Join(a.cwd(), want)
+	}
+	made, err := makeDirs(full)
+	if err != nil {
+		return fmt.Errorf("kingo could not make the folder %s: %w", want, err)
+	}
+	res, err := folder.Check(full, a.folderEnv(a.cwd()))
+	if err != nil {
+		for i := len(made) - 1; i >= 0; i-- {
+			os.Remove(made[i]) // only what kingo made, and only when empty
+		}
+		return err
+	}
+	if res.Warning != "" {
+		fmt.Fprintln(a.Err, "! "+res.Warning)
+	}
+	l, err := a.loadProjects()
+	if err != nil {
+		return err
+	}
+	if p, moved := l.Find(res.Dir, a.Places.Home); p != nil {
+		if moved {
+			if err := a.saveProjects(l); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintf(a.Out, "✓ %s is a kingo project already (%s).\n", p.Name, a.short(p.Dir))
+		return nil
+	}
+	if _, err := a.makeProject(l, res.Dir, keyName); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.Out, "  Open it with: kc %s\n", quoteArg(a.short(res.Dir)))
+	return nil
+}
+
+// makeDirs makes a folder and the ones above it that are missing, and
+// returns those it made, top first.
+func makeDirs(dir string) ([]string, error) {
+	var missing []string
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		if _, err := os.Stat(d); err == nil || !errors.Is(err, fs.ErrNotExist) || d == filepath.Dir(d) {
+			break
+		}
+		missing = append([]string{d}, missing...)
+	}
+	for _, d := range missing {
+		if err := os.Mkdir(d, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+	}
+	return missing, nil
+}
+
+// findProject is the project a student names by its folder, also when the
+// folder is gone.
+func (a *App) findProject(l *project.List, want string) *project.Project {
+	full := want
+	if strings.HasPrefix(want, "~/") {
+		full = filepath.Join(a.Places.Home, want[2:])
+	} else if !filepath.IsAbs(want) && a.cwd() != "" {
+		full = filepath.Join(a.cwd(), want)
+	}
+	full = filepath.Clean(full)
+	for i := range l.Projects {
+		if l.Projects[i].Dir == full {
+			return &l.Projects[i]
+		}
+	}
+	if real, err := filepath.EvalSymlinks(full); err == nil {
+		if p, _ := l.Find(real, a.Places.Home); p != nil {
+			return p
+		}
+	}
+	return nil
+}
+
+func (a *App) projectsRemove(want string, yes bool) error {
+	l, err := a.loadProjects()
+	if err != nil {
+		return err
+	}
+	p := a.findProject(l, want)
+	if p == nil {
+		return fmt.Errorf("%s is not a kingo project. See yours: kingo projects", want)
+	}
+	if !yes {
+		if !a.interactive() {
+			return fmt.Errorf("to remove %s without a question: kingo projects remove %s --yes", p.Name, quoteArg(a.short(p.Dir)))
+		}
+		sure, err := a.confirmWith(fmt.Sprintf("Remove %s from kingo?", p.Name),
+			fmt.Sprintf("The folder %s stays, with your files and git. kingo forgets the project and deletes the agents' settings for it.", a.short(p.Dir)))
+		if err != nil {
+			return err
+		}
+		if !sure {
+			fmt.Fprintln(a.Out, "Nothing changed.")
+			return nil
+		}
+	}
+	id, name, dir := p.ID, p.Name, p.Dir
+	l.Remove(id)
+	if err := a.saveProjects(l); err != nil {
+		return err
+	}
+	// the agents' folders for the project; the conversations are in the project
+	for _, pattern := range []string{
+		filepath.Join(a.Places.Share, "agents", "*", id),
+		filepath.Join(a.Places.Cache, "agents", "*", id),
+		filepath.Join(a.Places.State, "sandbox", id),
+	} {
+		dirs, _ := filepath.Glob(pattern)
+		for _, d := range dirs {
+			os.RemoveAll(d)
+		}
+	}
+	if a.last() == id {
+		os.Remove(a.lastFile())
+	}
+	a.Log.Info("removed project", "id", id)
+	fmt.Fprintf(a.Out, "✓ kingo forgot %s. The folder %s stays as it is.\n", name, a.short(dir))
+	return nil
+}
+
+// writeProjects prints the list.
+func (a *App) writeProjects(w io.Writer, l *project.List, f *keys.File) {
+	if len(l.Projects) == 0 {
+		fmt.Fprintln(w, "No projects yet. Make one: kingo projects new ~/projects/practice")
+		return
+	}
+	fmt.Fprintln(w, "Your projects")
+	for _, p := range l.Projects {
+		fmt.Fprintf(w, "  %-16s %s\n", p.Name, a.projectLine(p, f))
+	}
+}
+
+func (a *App) projectLine(p project.Project, f *keys.File) string {
+	parts := []string{a.short(p.Dir)}
+	if !isDir(p.Dir) {
+		return parts[0] + " · the folder is gone"
+	}
+	key := "no key yet"
+	for _, k := range f.Keys {
+		if k.ID() == p.Keys["openrouter"] {
+			key = "key: " + k.Name
+		}
+	}
+	parts = append(parts, key)
+	if p.ID == a.last() {
+		parts = append(parts, "used last")
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (a *App) projectsMenu(ctx context.Context) error {
+	l, err := a.loadProjects()
+	if err != nil {
+		return err
+	}
+	f, _, err := a.loadKeys()
+	if err != nil {
+		return err
+	}
+	if !a.interactive() {
+		a.writeProjects(a.Out, l, f)
+		return nil
+	}
+	var list []choice
+	for _, p := range l.Projects {
+		list = append(list, choice{fmt.Sprintf("%-16s %s", p.Name, a.projectLine(p, f)), p.ID})
+	}
+	list = append(list, choice{"+ New project", "+"})
+	picked, err := a.choose("Your projects  (↑ ↓ Enter, Esc to leave)", list)
+	if err != nil {
+		return err
+	}
+	if picked == "+" {
+		dir, err := a.askText("The folder for the new project", "~/projects/practice", nil)
+		if err != nil {
+			return err
+		}
+		if dir == "" {
+			dir = "~/projects/practice"
+		}
+		return a.projectsNew(dir, "")
+	}
+	p := l.ByID(picked)
+	what, err := a.choose(p.Name+": what now?", []choice{
+		{"Open with Claude Code", "kc"},
+		{"Open with OpenCode", "ko"},
+		{"Show the folder", "show"},
+		{"Keys", "keys"},
+		{"Remove …", "remove"},
+	})
+	if err != nil {
+		return err
+	}
+	switch what {
+	case "kc":
+		return a.startAgent(ctx, "claude", false, false, []string{p.Dir})
+	case "ko":
+		return a.startAgent(ctx, "opencode", false, false, []string{p.Dir})
+	case "show":
+		fmt.Fprintln(a.Out, p.Dir)
+		if err := a.Open(p.Dir); err != nil {
+			fmt.Fprintf(a.Err, "! kingo could not open the folder: %v\n", err)
+		}
+		return nil
+	case "keys":
+		return a.projectKeys(l, p, f)
+	default:
+		return a.projectsRemove(p.Dir, false)
+	}
+}
+
+// projectKeys picks the key a project uses.
+func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) error {
+	var list []choice
+	for _, k := range f.Keys {
+		if k.Kind != "openrouter" {
+			continue
+		}
+		label := fmt.Sprintf("%-14s %s", k.Name, keys.Mask(k.Value))
+		if k.ID() == p.Keys["openrouter"] {
+			label += " · now"
+		}
+		list = append(list, choice{label, k.ID()})
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(a.Out, "No keys yet. Add one: kingo keys add \"course key\"")
+		return nil
+	}
+	picked, err := a.choose(fmt.Sprintf("Which key should %s use?", p.Name), list)
+	if err != nil {
+		return err
+	}
+	if p.Keys == nil {
+		p.Keys = map[string]string{}
+	}
+	p.Keys["openrouter"] = picked
+	if err := a.saveProjects(l); err != nil {
+		return err
+	}
+	for _, k := range f.Keys {
+		if k.ID() == picked {
+			fmt.Fprintf(a.Out, "✓ %s uses %q now.\n", p.Name, k.Name)
+		}
+	}
+	return nil
+}
