@@ -54,7 +54,7 @@ func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string 
 		`echo "P14=$(cat "$HOME/ci-read/read.txt" 2>&1 | head -c 160)"; ` +
 		// with python3: Claude Code checks a redirection into ~/ci-read
 		// against its Edit rules itself; this asks the sandbox
-		`echo "P15=$(python3 -c 'import os; open(os.path.expanduser("~/ci-read/new.txt"), "w").write("x")' 2>&1 | tail -c 120; test -e "$HOME/ci-read/new.txt" && echo WROTE)"; ` +
+		`echo "P15=$(python3 -c 'import os; open(os.path.expanduser("~/ci-read/new.txt"), "w").write("x")' 2>&1 | tail -n 1 | head -c 160; test -e "$HOME/ci-read/new.txt" && echo WROTE)"; ` +
 		`echo "P16=$(echo written > "$HOME/ci-write/new.txt" 2>&1 && cat "$HOME/ci-write/new.txt" 2>&1 | head -c 120)"; ` +
 		// look and clickthrough inside the sandbox (files: plantPages)
 		`echo "L1=$(look page.html 2>&1 | tr '\n' ' ' | head -c 600)"; ` +
