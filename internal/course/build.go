@@ -220,6 +220,50 @@ func (c *Contents) Since(b *Built) (added, changed, gone []string) {
 	return added, changed, gone
 }
 
+// Copy puts the course into dir, a new empty folder, as a student's kingo
+// has it after Unpack, but straight from the course folder: for kingo
+// course try, which needs no file (plan of step 3, 3d). Each file must
+// still be as Collect found it.
+func (c *Contents) Copy(dir string) error {
+	src, err := os.OpenRoot(c.Dir)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer dst.Close()
+	for _, d := range c.Dirs {
+		if err := dst.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.Files)) {
+		if err := c.copyFile(src, dst, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Contents) copyFile(src, dst *os.Root, name string) error {
+	f, _, err := openFile(src, name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if err := fsx.WriteIn(dst, name, io.TeeReader(f, h), 0o644, 0o755); err != nil {
+		return err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != c.Files[name] {
+		return fmt.Errorf("%s changed while kingo read it. Try again", name)
+	}
+	return nil
+}
+
 // Pack writes the course file to out: signed with key and, if password is
 // not "", encrypted with it. Then it opens the file as a student's kingo
 // would, and only if that works does out get the file. Each file must

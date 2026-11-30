@@ -198,13 +198,18 @@ func Parse(data []byte) (Spec, error) {
 	return s, nil
 }
 
+// TrySuffix names the copy of a course that kingo course try puts into
+// its test project, and that project: "<course>-try", so that it never
+// touches a real project of the course (Skizze, Runde 34, K).
+const TrySuffix = "-try"
+
 // CheckName says whether name can be a course's name: a to z, 0 to 9 and
 // hyphens, from a letter to a letter or digit, at most 28 characters, so
-// that "<name>-try" still fits (plan of step 3, gap 1). The first letter
-// gives the course's ports (Skizze, "Ports").
+// that "<name>-try" still fits (plan of step 3, gap 1), and not ending in
+// -try. The first letter gives the course's ports (Skizze, "Ports").
 func CheckName(name string) error {
 	ok := len(name) >= 2 && len(name) <= 28 && name[0] >= 'a' && name[0] <= 'z' &&
-		name[len(name)-1] != '-' && !strings.HasSuffix(name, "-try") && !strings.Contains(name, "--")
+		name[len(name)-1] != '-' && !strings.HasSuffix(name, TrySuffix) && !strings.Contains(name, "--")
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
 			ok = false

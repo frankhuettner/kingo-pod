@@ -176,6 +176,61 @@ func TestPackSeesAChange(t *testing.T) {
 	}
 }
 
+// Copy gives the test project of kingo course try the course as a
+// student's kingo has it after Unpack: the same files and folders.
+func TestCopy(t *testing.T) {
+	c, key := testCourse(t)
+	write(t, c.Dir, "README.md", "for colleagues")
+	write(t, c.Dir, "course-material/.env", "OPENROUTER_API_KEY=x")
+	c, err := Collect(c.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := check(pack(t, c, key, ""), Want{Course: c.Name, Public: key.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpacked := t.TempDir()
+	if _, err := f.Unpack(unpacked, ""); err != nil {
+		t.Fatal(err)
+	}
+	copied := t.TempDir()
+	if err := c.Copy(copied); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := tree(t, unpacked), tree(t, copied); !slices.Equal(a, b) {
+		t.Errorf("unpacked %v\ncopied   %v", a, b)
+	}
+
+	write(t, c.Dir, "course-material/workbook-1.md", "changed")
+	if err := c.Copy(t.TempDir()); err == nil || !strings.Contains(err.Error(), "course-material/workbook-1.md changed while kingo read it") {
+		t.Errorf("%v", err)
+	}
+}
+
+// tree lists what is in dir: each folder, and each file with its content.
+func tree(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || p == dir {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		if d.IsDir() {
+			out = append(out, rel+"/")
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		out = append(out, rel+": "+string(data))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func TestBuilt(t *testing.T) {
 	dir := newCourse(t)
 	if b, err := LoadBuilt(dir); b != nil || err != nil {

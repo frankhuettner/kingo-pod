@@ -42,7 +42,18 @@ func (a *App) courseCmd() *cobra.Command {
 	}
 	password := build.Flags().Bool("password", false, "lock the course with a password, or give it a new one")
 	build.RunE = func(_ *cobra.Command, args []string) error { return a.courseBuild(args, *password) }
-	c.AddCommand(build)
+	try := &cobra.Command{
+		Use:   "try [<folder>]",
+		Short: "see the course as your students will, in a test project: ~/kingo-try/<course>",
+		Long: "Puts the course, as it is in its folder, into a test project, as your students' kingo will:\n" +
+			"the first time like an install, after that like an update, with the same message.\n" +
+			"It needs no file, and your students see nothing of it.\n" +
+			"Without a folder, kingo takes the course you are in.",
+		Args: cobra.MaximumNArgs(1),
+	}
+	fresh := try.Flags().Bool("fresh", false, "make the test project anew, as a new student gets it")
+	try.RunE = func(_ *cobra.Command, args []string) error { return a.courseTry(args, *fresh) }
+	c.AddCommand(try, build)
 	return c
 }
 
@@ -243,17 +254,23 @@ func (a *App) showBuild(c *course.Contents, last *course.Built) {
 	if last != nil && len(added)+len(changed)+len(gone) == 0 {
 		fmt.Fprintf(a.Out, "  No file changed since %s.\n", last.Version)
 	}
-	if len(c.Left) > 0 {
-		fmt.Fprintf(a.Out, "Not in the file: %s. Only %s and the three folders go to your students, without hidden files.\n",
-			strings.Join(c.Left, ", "), course.SpecFile)
-	}
+	a.sayLeft(c)
 	if last != nil && c.Spec.Changes == last.Changes {
 		fmt.Fprintf(a.Out, "! changes still says what it said for %s: %q\n", last.Version, last.Changes)
+	}
+	fmt.Fprintln(a.Out)
+}
+
+// sayLeft says what in the course folder stays away from the students, and
+// what kingo warns of.
+func (a *App) sayLeft(c *course.Contents) {
+	if len(c.Left) > 0 {
+		fmt.Fprintf(a.Out, "Not for your students: %s. Only %s and the three folders go to them, without hidden files.\n",
+			strings.Join(c.Left, ", "), course.SpecFile)
 	}
 	for _, w := range c.Warnings {
 		fmt.Fprintln(a.Out, "! "+w)
 	}
-	fmt.Fprintln(a.Out)
 }
 
 // buildPassword is the password for the file, "" for none, and the check

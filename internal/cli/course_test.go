@@ -137,7 +137,7 @@ func TestCourseBuild(t *testing.T) {
 	}
 	for _, want := range []string{
 		"abp-fmba-2027 1.0.0, the first file, with 4 files:\n  ai-briefing/about-the-course.md\n",
-		"Not in the file: README.md, course-material/.env. Only kingo-course.toml and the three folders go to your students",
+		"Not for your students: README.md, course-material/.env. Only kingo-course.toml and the three folders go to them",
 		"✓ kingo built abp-fmba-2027.kingo: version 1.0.0, 4 files, ",
 		"KB, without a password.\n  In ~/courses/abp-fmba-2027. Signed with your key, fingerprint ",
 		"kingo opened it as your students' kingo will: it is good.",

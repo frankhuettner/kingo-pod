@@ -190,7 +190,7 @@ func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
 		fmt.Fprintln(a.Out, "Nothing changed. kc and ko work in kingo projects; see yours: kingo projects")
 		return nil, nil, nil
 	}
-	p, err := a.makeProject(l, res.Dir, "")
+	p, err := a.makeProject(l, projectToMake{dir: res.Dir})
 	return p, l, err
 }
 
@@ -233,29 +233,43 @@ func quoteArg(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// makeProject turns a checked folder into a project: kingo's files, git,
-// the key, the list.
-func (a *App) makeProject(l *project.List, dir, keyName string) (*project.Project, error) {
+// projectToMake is a project for makeProject to make.
+type projectToMake struct {
+	dir  string // checked with folder.Check
+	name string // "" for the folder's name
+	key  string // the name of the key the student chose, if any
+	// keyLater leaves the key to kc, which asks at the first start if
+	// there are several
+	keyLater bool
+	course   string // the course, by the name kingo keeps it under
+}
+
+// makeProject turns a checked folder into a project: kingo's files and the
+// course's, git, the key, the list.
+func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, error) {
 	f, _, err := a.loadKeys()
 	if err != nil {
 		return nil, err
 	}
-	name := filepath.Base(dir)
-	keyID, err := a.pickKey(f, keyName, "", name, "kingo projects new "+quoteArg(a.short(dir))+" --key \"my own\"")
-	if err != nil {
-		return nil, err
+	dir, name := np.dir, np.name
+	if name == "" {
+		name = filepath.Base(dir)
+	}
+	keyID := ""
+	if !np.keyLater {
+		keyID, err = a.pickKey(f, np.key, "", name, "kingo projects new "+quoteArg(a.short(dir))+" --key \"my own\"")
+		if err != nil {
+			return nil, err
+		}
 	}
 	s, err := settings.Load(a.Places.SettingsFile())
 	if err != nil {
 		return nil, err
 	}
-	id := project.NewID()
-	res, err := project.Ensure(dir, id, "", a.Now(), nil)
+	p := &project.Project{Name: name, Dir: dir, ID: project.NewID(), Added: a.Now(), Course: np.course}
+	c, err := a.ensure(p)
 	if err != nil {
 		return nil, err
-	}
-	for _, n := range res.Notes {
-		fmt.Fprintln(a.Out, "! "+n)
 	}
 	switch above := project.GitAbove(dir, a.Places.Home); {
 	case project.HasGit(dir):
@@ -267,21 +281,20 @@ func (a *App) makeProject(l *project.List, dir, keyName string) (*project.Projec
 			return nil, fmt.Errorf("kingo could not start git in %s: %w", dir, err)
 		}
 		if s.Commits {
-			a.commit(dir, project.MsgNew)
+			a.commit(dir, project.MsgNew, c.OutOfGit()...)
 		}
 	}
-	p := project.Project{Name: name, Dir: dir, ID: id, Added: a.Now(), AgentsMD: res.Sum}
 	if keyID != "" {
 		p.Keys = map[string]string{"openrouter": keyID}
 	}
-	l.Add(p)
+	l.Add(*p)
 	if err := a.saveProjects(l); err != nil {
 		return nil, err
 	}
-	a.setLast(id)
-	a.Log.Info("new project", "id", id)
+	a.setLast(p.ID)
+	a.Log.Info("new project", "id", p.ID)
 	fmt.Fprintf(a.Out, "✓ %s is a kingo project now (%s).\n", name, a.short(dir))
-	return l.ByID(id), nil
+	return l.ByID(p.ID), nil
 }
 
 // commit saves the project's files in git and says what it left out; it
@@ -384,7 +397,7 @@ func (a *App) projectsNew(want, keyName string) error {
 		fmt.Fprintf(a.Out, "✓ %s is a kingo project already (%s).\n", p.Name, a.short(p.Dir))
 		return nil
 	}
-	if _, err := a.makeProject(l, res.Dir, keyName); err != nil {
+	if _, err := a.makeProject(l, projectToMake{dir: res.Dir, key: keyName}); err != nil {
 		return err
 	}
 	fmt.Fprintf(a.Out, "  Open it with: kc %s\n", quoteArg(a.short(res.Dir)))
@@ -449,12 +462,23 @@ func (a *App) projectsRemove(want string, yes bool) error {
 			return nil
 		}
 	}
-	id, name, dir := p.ID, p.Name, p.Dir
+	name, dir := p.Name, p.Dir
+	if err := a.forget(l, p.ID); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.Out, "✓ kingo forgot %s. The folder %s stays as it is.\n", name, a.short(dir))
+	return nil
+}
+
+// forget takes the project id off the list, and deletes what kingo keeps
+// for it outside its folder: the agents' settings and the list of what
+// kingo wrote into it from its course. The folder stays, with the
+// conversations.
+func (a *App) forget(l *project.List, id string) error {
 	l.Remove(id)
 	if err := a.saveProjects(l); err != nil {
 		return err
 	}
-	// the agents' folders for the project; the conversations are in the project
 	for _, pattern := range []string{
 		filepath.Join(a.Places.Share, "agents", "*", id),
 		filepath.Join(a.Places.Cache, "agents", "*", id),
@@ -465,11 +489,11 @@ func (a *App) projectsRemove(want string, yes bool) error {
 			os.RemoveAll(d)
 		}
 	}
+	os.Remove(a.Places.Written(id))
 	if a.last() == id {
 		os.Remove(a.lastFile())
 	}
 	a.Log.Info("removed project", "id", id)
-	fmt.Fprintf(a.Out, "✓ kingo forgot %s. The folder %s stays as it is.\n", name, a.short(dir))
 	return nil
 }
 

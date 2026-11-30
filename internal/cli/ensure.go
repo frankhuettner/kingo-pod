@@ -15,19 +15,29 @@ import (
 // finishes an update that stopped (plan of step 3).
 func (a *App) ensure(p *project.Project) (*project.Course, error) {
 	c, spec := a.projectCourse(p)
-	res, err := project.Ensure(p.Dir, p.ID, p.AgentsMD, a.Now(), c)
+	placed, err := a.place(p, c)
 	if err != nil {
 		return nil, err
+	}
+	if spec != nil {
+		a.sayCourse(p, spec, placed)
+		p.CourseVersion = spec.Version
+	}
+	return c, nil
+}
+
+// place puts kingo's files and the course c into p (project.Ensure), and
+// says what kingo found there.
+func (a *App) place(p *project.Project, c *project.Course) (project.Placed, error) {
+	res, err := project.Ensure(p.Dir, p.ID, p.AgentsMD, a.Now(), c)
+	if err != nil {
+		return project.Placed{}, err
 	}
 	for _, n := range res.Notes {
 		fmt.Fprintln(a.Err, "! "+n)
 	}
 	p.AgentsMD = res.Sum
-	if spec != nil {
-		a.sayCourse(p, spec, res.Placed)
-		p.CourseVersion = spec.Version
-	}
-	return c, nil
+	return res.Placed, nil
 }
 
 // projectCourse is the course of p as Ensure takes it, and its
@@ -71,9 +81,14 @@ func (a *App) sayCourse(p *project.Project, spec *course.Spec, placed project.Pl
 		return
 	}
 	fmt.Fprintf(a.Err, "✓ %s %s is here (before: %s): %s\n", p.Course, spec.Version, p.CourseVersion, spec.Changes)
-	for i, f := range placed.Changed {
+	a.sayFiles(placed.Changed)
+}
+
+// sayFiles lists at most 10 files.
+func (a *App) sayFiles(files []string) {
+	for i, f := range files {
 		if i == 10 {
-			fmt.Fprintf(a.Err, "  and %d more\n", len(placed.Changed)-i)
+			fmt.Fprintf(a.Err, "  and %d more\n", len(files)-i)
 			break
 		}
 		fmt.Fprintln(a.Err, "  "+f)
