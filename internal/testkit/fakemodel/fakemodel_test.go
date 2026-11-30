@@ -74,4 +74,7 @@ func TestLook(t *testing.T) {
 	if len(notes) != 2 || len(notes[0].Saw) != 1 || notes[0].Saw[0] != "BRIEFING-MARK" || len(notes[1].Saw) != 1 || notes[1].Saw[0] != "SKILL-MARK" {
 		t.Errorf("notes %+v", notes)
 	}
+	if got := notes[0].Around("BRIEFING", 5); len(got) != 1 || got[0] != `at 16: …read BRIEFING-MARK…` {
+		t.Errorf("Around: %q", got)
+	}
 }

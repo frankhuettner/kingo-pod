@@ -34,6 +34,22 @@ type Note struct {
 	Auth    string // the Authorization header as it arrived
 	Results []string
 	Saw     []string // the words of Look in the request
+	body    []byte
+}
+
+// Around shows each place of word in the request, with width bytes on each
+// side: what a test prints when the agent did not read what it should have.
+func (n Note) Around(word string, width int) []string {
+	var out []string
+	for rest, at := n.body, 0; ; {
+		i := bytes.Index(rest, []byte(word))
+		if i < 0 || len(out) == 10 {
+			return out
+		}
+		from, to := max(0, i-width), min(len(rest), i+len(word)+width)
+		out = append(out, fmt.Sprintf("at %d: …%s…", at+i, rest[from:to]))
+		rest, at = rest[i+len(word):], at+i+len(word)
+	}
 }
 
 // Server is the stand-in.
@@ -156,7 +172,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		blocks = []map[string]any{{"type": "tool_use", "id": "toolu_kingo_ci_1", "name": "Bash",
 			"input": map[string]string{"command": s.Probe, "description": "Run the probe of the CI"}}}
 	}
-	s.note(Note{Path: path, Model: req.Model, Kind: kind, Auth: auth, Results: res, Saw: s.saw(body)})
+	s.note(Note{Path: path, Model: req.Model, Kind: kind, Auth: auth, Results: res, Saw: s.saw(body), body: body})
 	model := req.Model
 	if model == "" {
 		model = "stand-in"
@@ -262,7 +278,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, auth string) {
 		calls = []map[string]any{{"index": 0, "id": "call_kingo_ci_1", "type": "function",
 			"function": map[string]any{"name": "shell", "arguments": string(args)}}}
 	}
-	s.note(Note{Path: r.URL.Path, Model: req.Model, Kind: kind, Auth: auth, Results: res, Saw: s.saw(body)})
+	s.note(Note{Path: r.URL.Path, Model: req.Model, Kind: kind, Auth: auth, Results: res, Saw: s.saw(body), body: body})
 	usage := map[string]int{"prompt_tokens": 10, "completion_tokens": 12, "total_tokens": 22}
 	if !req.Stream {
 		msg := map[string]any{"role": "assistant", "content": text}
