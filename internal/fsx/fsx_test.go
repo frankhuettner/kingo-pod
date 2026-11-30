@@ -35,6 +35,70 @@ func TestWriteFile(t *testing.T) {
 	}
 }
 
+// WriteFileIn replaces a link at its name and never writes through a link
+// that leads out of the folder.
+func TestWriteFileIn(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	secret := filepath.Join(outside, "keys.toml")
+	os.WriteFile(secret, []byte("KEY"), 0o600)
+	os.Symlink(secret, filepath.Join(dir, "AGENTS.md"))
+	os.Symlink(outside, filepath.Join(dir, "linked"))
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	if err := WriteFileIn(root, "AGENTS.md", []byte("kingo's"), 0o644, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Lstat(filepath.Join(dir, "AGENTS.md")); !fi.Mode().IsRegular() {
+		t.Errorf("AGENTS.md is still a link: %v", fi.Mode())
+	}
+	if got, _ := os.ReadFile(secret); string(got) != "KEY" {
+		t.Errorf("kingo wrote through the link: %q", got)
+	}
+	if err := WriteFileIn(root, filepath.Join("linked", "x.md"), []byte("x"), 0o644, 0o755); err == nil {
+		t.Error("kingo wrote through a folder link that leads out")
+	}
+	if left, _ := os.ReadDir(outside); len(left) != 1 {
+		t.Errorf("files outside: %v", left)
+	}
+	if err := WriteFileIn(root, filepath.Join("a", "b", "c.md"), []byte("c"), 0o644, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(dir, "a", "b")); len(left) != 1 {
+		t.Errorf("temporary files left: %v", left)
+	}
+}
+
+func TestRealDir(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	os.Symlink(outside, filepath.Join(dir, "ai-sessions"))
+	os.WriteFile(filepath.Join(dir, "file"), nil, 0o644)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	links, err := RealDir(root, filepath.Join("ai-sessions", "claude"), 0o755)
+	if err != nil || !slices.Equal(links, []string{"ai-sessions"}) {
+		t.Fatalf("%v %v", links, err)
+	}
+	if fi, err := os.Lstat(filepath.Join(dir, "ai-sessions", "claude")); err != nil || !fi.IsDir() {
+		t.Errorf("%v %v", fi, err)
+	}
+	if left, _ := os.ReadDir(outside); len(left) != 0 {
+		t.Errorf("made outside: %v", left)
+	}
+	if links, err := RealDir(root, ".", 0o755); err != nil || links != nil {
+		t.Errorf("the folder itself: %v %v", links, err)
+	}
+	if _, err := RealDir(root, filepath.Join("file", "x"), 0o755); err == nil {
+		t.Error("a file on the way: no error")
+	}
+}
+
 // A folder is either the old one or the whole new one; a fill that fails
 // leaves the old one and no half folder.
 func TestReplaceDir(t *testing.T) {

@@ -1,6 +1,9 @@
 package project
 
 import (
+	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -355,5 +358,189 @@ func TestGitAbove(t *testing.T) {
 	}
 	if got := GitAbove(repo, h); got != "" {
 		t.Errorf("the repository itself: %q", got)
+	}
+}
+
+// secretOutside is a keys file outside the project, in a folder of its own.
+func secretOutside(t *testing.T) (dir, file string) {
+	t.Helper()
+	dir = home(t)
+	file = filepath.Join(dir, "keys.toml")
+	os.WriteFile(file, []byte("KEY-SECRET-0042\n"), 0o600)
+	return dir, file
+}
+
+// noSecretIn fails when a file in dir holds the secret; links it does not
+// follow, and git's objects it unpacks.
+func noSecretIn(t *testing.T, dir string) {
+	t.Helper()
+	filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() && strings.Contains(read(t, path), "KEY-SECRET") {
+			t.Errorf("the secret is in %s", path)
+		}
+		return nil
+	})
+	repo, err := git.PlainOpen(dir)
+	if err != nil {
+		return
+	}
+	blobs, _ := repo.BlobObjects()
+	blobs.ForEach(func(b *object.Blob) error {
+		r, _ := b.Reader()
+		data, _ := io.ReadAll(r)
+		if strings.Contains(string(data), "KEY-SECRET") {
+			t.Errorf("the secret is in git, blob %s", b.Hash)
+		}
+		return nil
+	})
+}
+
+// An agent puts links where kingo writes; at the next start kingo reads
+// nothing through them and writes nothing outside the project.
+func TestEnsureReplacesLinks(t *testing.T) {
+	out, secret := secretOutside(t)
+	dir := filepath.Join(home(t), "p")
+	id, sum := newProject(t, dir)
+	link := func(target, name string) {
+		t.Helper()
+		os.RemoveAll(filepath.Join(dir, name))
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(secret, "AGENTS.md")
+	link(secret, ".gitignore")
+	link(out, "ai-briefing")
+	link(out, ".claude")
+	link(out, filepath.Join("ai-sessions", "claude"))
+	link(out, filepath.Join("ai-skills", "from-kingo", "write-notes-for-next-session"))
+
+	_, notes, err := Ensure(dir, id, sum, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"AGENTS.md was a link", ".gitignore was a link", "ai-briefing was a link", ".claude was a link",
+		"ai-sessions/claude was a link", "write-notes-for-next-session was a link"} {
+		if !slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, want) }) {
+			t.Errorf("no note %q: %q", want, notes)
+		}
+	}
+	if left, _ := os.ReadDir(out); len(left) != 1 {
+		t.Errorf("kingo wrote outside the project: %v", left)
+	}
+	if read(t, secret) != "KEY-SECRET-0042\n" {
+		t.Error("kingo changed the file a link pointed to")
+	}
+	if ReadID(dir) != id || !strings.Contains(read(t, filepath.Join(dir, ".gitignore")), startMark) {
+		t.Error("no AGENTS.md or .gitignore of kingo's")
+	}
+	for _, f := range append(folders, ".claude/skills") {
+		if fi, err := os.Lstat(filepath.Join(dir, f)); err != nil || !fi.IsDir() {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+	noSecretIn(t, dir)
+
+	// a skill or a briefing file that leads out: not listed, not linked
+	os.Symlink(out, filepath.Join(dir, "ai-skills", "team", "evil"))
+	os.WriteFile(filepath.Join(out, "SKILL.md"), []byte("---\nname: evil\n---\n"), 0o644)
+	if _, _, err := Ensure(dir, id, "", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".claude", "skills", "evil")); err == nil {
+		t.Error("kingo linked a skill from outside the project")
+	}
+}
+
+// AGENTS.md as a link to another project's: no ID.
+func TestReadIDNotThroughALink(t *testing.T) {
+	h := home(t)
+	a := filepath.Join(h, "a")
+	newProject(t, a)
+	b := filepath.Join(h, "b")
+	os.MkdirAll(b, 0o755)
+	os.Symlink(filepath.Join(a, "AGENTS.md"), filepath.Join(b, "AGENTS.md"))
+	if id := ReadID(b); id != "" {
+		t.Errorf("ID %q through a link", id)
+	}
+}
+
+// What an agent can write in .git and in the project does not lead kingo's
+// commit out of it.
+func TestSaveStaysInTheProject(t *testing.T) {
+	h := home(t)
+	t.Setenv("HOME", h)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
+	out, secret := secretOutside(t)
+	dir := filepath.Join(h, "p")
+	newProject(t, dir)
+	if err := Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := Save(dir, MsgNew, now); err != nil || s.Hash == "" {
+		t.Fatalf("%+v %v", s, err)
+	}
+
+	// commondir: go-git's PlainOpen took objects and refs from there
+	os.WriteFile(filepath.Join(dir, ".git", "commondir"), []byte(out+"\n"), 0o644)
+	// a .gitignore that leads out: read as none, kingo's lines still hold
+	os.Remove(filepath.Join(dir, ".gitignore"))
+	os.Symlink(secret, filepath.Join(dir, ".gitignore"))
+	os.Symlink(out, filepath.Join(dir, "data"))
+	os.WriteFile(filepath.Join(dir, ".env"), []byte("KEY=x\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "report.md"), []byte("# Report\n"), 0o644)
+	s, err := Save(dir, MsgAfter, now)
+	if err != nil || s.Hash == "" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	got := files(t, dir)
+	if !slices.Contains(got, "report.md") || slices.Contains(got, ".env") || slices.Contains(got, "AGENTS.md") {
+		t.Errorf("committed: %v", got)
+	}
+	if left, _ := os.ReadDir(out); len(left) != 1 {
+		t.Errorf("kingo wrote outside the project: %v", left)
+	}
+	noSecretIn(t, dir)
+
+	// .git as a file that names a folder elsewhere: no commit
+	other := filepath.Join(h, "other")
+	Init(other)
+	os.RemoveAll(filepath.Join(dir, ".git"))
+	os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: "+filepath.Join(other, ".git")+"\n"), 0o644)
+	if s, err := Save(dir, MsgAfter, now); err != nil || s.Hash != "" || !strings.Contains(s.Why, ".git is a file or a link") {
+		t.Errorf(".git file: %+v %v", s, err)
+	}
+	if _, err := os.Stat(filepath.Join(other, ".git", "index")); err == nil {
+		t.Error("kingo wrote into the repository the .git file names")
+	}
+}
+
+// A path through a link that leads out is not there, for go-git.
+func TestRootFSOutside(t *testing.T) {
+	out, _ := secretOutside(t)
+	dir := home(t)
+	os.Symlink(filepath.Join(out, "keys.toml"), filepath.Join(dir, "link"))
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	f := &rootFS{r: r, path: dir}
+	if _, err := f.Open("link"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("open: %v", err)
+	}
+	if _, err := f.Open("/../link"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("open: %v", err)
+	}
+	if fi, err := f.Lstat("link"); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		t.Errorf("lstat: %v %v", fi, err)
+	}
+	tmp, err := f.TempFile("objects", "tmp_obj_")
+	if err != nil || !strings.HasPrefix(tmp.Name(), filepath.Join("objects", "tmp_obj_")) {
+		t.Fatalf("%v %v", tmp, err)
+	}
+	tmp.Close()
+	if err := f.Rename(tmp.Name(), filepath.Join("objects", "ab", "cd")); err != nil {
+		t.Error(err)
 	}
 }

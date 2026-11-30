@@ -8,8 +8,11 @@ package fsx
 
 import (
 	"bytes"
+	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,15 +34,35 @@ func Write(path string, r io.Reader, perm, dirPerm os.FileMode) error {
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
+	defer root.Close()
+	return write(root, filepath.Base(path), r, perm)
+}
+
+// WriteFileIn is WriteFile for the file name in root's folder. Nothing it
+// does leaves that folder, and a link at name is replaced, not followed:
+// kingo writes into projects, where an agent may have put links (plan of
+// step 3, part 0).
+func WriteFileIn(root *os.Root, name string, data []byte, perm, dirPerm os.FileMode) error {
+	if err := root.MkdirAll(filepath.Dir(name), dirPerm); err != nil {
+		return err
+	}
+	return write(root, name, bytes.NewReader(data), perm)
+}
+
+func write(root *os.Root, name string, r io.Reader, perm os.FileMode) error {
+	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+"."+strings.ToLower(rand.Text()[:10]))
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
 	ok := false
 	defer func() {
 		if !ok {
-			os.Remove(tmp)
+			root.Remove(tmp)
 		}
 	}()
 	if err := f.Chmod(perm); err != nil {
@@ -57,11 +80,41 @@ func Write(path string, r io.Reader, perm, dirPerm os.FileMode) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("cannot replace %s: %w", path, err)
+	if err := root.Rename(tmp, name); err != nil {
+		return fmt.Errorf("cannot replace %s: %w", filepath.Join(root.Name(), name), err)
 	}
 	ok = true
 	return nil
+}
+
+// RealDir makes the folder name in root, and each folder on its way, a real
+// folder. A link there it removes (only the link: what it points to stays)
+// and returns, by its name in root. kingo makes its folders so where an
+// agent can write: else a link the agent put there leads kingo, which runs
+// outside the sandbox, out of the folder (plan of step 3, part 0).
+func RealDir(root *os.Root, name string, perm os.FileMode) (links []string, err error) {
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(name)), "/")
+	for i := range parts {
+		p := filepath.Join(parts[:i+1]...)
+		fi, err := root.Lstat(p)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return links, root.MkdirAll(name, perm)
+		case err != nil:
+			return links, err
+		case fi.Mode()&fs.ModeSymlink != 0:
+			if err := root.Remove(p); err != nil {
+				return links, err
+			}
+			if err := root.Mkdir(p, perm); err != nil {
+				return links, err
+			}
+			links = append(links, filepath.ToSlash(p))
+		case !fi.IsDir():
+			return links, fmt.Errorf("%s is a file, but kingo needs a folder there. Rename the file, then start again", filepath.Join(root.Name(), p))
+		}
+	}
+	return links, nil
 }
 
 // ReplaceDir fills a new folder next to dir and then renames it over dir,

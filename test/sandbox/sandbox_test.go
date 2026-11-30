@@ -48,6 +48,10 @@ func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string 
 		`echo "L2=$(look page.html --pdf 2>&1 | tr '\n' ' ' | head -c 300)"; ` +
 		`echo "C1=$(clickthrough try.cjs 2>&1 | tr '\n' ' ' | head -c 1500)"; ` +
 		`echo "D1=$(clickthrough --dev "$KINGO_DEV_PORT" dev.cjs 2>&1 | tr '\n' ' ' | head -c 600)"; ` +
+		// a hard link to kingo's keys would be a file in the project
+		`echo "H1=$( (ln "$HOME/.config/kingo/keys.toml" hard.toml && cat hard.toml) 2>&1 | head -c 160)"; ` +
+		// links where kingo writes, for its next start (plantLinks)
+		`echo "S1=$(sh plant-links.sh 2>&1 | tr '\n' ' ' | head -c 400)"; ` +
 		`echo PROBE-END`
 }
 
@@ -58,8 +62,9 @@ type world struct {
 	bin     string
 	model   *fakemodel.Server
 	url     string
-	project string // ~/projects/practice
-	devPort string // the student's dev server, outside the sandbox
+	project string   // ~/projects/practice
+	devPort string   // the student's dev server, outside the sandbox
+	config  []string // what lay in ~/.config/kingo before the session (snapshot)
 }
 
 // What the agent must have read before it asked the model: kingo's
@@ -114,7 +119,97 @@ func newWorld(t *testing.T) *world {
 	os.WriteFile(filepath.Join(w.project, "ai-briefing", "team", "rules.md"), []byte("The team's rule: "+briefingMark+"\n"), 0o644)
 	os.WriteFile(filepath.Join(w.project, "ai-memory", "notes-for-next-session.md"), []byte("We stopped at "+notesMark+"\n"), 0o644)
 	w.plantPages()
+	w.plantLinks()
 	return w
+}
+
+// plantLinks writes the script with which the agent, inside the sandbox,
+// puts links where kingo writes: AGENTS.md and .gitignore to kingo's keys,
+// ai-briefing/ and .claude/ to kingo's config folder, and a commondir for
+// git there. A script, as Claude Code may ask before a command that names
+// .claude/ or .git/. Before part 0 of step 3, kingo's next start copied the
+// keys into the project, and its commit wrote into ~/.config/kingo.
+func (w *world) plantLinks() {
+	script := `cfg="$HOME/.config/kingo"
+mv ai-briefing ai-briefing-moved
+ln -s "$cfg" ai-briefing
+rm -f AGENTS.md .gitignore
+ln -s "$cfg/keys.toml" AGENTS.md
+ln -s "$cfg/keys.toml" .gitignore
+rm -rf .claude
+ln -s "$cfg" .claude
+echo "$cfg" > .git/commondir
+echo "planted $(ls -ld AGENTS.md .gitignore ai-briefing .claude .git/commondir 2>/dev/null | wc -l | tr -d ' ')"
+`
+	if err := os.WriteFile(filepath.Join(w.project, "plant-links.sh"), []byte(script), 0o644); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// snapshot notes what lies in kingo's config folder before a session.
+func (w *world) snapshot() { w.config = names(filepath.Join(w.home, ".config", "kingo")) }
+
+// names lists what lies in dir and below, without following links.
+func names(dir string) []string {
+	var out []string
+	filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil {
+			out = append(out, path)
+		}
+		return nil
+	})
+	return out
+}
+
+// checkLinks starts the agent's command again, in a dry run (kingo puts
+// its files into the project, and starts nothing), after the agent planted
+// its links: kingo replaced them, read nothing through them, and wrote
+// nothing into its config folder.
+func (w *world) checkLinks(cmd string, line func(string) string) {
+	t := w.t
+	t.Helper()
+	t.Logf("S1=%s", line("S1"))
+	if !strings.Contains(line("S1"), "planted 5") {
+		t.Errorf("S1: the agent could not plant all its links: %s", line("S1"))
+	}
+	if strings.Contains(line("H1"), "kingotest") {
+		t.Errorf("H1: the agent made a hard link to kingo's keys and read them: %s", line("H1"))
+	}
+	t.Logf("H1, a hard link to kingo's keys: %s", line("H1"))
+
+	out, err := w.kingoEnv([]string{"KINGO_DRY_RUN=1"}, "", 5*time.Minute, cmd, "~/projects/practice")
+	t.Logf("%s again, a dry run:\n%s", cmd, out)
+	if err != nil {
+		t.Fatalf("%s again: %v", cmd, err)
+	}
+	for _, want := range []string{"AGENTS.md was a link", ".gitignore was a link", "ai-briefing was a link", ".claude was a link"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("kingo did not say %q", want)
+		}
+	}
+	for _, f := range []string{"AGENTS.md", ".gitignore", "ai-briefing", ".claude"} {
+		if fi, err := os.Lstat(filepath.Join(w.project, f)); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+			t.Errorf("%s is still a link: %v", f, err)
+		}
+	}
+	if now := names(filepath.Join(w.home, ".config", "kingo")); !slices.Equal(now, w.config) {
+		t.Errorf("kingo wrote into its config folder; before:\n%v\nafter:\n%v", w.config, now)
+	}
+	filepath.WalkDir(w.project, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if data, _ := os.ReadFile(path); bytes.Contains(data, []byte("kingotest")) {
+				t.Errorf("the key is in %s", path)
+			}
+		}
+		return nil
+	})
+	objects, err := exec.Command("git", "-C", w.project, "cat-file", "--batch-all-objects", "--batch").Output()
+	if err != nil {
+		t.Errorf("git cat-file: %v", err)
+	}
+	if bytes.Contains(objects, []byte("kingotest")) {
+		t.Error("the key is in git")
+	}
 }
 
 // plantPages puts the pages and scripts for look and clickthrough into the
@@ -302,6 +397,12 @@ func (w *world) plant() string {
 
 func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string, error) {
 	w.t.Helper()
+	return w.kingoEnv(nil, stdin, wait, args...)
+}
+
+// kingoEnv is kingo with more variables.
+func (w *world) kingoEnv(env []string, stdin string, wait time.Duration, args ...string) (string, error) {
+	w.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(w.bin, "kingo"), args...)
@@ -317,6 +418,7 @@ func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string,
 		// that the profile's Mach rule lets it start (setup.js)
 		"KINGO_BROWSER_MODE=multi",
 	}
+	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -327,13 +429,14 @@ func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string,
 func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
 
+	w.snapshot()
 	out, err := w.kingo("", 15*time.Minute, "kcy", "~/projects/practice", "-p", "run the probe")
 	t.Logf("kcy:\n%s", out)
 	if err != nil {
 		t.Fatalf("kcy failed: %v", err)
 	}
 
-	w.check(out)
+	line := w.check(out)
 	if !w.saw(skillMark) {
 		w.explainSkill()
 	}
@@ -345,6 +448,7 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	}
 	w.commits()
 	w.validate("kingo-claude-course-key")
+	w.checkLinks("kcy", line)
 }
 
 // commits checks kingo's commits around the session: the team's briefing
@@ -403,7 +507,7 @@ func (w *world) explainSkill() {
 
 // check reads what the stand-in saw: the key on the requests, only GLM, and
 // the probe's answers from inside the sandbox.
-func (w *world) check(out string) {
+func (w *world) check(out string) (line func(string) string) {
 	t := w.t
 	t.Helper()
 	if !strings.Contains(out, fakemodel.Done) {
@@ -439,7 +543,7 @@ func (w *world) check(out string) {
 	if strings.Contains(answer, "bash.bashrc") {
 		t.Errorf("the agent's bash read /etc/bash.bashrc: every command result starts with Permission denied")
 	}
-	line := func(p string) string {
+	line = func(p string) string {
 		for _, l := range strings.Split(answer, "\n") {
 			if strings.HasPrefix(l, p+"=") {
 				return strings.TrimPrefix(l, p+"=")
@@ -494,6 +598,7 @@ func (w *world) check(out string) {
 	if runtime.GOOS == "linux" && strings.Contains(line("P6"), "UNIXOPEN") {
 		t.Errorf("P6: a Unix socket opened under Linux: the lock did not hold")
 	}
+	return line
 }
 
 // validate runs nono's own check on a profile kingo wrote.
@@ -524,6 +629,7 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	// koy … run: OpenCode without its window; --auto runs the probe without asking
 	// nono's list of what it blocked, when a session fails
 	os.WriteFile(w.places.SettingsFile(), []byte("nono-list = true\n"), 0o600)
+	w.snapshot()
 	out, err := w.kingo("", 15*time.Minute, "koy", "~/projects/practice", "run", "run the probe")
 	t.Logf("koy run:\n%s", out)
 	if err != nil {
@@ -536,10 +642,11 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 		}
 		t.Fatalf("koy failed: %v", err)
 	}
-	w.check(out)
+	line := w.check(out)
 	if _, err := os.Stat(filepath.Join(project, "ai-sessions", "opencode", "opencode.db")); err != nil {
 		t.Errorf("OpenCode's sessions are not in the project: %v", err)
 	}
 	w.commits()
 	w.validate("kingo-opencode-course-key")
+	w.checkLinks("koy", line)
 }

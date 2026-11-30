@@ -527,10 +527,42 @@ func (p Plan) ProfilePath() string {
 	return filepath.Join(p.ProfilesDir, p.Profile.Name+".json")
 }
 
-// Prepare makes the folders and writes the files and the profile.
+// Prepare makes the folders and writes the files and the profile. The
+// project and the agent's own folder are open to the agent; there Prepare
+// works through os.Root and replaces a link where it makes a folder
+// (fsx.RealDir), so that a link the agent put there does not lead kingo out.
 func (p Plan) Prepare() error {
+	if err := os.MkdirAll(p.Profile.ConfigDir, 0o700); err != nil {
+		return err
+	}
+	var roots []*os.Root
+	defer func() {
+		for _, r := range roots {
+			r.Close()
+		}
+	}()
+	for _, top := range []string{p.Dir, p.Profile.ConfigDir} {
+		r, err := os.OpenRoot(top)
+		if err != nil {
+			return err
+		}
+		roots = append(roots, r)
+	}
+	// in is the root that holds path, and path's name there
+	in := func(path string) (*os.Root, string) {
+		for _, r := range roots {
+			if name, err := filepath.Rel(r.Name(), path); err == nil && filepath.IsLocal(name) {
+				return r, name
+			}
+		}
+		return nil, ""
+	}
 	for _, d := range p.Dirs {
-		if err := os.MkdirAll(d, 0o700); err != nil {
+		if r, name := in(d); r != nil {
+			if _, err := fsx.RealDir(r, name, 0o700); err != nil {
+				return err
+			}
+		} else if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
 		}
 	}
@@ -540,27 +572,34 @@ func (p Plan) Prepare() error {
 		}
 	}
 	for link, target := range p.Links {
-		if err := makeLink(link, target); err != nil {
+		r, name := in(link)
+		if r == nil {
+			return fmt.Errorf("kingo makes links only in the project and in the agent's folder, not at %s", link)
+		}
+		if err := makeLink(r, name, target); err != nil {
 			return err
 		}
 	}
 	return sandbox.Write(p.ProfilePath(), p.Profile)
 }
 
-// makeLink makes link point to target. A link to elsewhere (a project that
-// moved) is replaced; a file in its place stays: an agent may have written
-// its login there itself.
-func makeLink(link, target string) error {
-	old, err := os.Readlink(link)
+// makeLink makes the link name in root point to target. A link to elsewhere
+// (a project that moved) is replaced; a file in its place stays: an agent
+// may have written its login there itself.
+func makeLink(root *os.Root, name, target string) error {
+	if _, err := fsx.RealDir(root, filepath.Dir(name), 0o700); err != nil {
+		return err
+	}
+	old, err := root.Readlink(name)
 	switch {
 	case err == nil && old == target:
 		return nil
 	case err == nil:
-		if err := os.Remove(link); err != nil {
+		if err := root.Remove(name); err != nil {
 			return err
 		}
 	}
-	if err := os.Symlink(target, link); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := root.Symlink(target, name); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
 	return nil

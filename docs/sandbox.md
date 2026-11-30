@@ -3,9 +3,9 @@
 `kc` and `ko` start the coding agent (Claude Code or OpenCode) inside
 [nono](https://github.com/nolabs-ai/nono). This page says what the agent can
 reach there, what it cannot, and what stays shared. Every line under
-"cannot" is a probe in the CI's sandbox test (`test/sandbox`, P1 to P12, and
-L1 to D1 for look and clickthrough), on Ubuntu and on macOS, with the real
-nono, Claude Code and OpenCode.
+"cannot" is a probe in the CI's sandbox test (`test/sandbox`, P1 to P12, H1
+and S1, and L1 to D1 for look and clickthrough), on Ubuntu and on macOS, with
+the real nono, Claude Code and OpenCode.
 
 ## What the agent can reach
 
@@ -46,12 +46,37 @@ nono, Claude Code and OpenCode.
 | another project's temp files | P12 |
 | the temp files of Claude Code outside kingo (`/tmp/claude-<uid>`) | P9 |
 | from a page in look or clickthrough: an http address or a WebSocket on this laptop (a service there) | C1 |
+| a hard link in the project to a file outside, such as kingo's keys | H1 |
+| through kingo, which runs outside the sandbox: a link the agent put in the project, for kingo to read or write through at its next start (see below) | S1 |
 
 Each project has its own folders, so an agent in one project cannot read
 what an agent did in another, even with the same key. Before 30 Nov 2026 all
 projects shared one folder per agent; kingo 1.4 still does. The folders are
 named after the project's ID, which kingo writes into the first line of the
 project's `AGENTS.md`: a project folder that moved keeps them.
+
+## kingo itself, outside the sandbox
+
+kingo runs outside the sandbox. At each start it writes its files into the
+project (`AGENTS.md`, `.gitignore`, the `from-kingo/` folders, the links in
+`.claude/skills/`) and into the agent's own folders, and it commits before
+and after each session. In between, the agent can change everything there,
+and put links there too. So kingo:
+
+- works in the project and in the agent's folders through Go's `os.Root`:
+  no path and no link leads it out of them
+- never reads one of its own files through a link. Where it writes a file
+  or makes a folder and finds a link, it replaces the link and says so
+  ("AGENTS.md was a link …"); what the link pointed to stays untouched
+- commits through `os.Root` too. It ignores `.git/commondir`, and it does not
+  commit when `.git` is a file or a link (a worktree or a submodule of git)
+- keeps its own `.gitignore` lines in each commit, even when the agent took
+  them out of `.gitignore`
+
+Until 2.0.0-rc.2 (30 Nov 2026) an agent could make `AGENTS.md` a link to
+`~/.config/kingo/keys.toml`. kingo's next start then copied the keys into
+`ai-briefing/team/`, where the agent reads. Probe S1 has the agent put such
+links, then starts kingo again.
 
 The sandbox profile for each project lives in kingo's own state
 (`~/.local/state/kingo/sandbox/<project ID>/`), where the agent cannot change

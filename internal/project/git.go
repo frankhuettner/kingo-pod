@@ -3,6 +3,7 @@ package project
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,8 +13,10 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/cache"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/storage/filesystem"
 )
 
 // kingo commits with go-git: students need no git of their own (Skizze,
@@ -67,16 +70,39 @@ func Init(dir string) error {
 }
 
 // Save commits what changed in dir, as .gitignore says, without files over
-// MaxFile. Nothing changed: no commit, and no error.
+// MaxFile. Nothing changed: no commit, and no error. go-git works through
+// os.Root here (rootFS): nothing it reads or writes lies outside dir.
 func Save(dir, message string, now time.Time) (Saved, error) {
-	repo, err := git.PlainOpenWithOptions(dir, &git.PlainOpenOptions{EnableDotGitCommonDir: true})
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return Saved{}, err
+	}
+	defer root.Close()
+	fi, err := root.Lstat(".git")
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return Saved{Why: "this folder has no git"}, nil
+	case err != nil:
+		return Saved{}, err
+	case !fi.IsDir():
+		// a worktree or a submodule of git: their .git file names a folder
+		// elsewhere, which kingo does not write into
+		return Saved{Why: ".git is a file or a link here, not a folder. kingo commits only into the project's own .git folder"}, nil
+	}
+	dot, err := root.OpenRoot(".git")
+	if err != nil {
+		return Saved{}, err
+	}
+	defer dot.Close()
+	storage := filesystem.NewStorage(&rootFS{r: dot, path: filepath.Join(dir, ".git")}, cache.NewObjectLRUDefault())
+	repo, err := git.Open(storage, &rootFS{r: root, path: dir})
 	if errors.Is(err, git.ErrRepositoryNotExists) {
 		return Saved{Why: "this folder has no git"}, nil
 	}
 	if err != nil {
 		return Saved{}, err
 	}
-	if why := busy(dir); why != "" {
+	if why := busy(dot); why != "" {
 		return Saved{Why: why}, nil
 	}
 	head, err := repo.Head()
@@ -90,6 +116,11 @@ func Save(dir, message string, now time.Time) (Saved, error) {
 	if err != nil {
 		return Saved{}, err
 	}
+	// kingo's own lines, also when an agent took them out of .gitignore
+	// after the last start: the conversations and .env stay out of git
+	for _, p := range ignored {
+		wt.Excludes = append(wt.Excludes, gitignore.ParsePattern(p, nil))
+	}
 	status, err := wt.Status()
 	if err != nil {
 		return Saved{}, err
@@ -100,7 +131,7 @@ func Save(dir, message string, now time.Time) (Saved, error) {
 		if st.Worktree == git.Unmodified || st.Worktree == git.Deleted {
 			continue
 		}
-		fi, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(path)))
+		fi, err := root.Lstat(filepath.FromSlash(path))
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
@@ -134,16 +165,12 @@ func Save(dir, message string, now time.Time) (Saved, error) {
 
 // busy says why git is in the middle of something kingo must not commit
 // into: a merge, a rebase, a cherry-pick.
-func busy(dir string) string {
-	gitDir := filepath.Join(dir, ".git")
-	if fi, err := os.Stat(gitDir); err != nil || !fi.IsDir() {
-		return ""
-	}
+func busy(dot *os.Root) string {
 	for name, what := range map[string]string{
 		"MERGE_HEAD": "a merge", "rebase-merge": "a rebase", "rebase-apply": "a rebase",
 		"CHERRY_PICK_HEAD": "a cherry-pick", "REVERT_HEAD": "a revert",
 	} {
-		if _, err := os.Lstat(filepath.Join(gitDir, name)); err == nil {
+		if _, err := dot.Lstat(name); err == nil {
 			return "git is in the middle of " + what + " here"
 		}
 	}
