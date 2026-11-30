@@ -63,9 +63,6 @@ const (
 	notesMark    = "KINGO-NOTES-MARK"
 	agentsMark   = "kingo started you, inside a sandbox"
 	skillMark    = "knows where this one stopped"
-	// a skill in a plain folder of .claude/skills/, no link: only to tell,
-	// when the test fails, whether the link is what Claude Code missed
-	plainSkillMark = "KINGO-PLAIN-SKILL-MARK"
 )
 
 func newWorld(t *testing.T) *world {
@@ -93,7 +90,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w := &world{t: t, home: home, places: pl, bin: bin, project: filepath.Join(home, "projects", "practice")}
-	w.model = &fakemodel.Server{Probe: w.plant(), Look: []string{briefingMark, notesMark, agentsMark, skillMark, plainSkillMark}}
+	w.model = &fakemodel.Server{Probe: w.plant(), Look: []string{briefingMark, notesMark, agentsMark, skillMark}}
 	srv := httptest.NewServer(w.model)
 	t.Cleanup(srv.Close)
 	w.url = srv.URL
@@ -107,9 +104,6 @@ func newWorld(t *testing.T) *world {
 	}
 	os.WriteFile(filepath.Join(w.project, "ai-briefing", "team", "rules.md"), []byte("The team's rule: "+briefingMark+"\n"), 0o644)
 	os.WriteFile(filepath.Join(w.project, "ai-memory", "notes-for-next-session.md"), []byte("We stopped at "+notesMark+"\n"), 0o644)
-	plain := filepath.Join(w.project, ".claude", "skills", "plain-probe")
-	os.MkdirAll(plain, 0o755)
-	os.WriteFile(filepath.Join(plain, "SKILL.md"), []byte("---\nname: plain-probe\ndescription: Not used; "+plainSkillMark+".\n---\n\nNothing.\n"), 0o644)
 	return w
 }
 
@@ -178,10 +172,7 @@ func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string,
 func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
 
-	// Claude Code's own log, in the project (ai-sessions/ is out of git):
-	// what it loaded, for a test that fails
-	debug := filepath.Join(w.project, "ai-sessions", "claude-debug.txt")
-	out, err := w.kingo("", 15*time.Minute, "kcy", "~/projects/practice", "--debug-file", debug, "-p", "run the probe")
+	out, err := w.kingo("", 15*time.Minute, "kcy", "~/projects/practice", "-p", "run the probe")
 	t.Logf("kcy:\n%s", out)
 	if err != nil {
 		t.Fatalf("kcy failed: %v", err)
@@ -189,7 +180,7 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 
 	w.check(out)
 	if !w.saw(skillMark) {
-		w.explainSkill(debug)
+		w.explainSkill()
 	}
 	// the conversation in the project, through the link from Claude Code's folder (Frank, 30 Nov: "ok")
 	sessions, _ := filepath.Glob(filepath.Join(w.project, "ai-sessions", "claude", "*.jsonl"))
@@ -234,12 +225,11 @@ func (w *world) saw(mark string) bool {
 }
 
 // explainSkill shows why the agent did not see the skill: where its name
-// came up in the requests, what the project links in .claude/skills/, and
-// what Claude Code's log says about skills.
-func (w *world) explainSkill(debug string) {
+// came up in the requests (a list of skills with the name only: the list
+// was over its budget), and what the project links in .claude/skills/.
+func (w *world) explainSkill() {
 	t := w.t
 	t.Helper()
-	t.Logf("the skill in a plain folder (.claude/skills/plain-probe): seen %v", w.saw(plainSkillMark))
 	for i, n := range w.model.Notes() {
 		for _, a := range n.Around("write-notes-for-next-session", 160) {
 			t.Logf("request %d (%s) names the skill %s", i, n.Kind, a)
@@ -253,16 +243,6 @@ func (w *world) explainSkill(debug string) {
 		target, err := os.Readlink(l)
 		_, statErr := os.Stat(filepath.Join(l, "SKILL.md"))
 		t.Logf("link %s -> %s (%v); SKILL.md through it: %v", filepath.Base(l), target, err, statErr)
-	}
-	log, err := os.ReadFile(debug)
-	if err != nil {
-		t.Logf("no log of Claude Code: %v", err)
-		return
-	}
-	for _, l := range strings.Split(string(log), "\n") {
-		if strings.Contains(strings.ToLower(l), "skill") {
-			t.Logf("log: %.400s", l)
-		}
 	}
 }
 

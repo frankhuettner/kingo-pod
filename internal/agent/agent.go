@@ -253,6 +253,13 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 		// The default 30 days would delete sessions in the project too; the
 		// docs suggest "a large value such as 3650".
 		"cleanupPeriodDays": 3650,
+		// The list of skills gets 1% of the context (in characters, x4),
+		// and Claude Code's own skills keep their descriptions first. In
+		// the CI they filled it, and the project's skills came with their
+		// names only (2.1.326; its log says "raise
+		// skillListingBudgetFraction in settings"). It is a limit: only
+		// the descriptions there are go to the model.
+		"skillListingBudgetFraction": 0.03,
 		"permissions": map[string]any{"deny": []string{
 			"Read(**/.env)", "Read(**/.env.*)", "Read(~/.ssh/**)", "Read(~/.aws/**)",
 		}},
