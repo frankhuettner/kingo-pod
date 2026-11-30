@@ -306,7 +306,7 @@ func TestWhen(t *testing.T) {
 func TestKeysOfAnyKind(t *testing.T) {
 	l := newLaptop(t)
 	r := l.run(anthropicKey+"\n", "keys", "add", "claude")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"claude\" (anthropic, sk-ant-…Ab12).\n  Anthropic accepts it.\n") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"claude\" (anthropic, sk-ant-…Ab12).\n  Anthropic accepts it.\n  Anthropic keeps what your agent sends with this key for up to 30 days.\n") {
 		t.Fatalf("anthropic: %d %s %s", r.code, r.out, r.err)
 	}
 	r = l.run("naver-0123456789abcdef\n", "keys", "add", "naver")
@@ -314,7 +314,7 @@ func TestKeysOfAnyKind(t *testing.T) {
 		t.Errorf("unknown: %d %s", r.code, r.err)
 	}
 	r = l.run("naver-0123456789abcdef\n", "keys", "add", "naver", "--kind", "naver")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"naver\" (naver, naver-…cdef).\n  kingo cannot ask naver whether it works; it keeps it as you gave it.\n") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"naver\" (naver, naver-…cdef).\n  kingo cannot ask naver whether it works; it keeps it as you gave it.\n") || strings.Contains(r.out, "30 days") {
 		t.Errorf("naver: %d %s %s", r.code, r.out, r.err)
 	}
 	r = l.run(workspaceKey+"\n", "keys", "add", "work")

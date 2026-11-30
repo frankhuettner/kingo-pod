@@ -218,6 +218,13 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 	default:
 		fmt.Fprintf(a.Out, "! kingo could not check the key: %v\n", cerr)
 	}
+	if k.Kind == "anthropic" {
+		// Frank, 30 Nov: "ja". Unlike the course's OpenRouter keys, which
+		// require zero data retention: Anthropic deletes API inputs and
+		// outputs within 30 days (privacy.claude.com, article 7996866,
+		// "Standard Retention Timeframe"); zero retention only by contract.
+		fmt.Fprintln(a.Out, "  Anthropic keeps what your agent sends with this key for up to 30 days.")
+	}
 	if !existed {
 		a.offerProjects(f, k)
 	}
