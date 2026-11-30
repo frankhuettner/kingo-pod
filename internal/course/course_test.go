@@ -87,7 +87,7 @@ func TestParseErrors(t *testing.T) {
 		{"title = \"" + strings.Repeat("a", 81) + "\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title: at most 80 characters"},
 		{"title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"\"\"\nNew.\nAnd more.\"\"\"\n", "line 3: changes: holds a character that does not show"},
 		{"title = \"ABP\"\nversion = \"1.0.0\"\n", "changes: missing. Write one sentence"},
-		{head + "\n[keys]\nopenrouter = { for = [\"agents\"] }\nanthropic = { for = [\"agents\"] }\n", "line 7: anthropic: kingo cannot give a key of this kind to the agents yet"},
+		{head + "\n[keys]\nopenrouter = { for = [\"agents\"] }\nnaver = { for = [\"agents\"] }\n", "line 7: naver: kingo cannot give a key of this kind to the agents yet; it can for openrouter, anthropic"},
 		{head + "\n[keys]\nopenrouter = { for = [\"agents\", \"agents\"] }\n", `line 6: openrouter: "agents" twice`},
 		{head + "\n[keys]\nopenrouter = { for = [\"chat\"] }\n", `line 6: openrouter: "chat" is not one of "agents", "langflow", "n8n"`},
 		{head + "\n[keys]\nopenrouter = {}\n", "line 6: openrouter: say who uses the key"},

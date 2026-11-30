@@ -160,7 +160,7 @@ func Parse(data []byte) (Spec, error) {
 	}
 	for _, kind := range slices.Sorted(maps.Keys(s.Keys)) {
 		use := s.Keys[kind]
-		if err := checkKind(kind); err != nil {
+		if err := keys.CheckKind(kind); err != nil {
 			return s, fail(err.Error(), "keys", kind)
 		}
 		if len(use.For) == 0 {
@@ -221,21 +221,6 @@ func CheckName(name string) error {
 	}
 	return fmt.Errorf("%q cannot be the name of a course. The name of a course is the name of its folder: "+
 		"2 to 28 characters, a to z, 0 to 9 and -, starting with a letter, not ending in -preview. For example: abp-fmba-2027", name)
-}
-
-// checkKind says whether kind can name a kind of key: as a key's id, a to
-// z, 0 to 9 and hyphens, from a letter, at most 32 characters.
-func checkKind(kind string) error {
-	ok := len(kind) >= 1 && len(kind) <= 32 && kind[0] >= 'a' && kind[0] <= 'z'
-	for _, r := range kind {
-		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
-			ok = false
-		}
-	}
-	if ok {
-		return nil
-	}
-	return fmt.Errorf("%q cannot name a kind of key: a to z, 0 to 9 and -, starting with a letter, for example openrouter", kind)
 }
 
 // CheckText says whether s can be a line that kingo shows: not empty, at

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -26,15 +28,19 @@ func (a *App) keysCmd() *cobra.Command {
 		},
 	}
 	var replace bool
+	var kind string
 	add := &cobra.Command{
 		Use:   "add <name>",
 		Short: "add a key; kingo asks for it, or reads it from a pipe",
-		Args:  cobra.ExactArgs(1),
+		Long: "Adds a key under a short name. kingo asks for it, or reads it from a pipe.\n" +
+			"It tells OpenRouter's and Anthropic's keys by their beginning; for any other, it asks what the key is for.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			return a.keysAdd(c.Context(), args[0], replace)
+			return a.keysAdd(c.Context(), args[0], kind, replace)
 		},
 	}
 	add.Flags().BoolVar(&replace, "replace", false, "replace a key with the same name without asking")
+	add.Flags().StringVar(&kind, "kind", "", "what the key is for, if kingo cannot tell: openrouter, anthropic, or another, such as naver")
 	check := &cobra.Command{
 		Use:   "check [<name>]",
 		Short: "ask the provider whether a key works and what it may still spend",
@@ -73,9 +79,13 @@ func (a *App) keysCmd() *cobra.Command {
 // The texts about a key that kc, kingo status and kingo doctor share.
 const noKeyYet = `have no key for the model yet. Add one: kingo keys add "course key"`
 
-func rejected(name string) string {
-	return fmt.Sprintf("OpenRouter does not accept your key %q any more. Replace it: kingo keys add %q --replace", name, name)
+func rejected(k keys.Key) string {
+	return fmt.Sprintf("%s does not accept your key %q any more. Replace it: kingo keys add %q --replace", keys.KindName(k.Kind), k.Name, k.Name)
 }
+
+// errUnchecked: kingo knows no way to ask the provider about a key of
+// this kind; it keeps the key as the student gave it.
+var errUnchecked = errors.New("kingo cannot check keys of this kind")
 
 func (a *App) loadKeys() (*keys.File, keys.Checks, error) {
 	f, err := keys.Load(a.Places.KeysFile())
@@ -87,11 +97,22 @@ func (a *App) loadKeys() (*keys.File, keys.Checks, error) {
 
 func (a *App) checksFile() string { return filepath.Join(a.Places.State, "checks.toml") }
 
-// checkKey asks the provider about one key and remembers what it said.
+// checkKey asks the provider about one key and remembers what it said:
+// OpenRouter also says the credit, Anthropic only whether it takes the
+// key. Of any other kind kingo checks nothing (errUnchecked).
 func (a *App) checkKey(ctx context.Context, k keys.Key, checks keys.Checks, wait time.Duration) (keys.Credit, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	credit, err := keys.CheckOpenRouter(ctx, a.HTTP, a.OpenRouterURL, k.Value)
+	var credit keys.Credit
+	var err error
+	switch k.Kind {
+	case "openrouter":
+		credit, err = keys.CheckOpenRouter(ctx, a.HTTP, a.OpenRouterURL, k.Value)
+	case "anthropic":
+		err = keys.CheckAnthropic(ctx, a.HTTP, a.AnthropicURL, k.Value)
+	default:
+		return credit, errUnchecked
+	}
 	switch {
 	case err == nil:
 		checks[k.ID()] = keys.Check{Checked: a.Now(), Credit: credit}
@@ -101,7 +122,7 @@ func (a *App) checkKey(ctx context.Context, k keys.Key, checks keys.Checks, wait
 	return credit, err
 }
 
-func (a *App) keysAdd(ctx context.Context, name string, replace bool) error {
+func (a *App) keysAdd(ctx context.Context, name, kind string, replace bool) error {
 	if err := keys.CheckName(name); err != nil {
 		return usageError{err.Error()}
 	}
@@ -123,23 +144,57 @@ func (a *App) keysAdd(ctx context.Context, name string, replace bool) error {
 			return nil
 		}
 	}
-	value, err := a.askSecret("Paste your OpenRouter key (it stays hidden), then press Enter")
+	if kind != "" {
+		if err := keys.CheckKind(kind); err != nil {
+			return usageError{err.Error()}
+		}
+	}
+	value, err := a.askSecret("Paste your key (it stays hidden), then press Enter")
 	if err != nil {
 		return err
 	}
+	value = strings.TrimSpace(value)
 	if value == "" {
 		return errors.New("no key given; nothing changed")
 	}
-	return a.saveKey(ctx, f, checks, name, value, existed)
+	if err := keys.CheckValue(value); err != nil {
+		return fmt.Errorf("%w; nothing changed", err)
+	}
+	if kind, err = a.keyKind(name, value, kind); err != nil {
+		return err
+	}
+	if existed && old.Kind != kind {
+		return fmt.Errorf("your key %q is for %s, and this one is for %s. Give it a name of its own: kingo keys add <name>; nothing changed",
+			old.Name, keys.KindName(old.Kind), keys.KindName(kind))
+	}
+	return a.saveKey(ctx, f, checks, keys.Key{Name: name, Kind: kind, Value: value, Added: a.Now()}, existed)
 }
 
-// saveKey checks a key at OpenRouter and keeps it; a key OpenRouter does
-// not accept is not kept.
-func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, name, value string, existed bool) error {
-	k := keys.Key{Name: name, Kind: "openrouter", Value: value, Added: a.Now()}
+// keyKind is what a key is for: what the student said (--kind), else what
+// its beginning says, else what the student answers.
+func (a *App) keyKind(name, value, given string) (string, error) {
+	seen, err := keys.KindOf(value)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("%w; nothing changed", err)
+	case given != "" && seen != "" && given != seen:
+		return "", fmt.Errorf("this looks like a key for %s, not for %s; nothing changed", keys.KindName(seen), keys.KindName(given))
+	case given != "":
+		return given, nil
+	case seen != "":
+		return seen, nil
+	case !a.interactive():
+		return "", fmt.Errorf("kingo cannot tell what this key is for. Say it: kingo keys add %q --kind <what>, for example --kind naver", name)
+	}
+	return a.askText("What is the key for? One word, for example naver or openai", "", keys.CheckKind)
+}
+
+// saveKey checks a key with its provider, where kingo can, and keeps it; a
+// key the provider does not accept is not kept.
+func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k keys.Key, existed bool) error {
 	credit, cerr := a.checkKey(ctx, k, checks, 10*time.Second)
 	if errors.Is(cerr, keys.ErrRejected) {
-		return errors.New("OpenRouter does not accept this key. Copy all of it and try again; nothing changed")
+		return fmt.Errorf("%s does not accept this key. Copy all of it and try again; nothing changed", keys.KindName(k.Kind))
 	}
 	if err := f.Put(k); err != nil {
 		return err
@@ -148,12 +203,18 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, nam
 		return err
 	}
 	checks.Save(a.checksFile())
-	fmt.Fprintf(a.Out, "✓ Saved %q (openrouter, %s).\n", k.Name, keys.Mask(k.Value))
+	fmt.Fprintf(a.Out, "✓ Saved %q (%s, %s).\n", k.Name, k.Kind, keys.Mask(k.Value))
 	switch {
-	case cerr == nil:
+	case cerr == nil && k.Kind == "openrouter":
 		fmt.Fprintf(a.Out, "  %s\n", credit)
+	case cerr == nil:
+		fmt.Fprintf(a.Out, "  %s accepts it.\n", keys.KindName(k.Kind))
+	case errors.Is(cerr, errUnchecked):
+		fmt.Fprintf(a.Out, "  kingo cannot ask %s whether it works; it keeps it as you gave it.\n", k.Kind)
 	case errors.Is(cerr, keys.ErrOffline):
-		fmt.Fprintln(a.Out, "! kingo could not reach OpenRouter. It checks the key at your next start.")
+		fmt.Fprintf(a.Out, "! kingo could not reach %s. It checks the key at your next start.\n", keys.KindName(k.Kind))
+	case errors.Is(cerr, keys.ErrWorkspace):
+		fmt.Fprintf(a.Out, "! %v.\n", cerr)
 	default:
 		fmt.Fprintf(a.Out, "! kingo could not check the key: %v\n", cerr)
 	}
@@ -234,17 +295,24 @@ func (a *App) keysCheck(ctx context.Context, name string) error {
 	for _, k := range list {
 		credit, err := a.checkKey(ctx, k, checks, 10*time.Second)
 		switch {
+		case err == nil && k.Kind != "openrouter":
+			fmt.Fprintf(a.Out, "✓ %s: %s accepts it.\n", k.Name, keys.KindName(k.Kind))
 		case err == nil:
 			sign := "✓"
 			if credit.Low() {
 				sign = "!"
 			}
 			fmt.Fprintf(a.Out, "%s %s: %s\n", sign, k.Name, credit)
+		case errors.Is(err, errUnchecked):
+			fmt.Fprintf(a.Out, "· %s: kingo cannot ask %s whether it works.\n", k.Name, k.Kind)
 		case errors.Is(err, keys.ErrRejected):
 			failed = true
-			fmt.Fprintf(a.Out, "✗ %s: OpenRouter does not accept it. Replace it: kingo keys add %q --replace\n", k.Name, k.Name)
+			fmt.Fprintf(a.Out, "✗ %s: %s does not accept it. Replace it: kingo keys add %q --replace\n", k.Name, keys.KindName(k.Kind), k.Name)
 		case errors.Is(err, keys.ErrOffline):
-			fmt.Fprintf(a.Out, "! %s: no answer from OpenRouter; are you online?\n", k.Name)
+			fmt.Fprintf(a.Out, "! %s: no answer from %s; are you online?\n", k.Name, keys.KindName(k.Kind))
+		case errors.Is(err, keys.ErrWorkspace):
+			failed = true
+			fmt.Fprintf(a.Out, "✗ %s: %v.\n", k.Name, err)
 		default:
 			failed = true
 			fmt.Fprintf(a.Out, "✗ %s: %v\n", k.Name, err)
@@ -327,10 +395,14 @@ func (a *App) keyLine(k keys.Key, checks keys.Checks) string {
 	s := k.Kind + " · " + keys.Mask(k.Value) + " · "
 	c, ok := checks[k.ID()]
 	switch {
+	case !slices.Contains(keys.Kinds, k.Kind):
+		return s + "kingo does not check this kind"
 	case !ok:
 		return s + "not checked yet"
 	case c.Rejected:
-		return s + "OpenRouter does not accept it (" + when(c.Checked, a.Now()) + ")"
+		return s + keys.KindName(k.Kind) + " does not accept it (" + when(c.Checked, a.Now()) + ")"
+	case k.Kind != "openrouter":
+		return s + keys.KindName(k.Kind) + " accepts it (checked " + when(c.Checked, a.Now()) + ")"
 	}
 	return s + c.Credit.String() + " (checked " + when(c.Checked, a.Now()) + ")"
 }
@@ -365,7 +437,7 @@ func (a *App) keysMenu(ctx context.Context) error {
 		if name == "" {
 			name = suggest
 		}
-		return a.keysAdd(ctx, name, false)
+		return a.keysAdd(ctx, name, "", false)
 	}
 	k, _ := f.Find(picked)
 	what, err := a.choose(k.Name+": what now?", []choice{
@@ -380,7 +452,7 @@ func (a *App) keysMenu(ctx context.Context) error {
 	case "check":
 		return a.keysCheck(ctx, k.Name)
 	case "replace":
-		return a.keysAdd(ctx, k.Name, true)
+		return a.keysAdd(ctx, k.Name, "", true)
 	default:
 		return a.keysRemove(k.Name, false)
 	}

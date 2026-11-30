@@ -27,13 +27,73 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
 
-// Kinds are the kinds of key kingo knows. A course may name more later.
-var Kinds = []string{"openrouter"}
+// Kinds are the kinds of key kingo knows: it tells them by their beginning
+// (KindOf) and asks the provider whether they work. A student may keep keys
+// of any other kind too (Frank, 30 Nov: "ANT, OpenAI, Naver etc"), for
+// Langflow and n8n (step 4); kingo keeps those as they are.
+var Kinds = []string{"openrouter", "anthropic"}
 
 // ForAgents are the kinds of key kingo can give the agents. Each needs its
 // own route in nono's proxy (internal/sandbox), which puts the key into the
-// agent's requests.
-var ForAgents = []string{"openrouter"}
+// agent's requests. Claude Code takes both; OpenCode only openrouter.
+var ForAgents = []string{"openrouter", "anthropic"}
+
+// Names of the kinds kingo knows, as the students read them.
+var kindNames = map[string]string{"openrouter": "OpenRouter", "anthropic": "Anthropic"}
+
+// KindName is how kingo names a kind in a sentence: "OpenRouter", or the
+// kind itself for one it does not know.
+func KindName(kind string) string {
+	if n, ok := kindNames[kind]; ok {
+		return n
+	}
+	return kind
+}
+
+// KindOf is the kind of a key by its beginning (sk-or-: OpenRouter's keys;
+// sk-ant-api: Anthropic's API keys), or "" when kingo cannot tell. A token
+// of a Claude login is no key for kingo: kcl keeps that one.
+func KindOf(value string) (string, error) {
+	switch {
+	case strings.HasPrefix(value, "sk-or-"):
+		return "openrouter", nil
+	case strings.HasPrefix(value, "sk-ant-api"):
+		return "anthropic", nil
+	case strings.HasPrefix(value, "sk-ant-"):
+		return "", errors.New("this is the token of a Claude login, not an API key. For your Claude subscription, start Claude Code with kcl; it keeps the login itself")
+	}
+	return "", nil
+}
+
+// CheckKind says whether kind can name a kind of key: a to z, 0 to 9 and
+// hyphens, from a letter, at most 32 characters, for example openrouter.
+func CheckKind(kind string) error {
+	ok := len(kind) >= 1 && len(kind) <= 32 && kind[0] >= 'a' && kind[0] <= 'z'
+	for _, r := range kind {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			ok = false
+		}
+	}
+	if ok {
+		return nil
+	}
+	return fmt.Errorf("%q cannot name a kind of key: a to z, 0 to 9 and -, starting with a letter, for example openrouter", kind)
+}
+
+// CheckValue says whether value can be a key: one word of letters, digits
+// and signs, as providers make them. A space or a line break in it is a
+// slip of the copy, and would break the request it goes into.
+func CheckValue(value string) error {
+	switch {
+	case value == "":
+		return errors.New("the key is empty")
+	case len(value) > 4096:
+		return errors.New("this is too long for a key. Copy the key alone")
+	case strings.ContainsFunc(value, func(r rune) bool { return r <= ' ' || r > '~' }):
+		return errors.New("a key is one word of letters, digits and signs; this has a space, a line break or another character in it. Copy the key alone")
+	}
+	return nil
+}
 
 // Key is one key with its short name ("course key", "my own").
 type Key struct {
@@ -142,13 +202,13 @@ func (f *File) Put(k Key) error {
 	if err := CheckName(k.Name); err != nil {
 		return err
 	}
-	if !slices.Contains(Kinds, k.Kind) {
-		return fmt.Errorf("kingo does not know keys of the kind %q (it knows %v)", k.Kind, Kinds)
+	if err := CheckKind(k.Kind); err != nil {
+		return err
 	}
 	k.Name = strings.TrimSpace(k.Name)
 	k.Value = strings.TrimSpace(k.Value)
-	if k.Value == "" {
-		return errors.New("the key is empty")
+	if err := CheckValue(k.Value); err != nil {
+		return err
 	}
 	for i := range f.Keys {
 		if f.Keys[i].ID() == k.ID() {

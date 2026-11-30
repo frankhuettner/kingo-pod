@@ -207,7 +207,7 @@ func (a *App) programFinding(name string) finding {
 	return finding{good, fmt.Sprintf("%s %s", versions.Label(name), it.Version)}
 }
 
-// liveKeyFinding asks OpenRouter now about the key kc takes; checkKey
+// liveKeyFinding asks the provider now about the key kc takes; checkKey
 // records the answer, which keyFinding then reads as status does.
 func (a *App) liveKeyFinding(ctx context.Context, lk *looked) finding {
 	k := lk.key
@@ -218,7 +218,7 @@ func (a *App) liveKeyFinding(ctx context.Context, lk *looked) finding {
 	lk.checks.Save(a.checksFile())
 	switch {
 	case errors.Is(err, keys.ErrOffline):
-		return finding{warn, fmt.Sprintf("kingo could not reach OpenRouter to check your key %q. Check the internet connection", k.Name)}
+		return finding{warn, fmt.Sprintf("kingo could not reach %s to check your key %q. Check the internet connection", keys.KindName(k.Kind), k.Name)}
 	case err != nil && !errors.Is(err, keys.ErrRejected):
 		return finding{warn, fmt.Sprintf("kingo could not check your key %q: %v", k.Name, err)}
 	}

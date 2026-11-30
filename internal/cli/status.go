@@ -273,7 +273,9 @@ func (a *App) keyFinding(lk *looked) finding {
 	case !ok:
 		return finding{good, fmt.Sprintf("Your key %q: not checked yet", k.Name)}
 	case c.Rejected:
-		return finding{bad, rejected(k.Name)}
+		return finding{bad, rejected(*k)}
+	case k.Kind != "openrouter":
+		return finding{good, fmt.Sprintf("Your key %q works: %s accepts it", k.Name, keys.KindName(k.Kind))}
 	case c.Credit.Low():
 		return finding{warn, fmt.Sprintf("Your key %q is nearly used up: %s. %s", k.Name, c.Credit, refill(c.Credit))}
 	}

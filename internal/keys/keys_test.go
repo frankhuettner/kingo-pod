@@ -78,11 +78,91 @@ func TestSaveLoadPutRemove(t *testing.T) {
 
 func TestPutRejects(t *testing.T) {
 	f := &File{}
-	if err := f.Put(Key{Name: "x", Kind: "anthropic", Value: "v"}); err == nil {
-		t.Error("unknown kind accepted")
+	for _, k := range []Key{
+		{Name: "x", Kind: "Open Router", Value: "v"},
+		{Name: "x", Kind: "", Value: "v"},
+		{Name: "x", Kind: "openrouter", Value: "  "},
+		{Name: "x", Kind: "openrouter", Value: "sk-or-v1 abcd"},
+		{Name: "x", Kind: "openrouter", Value: "sk-or-v1-ab\ncd"},
+		{Name: "x", Kind: "openrouter", Value: "sk-or-v1-äbcd"},
+	} {
+		if err := f.Put(k); err == nil {
+			t.Errorf("accepted %+v", k)
+		}
 	}
-	if err := f.Put(Key{Name: "x", Kind: "openrouter", Value: "  "}); err == nil {
-		t.Error("empty key accepted")
+	// any kind kingo does not know, such as naver, is fine
+	if err := f.Put(Key{Name: "x", Kind: "naver", Value: "abc-123_XYZ.=/+"}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestKindOf(t *testing.T) {
+	for value, want := range map[string]string{
+		"sk-or-v1-0123":      "openrouter",
+		"sk-ant-api03-0123":  "anthropic",
+		"sk-proj-0123":       "",
+		"0123456789abcdef":   "",
+		"":                   "",
+		"sk-ant-oat01-0123":  "error",
+		"sk-ant-ort01-0123":  "error",
+		"SK-OR-V1-uppercase": "",
+	} {
+		got, err := KindOf(value)
+		if err != nil {
+			got = "error"
+			if !strings.Contains(err.Error(), "kcl") {
+				t.Errorf("%q: %v", value, err)
+			}
+		}
+		if got != want {
+			t.Errorf("%q: %q, want %q", value, got, want)
+		}
+	}
+}
+
+func TestCheckKind(t *testing.T) {
+	for _, ok := range []string{"openrouter", "anthropic", "naver", "open-ai2", strings.Repeat("a", 32)} {
+		if err := CheckKind(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "Naver", "2ai", "-ai", "open ai", "open_ai", strings.Repeat("a", 33)} {
+		if CheckKind(bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// CheckAnthropic sends the key as Bearer, with the version Anthropic wants,
+// and reads only the status.
+func TestCheckAnthropic(t *testing.T) {
+	var got http.Header
+	code := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.WriteHeader(code)
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	if err := CheckAnthropic(ctx, srv.Client(), srv.URL, "sk-ant-api03-x"); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("Authorization") != "Bearer sk-ant-api03-x" || got.Get("anthropic-version") != "2023-06-01" || got.Get("x-api-key") != "" {
+		t.Errorf("headers %v", got)
+	}
+	for c, want := range map[int]error{401: ErrRejected, 403: ErrRejected, 400: ErrWorkspace} {
+		code = c
+		if err := CheckAnthropic(ctx, srv.Client(), srv.URL, "k"); !errors.Is(err, want) {
+			t.Errorf("%d: %v", c, err)
+		}
+	}
+	code = 500
+	if err := CheckAnthropic(ctx, srv.Client(), srv.URL, "k"); err == nil || !strings.Contains(err.Error(), "Anthropic answered 500") {
+		t.Errorf("500: %v", err)
+	}
+	srv.Close()
+	if err := CheckAnthropic(ctx, srv.Client(), srv.URL, "k"); !errors.Is(err, ErrOffline) {
+		t.Errorf("closed: %v", err)
 	}
 }
 

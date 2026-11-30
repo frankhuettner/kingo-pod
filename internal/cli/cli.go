@@ -40,6 +40,7 @@ type App struct {
 
 	HTTP          *http.Client
 	OpenRouterURL string
+	AnthropicURL  string
 	Now           func() time.Time
 	DiskEncrypted func(context.Context) (encrypted, known bool)
 
@@ -76,7 +77,8 @@ func Main() int {
 	a := &App{
 		In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Getenv: os.Getenv, Places: p, Log: log,
 		HTTP:          &http.Client{},
-		OpenRouterURL: openRouterURL(os.Getenv),
+		OpenRouterURL: testURL(os.Getenv, "KINGO_OPENROUTER_URL", keys.OpenRouterURL),
+		AnthropicURL:  testURL(os.Getenv, "KINGO_ANTHROPIC_URL", keys.AnthropicURL),
 		Now:           time.Now,
 		DiskEncrypted: keys.DiskEncrypted,
 		GOOS:          runtime.GOOS,
@@ -99,14 +101,14 @@ func Main() int {
 	return a.Run(os.Args[1:])
 }
 
-// openRouterURL is OpenRouter's, unless a test points kingo to a fake
-// server on this laptop (KINGO_OPENROUTER_URL=http://127.0.0.1:…). Other
-// addresses are ignored, so the variable cannot send a key elsewhere.
-func openRouterURL(getenv func(string) string) string {
-	if v := getenv("KINGO_OPENROUTER_URL"); onThisLaptop(v, false) {
+// testURL is the provider's address real, unless a test points kingo to a
+// fake server on this laptop (KINGO_OPENROUTER_URL=http://127.0.0.1:…).
+// Other addresses are ignored, so the variable cannot send a key elsewhere.
+func testURL(getenv func(string) string, name, real string) string {
+	if v := getenv(name); onThisLaptop(v, false) {
 		return v
 	}
-	return keys.OpenRouterURL
+	return real
 }
 
 // onThisLaptop reports whether v is an address on this laptop, the only

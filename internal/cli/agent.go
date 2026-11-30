@@ -228,7 +228,7 @@ func (a *App) keyFor(ctx context.Context, p *project.Project) (keys.Key, error) 
 	checks.Save(a.checksFile())
 	switch {
 	case errors.Is(err, keys.ErrRejected):
-		return keys.Key{}, errors.New(rejected(k.Name))
+		return keys.Key{}, errors.New(rejected(k))
 	case errors.Is(err, keys.ErrOffline):
 		fmt.Fprintln(a.Err, "! offline, skipped: kingo could not check your key")
 	case err != nil:

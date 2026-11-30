@@ -132,7 +132,8 @@ func (a *App) setup(ctx context.Context, yes bool) error {
 	}
 	a.offerPackages(ctx, ask)
 	if key != "" {
-		if err := a.saveKey(ctx, f, checks, "course key", key, false); err != nil {
+		k := keys.Key{Name: "course key", Kind: "openrouter", Value: strings.TrimSpace(key), Added: a.Now()}
+		if err := a.saveKey(ctx, f, checks, k, false); err != nil {
 			fmt.Fprintf(a.Err, "! %v. Add it later: kingo keys add \"course key\"\n", err)
 		} else {
 			hasKey = true

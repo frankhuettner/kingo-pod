@@ -12,12 +12,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/machine"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 )
 
 const goodKey = "sk-or-v1-0123456789abcdef0123456789abcdef3f9a"
+
+// Anthropic's: one it takes, and one it takes only with a workspace.
+const (
+	anthropicKey = "sk-ant-api03-0123456789abcdef0123456789abcdefAb12"
+	workspaceKey = "sk-ant-api03-ffffffffffffffffffffffffffffffffWs99"
+)
 
 // laptop is one fake laptop: a home folder that lasts across commands,
 // and a fake OpenRouter.
@@ -54,6 +61,19 @@ func newLaptop(t *testing.T) *laptop {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" { // Anthropic's
+			switch {
+			case r.Header.Get("anthropic-version") == "":
+				w.WriteHeader(http.StatusBadRequest)
+			case r.Header.Get("Authorization") == "Bearer "+anthropicKey:
+				fmt.Fprint(w, `{"data":[]}`)
+			case r.Header.Get("Authorization") == "Bearer "+workspaceKey:
+				w.WriteHeader(http.StatusBadRequest)
+			default:
+				w.WriteHeader(http.StatusUnauthorized)
+			}
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer "+goodKey {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -94,7 +114,7 @@ func (l *laptop) run(stdin string, args ...string) result {
 	a := &App{
 		In: strings.NewReader(stdin), Out: &out, Err: &errb,
 		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
-		HTTP: localOnly(l.srv.Client()), OpenRouterURL: l.srv.URL,
+		HTTP: localOnly(l.srv.Client()), OpenRouterURL: l.srv.URL, AnthropicURL: l.srv.URL + "/v1/models",
 		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
 		DiskEncrypted: func(context.Context) (bool, bool) { return l.encrypted, true },
 		GOOS:          l.goos,
@@ -249,7 +269,7 @@ func TestKeysBadInput(t *testing.T) {
 	}
 }
 
-func TestOpenRouterURL(t *testing.T) {
+func TestTestURL(t *testing.T) {
 	for v, want := range map[string]string{
 		"":                           "https://openrouter.ai/api/v1/key",
 		"http://127.0.0.1:8080/key":  "http://127.0.0.1:8080/key",
@@ -261,7 +281,7 @@ func TestOpenRouterURL(t *testing.T) {
 		"http://127.0.0.1:8080\\@example.com/": "https://openrouter.ai/api/v1/key",
 		"file:///tmp/key":                      "https://openrouter.ai/api/v1/key",
 	} {
-		if got := openRouterURL(func(string) string { return v }); got != want {
+		if got := testURL(func(string) string { return v }, "KINGO_OPENROUTER_URL", keys.OpenRouterURL); got != want {
 			t.Errorf("%q: got %q", v, got)
 		}
 	}
@@ -278,5 +298,68 @@ func TestWhen(t *testing.T) {
 		if got := when(at, now); got != want {
 			t.Errorf("when(%v) = %q, want %q", at, got, want)
 		}
+	}
+}
+
+// Keys of any kind: OpenRouter's and Anthropic's kingo tells by their
+// beginning and checks; any other it keeps as given, once told its kind.
+func TestKeysOfAnyKind(t *testing.T) {
+	l := newLaptop(t)
+	r := l.run(anthropicKey+"\n", "keys", "add", "claude")
+	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"claude\" (anthropic, sk-ant-…Ab12).\n  Anthropic accepts it.\n") {
+		t.Fatalf("anthropic: %d %s %s", r.code, r.out, r.err)
+	}
+	r = l.run("naver-0123456789abcdef\n", "keys", "add", "naver")
+	if r.code != 1 || !strings.Contains(r.err, `kingo cannot tell what this key is for. Say it: kingo keys add "naver" --kind <what>, for example --kind naver`) {
+		t.Errorf("unknown: %d %s", r.code, r.err)
+	}
+	r = l.run("naver-0123456789abcdef\n", "keys", "add", "naver", "--kind", "naver")
+	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"naver\" (naver, naver-…cdef).\n  kingo cannot ask naver whether it works; it keeps it as you gave it.\n") {
+		t.Errorf("naver: %d %s %s", r.code, r.out, r.err)
+	}
+	r = l.run(workspaceKey+"\n", "keys", "add", "work")
+	if r.code != 0 || !strings.Contains(r.out, "! Anthropic wants the workspace of this key in each request.") {
+		t.Errorf("workspace: %d %s %s", r.code, r.out, r.err)
+	}
+
+	for _, c := range []struct {
+		stdin string
+		args  []string
+		want  string
+	}{
+		{"sk-ant-api03-0000000000000000000000000000000000\n", []string{"bad"}, "Anthropic does not accept this key. Copy all of it and try again; nothing changed"},
+		{goodKey + "\n", []string{"x", "--kind", "anthropic"}, "this looks like a key for OpenRouter, not for Anthropic; nothing changed"},
+		{"sk-ant-oat01-0123456789abcdef\n", []string{"x"}, "this is the token of a Claude login, not an API key. For your Claude subscription, start Claude Code with kcl"},
+		{"sk-or-v1-0123 4567\n", []string{"x"}, "a key is one word of letters, digits and signs"},
+		{goodKey + "\n", []string{"claude", "--replace"}, `your key "claude" is for Anthropic, and this one is for OpenRouter. Give it a name of its own`},
+		{goodKey + "\n", []string{"x", "--kind", "Open AI"}, `"Open AI" cannot name a kind of key`},
+	} {
+		r := l.run(c.stdin, append([]string{"keys", "add"}, c.args...)...)
+		if r.code == 0 || !strings.Contains(r.err, c.want) {
+			t.Errorf("%v: %d %s", c.args, r.code, r.err)
+		}
+	}
+
+	r = l.run("", "keys")
+	for _, want := range []string{
+		"claude         anthropic · sk-ant-…Ab12 · Anthropic accepts it (checked today 11:40)",
+		"naver          naver · naver-…cdef · kingo does not check this kind",
+	} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("list lacks %q:\n%s", want, r.out)
+		}
+	}
+	r = l.run("", "keys", "check")
+	for _, want := range []string{
+		"✓ claude: Anthropic accepts it.",
+		"· naver: kingo cannot ask naver whether it works.",
+		"✗ work: Anthropic wants the workspace of this key in each request.",
+	} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("check lacks %q:\n%s", want, r.out)
+		}
+	}
+	if r = l.run("", "keys", "get", "naver"); r.out != "naver-0123456789abcdef" {
+		t.Errorf("get: %q", r.out)
 	}
 }
