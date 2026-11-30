@@ -82,14 +82,14 @@ func Files(home, zdotdir string) []string {
 	return []string{zsh, filepath.Join(home, ".bashrc"), filepath.Join(home, ".bash_profile")}
 }
 
-// quote puts s in single quotes for sh, zsh and bash.
-func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+// Quote puts s in single quotes for sh, zsh and bash.
+func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // Body is the block's lines for one kind of shell. kingo is the program
 // (~/.local/bin/kingo); names are those the student wants; completion
 // turns on Tab completion for kingo, and folders after the shortcuts.
 func Body(kind, kingo string, names []string, completion bool) string {
-	bin, q := quote(filepath.Dir(kingo)), quote(kingo)
+	bin, q := Quote(filepath.Dir(kingo)), Quote(kingo)
 	var b strings.Builder
 	b.WriteString("# kingo writes these lines. To change them: kingo setup. To take them out: kingo uninstall\n")
 	// macOS has no ~/.local/bin on the PATH (/etc/paths), Ubuntu only when

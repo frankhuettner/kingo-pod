@@ -118,7 +118,7 @@ func (a *App) updatePrograms(ctx context.Context) error {
 	for _, name := range versions.Names {
 		it, err := versions.Item(name, versions.Platform())
 		if err == nil && a.DryRun() && !it.Have(a.Places.Programs()) {
-			fmt.Fprintf(a.Out, "dry run: kingo would get %s %s\n", label(name), it.Version)
+			fmt.Fprintf(a.Out, "dry run: kingo would get %s %s\n", versions.Label(name), it.Version)
 			continue
 		}
 		if err == nil {
@@ -126,10 +126,10 @@ func (a *App) updatePrograms(ctx context.Context) error {
 		}
 		if err != nil {
 			fmt.Fprintf(a.Err, "! %v\n", err)
-			failed = append(failed, label(name))
+			failed = append(failed, versions.Label(name))
 			continue
 		}
-		fmt.Fprintf(a.Out, "✓ %s %s\n", label(name), it.Version)
+		fmt.Fprintf(a.Out, "✓ %s %s\n", versions.Label(name), it.Version)
 	}
 	if !a.DryRun() {
 		a.refresh()

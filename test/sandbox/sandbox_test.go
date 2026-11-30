@@ -297,6 +297,9 @@ func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string,
 		"KINGO_OPENROUTER_URL=" + w.url + "/api/v1/key",
 		"KINGO_MODEL_UPSTREAM=" + w.url,
 		"KINGO_DEV_PORT=" + w.devPort,
+		// Chrome never as one program here: on a Mac the probes then show
+		// that the profile's Mach rule lets it start (setup.js)
+		"KINGO_BROWSER_MODE=multi",
 	}
 	cmd.Stdin = strings.NewReader(stdin)
 	var out bytes.Buffer

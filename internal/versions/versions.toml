@@ -36,6 +36,7 @@ member = "nono"
 
 [claude]
 version = "2.1.326"
+label = "Claude Code"
 [claude.darwin-arm64]
 url = "https://downloads.claude.ai/claude-code-releases/2.1.326/darwin-arm64/claude"
 sha256 = "e214ad76dcc0e846b03be28ed1c2734aacd4e27acb527cb7f8a9e2bed644e837"
@@ -51,6 +52,7 @@ sha256 = "b6b3647d981130dc44fc670846ae97b6cde531ffb667cf9c4d17cfcafb38cb37"
 
 [opencode]
 version = "2.4.3"
+label = "OpenCode"
 [opencode.darwin-arm64]
 url = "https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-darwin-arm64.zip"
 sha256 = "81a7abcf4587e2d48ff814206a41ae9ff3937efec155eb4e74d4ba034e678233"
@@ -72,6 +74,7 @@ member = "opencode"
 # window, Node.js (the program only), playwright-core.
 [browser]
 version = "159.0.8154.6"
+label = "Chrome (for look)"
 [browser.darwin-arm64]
 url = "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/mac-arm64/chrome-headless-shell-mac-arm64.zip"
 sha256 = "b08e7beaf02a19e2ee5ed6955f9c3853ab9176cd5bb57ba87afbb82e9f81cc29"
@@ -95,6 +98,7 @@ main = "chrome-headless-shell"
 
 [node]
 version = "24.22.3"
+label = "Node.js"
 [node.darwin-arm64]
 url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-arm64.tar.gz"
 sha256 = "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd"
@@ -114,10 +118,10 @@ member = "node-v24.22.3-linux-x64/bin/node"
 
 [playwright]
 version = "1.65.1"
+label = "playwright-core"
 [playwright.any]
 url = "https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.1.tgz"
 sha256 = "6f5a60be62a4fddfbe7d10c448d8fbd54547da3358f2f8a04211440471ee863e"
 tree = "package"
 into = "node_modules/playwright-core"
 main = "node_modules/playwright-core/package.json"
-data = true

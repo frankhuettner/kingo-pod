@@ -14,7 +14,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
@@ -72,8 +71,10 @@ func (a *App) doctor(ctx context.Context) error {
 	show(a.internetFinding(lk))
 	show(a.terminalFinding(lk))
 	show(sandbox)
-	for _, name := range versions.Names[1:] { // nono: the sandbox line
-		show(a.programFinding(name))
+	for _, name := range versions.Names {
+		if name != "nono" { // that is the sandbox's line
+			show(a.programFinding(name))
+		}
 	}
 	show(a.packagesFinding(ctx))
 	show(key)
@@ -190,7 +191,7 @@ func lastLine(out []byte) string {
 
 func (a *App) packagesFinding(ctx context.Context) finding {
 	if pkgs := a.browserNeeds(ctx); len(pkgs) > 0 {
-		return finding{warn, "Chrome for look needs a few packages of your Linux. Install them once: " + browser.InstallLine(pkgs)}
+		return finding{warn, lacksPackages(pkgs)}
 	}
 	return finding{}
 }
@@ -201,9 +202,9 @@ func (a *App) programFinding(name string) finding {
 		return finding{bad, err.Error()}
 	}
 	if !it.Have(a.Places.Programs()) {
-		return finding{warn, fmt.Sprintf("%s %s is not there yet. Get it: kingo update", label(name), it.Version)}
+		return finding{warn, fmt.Sprintf("%s %s is not there yet. Get it: kingo update", versions.Label(name), it.Version)}
 	}
-	return finding{good, fmt.Sprintf("%s %s", label(name), it.Version)}
+	return finding{good, fmt.Sprintf("%s %s", versions.Label(name), it.Version)}
 }
 
 // liveKeyFinding asks OpenRouter now about the key kc takes; checkKey

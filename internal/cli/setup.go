@@ -127,7 +127,7 @@ func (a *App) setup(ctx context.Context, yes bool) error {
 	// (Gesamtbild, 1; the browser: Frank, 30 Nov, "In setup")
 	for _, name := range versions.Names {
 		if _, err := a.program(ctx, name); err != nil {
-			fmt.Fprintf(a.Err, "! kingo could not get %s now: %v. It tries again when you start kc.\n", label(name), err)
+			fmt.Fprintf(a.Err, "! kingo could not get %s now: %v. It tries again when you start kc.\n", versions.Label(name), err)
 		}
 	}
 	a.offerPackages(ctx)

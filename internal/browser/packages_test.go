@@ -23,8 +23,11 @@ func TestMissing(t *testing.T) {
 	if got := missing("", func(string) bool { return true }, func(string) bool { return false }); !slices.Equal(got, []string{"fonts-liberation", "fonts-noto-cjk"}) {
 		t.Errorf("fonts: %v", got)
 	}
-	if got := Missing(t.Context(), "darwin", "/nowhere"); got != nil {
-		t.Errorf("a Mac: %v", got)
+	// a library with one name asks apt-cache nothing, and each name is asked once
+	var asked []string
+	missing(ldd, func(n string) bool { asked = append(asked, n); return true }, func(string) bool { return true })
+	if !slices.Equal(asked, []string{"libglib2.0-0t64", "libasound2t64"}) {
+		t.Errorf("asked %v", asked)
 	}
 	if InstallLine([]string{"a", "b"}) != "sudo apt-get install -y a b" {
 		t.Error(InstallLine([]string{"a", "b"}))

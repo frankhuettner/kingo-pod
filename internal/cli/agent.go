@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -141,17 +140,9 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err != nil {
 		return err
 	}
-	// what look and clickthrough need; without it only they do not work
-	for _, tool := range versions.Names {
-		if slices.Contains(versions.Agents, tool) {
-			continue
-		}
-		if _, err := a.program(ctx, tool); err != nil {
-			fmt.Fprintf(a.Err, "! kingo could not get %s now (%v), so look and clickthrough do not work in this session.\n", label(tool), err)
-		}
-	}
+	tdir, read := a.writeTools(ctx)
 	if pkgs := a.browserNeeds(ctx); len(pkgs) > 0 {
-		fmt.Fprintf(a.Err, "! look and clickthrough need a few packages of the system first. Install them once: %s\n", browser.InstallLine(pkgs))
+		fmt.Fprintln(a.Err, "! "+lacksPackages(pkgs))
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -167,7 +158,6 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 			return fmt.Errorf("no free port for OpenCode's server: %w", err)
 		}
 	}
-	tdir, read := a.writeTools()
 	plan, err := agent.Build(req, agent.Env{
 		Places: a.Places, GOOS: a.GOOS, Kingo: self, Nono: nono, Program: prog,
 		NonoList: s.NonoList, Upstream: modelUpstream(a.Getenv), Parent: a.Environ(), WSL: a.WSL,
@@ -257,52 +247,44 @@ func (a *App) program(ctx context.Context, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return a.get(ctx, it)
+}
+
+func (a *App) get(ctx context.Context, it fetch.Item) (string, error) {
 	if it.Have(a.Places.Programs()) || a.DryRun() {
 		return it.Program(a.Places.Programs()), nil
 	}
-	fmt.Fprintf(a.Err, "Getting %s %s …\n", label(name), it.Version)
+	fmt.Fprintf(a.Err, "Getting %s %s …\n", versions.Label(it.Name), it.Version)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	return fetch.Get(ctx, a.HTTP, it, a.Places.Programs(), a.Places.Cache)
 }
 
-func label(name string) string {
-	switch name {
-	case "claude":
-		return "Claude Code"
-	case "opencode":
-		return "OpenCode"
-	case "browser":
-		return "Chrome (for look)"
-	case "node":
-		return "Node.js"
-	case "playwright":
-		return "playwright-core"
-	}
-	return name
-}
-
-// writeTools writes look and clickthrough for this session and returns
-// their folder and the fixed copies the sandbox must read for them. Without
-// them the agent starts all the same.
-func (a *App) writeTools() (string, []string) {
+// writeTools gets what look and clickthrough need and writes them for this
+// session; it returns their folder and the fixed copies the sandbox must
+// read for them. Without them the agent starts all the same.
+func (a *App) writeTools(ctx context.Context) (string, []string) {
+	share := a.Places.Programs()
 	var p tools.Paths
 	var read []string
-	for _, name := range []string{"browser", "node", "playwright"} {
+	for _, name := range versions.Tools {
 		it, err := versions.Item(name, versions.Platform())
+		if err == nil {
+			_, err = a.get(ctx, it)
+		}
 		if err != nil {
-			return "", nil // no browser for this laptop
+			fmt.Fprintf(a.Err, "! kingo could not get %s now (%v), so look and clickthrough do not work in this session.\n", versions.Label(name), err)
 		}
 		switch name {
 		case "browser":
-			p.Browser = it.Program(a.Places.Programs())
+			p.Browser = it.Program(share)
 		case "node":
-			p.Node = it.Program(a.Places.Programs())
+			p.Node = it.Program(share)
 		case "playwright":
-			p.Playwright = it.Dir(a.Places.Programs())
+			p.Playwright = it.Dir(share)
 		}
-		if isDir(it.Dir(a.Places.Programs())) {
-			read = append(read, it.Dir(a.Places.Programs()))
+		if isDir(it.Dir(share)) {
+			read = append(read, it.Dir(share))
 		}
 	}
 	dir, err := tools.Write(a.Places.Programs(), p)
@@ -345,9 +327,8 @@ func (a *App) offerPackages(ctx context.Context) {
 	if len(pkgs) == 0 {
 		return
 	}
-	line := browser.InstallLine(pkgs)
 	if a.interactive() && browser.CanInstall() {
-		yes, err := a.confirmWith("Chrome for look needs a few packages of your Linux: "+strings.Join(pkgs, " ")+". Install them now?",
+		yes, err := a.confirmWith("look and clickthrough need a few packages of your Linux: "+strings.Join(pkgs, " ")+". Install them now?",
 			"It asks for your Linux password (sudo apt-get).")
 		if err == nil && yes {
 			args := append([]string{"apt-get", "install", "-y"}, pkgs...)
@@ -361,10 +342,15 @@ func (a *App) offerPackages(ctx context.Context) {
 				fmt.Fprintln(a.Out, "✓ Installed: look can show pages now.")
 				return
 			}
-			line = browser.InstallLine(pkgs)
 		}
 	}
-	fmt.Fprintf(a.Err, "! look and clickthrough need a few packages of your Linux. Install them once, in this terminal:\n  %s\n", line)
+	fmt.Fprintln(a.Err, "! "+lacksPackages(pkgs))
+}
+
+// lacksPackages says which packages look and clickthrough lack, with the
+// line that installs them.
+func lacksPackages(pkgs []string) string {
+	return "look and clickthrough need a few packages of your Linux. Install them once: " + browser.InstallLine(pkgs)
 }
 
 // freePort asks the system for a port no program uses now; OpenCode's

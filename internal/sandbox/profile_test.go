@@ -86,7 +86,7 @@ func TestProfileForTheBrowser(t *testing.T) {
 		}
 		seen[v] = true
 	}
-	p := Profile(Spec{Name: "p", Agent: "claude", Browser: true, DevPort: 5173})
+	p := Profile(Spec{Name: "p", Agent: "claude", MachRegister: []string{"org.chromium.Chromium.MachPortRendezvousServer."}, DevPort: 5173})
 	rules, _ := p["unsafe_macos_seatbelt_rules"].([]string)
 	if len(rules) != 2 || !strings.Contains(rules[0], `(global-name-prefix "org.chromium.Chromium.MachPortRendezvousServer.")`) ||
 		rules[1] != `(allow network-outbound (remote tcp "localhost:5173"))` {

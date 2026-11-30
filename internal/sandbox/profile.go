@@ -34,10 +34,11 @@ type Spec struct {
 	Vars       []string // environment variables that reach the agent
 	Upstream   string   // the model's address behind nono's proxy
 	KeyCommand []string // the command nono runs outside the sandbox to get the key; OpenRouter only
-	// Browser: look and clickthrough run in the sandbox (Chrome's rule on
-	// a Mac); DevPort the port of the student's dev server, 0 for none.
-	Browser bool
-	DevPort int
+	// MachRegister: the beginnings of names of Mach services the agent's
+	// programs may register (macOS only; Chrome for look and clickthrough).
+	// DevPort: the port of the student's dev server, 0 for none.
+	MachRegister []string
+	DevPort      int
 }
 
 // keyCapture is the name of the command that gives nono the key
@@ -92,16 +93,9 @@ func Profile(s Spec) map[string]any {
 		},
 	}
 	var mac []string
-	if s.Browser {
-		// Chrome registers a Mach service for its helper programs, named
-		// org.chromium.Chromium.MachPortRendezvousServer.<its process
-		// number>; nono's sandbox allows no mach-register, and Chrome then
-		// stops at its start. The rule allows names with exactly this
-		// beginning. It gives no file and no network. What it leaves open: a
-		// program in the sandbox could take such a name before a Chromium
-		// outside the sandbox with that process number asks for it, and that
-		// Chromium would then not start (kingo 1.4, nono-profile-core.json).
-		mac = append(mac, `(allow mach-register (global-name-prefix "org.chromium.Chromium.MachPortRendezvousServer."))`)
+	for _, prefix := range s.MachRegister {
+		// names with exactly this beginning; no file, no network
+		mac = append(mac, fmt.Sprintf(`(allow mach-register (global-name-prefix %q))`, prefix))
 	}
 	if s.DevPort > 0 {
 		// The student's dev server for clickthrough --dev. Mac: a rule for

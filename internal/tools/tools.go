@@ -17,8 +17,10 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
 )
 
 //go:embed assets
@@ -47,7 +49,7 @@ var files = []struct {
 // that folder; its bin/ goes on the agent's PATH. Other folders there go,
 // but the newest of them, for a session that may still use it.
 func Write(programs string, p Paths) (string, error) {
-	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	quote := shell.Quote
 	h := sha256.New()
 	texts := make([]string, len(files))
 	for i, f := range files {
@@ -64,56 +66,24 @@ func Write(programs string, p Paths) (string, error) {
 	if _, err := os.Stat(filepath.Join(dir, ".done")); err == nil {
 		return dir, nil
 	}
-	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return "", err
-	}
-	tmp, err := os.MkdirTemp(parent, ".new-*")
+	err := fsx.ReplaceDir(dir, func(tmp string) error {
+		for i, f := range files {
+			path := filepath.Join(tmp, filepath.FromSlash(f.name))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return err
+			}
+			text := strings.ReplaceAll(texts[i], "__HERE__", quote(dir))
+			if err := os.WriteFile(path, []byte(text), f.mode); err != nil {
+				return err
+			}
+		}
+		return os.WriteFile(filepath.Join(tmp, ".done"), nil, 0o644)
+	})
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(tmp)
-	for i, f := range files {
-		path := filepath.Join(tmp, filepath.FromSlash(f.name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return "", err
-		}
-		text := strings.ReplaceAll(texts[i], "__HERE__", quote(dir))
-		if err := os.WriteFile(path, []byte(text), f.mode); err != nil {
-			return "", err
-		}
-	}
-	if err := os.WriteFile(filepath.Join(tmp, ".done"), nil, 0o644); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		return "", err
-	}
-	os.RemoveAll(dir) // a half one from before
-	if err := os.Rename(tmp, dir); err != nil {
-		return "", err
-	}
-	removeOld(parent, filepath.Base(dir))
+	fsx.Prune(parent, filepath.Base(dir))
 	return dir, nil
-}
-
-// removeOld removes the folders but keep and the newest other one.
-func removeOld(parent, keep string) {
-	entries, err := os.ReadDir(parent)
-	if err != nil {
-		return
-	}
-	var others []os.FileInfo
-	for _, e := range entries {
-		if fi, err := e.Info(); err == nil && e.IsDir() && e.Name() != keep && !strings.HasPrefix(e.Name(), ".") {
-			others = append(others, fi)
-		}
-	}
-	slices.SortFunc(others, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
-	for i, fi := range others {
-		if i > 0 {
-			os.RemoveAll(filepath.Join(parent, fi.Name()))
-		}
-	}
 }
 
 // Briefing is what kingo tells both agents about look and clickthrough

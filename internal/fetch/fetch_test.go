@@ -18,25 +18,11 @@ import (
 )
 
 func tgz(t *testing.T, name string, body []byte) []byte {
-	var b bytes.Buffer
-	gz := gzip.NewWriter(&b)
-	tw := tar.NewWriter(gz)
-	tw.WriteHeader(&tar.Header{Name: "README", Mode: 0o644, Size: 2, Typeflag: tar.TypeReg})
-	tw.Write([]byte("hi"))
-	tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg})
-	tw.Write(body)
-	tw.Close()
-	gz.Close()
-	return b.Bytes()
+	return treeTgz(t, []entry{{name: "README", body: "hi", mode: 0o644}, {name: name, body: string(body), mode: 0o755}})
 }
 
 func zipped(t *testing.T, name string, body []byte) []byte {
-	var b bytes.Buffer
-	zw := zip.NewWriter(&b)
-	w, _ := zw.Create(name)
-	w.Write(body)
-	zw.Close()
-	return b.Bytes()
+	return treeZip(t, []entry{{name: name, body: string(body), mode: 0o755}})
 }
 
 func sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
@@ -256,7 +242,7 @@ func TestGetTree(t *testing.T) {
 	}
 
 	p := Item{Name: "playwright", Version: "1.65.1", URL: srv.URL + "/p.tgz", SHA256: sum(pkg),
-		Tree: "package", Into: "node_modules/playwright-core", Main: "node_modules/playwright-core/package.json", Data: true}
+		Tree: "package", Into: "node_modules/playwright-core", Main: "node_modules/playwright-core/package.json"}
 	if _, err := Get(context.Background(), srv.Client(), p, share, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}

@@ -19,6 +19,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
 )
 
 // Entry is one entry of the menu.
@@ -130,29 +133,17 @@ func writeBundle(path string, e Entry, kingo string) (bool, error) {
 	if same {
 		return false, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, err
-	}
-	tmp, err := os.MkdirTemp(filepath.Dir(path), ".kingo-*.workflow")
-	if err != nil {
-		return false, err
-	}
-	defer os.RemoveAll(tmp)
-	if err := os.Mkdir(filepath.Join(tmp, "Contents"), 0o755); err != nil {
-		return false, err
-	}
-	for name, text := range files {
-		if err := os.WriteFile(filepath.Join(tmp, "Contents", name), []byte(text), 0o644); err != nil {
-			return false, err
+	return true, fsx.ReplaceDir(path, func(tmp string) error {
+		if err := os.Mkdir(filepath.Join(tmp, "Contents"), 0o755); err != nil {
+			return err
 		}
-	}
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		return false, err
-	}
-	if err := os.RemoveAll(path); err != nil {
-		return false, err
-	}
-	return true, os.Rename(tmp, path)
+		for name, text := range files {
+			if err := os.WriteFile(filepath.Join(tmp, "Contents", name), []byte(text), 0o644); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // esc makes s text of a plist: only &, < and > need it, as in Apple's own
@@ -164,10 +155,8 @@ func esc(s string) string {
 // Script is what the entry runs, with the folders the Finder hands over as
 // its arguments.
 func Script(e Entry, kingo string) string {
-	return "exec " + quote(kingo) + " right-click " + e.Name + ` "$@"`
+	return "exec " + shell.Quote(kingo) + " right-click " + e.Name + ` "$@"`
 }
-
-func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func infoPlist(e Entry) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
@@ -427,6 +416,6 @@ func Command(name, folder, kingo string) string {
 	return "#!/bin/sh\n" +
 		"# kingo's right-click: " + name + " in the folder below. This file removes itself.\n" +
 		"rm -f -- \"$0\"\n" +
-		"cd -- " + quote(folder) + " || exit 1\n" +
-		"exec " + quote(kingo) + " " + name + " " + quote(folder) + "\n"
+		"cd -- " + shell.Quote(folder) + " || exit 1\n" +
+		"exec " + shell.Quote(kingo) + " " + name + " " + shell.Quote(folder) + "\n"
 }

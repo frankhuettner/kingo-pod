@@ -507,14 +507,14 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 	for _, name := range versions.Names {
 		it, err := versions.Item(name, versions.Platform())
 		if err != nil {
-			progs = append(progs, label(name)+": "+err.Error())
+			progs = append(progs, versions.Label(name)+": "+err.Error())
 			continue
 		}
 		state := "there"
 		if !it.Have(a.Places.Programs()) {
 			state = "not there yet"
 		}
-		progs = append(progs, fmt.Sprintf("%s %s %s", label(name), it.Version, state))
+		progs = append(progs, fmt.Sprintf("%s %s %s", versions.Label(name), it.Version, state))
 	}
 	row("Programs", strings.Join(progs, " · "))
 	s := lk.settings

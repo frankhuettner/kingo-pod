@@ -6,7 +6,6 @@ package browser
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -45,11 +44,8 @@ var libraries = map[string][]string{
 // Missing are the packages the browser at path needs and this Linux lacks:
 // the libraries ldd does not find, a font for Latin text, and one for
 // Korean, Japanese and Chinese (without them a page shows boxes or
-// nothing). Empty on a Mac, and when ldd cannot tell.
-func Missing(ctx context.Context, goos, path string) []string {
-	if goos != "linux" {
-		return nil
-	}
+// nothing). Linux only; empty when ldd cannot tell.
+func Missing(ctx context.Context, path string) []string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, _ := exec.CommandContext(ctx, "ldd", path).Output()
@@ -63,6 +59,15 @@ func Missing(ctx context.Context, goos, path string) []string {
 }
 
 func missing(ldd string, known func(string) bool, have func(string) bool) []string {
+	asked := map[string]bool{} // each name once: apt-cache takes a moment
+	ask := func(name string) bool {
+		k, ok := asked[name]
+		if !ok {
+			k = known(name)
+			asked[name] = k
+		}
+		return k
+	}
 	var need []string
 	add := func(name string) {
 		if !slices.Contains(need, name) {
@@ -79,10 +84,12 @@ func missing(ldd string, known func(string) bool, have func(string) bool) []stri
 			continue
 		}
 		name := names[0]
-		for _, n := range names {
-			if known(n) {
-				name = n
-				break
+		if len(names) > 1 {
+			for _, n := range names {
+				if ask(n) {
+					name = n
+					break
+				}
 			}
 		}
 		add(name)
@@ -96,14 +103,12 @@ func missing(ldd string, known func(string) bool, have func(string) bool) []stri
 	return need
 }
 
-// CanInstall reports whether kingo can offer to install them: apt-get is
-// there, and sudo (or kingo runs as root, which setup refuses).
+// CanInstall reports whether kingo can offer to install them: apt-get and
+// sudo are there.
 func CanInstall() bool {
-	if _, err := exec.LookPath("apt-get"); err != nil {
-		return false
-	}
-	_, err := exec.LookPath("sudo")
-	return err == nil || os.Geteuid() == 0
+	_, err1 := exec.LookPath("apt-get")
+	_, err2 := exec.LookPath("sudo")
+	return err1 == nil && err2 == nil
 }
 
 // InstallLine is the line that installs them, for the student to type.

@@ -324,11 +324,13 @@ func TestSetupNamesThePackagesOfTheBrowser(t *testing.T) {
 	l := setupLaptop(t)
 	l.goos = "linux"
 	l.needs = []string{"libnss3", "fonts-noto-cjk"}
+	// the same line in setup, kc and doctor
+	const want = "! look and clickthrough need a few packages of your Linux. Install them once: sudo apt-get install -y libnss3 fonts-noto-cjk\n"
 	r := l.run("", "setup")
 	if r.code != 0 {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
-	if !strings.Contains(r.err, "need a few packages of your Linux. Install them once, in this terminal:\n  sudo apt-get install -y libnss3 fonts-noto-cjk\n") {
+	if !strings.Contains(r.err, want) {
 		t.Errorf("setup:\n%s", r.err)
 	}
 	if len(l.terminal) != 0 {
@@ -336,12 +338,12 @@ func TestSetupNamesThePackagesOfTheBrowser(t *testing.T) {
 	}
 	practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
-	if r := l.run("", "kc"); !strings.Contains(r.err, "! look and clickthrough need a few packages of the system first. Install them once: sudo apt-get install -y libnss3 fonts-noto-cjk") {
+	if r := l.run("", "kc"); !strings.Contains(r.err, want) {
 		t.Errorf("kc:\n%s", r.err)
 	}
 	delete(l.env, "KINGO_DRY_RUN")
 	fakeNono(t, l, "ok", 0)
-	if r := l.run("", "doctor"); !strings.Contains(r.out, "! Chrome for look needs a few packages of your Linux. Install them once: sudo apt-get install -y libnss3 fonts-noto-cjk") {
+	if r := l.run("", "doctor"); !strings.Contains(r.out, want) {
 		t.Errorf("doctor:\n%s", r.out)
 	}
 	l.goos = "darwin"

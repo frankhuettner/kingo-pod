@@ -94,7 +94,7 @@ func Main() int {
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
 		return cmd.Run()
 	}
-	a.BrowserNeeds = func(ctx context.Context, path string) []string { return browser.Missing(ctx, a.GOOS, path) }
+	a.BrowserNeeds = browser.Missing
 	a.Laptop = func(ctx context.Context) machine.Info { return machine.Read(ctx, a.GOOS, a.WSL, a.Places.Home) }
 	return a.Run(os.Args[1:])
 }

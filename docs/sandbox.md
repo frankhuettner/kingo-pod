@@ -78,7 +78,9 @@ What the profile adds for them:
   start. It gives no file and no network. What it leaves open: a program in
   the sandbox could take such a name before a Chromium outside the sandbox
   with that process number asks for it, and that Chromium would then not
-  start. Should a Mac refuse it all the same, Chrome runs as one program.
+  start. Should a Mac refuse it all the same, Chrome runs as one program,
+  and look or clickthrough says so. The CI forbids that
+  (`KINGO_BROWSER_MODE=multi`), so its probes show that the rule works.
 - the dev server's port (above): on a Mac a rule for exactly that
   connection; under Linux and WSL nono's `open_port`.
 

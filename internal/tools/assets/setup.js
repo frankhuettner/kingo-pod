@@ -6,7 +6,8 @@
 //     that proxy. Under Linux Chrome finds it in HTTPS_PROXY by itself; on a Mac Chrome takes the system's settings
 //     instead and gets net::ERR_ACCESS_DENIED (found on 14 Nov 2026). The proxy wants the user and password that
 //     nono puts into HTTPS_PROXY; Playwright gives them to Chrome.
-//   - as one program when KINGO_BROWSER_MODE=single, as look does
+//   - as one program when KINGO_BROWSER_MODE=single, or on a Mac when it does not start otherwise (below; never with
+//     KINGO_BROWSER_MODE=multi)
 //   - with https pages and files only: no http://, and no WebSocket at all (below), except the one port of the
 //     student's dev server with clickthrough --dev (KINGO_CLICKTHROUGH_DEV)
 //
@@ -335,11 +336,14 @@ const types = Object.getPrototypeOf(chromium);
 const launch = types.launch;
 const launchPersistentContext = types.launchPersistentContext;
 // On a Mac, Chrome registers a Mach service for its helper programs; kingo's profile allows it. Should a Mac refuse it
-// all the same, Chrome stops at its start, and it starts again as one program (kingo 1.4 did this for look only).
+// all the same, Chrome stops at its start, and it starts again as one program (kingo 1.4 did this for look only), and
+// says so. KINGO_BROWSER_MODE=multi forbids that: so the CI sees whether the profile's rule works.
 types.launch = async function (options) {
   onlyChromium(this);
   try { return lockBrowser(await launch.call(this, withKingo(options))); } catch (e) {
-    if (process.platform !== 'darwin' || process.env.KINGO_BROWSER_MODE === 'single') throw explain(e);
+    const mode = process.env.KINGO_BROWSER_MODE;
+    if (process.platform !== 'darwin' || mode === 'single' || mode === 'multi') throw explain(e);
+    process.stderr.write('kingo: Chrome did not start as usual here, so it runs as one program now.\n');
     process.env.KINGO_BROWSER_MODE = 'single';
     try { return lockBrowser(await launch.call(this, withKingo(options))); } catch (e2) { throw explain(e2); }
   }

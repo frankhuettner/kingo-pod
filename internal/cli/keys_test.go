@@ -42,7 +42,6 @@ type laptop struct {
 	restarts  [][]string // kingo update started another kingo
 	terminal  [][]string // programs run in the terminal (sudo apt-get)
 	needs     []string   // packages the browser lacks (Linux)
-	installs  func()     // what sudo apt-get does
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -77,7 +76,7 @@ func localOnly(c *http.Client) *http.Client {
 		next = http.DefaultTransport
 	}
 	return &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Hostname() != "127.0.0.1" {
+		if !onThisLaptop(r.URL.String(), false) {
 			return nil, fmt.Errorf("a test may not reach %s", r.URL.Host)
 		}
 		return next.RoundTrip(r)
@@ -121,9 +120,6 @@ func (l *laptop) run(stdin string, args ...string) result {
 		Laptop: func(context.Context) machine.Info { return l.machine },
 		Terminal: func(name string, args ...string) error {
 			l.terminal = append(l.terminal, append([]string{name}, args...))
-			if l.installs != nil {
-				l.installs()
-			}
 			return nil
 		},
 		BrowserNeeds: func(context.Context, string) []string { return l.needs },

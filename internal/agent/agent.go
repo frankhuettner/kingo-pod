@@ -158,12 +158,6 @@ func Build(r Request, e Env) (Plan, error) {
 		return Plan{}, err
 	}
 	p.Profile.ConfigDir = f.cfg
-	// every variable kingo sets reaches the agent, but nono's own
-	p.Profile.Vars = slices.DeleteFunc(slices.Sorted(maps.Keys(set)), func(k string) bool { return k == "NONO_NO_SAVE_PROMPT" })
-	if !r.Login {
-		p.Profile.Way = sandbox.OpenRouter
-		p.Profile.KeyCommand = []string{e.Kingo, "keys", "get", r.KeyID}
-	}
 	p.Profile.Readable = append(p.Profile.Readable, filepath.Dir(e.Program))
 	if e.Tools != "" {
 		// look and clickthrough on the PATH, before the student's own
@@ -179,11 +173,24 @@ func Build(r Request, e Env) (Plan, error) {
 				p.Profile.Readable = append(p.Profile.Readable, fonts)
 			}
 		}
-		p.Profile.Browser = true
+		// Chrome registers a Mach service for its helper programs, named
+		// org.chromium.Chromium.MachPortRendezvousServer.<its process
+		// number>; nono's sandbox allows no mach-register, and Chrome then
+		// stops at its start. This allows names with exactly this
+		// beginning. It gives no file and no network. What it leaves open: a
+		// program in the sandbox could take such a name before a Chromium
+		// outside the sandbox with that process number asks for it, and that
+		// Chromium would then not start (kingo 1.4, nono-profile-core.json).
+		p.Profile.MachRegister = []string{"org.chromium.Chromium.MachPortRendezvousServer."}
 		p.Profile.DevPort = e.DevPort
-		// set after the list of kingo's variables above; KINGO_BROWSER_MODE
-		// is the student's (single: Chrome as one program)
-		p.Profile.Vars = append(p.Profile.Vars, "KINGO_DEV_PORT", "KINGO_BROWSER_MODE")
+		// the student's (single: Chrome as one program)
+		p.Profile.Vars = []string{"KINGO_BROWSER_MODE"}
+	}
+	// every variable kingo sets reaches the agent, but nono's own
+	p.Profile.Vars = append(p.Profile.Vars, slices.DeleteFunc(slices.Sorted(maps.Keys(set)), func(k string) bool { return k == "NONO_NO_SAVE_PROMPT" })...)
+	if !r.Login {
+		p.Profile.Way = sandbox.OpenRouter
+		p.Profile.KeyCommand = []string{e.Kingo, "keys", "get", r.KeyID}
 	}
 	if e.GOOS == "darwin" {
 		// /tmp is readable for every program on a Mac (nono's group

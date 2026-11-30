@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -19,7 +20,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,18 +34,19 @@ const MaxSize = 512 << 20
 // browser: 216 MB).
 const MaxTree = 1 << 30
 
-// Item is one program for one platform.
+// Item is one program for one platform (one entry of versions.toml).
 type Item struct {
-	Name    string // "nono", "claude", "opencode", "browser", "node", "playwright"
-	Version string
-	URL     string
-	SHA256  string // of the downloaded file, in hex
-	Member  string // the program's path inside an archive; "" for a plain program
+	Name    string `toml:"-"` // "nono", "claude", "opencode", "browser", "node", "playwright"
+	Version string `toml:"-"`
+	URL     string `toml:"url"`
+	SHA256  string `toml:"sha256"` // of the downloaded file, in hex
+	Member  string `toml:"member"` // the program's path inside an archive; "" for a plain program
 	// Or a whole folder of the archive (the browser with its libraries, an
 	// npm package): Tree is that folder, Into where it goes in Dir, Main
-	// the file in Dir that shows it is there; Data: Main is no program.
-	Tree, Into, Main string
-	Data             bool
+	// the file in Dir that shows it is there.
+	Tree string `toml:"tree"`
+	Into string `toml:"into"`
+	Main string `toml:"main"`
 }
 
 // Dir is where a version lives: <share>/<name>/<version>/.
@@ -70,7 +71,9 @@ func (it Item) Have(share string) bool {
 		return false
 	}
 	fi, err := os.Stat(it.Program(share))
-	return err == nil && fi.Mode().IsRegular() && (it.Data || fi.Mode().Perm()&0o100 != 0)
+	// a folder's main file need not be a program (an npm package's
+	// package.json); a lone program must be one
+	return err == nil && fi.Mode().IsRegular() && (it.Tree != "" || fi.Mode().Perm()&0o100 != 0)
 }
 
 // Get makes sure the item is in share and returns the program's path.
@@ -99,7 +102,9 @@ func Get(ctx context.Context, client *http.Client, it Item, share, cache string)
 	if err := fsx.WriteFile(filepath.Join(dir, ".sha256"), []byte(strings.ToLower(it.SHA256)+"\n"), 0o644, 0o755); err != nil {
 		return "", err
 	}
-	removeOthers(filepath.Dir(dir), it.Version)
+	// the version before stays: a session started before the update may
+	// still run from it, and an agent may start its own program again
+	fsx.Prune(filepath.Dir(dir), it.Version)
 	return it.Program(share), nil
 }
 
@@ -174,126 +179,42 @@ func Open(ctx context.Context, client *http.Client, src string) (body io.ReadClo
 	return resp.Body, date, nil
 }
 
+// errFound stops walk once install has its member.
+var errFound = errors.New("found")
+
 // install puts the program at dest, from a plain file or from an archive.
 func install(file string, it Item, dest string) error {
-	var r io.Reader
-	var closer func() error
-	switch {
-	case it.Member == "":
-		f, err := os.Open(file)
-		if err != nil {
-			return err
-		}
-		r, closer = f, f.Close
-	case strings.HasSuffix(it.URL, ".zip"):
-		zr, err := zip.OpenReader(file)
-		if err != nil {
-			return fmt.Errorf("%s: %w", it.Name, err)
-		}
-		defer zr.Close()
-		for _, zf := range zr.File {
-			if zf.Name == it.Member {
-				rc, err := zf.Open()
-				if err != nil {
-					return err
-				}
-				r, closer = rc, rc.Close
-				break
-			}
-		}
-	default: // .tar.gz, .tgz
+	if it.Member == "" {
 		f, err := os.Open(file)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
-		gz, err := gzip.NewReader(f)
-		if err != nil {
-			return fmt.Errorf("%s: %w", it.Name, err)
-		}
-		tr := tar.NewReader(gz)
-		for {
-			h, err := tr.Next()
-			if err != nil {
-				break
-			}
-			if path.Clean(h.Name) == path.Clean(it.Member) && h.Typeflag == tar.TypeReg {
-				r = tr
-				break
-			}
-		}
+		return fsx.Write(dest, io.LimitReader(f, MaxSize), 0o755, 0o755)
 	}
-	if r == nil {
-		return fmt.Errorf("the download of %s has no %s", it.Name, it.Member)
-	}
-	if closer != nil {
-		defer closer()
-	}
-	data, err := io.ReadAll(io.LimitReader(r, MaxSize))
-	if err != nil {
-		return err
-	}
-	return fsx.WriteFile(dest, data, 0o755, 0o755)
-}
-
-// unpackTree puts the folder it.Tree of the archive into dir/it.Into, in one
-// step: first next to dir, then renamed. Only regular files, folders and
-// links that stay inside; a name that leads out stops it.
-func unpackTree(file string, it Item, dir string) error {
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.MkdirTemp(filepath.Dir(dir), "."+filepath.Base(dir)+"-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	root := filepath.Join(tmp, filepath.FromSlash(it.Into))
-	var total int64
-	put := func(name string, mode fs.FileMode, link string, r io.Reader) error {
-		rel, ok := strings.CutPrefix(path.Clean(strings.TrimPrefix(name, "./")), it.Tree+"/")
-		if !ok {
-			return nil // outside the folder kingo keeps
-		}
-		if !fs.ValidPath(rel) {
-			return fmt.Errorf("the download of %s holds %q, a name that leads out of its folder", it.Name, name)
-		}
-		dest := filepath.Join(root, filepath.FromSlash(rel))
-		switch {
-		case mode.IsDir():
-			return os.MkdirAll(dest, 0o755)
-		case mode&fs.ModeSymlink != 0:
-			if path.IsAbs(link) || !fs.ValidPath(path.Join(path.Dir(rel), link)) {
-				return fmt.Errorf("the download of %s holds a link that leads out of its folder (%s → %s)", it.Name, name, link)
-			}
-			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-				return err
-			}
-			return os.Symlink(link, dest)
-		case !mode.IsRegular():
+	err := walk(file, it, func(name string, mode fs.FileMode, _ string, r io.Reader) error {
+		if !mode.IsRegular() || name != path.Clean(it.Member) {
 			return nil
 		}
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		if err := fsx.Write(dest, io.LimitReader(r, MaxSize), 0o755, 0o755); err != nil {
 			return err
 		}
-		perm := fs.FileMode(0o644)
-		if mode&0o111 != 0 {
-			perm = 0o755
-		}
-		f, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
-		if err != nil {
-			return err
-		}
-		n, err := io.Copy(f, io.LimitReader(r, MaxTree-total+1))
-		total += n
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		if err == nil && total > MaxTree {
-			err = fmt.Errorf("the download of %s is larger than %d MB unpacked", it.Name, MaxTree>>20)
-		}
+		return errFound
+	})
+	switch {
+	case errors.Is(err, errFound):
+		return nil
+	case err != nil:
 		return err
 	}
+	return fmt.Errorf("the download of %s has no %s", it.Name, it.Member)
+}
+
+// walk calls fn for each entry of the archive (zip, or tar.gz and tgz) with
+// its cleaned name, its kind and, for a link, where it leads; a regular
+// file's content is r. An error of fn stops it.
+func walk(file string, it Item, fn func(name string, mode fs.FileMode, link string, r io.Reader) error) error {
+	clean := func(name string) string { return path.Clean(strings.TrimPrefix(name, "./")) }
 	if strings.HasSuffix(it.URL, ".zip") {
 		zr, err := zip.OpenReader(file)
 		if err != nil {
@@ -310,67 +231,103 @@ func unpackTree(file string, it Item, dir string) error {
 				data, _ := io.ReadAll(io.LimitReader(rc, 4096))
 				link = string(data)
 			}
-			err = put(zf.Name, zf.Mode(), link, rc)
+			err = fn(clean(zf.Name), zf.Mode(), link, rc)
 			rc.Close()
 			if err != nil {
 				return err
 			}
 		}
-	} else {
-		f, err := os.Open(file)
-		if err != nil {
-			return err
+		return nil
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return fmt.Errorf("%s: %w", it.Name, err)
+	}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return nil
 		}
-		defer f.Close()
-		gz, err := gzip.NewReader(f)
 		if err != nil {
 			return fmt.Errorf("%s: %w", it.Name, err)
 		}
-		tr := tar.NewReader(gz)
-		for {
-			h, err := tr.Next()
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				return fmt.Errorf("%s: %w", it.Name, err)
-			}
-			mode := h.FileInfo().Mode()
-			if h.Typeflag == tar.TypeSymlink {
-				mode = fs.ModeSymlink
-			}
-			if err := put(h.Name, mode, h.Linkname, tr); err != nil {
-				return err
-			}
+		mode := h.FileInfo().Mode()
+		switch h.Typeflag {
+		case tar.TypeReg, tar.TypeDir:
+		case tar.TypeSymlink:
+			mode = fs.ModeSymlink
+		default: // hard links, devices: nothing kingo keeps
+			mode = fs.ModeIrregular
+		}
+		if err := fn(clean(h.Name), mode, h.Linkname, tr); err != nil {
+			return err
 		}
 	}
-	if _, err := os.Stat(filepath.Join(tmp, filepath.FromSlash(it.Main))); err != nil {
-		return fmt.Errorf("the download of %s has no %s", it.Name, it.Main)
-	}
-	if err := os.RemoveAll(dir); err != nil { // a half one from before
-		return err
-	}
-	return os.Rename(tmp, dir)
 }
 
-// removeOthers removes the versions other than keep, all but the newest of
-// them: a session started before the update may still run from that one,
-// and an agent may start its own program again. It goes with the next.
-func removeOthers(parent, keep string) {
-	entries, err := os.ReadDir(parent)
-	if err != nil {
-		return
-	}
-	var others []os.FileInfo
-	for _, e := range entries {
-		if fi, err := e.Info(); err == nil && e.IsDir() && e.Name() != keep {
-			others = append(others, fi)
+// unpackTree puts the folder it.Tree of the archive into dir/it.Into, in one
+// step (fsx.ReplaceDir). Only regular files, folders and links that stay
+// inside; a name that leads out stops it.
+func unpackTree(file string, it Item, dir string) error {
+	return fsx.ReplaceDir(dir, func(tmp string) error {
+		root := filepath.Join(tmp, filepath.FromSlash(it.Into))
+		var total int64
+		err := walk(file, it, func(name string, mode fs.FileMode, link string, r io.Reader) error {
+			rel, ok := strings.CutPrefix(name, it.Tree+"/")
+			if !ok {
+				return nil // outside the folder kingo keeps
+			}
+			if !fs.ValidPath(rel) {
+				return fmt.Errorf("the download of %s holds %q, a name that leads out of its folder", it.Name, name)
+			}
+			dest := filepath.Join(root, filepath.FromSlash(rel))
+			switch {
+			case mode.IsDir():
+				return os.MkdirAll(dest, 0o755)
+			case mode&fs.ModeSymlink != 0:
+				if path.IsAbs(link) || !fs.ValidPath(path.Join(path.Dir(rel), link)) {
+					return fmt.Errorf("the download of %s holds a link that leads out of its folder (%s → %s)", it.Name, name, link)
+				}
+				if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+					return err
+				}
+				return os.Symlink(link, dest)
+			case !mode.IsRegular():
+				return nil
+			}
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				return err
+			}
+			perm := fs.FileMode(0o644)
+			if mode&0o111 != 0 {
+				perm = 0o755
+			}
+			f, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+			if err != nil {
+				return err
+			}
+			n, err := io.Copy(f, io.LimitReader(r, MaxTree-total+1))
+			total += n
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+			if err == nil && total > MaxTree {
+				err = fmt.Errorf("the download of %s is larger than %d MB unpacked", it.Name, MaxTree>>20)
+			}
+			return err
+		})
+		if err != nil {
+			return err
 		}
-	}
-	slices.SortFunc(others, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
-	for i, fi := range others {
-		if i > 0 {
-			os.RemoveAll(filepath.Join(parent, fi.Name()))
+		if _, err := os.Stat(filepath.Join(tmp, filepath.FromSlash(it.Main))); err != nil {
+			return fmt.Errorf("the download of %s has no %s", it.Name, it.Main)
 		}
-	}
+		return nil
+	})
 }
