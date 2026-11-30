@@ -1,8 +1,10 @@
 #!/bin/sh
 # The installer as a student runs it, in a fresh home folder, with the
 # CI's own build in dist/ (job "install" in kingo2.yml): the line, a new
-# terminal, the right-click entries on a Mac, a damaged download, and
-# kingo uninstall. kingo setup gets the real nono, Claude Code and OpenCode.
+# terminal, the right-click entries on a Mac, kingo status and doctor, a
+# damaged download, kingo update to a newer build, and kingo uninstall.
+# kingo setup gets the real nono, Claude Code and OpenCode. Needs Go for
+# the newer build.
 set -eu
 cd "$(dirname "$0")/../.."
 root=$PWD
@@ -13,11 +15,35 @@ fail() {
 	exit 1
 }
 
-# without a release, the line installs nothing
-if sh install.sh >"$work/out" 2>&1; then fail "install.sh without a release"; fi
+# without a release, the line installs nothing (install.sh as before the
+# first release; the one in the repo names the last release)
+sed 's/^version=.*/version=""/' install.sh >"$work/unreleased.sh"
+if HOME="$work/nobody" sh "$work/unreleased.sh" >"$work/out" 2>&1; then fail "install.sh without a release"; fi
 grep -q "has no release yet" "$work/out" || fail "$(cat "$work/out")"
 
 scripts/stamp-install.sh "$dist" install.sh "$work/install.sh"
+
+# a newer kingo for kingo update: this laptop's program, as version 99.0.0
+case "$(uname -s)-$(uname -m)" in
+Darwin-arm64) platform=darwin-arm64 ;;
+Darwin-x86_64) platform=darwin-amd64 ;;
+Linux-aarch64 | Linux-arm64) platform=linux-arm64 ;;
+*) platform=linux-amd64 ;;
+esac
+next=$work/next
+mkdir -p "$next"
+CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+	-ldflags "-X github.com/frankhuettner/kingo-pod/v2/internal/version.Version=99.0.0" \
+	-o "$next/kingo-$platform" ./cmd/kingo
+if command -v sha256sum >/dev/null 2>&1; then
+	sum=$(sha256sum "$next/kingo-$platform" | cut -d ' ' -f 1)
+else
+	sum=$(shasum -a 256 "$next/kingo-$platform" | cut -d ' ' -f 1)
+fi
+echo 99.0.0 >"$next/VERSION"
+for p in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64; do echo "$sum  kingo-$p"; done >"$next/SHA256SUMS"
+scripts/stamp-install.sh "$next" install.sh "$next/install.sh"
+
 export HOME="$work/home"
 mkdir -p "$HOME"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME ZDOTDIR
@@ -67,6 +93,21 @@ if [ "$(uname -s)" = Darwin ]; then
 	grep -qx "exec '$kingo' kc '$project'" "$command" || fail "the right-click file"
 fi
 
+echo "== kingo status and kingo doctor"
+# GitHub's install.sh would name the last release: this build is the newest
+export KINGO_UPDATE_FROM="file://$work/install.sh"
+"$kingo" status | tee "$work/status"
+grep -q "^  kc opens   practice, because it is the project you used last$" "$work/status" || fail "status: kc opens"
+grep -q "You have no key for the model yet" "$work/status" || fail "status: the key"
+grep -q "^kingo $version, the newest$" "$work/status" || fail "status: the newest"
+"$kingo" status --all | tee "$work/all"
+grep -q "^Programs     nono .* there · Claude Code .* there · OpenCode .* there$" "$work/all" || fail "status --all: the agents"
+# without a key, doctor says what to do and ends with 1
+if "$kingo" doctor >"$work/doctor"; then fail "doctor without a key"; fi
+cat "$work/doctor"
+grep -q "^✓ The sandbox (nono .*) works on this laptop$" "$work/doctor" || fail "doctor: the sandbox"
+grep -q '^✗ You have no key for the model yet' "$work/doctor" || fail "doctor: the key"
+
 echo "== a damaged download"
 mkdir "$work/bad"
 cp "$dist"/kingo-* "$work/bad/"
@@ -75,6 +116,16 @@ if KINGO_INSTALL_FROM="file://$work/bad" sh "$work/install.sh" </dev/null >"$wor
 grep -q "is not the kingo $version it should be" "$work/out" || fail "$(cat "$work/out")"
 [ "$("$kingo" --version)" = "kingo $version" ] || fail "the damaged download replaced kingo"
 if ls "$HOME/.local/bin"/.kingo-download.* >/dev/null 2>&1; then fail "a half download stayed"; fi
+
+echo "== kingo update"
+export KINGO_UPDATE_FROM="file://$next/install.sh"
+KINGO_INSTALL_FROM="file://$next" "$kingo" update | tee "$work/update"
+[ "$("$kingo" --version)" = "kingo 99.0.0" ] || fail "kingo update: $("$kingo" --version)"
+grep -q "^✓ kingo 99.0.0, in place of $version.$" "$work/update" || fail "kingo update: the line"
+grep -q "^✓ OpenCode " "$work/update" || fail "kingo update: the new kingo did not get its agents"
+"$kingo" update | tee "$work/update"
+grep -q "^✓ kingo 99.0.0 is the newest.$" "$work/update" || fail "kingo update again"
+if ls "$HOME/.local/bin"/.kingo-update-* >/dev/null 2>&1; then fail "a half update stayed"; fi
 
 echo "== kingo uninstall"
 "$kingo" uninstall --yes

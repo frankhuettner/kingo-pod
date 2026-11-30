@@ -77,8 +77,9 @@ jobs:
           [ "$got" = "$want" ]
 
   # The line a student pastes, with this build, in a fresh home folder:
-  # install, a new terminal, right-click, a damaged download, uninstall
-  # (test/install/run.sh). kingo setup gets the real agents.
+  # install, a new terminal, right-click, status and doctor, a damaged
+  # download, update to a newer build, uninstall (test/install/run.sh).
+  # kingo setup gets the real agents; Go builds the newer kingo.
   install:
     name: install (${{ matrix.os }})
     needs: build
@@ -90,6 +91,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
       - uses: actions/download-artifact@v8
         with:
           name: kingo-dist

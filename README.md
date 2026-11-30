@@ -11,7 +11,7 @@ The build goes step by step:
 1. decide (done)
 2. **a project without a course** (now): installer, shortcuts `kc`/`ko`,
    Claude Code and OpenCode in the nono sandbox, keys, `kingo projects`,
-   `kingo status`, right-click on the Mac
+   `kingo status`, `kingo doctor`, `kingo update`, right-click on the Mac
 3. a course without apps
 4. a course with apps (n8n, Langflow, PostgreSQL in Podman)
 5. releases
@@ -53,6 +53,35 @@ before it takes a name that means something in your terminal already.
 the agents it got. Your projects always stay; your keys and kingo's data
 go only after a yes (`--keys-and-data`).
 
+## Status, doctor, update
+
+`kingo status` answers a student's questions, in their words: is
+everything ready (and if not, what to do, worst first, each with its
+command), what `kc` opens and why, the folder, the model and the key with
+what it may still spend (as OpenRouter said at the last check), the laptop
+with bars for memory and storage, the other projects, and whether a newer
+kingo is out. `kingo status --all` adds the technology for the teacher:
+versions, places, settings, the projects with their IDs, the key names
+(never the keys), the last error from the log.
+
+`kingo doctor` checks more, and slower: GitHub and the laptop's clock
+(certificates fail when it is off by more than 5 minutes), the terminal's
+lines, the sandbox (`nono setup --check-only`), Claude Code and OpenCode,
+the key at OpenRouter now, free room, disk encryption, the projects'
+folders, the right-click entries. It says what to do, and ends with 1 when
+something does not work.
+
+`kingo update` reads the version and the SHA-256 of the programs from the
+`install.sh` of the line above, so it always agrees with a fresh install.
+A newer kingo is downloaded next to the old one, checked, and renamed into
+its place in one step; a download that does not match changes nothing.
+Then the new kingo gets its own fixed copies of the agents, removes the
+old ones, and writes its lines and right-click entries again, with the
+names chosen before. kingo never goes back to an older version, and a
+build of its own (`dev`) stays as it is. `KINGO_UPDATE_FROM` and
+`KINGO_INSTALL_FROM` (only `file:///…` or `http://127.0.0.1:…`) point
+tests at their own build.
+
 ## Build and test
 
 ```sh
@@ -66,12 +95,15 @@ instead of starting the agent, kingo downloads nothing and checks no key,
 and a right-click entry writes its file but opens no Terminal.
 
 The CI also runs the line itself, with its own build, in a fresh home
-folder on Ubuntu and macOS (`test/install/run.sh`).
+folder on Ubuntu and macOS (`test/install/run.sh`), then `kingo status`,
+`kingo doctor` with the real nono, and `kingo update` to a newer build.
 
 A release (only on the instructor's word): `scripts/release.sh` builds the
 programs and writes their SHA-256 into `install.sh`; then commit, tag
 `v<version>`, push. The workflow "kingo 2.0 release" builds again from the
 tag, checks that the programs match `install.sh`, and publishes them.
+Push the branch after that: `kingo update` reads `install.sh` from it, so
+students get the release only then.
 
 ## Where kingo keeps its files
 

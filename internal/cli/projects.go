@@ -136,16 +136,14 @@ func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
 		return p, l, nil
 	}
 	if want == "" {
-		if real, err := filepath.EvalSymlinks(cwd); err == nil && cwd != "" {
-			if p, moved := l.Find(real, a.Places.Home); p != nil {
-				if moved {
-					fmt.Fprintf(a.Err, "kingo found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
-				}
-				return open(p)
-			}
-		}
-		if p := l.ByID(a.last()); p != nil && isDir(p.Dir) {
+		p, moved, why := a.pick(l, cwd)
+		switch {
+		case moved:
+			fmt.Fprintf(a.Err, "kingo found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
+		case why == usedLast:
 			fmt.Fprintf(a.Err, "Opening %s (%s), the project you used last.\n", p.Name, a.short(p.Dir))
+		}
+		if p != nil {
 			return open(p)
 		}
 		want = cwd
@@ -180,6 +178,25 @@ func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
 	}
 	p, err := a.makeProject(l, res.Dir, "")
 	return p, l, err
+}
+
+const (
+	inFolder = "you are in its folder"
+	usedLast = "it is the project you used last"
+)
+
+// pick is the project kc opens without a folder, and why: the one whose
+// folder the student is in, else the one used last; nil if none.
+func (a *App) pick(l *project.List, cwd string) (p *project.Project, moved bool, why string) {
+	if real, err := filepath.EvalSymlinks(cwd); err == nil && cwd != "" {
+		if p, moved := l.Find(real, a.Places.Home); p != nil {
+			return p, moved, inFolder
+		}
+	}
+	if p := l.ByID(a.last()); p != nil && isDir(p.Dir) {
+		return p, false, usedLast
+	}
+	return nil, false, ""
 }
 
 // quoteArg quotes a folder for the shell when it needs it.

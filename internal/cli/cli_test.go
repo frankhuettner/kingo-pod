@@ -68,27 +68,27 @@ func TestBareKingoShowsHelp(t *testing.T) {
 }
 
 func TestHelpLevels(t *testing.T) {
-	student := &cobra.Command{Use: "status", Short: "everything at a glance", Annotations: map[string]string{levelKey: Student}, Run: func(*cobra.Command, []string) {}}
-	more := &cobra.Command{Use: "doctor", Short: "checks and suggests a fix", Run: func(*cobra.Command, []string) {}}
+	student := &cobra.Command{Use: "apps", Short: "what runs and where", Annotations: map[string]string{levelKey: Student}, Run: func(*cobra.Command, []string) {}}
+	more := &cobra.Command{Use: "logs", Short: "what the apps wrote", Run: func(*cobra.Command, []string) {}}
 	teacher := &cobra.Command{Use: "course", Short: "make a course", Annotations: map[string]string{levelKey: Teacher}, Run: func(*cobra.Command, []string) {}}
 	kc := &cobra.Command{Use: "kc", Hidden: true, Run: func(*cobra.Command, []string) {}}
 
 	short := run(t, []string{"help"}, student, more, teacher, kc).out
-	if !strings.Contains(short, "kingo status") || strings.Contains(short, "kingo doctor") || strings.Contains(short, "kingo course") {
+	if !strings.Contains(short, "kingo apps") || strings.Contains(short, "kingo logs") || strings.Contains(short, "kingo doctor") || strings.Contains(short, "kingo course") {
 		t.Errorf("kingo help:\n%s", short)
 	}
 	if !strings.Contains(short, "kc · ko") {
 		t.Errorf("kingo help lacks kc · ko:\n%s", short)
 	}
 	all := run(t, []string{"help", "all"}, student, more, teacher, kc).out
-	for _, want := range []string{"kingo status", "More:", "kingo doctor", "For teachers:", "kingo course", "kingo --version"} {
+	for _, want := range []string{"kingo apps", "kingo status", "More:", "kingo logs", "kingo doctor", "For teachers:", "kingo course", "kingo --version"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("kingo help all lacks %q:\n%s", want, all)
 		}
 	}
-	sub := run(t, []string{"help", "doctor"}, student, more, teacher, kc)
-	if sub.code != 0 || !strings.Contains(sub.out, "checks and suggests a fix") {
-		t.Errorf("kingo help doctor: %d %q", sub.code, sub.out)
+	sub := run(t, []string{"help", "logs"}, student, more, teacher, kc)
+	if sub.code != 0 || !strings.Contains(sub.out, "what the apps wrote") {
+		t.Errorf("kingo help logs: %d %q", sub.code, sub.out)
 	}
 }
 

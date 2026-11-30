@@ -1,0 +1,405 @@
+package cli
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
+	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
+	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+)
+
+// releases is a stand-in for GitHub: install.sh names v, and the program
+// for this laptop's platform is program. clock is the server's time.
+type releases struct {
+	srv     *httptest.Server
+	version string
+	program []byte
+	damaged bool
+	clock   time.Time
+}
+
+func newReleases(t *testing.T, l *laptop, v string) *releases {
+	r := &releases{version: v, program: []byte("#!/bin/sh\necho kingo " + v + "\n")}
+	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !r.clock.IsZero() {
+			w.Header().Set("Date", r.clock.UTC().Format(http.TimeFormat))
+		}
+		h := sha256.Sum256(r.program)
+		switch req.URL.Path {
+		case "/install.sh":
+			fmt.Fprintf(w, "#!/bin/sh\nversion=\"%s\"\nsha256_%s=\"%s\"\n", r.version,
+				strings.Replace(versions.Platform(), "-", "_", 1), hex.EncodeToString(h[:]))
+		case "/dl/kingo-" + versions.Platform():
+			w.Write(r.program)
+			if r.damaged {
+				w.Write([]byte("x"))
+			}
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	t.Cleanup(r.srv.Close)
+	l.env["KINGO_UPDATE_FROM"] = r.srv.URL + "/install.sh"
+	l.env["KINGO_INSTALL_FROM"] = r.srv.URL + "/dl"
+	return r
+}
+
+// released makes this kingo the release v for one test.
+func released(t *testing.T, v string) {
+	old := version.Version
+	version.Version = v
+	t.Cleanup(func() { version.Version = old })
+}
+
+func contains(t *testing.T, what, got string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			t.Errorf("%s lacks %q:\n%s", what, w, got)
+		}
+	}
+}
+
+func TestStatusFresh(t *testing.T) {
+	l := newLaptop(t)
+	r := l.run("", "status")
+	if r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	contains(t, "status", r.out,
+		"✗ 3 things need you:\n",
+		"  1. ✗ You have no project yet. Make one: kingo projects new ~/projects/practice\n",
+		`  2. ✗ You have no key for the model yet. Add one: kingo keys add "course key"`,
+		"  3. ! kingo is not set up yet: kc is not in your terminal. Set it up: kingo setup\n",
+		"  kc opens   nothing yet\n",
+		"  Laptop     Mac · macOS 27.2.1 · Apple M3\n",
+		"  Memory     ████████░░░░░░░░  8 GB of 16 GB in use\n",
+		"  Storage    ██████████░░░░░░  200 GB free of 500 GB\n",
+		"kingo dev\nStuck? Send your teacher: kingo status --all\n")
+	if strings.Contains(r.out, "\x1b[") {
+		t.Errorf("colours without a terminal:\n%q", r.out)
+	}
+}
+
+func TestStatusReady(t *testing.T) {
+	l := setupLaptop(t)
+	released(t, "2.0.0-rc.1")
+	newReleases(t, l, "2.0.0-rc.1")
+	dir := practice(t, l)
+	if r := l.run("", "setup"); r.code != 0 {
+		t.Fatalf("setup: %q %q", r.out, r.err)
+	}
+	newProject(t, l, "hw3")
+	l.cwd = filepath.Join(dir, "ai-memory")
+	r := l.run("", "status")
+	if r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	contains(t, "status", r.out,
+		"✓ Everything is ready.\n\n",
+		"  kc opens   practice, because you are in its folder\n",
+		"  Folder     ~/projects/practice\n",
+		"  AI         GLM 5.3 Flash, paid with your key\n",
+		"  Your key   course key: $7.40 of $10 left this week (checked today 11:40)\n",
+		"  Also       hw3 · all: kingo projects\n",
+		"kingo 2.0.0-rc.1, the newest\n")
+	if strings.Contains(r.out, "kcl") {
+		t.Errorf("a login line without a login:\n%s", r.out)
+	}
+
+	// elsewhere: the project used last
+	l.cwd = l.places.Home
+	os.MkdirAll(filepath.Join(l.places.Share, "agents", "claude-login", "shared"), 0o700)
+	os.WriteFile(filepath.Join(l.places.Share, "agents", "claude-login", "shared", ".credentials.json"), []byte("{}"), 0o600)
+	r = l.run("", "status")
+	contains(t, "status elsewhere", r.out,
+		"  kc opens   hw3, because it is the project you used last\n",
+		"             with kcl: your own Claude account\n",
+		"  Also       practice · all: kingo projects\n")
+}
+
+func TestStatusNeeds(t *testing.T) {
+	l := setupLaptop(t)
+	released(t, "2.0.0-rc.1")
+	newReleases(t, l, "2.0.0-rc.2")
+	practice(t, l)
+	if r := l.run("", "setup"); r.code != 0 {
+		t.Fatalf("setup: %q %q", r.out, r.err)
+	}
+	checks := keys.LoadChecks(filepath.Join(l.places.State, "checks.toml"))
+	checks["course-key"] = keys.Check{Checked: time.Date(2027, 3, 1, 16, 40, 0, 0, time.Local),
+		Credit: keys.Credit{Known: true, Limit: 10, Remaining: 0.5, Reset: "weekly", Usage: 9.5}}
+	checks.Save(filepath.Join(l.places.State, "checks.toml"))
+	l.machine.DiskFree = 3e9
+	os.Remove(filepath.Join(l.places.Home, "Library", "Services", "kingo - Claude Code.workflow", "Contents", "Info.plist"))
+	r := l.run("", "status")
+	contains(t, "status", r.out,
+		"! 4 things need you:\n",
+		`  1. ! Your key "course key" is nearly used up: $0.50 of $10 left this week. It fills up again next week; if you need more now, ask your teacher.`,
+		"  2. ! Little room left on your laptop (3 GB free). Delete files you no longer need, then empty the Trash\n",
+		"  3. ! Some right-click entries are missing. Make them again: kingo setup\n",
+		"  4. ! A newer kingo is out (2.0.0-rc.2). Get it: kingo update\n",
+		"(checked yesterday 16:40)",
+		"kingo 2.0.0-rc.1, a newer one is out: 2.0.0-rc.2\n")
+
+	// worse comes first
+	l.machine.DiskFree = 0.5e9
+	checks["course-key"] = keys.Check{Checked: time.Date(2027, 3, 1, 16, 40, 0, 0, time.Local), Rejected: true}
+	checks.Save(filepath.Join(l.places.State, "checks.toml"))
+	os.WriteFile(filepath.Join(l.places.Home, ".bash_profile"), nil, 0o644)
+	r = l.run("", "status")
+	contains(t, "status", r.out,
+		"✗ 5 things need you:\n",
+		`  1. ✗ OpenRouter does not accept your key "course key" any more. Replace it: kingo keys add "course key" --replace`,
+		"  2. ✗ Your laptop is nearly full (500 MB free), so the agents may fail.",
+		"  3. ! kc is not in your terminal yet. Add it: kingo setup\n",
+		"  4. ! Some right-click entries are missing.",
+		"  5. ! A newer kingo is out")
+}
+
+func TestStatusAll(t *testing.T) {
+	l := setupLaptop(t)
+	released(t, "2.0.0-rc.1")
+	newReleases(t, l, "2.0.0-rc.1")
+	practice(t, l)
+	if r := l.run("", "setup"); r.code != 0 {
+		t.Fatalf("setup: %q %q", r.out, r.err)
+	}
+	l.cwd = l.places.Home
+	if r := l.run("", "kc", "~/.ssh"); r.code == 0 {
+		t.Fatalf("kc in ~/.ssh worked")
+	}
+	r := l.run("", "status", "--all")
+	if r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	contains(t, "status --all", r.out,
+		"kingo status --all · 2 Mar 2027 11:40 ",
+		"· no keys in here\n",
+		"kingo        2.0.0-rc.1 · ",
+		" · newest: 2.0.0-rc.1\n",
+		"System       "+versions.Platform()+" · Mac · macOS 27.2.1 · Apple M3 · 8 cores\n",
+		"Shell        /bin/bash · ~/.bash_profile · kingo's lines: "+strings.Join(shell.Names, " ")+"\n",
+		"Programs     nono "+versions.Version("nono")+" there · Claude Code "+versions.Version("claude")+" there · OpenCode "+versions.Version("opencode")+" there\n",
+		"Settings     settings: tab-completion on · commits on · nono-list off · right-click kc kcyl koy\n",
+		"Right-click  kingo - ", "kingo - Claude Code.workflow",
+		"Projects     practice · ~/projects/practice · key: course key · used last · id ",
+		"kc opens     practice, because it is the project you used last\n",
+		"Keys         course key (openrouter) · added today 11:40 · checked today 11:40: $7.40 of $10 left this week\n",
+		"Login        no Claude login\n",
+		"Places       ~/.config/kingo · ~/.local/share/kingo · ~/.local/state/kingo · ~/.cache/kingo\n",
+		"Last error   ", " · kingo kc · there is no folder ")
+	if strings.Contains(r.out, goodKey) || strings.Contains(r.out, keys.Mask(goodKey)) {
+		t.Errorf("a key in status --all:\n%s", r.out)
+	}
+}
+
+func TestLastError(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "kingo.log")
+	os.WriteFile(log, []byte(
+		`time=2027-03-02T11:12:13.000+09:00 level=INFO msg=failed command="kingo kc" error="the sandbox did not start: \"nono\" said no"`+"\n"+
+			`time=2027-03-02T11:13:00.000+09:00 level=INFO msg=done command="kingo status"`+"\n"), 0o600)
+	when, cmd, msg := lastError(log)
+	if cmd != "kingo kc" || msg != `the sandbox did not start: "nono" said no` || when.Minute() != 12 {
+		t.Errorf("%v %q %q", when, cmd, msg)
+	}
+	if _, cmd, _ := lastError(filepath.Join(dir, "none")); cmd != "" {
+		t.Errorf("no log: %q", cmd)
+	}
+}
+
+// a fake nono: what `nono setup --check-only` says, and its exit code
+func fakeNono(t *testing.T, l *laptop, out string, code int) {
+	it, _ := versions.Item("nono", versions.Platform())
+	script := fmt.Sprintf("#!/bin/sh\n[ \"$1 $2\" = 'setup --check-only' ] || exit 9\nprintf '%%s\\n' '%s'\nexit %d\n", out, code)
+	if err := os.WriteFile(it.Program(l.places.Programs()), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDoctor(t *testing.T) {
+	l := setupLaptop(t)
+	released(t, "2.0.0-rc.1")
+	rel := newReleases(t, l, "2.0.0-rc.1")
+	rel.clock = time.Now()
+	practice(t, l)
+	if r := l.run("", "setup"); r.code != 0 {
+		t.Fatalf("setup: %q %q", r.out, r.err)
+	}
+	fakeNono(t, l, "* Platform: macOS (Seatbelt sandbox)", 0)
+	r := l.run("", "doctor")
+	if r.code != 0 {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	contains(t, "doctor", r.out,
+		"✓ kingo 2.0.0-rc.1, the newest\n",
+		"✓ The internet works, and the laptop's clock is right\n",
+		"✓ kingo's lines in ~/.bash_profile: ",
+		"✓ The sandbox (nono "+versions.Version("nono")+") works on this laptop\n",
+		"✓ Claude Code "+versions.Version("claude")+"\n",
+		"✓ OpenCode "+versions.Version("opencode")+"\n",
+		`✓ Your key "course key" works: $7.40 of $10 left this week`,
+		"✓ Your disk is encrypted\n",
+		"✓ Your project's folder is there\n",
+		"✓ 3 right-click entries\n",
+		"\n✓ Everything works.\n")
+
+	// a sandbox that does not hold, a clock that is off, a folder gone
+	fakeNono(t, l, "nono: Setup error: Seatbelt sandbox test failed.", 1)
+	rel.clock = time.Now().Add(-20 * time.Minute)
+	l.encrypted = false
+	newProject(t, l, "hw3")
+	os.RemoveAll(filepath.Join(l.places.Home, "projects", "hw3"))
+	it, _ := versions.Item("opencode", versions.Platform())
+	os.RemoveAll(it.Dir(l.places.Programs()))
+	r = l.run("", "doctor")
+	if r.code != 1 {
+		t.Errorf("code %d", r.code)
+	}
+	contains(t, "doctor", r.out,
+		"✗ The laptop's clock is off by 20 minutes. Set it right: System Settings, General, Date & Time",
+		"✗ The sandbox (nono "+versions.Version("nono")+") does not work on this laptop: nono: Setup error: Seatbelt sandbox test failed.\n",
+		"! OpenCode "+versions.Version("opencode")+" is not there yet. Get it: kingo update\n",
+		"! Your disk is not encrypted: anyone with your laptop can read your keys. ",
+		"! The folder of hw3 (~/projects/hw3) is gone. Moved it? Then start kc in the new folder. Else take the project off the list: kingo projects\n",
+		"5 things need you: see the lines with ! or ✗ above, from the top.\n",
+		"Stuck? Send your teacher: kingo status --all\n")
+
+	// no answer from GitHub, nor from OpenRouter
+	rel.srv.Close()
+	l.srv.Close()
+	r = l.run("", "doctor")
+	contains(t, "doctor offline", r.out,
+		"! kingo could not reach GitHub, where updates come from (",
+		`! kingo could not reach OpenRouter to check your key "course key". Check the internet connection`)
+}
+
+func TestSpan(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		time.Minute: "1 minute", 20 * time.Minute: "20 minutes", 90 * time.Minute: "90 minutes",
+		3 * time.Hour: "3 hours", 50 * time.Hour: "2 days", 24 * 400 * time.Hour: "400 days",
+	} {
+		if got := span(d); got != want {
+			t.Errorf("span(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	l := setupLaptop(t)
+	released(t, "2.0.0-rc.1")
+	rel := newReleases(t, l, "2.0.0-rc.2")
+	if r := l.run("", "setup", "--yes"); r.code != 0 {
+		t.Fatalf("setup: %q %q", r.out, r.err)
+	}
+	program := l.places.Program()
+	before, _ := os.ReadFile(program)
+
+	// a damaged download replaces nothing
+	rel.damaged = true
+	r := l.run("", "update")
+	if r.code != 1 || !strings.Contains(r.err, "kingo stayed at 2.0.0-rc.1: the download is not the kingo it should be") {
+		t.Errorf("damaged: %d %q %q", r.code, r.out, r.err)
+	}
+	if now, _ := os.ReadFile(program); string(now) != string(before) || len(l.restarts) != 0 {
+		t.Errorf("damaged: replaced, or restarted %v", l.restarts)
+	}
+
+	// a dry run neither
+	rel.damaged = false
+	l.env["KINGO_DRY_RUN"] = "1"
+	r = l.run("", "update")
+	contains(t, "dry run", r.out, "dry run: kingo would put kingo 2.0.0-rc.2 from "+rel.srv.URL+"/dl/kingo-"+versions.Platform()+" in place of ~/.local/bin/kingo (2.0.0-rc.1)\n")
+	delete(l.env, "KINGO_DRY_RUN")
+
+	r = l.run("", "update")
+	if r.code != 0 {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	contains(t, "update", r.out, "Getting kingo 2.0.0-rc.2 …\n", "✓ kingo 2.0.0-rc.2, in place of 2.0.0-rc.1.\n")
+	if now, _ := os.ReadFile(program); string(now) != string(rel.program) {
+		t.Errorf("kingo is %q", now)
+	}
+	if want := []string{program, "kingo", "update", "--programs"}; len(l.restarts) != 1 || !slices.Equal(l.restarts[0], want) {
+		t.Errorf("restarts %v, want %v", l.restarts, want)
+	}
+	if !strings.Contains(r.log, "msg=updated from=2.0.0-rc.1 to=2.0.0-rc.2") {
+		t.Errorf("log:\n%s", r.log)
+	}
+
+	// what the new kingo runs then: the agents, kingo's lines as it writes them
+	rc := filepath.Join(l.places.Home, ".bash_profile")
+	data, _ := os.ReadFile(rc)
+	os.WriteFile(rc, []byte(strings.Replace(string(data), "complete -d", "complete -o default -d", 1)), 0o644)
+	r = l.run("", "update", "--programs")
+	if r.code != 0 {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	contains(t, "update --programs", r.out,
+		"✓ nono "+versions.Version("nono")+"\n",
+		"✓ Claude Code "+versions.Version("claude")+"\n",
+		"✓ OpenCode "+versions.Version("opencode")+"\n",
+		"✓ kingo's lines in ~/.bash_profile are new; they work in a new terminal.\n")
+	if have, _ := shell.Have(rc); !slices.Equal(have, shell.Names) {
+		t.Errorf("names after update: %v", have)
+	}
+	if r := l.run("", "update", "--programs"); strings.Contains(r.out, "are new") || strings.Contains(r.out, "right-click") {
+		t.Errorf("again: %q", r.out)
+	}
+
+	// the same or an older one: kingo stays, and never goes back
+	for _, v := range []string{"2.0.0-rc.1", "2.0.0-beta.3", "1.4.32"} {
+		rel.version = v
+		l.restarts = nil
+		r = l.run("", "update")
+		if r.code != 0 || !strings.Contains(r.out, "✓ kingo 2.0.0-rc.1 is the newest.\n") || len(l.restarts) != 0 {
+			t.Errorf("%s: %d %q %q %v", v, r.code, r.out, r.err, l.restarts)
+		}
+	}
+}
+
+func TestUpdateNeedsAnAnswer(t *testing.T) {
+	l := setupLaptop(t)
+	released(t, "2.0.0-rc.1")
+	r := l.run("", "update")
+	if r.code != 1 || !strings.Contains(r.err, "kingo could not find out which kingo is the newest (") {
+		t.Errorf("%d %q %q", r.code, r.out, r.err)
+	}
+
+	// a build of its own: only the agents
+	released(t, "dev")
+	r = l.run("", "update")
+	if r.code != 0 || !strings.Contains(r.out, "This kingo is a build of its own (dev), so kingo update leaves it as it is.\n✓ nono") {
+		t.Errorf("dev: %d %q %q", r.code, r.out, r.err)
+	}
+}
+
+// Only an address on this laptop may stand in for GitHub.
+func TestUpdateSourceStaysLocal(t *testing.T) {
+	l := newLaptop(t)
+	for v, ok := range map[string]bool{
+		"file:///tmp/install.sh": true, "http://127.0.0.1:8080/install.sh": true,
+		"https://example.com/install.sh": false, "http://127.0.0.1.example.com/x": false, "file://host/x": false, "": false,
+	} {
+		l.env["KINGO_UPDATE_FROM"], l.env["KINGO_INSTALL_FROM"] = v, v
+		a := &App{Getenv: func(k string) string { return l.env[k] }}
+		if got := a.updateSource() == v; got != ok {
+			t.Errorf("KINGO_UPDATE_FROM=%q taken: %v", v, got)
+		}
+		if got := a.installFrom() == v && v != ""; got != ok {
+			t.Errorf("KINGO_INSTALL_FROM=%q taken: %v", v, got)
+		}
+	}
+}

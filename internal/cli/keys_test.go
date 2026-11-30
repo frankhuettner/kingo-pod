@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/machine"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 )
 
@@ -37,6 +38,8 @@ type laptop struct {
 	opened    string // the folder kingo showed
 	commands  [][]string
 	root      bool
+	machine   machine.Info
+	restarts  [][]string // kingo update started another kingo
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -56,7 +59,11 @@ func newLaptop(t *testing.T) *laptop {
 		fmt.Fprint(w, `{"data":{"usage":2.6,"effective_budget":{"limit_usd":10,"remaining_usd":7.4,"reset_interval":"weekly","spend_usd":2.6}}}`)
 	}))
 	t.Cleanup(srv.Close)
-	return &laptop{t: t, places: p, srv: srv, encrypted: true, env: map[string]string{}, goos: "darwin", cwd: p.Home}
+	// no question to GitHub: nothing answers here (TestStatus… name their own)
+	env := map[string]string{"KINGO_UPDATE_FROM": "http://127.0.0.1:1/install.sh"}
+	return &laptop{t: t, places: p, srv: srv, encrypted: true, env: env, goos: "darwin", cwd: p.Home,
+		machine: machine.Info{Kind: "Mac", System: "macOS 27.2.1", Chip: "Apple M3", Cores: 8,
+			MemTotal: 16 << 30, MemUsed: 8 << 30, DiskTotal: 500e9, DiskFree: 200e9}}
 }
 
 func (l *laptop) run(stdin string, args ...string) result {
@@ -85,6 +92,11 @@ func (l *laptop) run(stdin string, args ...string) result {
 			l.commands = append(l.commands, append([]string{name}, args...))
 			return nil
 		},
+		Restart: func(path string, argv []string) error {
+			l.restarts = append(l.restarts, append([]string{path}, argv...))
+			return nil
+		},
+		Laptop: func(context.Context) machine.Info { return l.machine },
 	}
 	code := a.Run(args)
 	closeLog()

@@ -13,12 +13,14 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/machine"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
@@ -48,6 +50,9 @@ type App struct {
 	// Command runs a helper of the system and waits: open -a Terminal, pbs.
 	Command func(name string, args ...string) error
 	Root    func() bool // kingo runs as root (sudo)
+	// Restart runs another kingo in place of this one (after kingo update).
+	Restart func(path string, argv []string) error
+	Laptop  func(context.Context) machine.Info // what kingo status says about the laptop
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -72,8 +77,10 @@ func Main() int {
 		Spawn:         spawn,
 		Command:       command,
 		Root:          func() bool { return os.Geteuid() == 0 },
+		Restart:       func(path string, argv []string) error { return syscall.Exec(path, argv, os.Environ()) },
 	}
 	a.Open = a.openFolder
+	a.Laptop = func(ctx context.Context) machine.Info { return machine.Read(ctx, a.GOOS, a.WSL, a.Places.Home) }
 	return a.Run(os.Args[1:])
 }
 
@@ -117,10 +124,17 @@ func (a *App) Run(args []string, extra ...*cobra.Command) int {
 	return 1
 }
 
+func init() {
+	// the help lists the commands in the order of commands(), not A to Z
+	cobra.EnableCommandSorting = false
+}
+
 // commands are kingo's commands, in the order the help lists them.
 // Each part of the build adds its own here.
 func (a *App) commands() []*cobra.Command {
-	return slices.Concat(a.agentCmds(), []*cobra.Command{a.projectsCmd(), a.keysCmd()}, a.setupCmds())
+	return slices.Concat(a.agentCmds(),
+		[]*cobra.Command{a.statusCmd(), a.projectsCmd(), a.keysCmd(), a.updateCmd(), a.doctorCmd()},
+		a.setupCmds())
 }
 
 // isWSL reports whether this Linux runs inside Windows (WSL sets

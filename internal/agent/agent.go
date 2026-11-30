@@ -32,6 +32,9 @@ import (
 // 2 Nov 2026: GLM 5.3 Flash; it passes the zero-data-retention rule).
 const Model = "z-ai/glm-5.3-flash"
 
+// ModelName is the model as students read it (kingo status).
+const ModelName = "GLM 5.3 Flash"
+
 // Request is what the student asked for: kc, kcy, kcl, kcyl, ko, koy.
 type Request struct {
 	Agent string   // "claude" or "opencode"
