@@ -16,7 +16,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"filippo.io/age"
@@ -62,7 +61,7 @@ func Collect(dir string) (*Contents, error) {
 		return nil, err
 	}
 	defer root.Close()
-	top, err := readDir(root, ".")
+	top, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +91,7 @@ func Collect(dir string) (*Contents, error) {
 		if len(out.Files) == MaxFiles {
 			return fmt.Errorf("the course holds more than %d files", MaxFiles)
 		}
-		sum, n, err := hashIn(root, name)
+		sum, n, err := fsx.HashIn(root, name)
 		if err != nil {
 			return err
 		}
@@ -160,44 +159,6 @@ func (c *Contents) leave(p string, d fs.DirEntry) {
 	}
 }
 
-func readDir(root *os.Root, name string) ([]fs.DirEntry, error) {
-	f, err := root.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return f.ReadDir(-1)
-}
-
-// openFile opens the file name in root for reading, without waiting on a
-// pipe someone put there, and only if it is a regular file.
-func openFile(root *os.Root, name string) (*os.File, int64, error) {
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, 0, err
-	}
-	fi, err := f.Stat()
-	if err == nil && !fi.Mode().IsRegular() {
-		err = fmt.Errorf("%s is no file", name)
-	}
-	if err != nil {
-		f.Close()
-		return nil, 0, err
-	}
-	return f, fi.Size(), nil
-}
-
-func hashIn(root *os.Root, name string) (string, int64, error) {
-	f, _, err := openFile(root, name)
-	if err != nil {
-		return "", 0, err
-	}
-	defer f.Close()
-	h := sha256.New()
-	n, err := io.Copy(h, f)
-	return hex.EncodeToString(h.Sum(nil)), n, err
-}
-
 // Since says which files are new, changed and gone since the last build.
 func (c *Contents) Since(b *Built) (added, changed, gone []string) {
 	var had map[string]string
@@ -241,25 +202,13 @@ func (c *Contents) Copy(dir string) error {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Files)) {
-		if err := c.copyFile(src, dst, name); err != nil {
+		sum, err := fsx.CopyIn(src, name, dst, name, 0o644, 0o755)
+		if err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func (c *Contents) copyFile(src, dst *os.Root, name string) error {
-	f, _, err := openFile(src, name)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if err := fsx.WriteIn(dst, name, io.TeeReader(f, h), 0o644, 0o755); err != nil {
-		return err
-	}
-	if hex.EncodeToString(h.Sum(nil)) != c.Files[name] {
-		return fmt.Errorf("%s changed while kingo read it. Try again", name)
+		if sum != c.Files[name] {
+			return fmt.Errorf("%s changed while kingo read it. Try again", name)
+		}
 	}
 	return nil
 }
@@ -328,11 +277,10 @@ func (c *Contents) Pack(out string, key *Key, password string) (*Head, error) {
 func (c *Contents) writePayload(w io.Writer, password string) error {
 	var enc io.WriteCloser
 	if password != "" {
-		r, err := age.NewScryptRecipient(password)
+		r, err := recipient(password)
 		if err != nil {
 			return err
 		}
-		r.SetWorkFactor(workFactor)
 		if enc, err = age.Encrypt(w, r); err != nil {
 			return err
 		}
@@ -369,7 +317,7 @@ func (c *Contents) writePayload(w io.Writer, password string) error {
 }
 
 func (c *Contents) packFile(tw *tar.Writer, root *os.Root, name string, epoch time.Time) error {
-	f, size, err := openFile(root, name)
+	f, size, err := fsx.OpenIn(root, name)
 	if err != nil {
 		return err
 	}
@@ -455,9 +403,7 @@ func LoadBuilt(dir string) (*Built, error) {
 		return nil, err
 	}
 	var b Built
-	dec := toml.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&b); err != nil || !version.Valid(b.Version) {
+	if err := decodeStrict(data, &b); err != nil || !version.Valid(b.Version) {
 		return nil, fmt.Errorf("%s in %s is damaged. Get it back from git or from the colleague who built the last file", BuiltFile, dir)
 	}
 	return &b, nil
@@ -493,11 +439,10 @@ func (b *Built) CheckVersion(v string) error {
 
 // NewPasswordCheck makes the PasswordCheck for password.
 func NewPasswordCheck(password string) (string, error) {
-	r, err := age.NewScryptRecipient(password)
+	r, err := recipient(password)
 	if err != nil {
 		return "", err
 	}
-	r.SetWorkFactor(workFactor)
 	var buf bytes.Buffer
 	w, err := age.Encrypt(&buf, r)
 	if err != nil {
@@ -520,11 +465,10 @@ func (b *Built) HasPassword(password string) bool {
 	if err != nil || password == "" {
 		return false
 	}
-	id, err := age.NewScryptIdentity(password)
+	id, err := identity(password)
 	if err != nil {
 		return false
 	}
-	id.SetMaxWorkFactor(maxWorkFactor)
 	r, err := age.Decrypt(bytes.NewReader(data), id)
 	if err != nil {
 		return false

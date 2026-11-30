@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -38,14 +36,14 @@ func (a *App) courseRows(p *project.Project, all bool) [][2]string {
 	in := a.installed(name)
 	st := course.LoadState(a.Places.CourseState(name))
 	switch {
-	case in == nil && strings.HasSuffix(name, course.PreviewSuffix):
+	case in == nil && course.IsPreview(name):
 		text += " · a preview: kingo course preview"
 	case in == nil:
 		text += " · not installed on this laptop: kingo install <its address>"
 	case in.Address == "":
 		text += " · from a file: kingo install <a new file> brings its next version"
-	case st.Waits != "":
-		text += fmt.Sprintf(" · %s waits: %s. Get it: kingo update", st.Waits, st.WaitsWhy)
+	case st.Waits != nil:
+		text += fmt.Sprintf(" · %s waits: %s. Get it: kingo update", st.Waits.Version, st.Waits.Why)
 	case st.Checked.IsZero():
 		text += " · not checked yet: kc asks at its next start"
 	case st.Missed != "":
@@ -71,8 +69,8 @@ func (a *App) courseFinding(p *project.Project) finding {
 	if p == nil || p.Course == "" || a.installed(p.Course) == nil {
 		return finding{}
 	}
-	if st := course.LoadState(a.Places.CourseState(p.Course)); st.Waits != "" {
-		return finding{warn, fmt.Sprintf("%s %s waits: %s. Get it: kingo update", p.Course, st.Waits, st.WaitsWhy)}
+	if st := course.LoadState(a.Places.CourseState(p.Course)); st.Waits != nil {
+		return finding{warn, fmt.Sprintf("%s %s waits: %s. Get it: kingo update", p.Course, st.Waits.Version, st.Waits.Why)}
 	}
 	return finding{}
 }
@@ -120,30 +118,18 @@ func (a *App) courseFindings(ctx context.Context) []finding {
 func (a *App) askCourse(ctx context.Context, addr string) (course.Head, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr, nil)
-	if err != nil {
+	ans, err := a.askFile(ctx, addr, nil)
+	switch {
+	case err != nil:
 		return course.Head{}, err
+	case ans.status != http.StatusOK:
+		return course.Head{}, fmt.Errorf("the server answered %d", ans.status)
 	}
-	resp, err := a.courseClient().Do(req)
-	if err != nil {
-		if u := errors.Unwrap(err); u != nil {
-			err = u
-		}
-		return course.Head{}, err
+	ans.body.Close()
+	if ans.headErr != nil {
+		return course.Head{}, errors.New(refusedWhy(ans.headErr))
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return course.Head{}, fmt.Errorf("the server answered %d", resp.StatusCode)
-	}
-	start, err := io.ReadAll(io.LimitReader(resp.Body, headBytes))
-	if err != nil {
-		return course.Head{}, err
-	}
-	h, err := course.PeekHead(strings.NewReader(string(start)), int64(len(start)))
-	if err != nil {
-		return course.Head{}, errors.New(strings.TrimPrefix(err.Error(), "kingo does not take this course file: "))
-	}
-	return h, nil
+	return ans.head, nil
 }
 
 // forgetCourse deletes what kingo keeps of the course name: its note in
@@ -158,7 +144,7 @@ func (a *App) forgetCourse(name string) error {
 			return err
 		}
 	}
-	os.RemoveAll(filepath.Join(a.Places.Courses(), name))
+	os.RemoveAll(a.Places.Course(name))
 	os.Remove(a.Places.CourseState(name))
 	return nil
 }

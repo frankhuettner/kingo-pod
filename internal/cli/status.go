@@ -271,7 +271,7 @@ func (a *App) keyFinding(lk *looked) finding {
 		return finding{good, fmt.Sprintf("Your key %q: not checked yet", k.Name)}
 	case c.Rejected:
 		return finding{bad, rejected(*k)}
-	case k.Kind != "openrouter":
+	case !c.Credit.Known:
 		return finding{good, fmt.Sprintf("Your key %q works: %s accepts it", k.Name, keys.KindName(k.Kind))}
 	case c.Credit.Low():
 		return finding{warn, fmt.Sprintf("Your key %q is nearly used up: %s. %s", k.Name, c.Credit, refill(c.Credit))}
@@ -395,14 +395,7 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		if k := lk.key; k != nil {
 			text := "not checked yet; check it: kingo keys check"
 			if c, ok := lk.checks[k.ID()]; ok {
-				text = c.Credit.String()
-				switch {
-				case c.Rejected:
-					text = keys.KindName(k.Kind) + " does not accept it"
-				case k.Kind != "openrouter":
-					text = keys.KindName(k.Kind) + " accepts it"
-				}
-				text += " (checked " + when(c.Checked, a.Now()) + ")"
+				text = a.checkSays(*k, c)
 			}
 			row("Your key", k.Name+": "+text)
 		}

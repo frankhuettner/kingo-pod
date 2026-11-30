@@ -50,7 +50,7 @@ func TestKcMoreFolders(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("%d %s", r.code, r.err)
 	}
-	has(t, "kc", r.out, "--add-dir="+notes+" --add-dir="+out+" --append-system-prompt ", "-p hello")
+	contains(t, "kc", r.out, "--add-dir="+notes+" --add-dir="+out+" --append-system-prompt ", "-p hello")
 	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
 	fs := p["filesystem"].(map[string]any)
 	if !slices.Contains(fs["read"].([]any), any(notes)) || !slices.Contains(fs["allow"].([]any), any(out)) || slices.Contains(fs["allow"].([]any), any(notes)) {
@@ -73,7 +73,7 @@ func TestKcMoreFolders(t *testing.T) {
 		t.Errorf("instructions %v", ins)
 	}
 	note, _ := os.ReadFile(filepath.Join(cfg, "kingo-folders.md"))
-	has(t, "note", string(note), "To read only: "+notes+".", "To read and change: "+out+". kingo keeps no copy")
+	contains(t, "note", string(note), "To read only: "+notes+".", "To read and change: "+out+". kingo keeps no copy")
 	perms, _ := json.Marshal(conf["permissions"])
 	if !strings.Contains(string(perms), `{"action":"edit","effect":"deny","resource":"`+notes+`/*"}`) {
 		t.Errorf("permissions %s", perms)
@@ -136,7 +136,7 @@ func TestProjectFolders(t *testing.T) {
 	if err := a.addFolder(list, p, "~/data", true); err != nil {
 		t.Fatal(err)
 	}
-	has(t, "add", said.String(), "✓ The agents of practice may read and change ~/data at each start; kingo keeps no copy of it: its commits and undo reach only the project.")
+	contains(t, "add", said.String(), "✓ The agents of practice may read and change ~/data at each start; kingo keeps no copy of it: its commits and undo reach only the project.")
 	if got := projects(t, l).Projects[0].Folders; len(got) != 1 || got[0].Dir != data || !got[0].Write {
 		t.Fatalf("folders %+v", got)
 	}

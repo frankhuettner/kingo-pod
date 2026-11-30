@@ -1,18 +1,14 @@
 package project
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"path"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
@@ -66,8 +62,7 @@ func (c *Course) title() string {
 // Placed is what came from the course in one Ensure.
 type Placed struct {
 	Changed []string // files new, changed or gone, by their path in the project
-	Saved   []string // files the student had changed, now in SavedIn
-	SavedIn string   // kingo-saved/<date-time>
+	Saved   []string // files the student had changed, now in kingo-saved/<date-time>
 }
 
 // SavedDir holds the files kingo replaced with a course's version after
@@ -206,11 +201,11 @@ func placeCourse(root *os.Root, c *Course, now time.Time) (out Placed, notes []s
 			}
 			continue
 		default:
-			cur, err := hashIn(root, p)
+			cur, _, err := fsx.HashIn(root, p)
 			if err != nil {
 				return out, notes, err
 			}
-			sum, err := hashIn(src, want[p])
+			sum, _, err := fsx.HashIn(src, want[p])
 			if err != nil {
 				return out, notes, err
 			}
@@ -227,7 +222,7 @@ func placeCourse(root *os.Root, c *Course, now time.Time) (out Placed, notes []s
 				}
 			}
 		}
-		sum, err := copyIn(src, want[p], root, p, perm)
+		sum, err := fsx.CopyIn(src, want[p], root, p, perm, 0o755)
 		if err != nil {
 			return out, notes, err
 		}
@@ -244,7 +239,7 @@ func placeCourse(root *os.Root, c *Course, now time.Time) (out Placed, notes []s
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		if cur, err := hashIn(root, p); err != nil || cur != had[p] {
+		if cur, _, err := fsx.HashIn(root, p); err != nil || cur != had[p] {
 			continue // changed: the student's now
 		}
 		if err := root.Remove(p); err != nil {
@@ -269,7 +264,6 @@ func placeCourse(root *os.Root, c *Course, now time.Time) (out Placed, notes []s
 		}
 	}
 	if len(out.Saved) > 0 {
-		out.SavedIn = saved
 		notes = append(notes, savedNote(out.Saved, saved))
 	}
 	return out, notes, nil
@@ -282,37 +276,4 @@ func savedNote(files []string, dir string) string {
 	}
 	return fmt.Sprintf("These files of the course were changed: %s. kingo kept them in %s/ and put in the course's own.",
 		strings.Join(list, ", "), dir)
-}
-
-// openIn opens the file name in root for reading, without waiting on a
-// pipe someone put there.
-func openIn(root *os.Root, name string) (*os.File, error) {
-	return root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-}
-
-func hashIn(root *os.Root, name string) (string, error) {
-	f, err := openIn(root, name)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// copyIn copies from in src to to in dst and returns its SHA-256.
-func copyIn(src *os.Root, from string, dst *os.Root, to string, perm fs.FileMode) (string, error) {
-	f, err := openIn(src, from)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if err := fsx.WriteIn(dst, to, io.TeeReader(f, h), perm, 0o755); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }

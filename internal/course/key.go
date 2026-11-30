@@ -115,9 +115,7 @@ func LoadKey(path, course string) (*Key, error) {
 		return fmt.Errorf("%s is not a signing key kingo can read: %s", path, why)
 	}
 	var f keyFile
-	dec := toml.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil {
+	if err := decodeStrict(data, &f); err != nil {
 		return nil, bad(err.Error())
 	}
 	if f.Course != course {
@@ -140,8 +138,8 @@ func (k *Key) Sign(msg []byte) []byte { return ed25519.Sign(k.private, msg) }
 
 // FingerprintOf is Fingerprint for a key in base64, as kingo keeps it.
 func FingerprintOf(public string) string {
-	pub, err := base64.StdEncoding.DecodeString(public)
-	if err != nil || len(pub) != ed25519.PublicKeySize {
+	pub, err := PublicKey(public)
+	if err != nil {
 		return "(damaged)"
 	}
 	return Fingerprint(pub)

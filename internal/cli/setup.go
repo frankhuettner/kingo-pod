@@ -424,7 +424,7 @@ func (a *App) uninstall(yes, all bool) error {
 		// reaches its students (plan of step 3, "uninstall")
 		gone = append(gone, a.Places.KeysFile(), a.Places.SettingsFile(),
 			a.Places.ProjectsFile(), filepath.Join(a.Places.Share, "agents"), a.Places.State,
-			a.Places.CoursesFile(), a.Places.Courses(), filepath.Join(a.Places.Share, "written"))
+			a.Places.CoursesFile(), a.Places.Courses(), a.Places.WrittenLists())
 	}
 	for _, path := range gone {
 		if err := os.RemoveAll(path); err != nil {
@@ -452,7 +452,7 @@ func (a *App) uninstall(yes, all bool) error {
 	if !all {
 		fmt.Fprintf(a.Out, "  Your keys and kingo's data stay in %s and %s; a new kingo finds them.\n", a.short(a.Places.Config), a.short(a.Places.Share))
 	}
-	if signing := filepath.Join(a.Places.Config, "course-keys"); isDir(signing) {
+	if signing := a.Places.CourseKeys(); isDir(signing) {
 		fmt.Fprintf(a.Out, "  Your signing keys for courses stay in %s: keep them, or no new version reaches your students.\n", a.short(signing))
 	}
 	fmt.Fprintln(a.Out, "  This terminal keeps the shortcuts until you close it.")

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
 
 // installedCourse: a laptop with the course abp-fmba-2027 1.0.0 installed
@@ -53,7 +54,7 @@ func TestKcGetsANewVersion(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("kc: %d %s", r.code, r.err)
 	}
-	has(t, "err", r.err, "Getting abp-fmba-2027 1.1.0 …\n",
+	contains(t, "err", r.err, "Getting abp-fmba-2027 1.1.0 …\n",
 		"✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Workbook 2 is new.\n  course-material/workbook-2.md\n")
 	if _, err := os.Stat(filepath.Join(dir, "course-material", "workbook-2.md")); err != nil {
 		t.Error(err)
@@ -86,7 +87,7 @@ func TestKcLetsAVersionWait(t *testing.T) {
 	if v := courseVersion(t, l, dir); v != "1.0.0" {
 		t.Errorf("project at %s", v)
 	}
-	if st := courseState(t, l); st.Waits != "1.1.0" || st.WaitsWhy != "it needs a key for Anthropic" {
+	if st := courseState(t, l); st.Waits == nil || st.Waits.Version != "1.1.0" || st.Waits.Why != "it needs a key for Anthropic" {
 		t.Errorf("state %+v", st)
 	}
 	if r = l.run("", "kc", dir); r.code != 0 || strings.Contains(r.err, "waits") {
@@ -175,6 +176,16 @@ func TestKcCourseServerHangs(t *testing.T) {
 	if in := installs(t, l).Find("abp-fmba-2027"); in == nil {
 		t.Error("the course is gone")
 	}
+
+	// the line stops in the middle of the head: no answer, not a file
+	// kingo refuses
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "More.", "", nil))
+	srv.mu.Lock()
+	srv.send = 700
+	srv.mu.Unlock()
+	if r = l.run("", "kc", dir); r.code != 0 || strings.Contains(r.err, "did not take") || courseState(t, l).Missed != "no answer" {
+		t.Errorf("a cut head: %d %s %+v", r.code, r.err, courseState(t, l))
+	}
 }
 
 // Two kc at once: the second does not ask the server.
@@ -218,5 +229,31 @@ func TestKcNewPasswordWaits(t *testing.T) {
 	}
 	if in := installs(t, l).Find("om-2027"); in.Version != "1.0.0" || in.Password != "pass-one-2027" {
 		t.Errorf("courses.toml %+v", in)
+	}
+}
+
+// kingo reads only the head of a file it has: kc on a slow line does not
+// wait for more, and kingo update does not download it again (efficiency
+// review of step 3).
+func TestOnlyTheHeadOfAFileKingoHas(t *testing.T) {
+	l, srv, dir := installedCourse(t)
+	installed(t, l, versions.Names...)
+	srv.mu.Lock()
+	srv.send = 4096 // the head and more
+	srv.mu.Unlock()
+	start := time.Now()
+	if r := l.run("", "kc", dir); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	if st := courseState(t, l); st.Missed != "" || st.Checked.IsZero() {
+		t.Errorf("kc waited for more than the head: %+v", st)
+	}
+	r := l.run("", "update", "--programs")
+	if r.code != 0 {
+		t.Fatalf("update: %s %s", r.out, r.err)
+	}
+	contains(t, "update", r.out, "✓ abp-fmba-2027 1.0.0 is installed already.")
+	if d := time.Since(start); d > 4*time.Second {
+		t.Errorf("kc and update took %v", d)
 	}
 }

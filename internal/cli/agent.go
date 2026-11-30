@@ -122,7 +122,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		}
 		req.KeyID, req.KeyKind = k.ID(), k.Kind
 	}
-	a.takeCourse(ctx, lk)
+	a.takeCourse(lk)
 	// kingo's files again at each start: new briefing files and skills,
 	// and the course's
 	c, err := a.ensure(p)

@@ -5,7 +5,6 @@
 package course
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -20,7 +19,6 @@ import (
 	"github.com/pelletier/go-toml/v2/unstable"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
 // SpecFile describes the course; it sits at the top of the course folder.
@@ -115,9 +113,7 @@ func at(line int, msg string) string {
 // Parse reads and checks kingo-course.toml. Each error names its line.
 func Parse(data []byte) (Spec, error) {
 	var s Spec
-	dec := toml.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&s); err != nil {
+	if err := decodeStrict(data, &s); err != nil {
 		var strict *toml.StrictMissingError
 		if errors.As(err, &strict) && len(strict.Errors) > 0 {
 			e := strict.Errors[0]
@@ -148,7 +144,7 @@ func Parse(data []byte) (Spec, error) {
 	switch {
 	case s.Version == "":
 		return s, fail(`version: missing. Write one, for example version = "1.0.0"`, "version")
-	case !version.Valid(s.Version) || len(s.Version) > 40:
+	case !validVersion(s.Version):
 		return s, fail(fmt.Sprintf("version %q is not a version like 1.0.0 or 1.2.3", s.Version), "version")
 	}
 	if err := CheckText(s.Changes, 300); err != nil {
@@ -204,13 +200,16 @@ func Parse(data []byte) (Spec, error) {
 // Frank, 30 Nov: "preview" rather than "try").
 const PreviewSuffix = "-preview"
 
+// IsPreview says whether name is such a copy.
+func IsPreview(name string) bool { return strings.HasSuffix(name, PreviewSuffix) }
+
 // CheckName says whether name can be a course's name: a to z, 0 to 9 and
 // hyphens, from a letter to a letter or digit, at most 28 characters (plan
 // of step 3, gap 1), and not ending in -preview. The first letter gives the
 // course's ports (Skizze, "Ports").
 func CheckName(name string) error {
 	ok := len(name) >= 2 && len(name) <= 28 && name[0] >= 'a' && name[0] <= 'z' &&
-		name[len(name)-1] != '-' && !strings.HasSuffix(name, PreviewSuffix) && !strings.Contains(name, "--")
+		name[len(name)-1] != '-' && !IsPreview(name) && !strings.Contains(name, "--")
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
 			ok = false

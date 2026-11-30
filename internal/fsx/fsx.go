@@ -9,6 +9,8 @@ package fsx
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -28,31 +31,14 @@ func WriteFile(path string, data []byte, perm, dirPerm os.FileMode) error {
 }
 
 // Write is WriteFile for what r gives, without holding it all in memory (a
-// program of 100 MB).
+// program of 100 MB). If reading r fails, path stays as it was.
 func Write(path string, r io.Reader, perm, dirPerm os.FileMode) error {
-	return WriteWith(path, perm, dirPerm, copyFrom(r))
-}
-
-// WriteWith is WriteFile for what fill writes. If fill fails, path stays as
-// it was.
-func WriteWith(path string, perm, dirPerm os.FileMode, fill func(io.Writer) error) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, dirPerm); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(dir)
+	root, err := openDir(filepath.Dir(path), dirPerm)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	return write(root, filepath.Base(path), fill, perm, true)
-}
-
-func copyFrom(r io.Reader) func(io.Writer) error {
-	return func(w io.Writer) error {
-		_, err := io.Copy(w, r)
-		return err
-	}
+	return write(root, filepath.Base(path), r, perm, true, true)
 }
 
 // WriteNew is WriteFile for a file that must not be there yet. If it is,
@@ -60,16 +46,20 @@ func copyFrom(r io.Reader) func(io.Writer) error {
 // kingo write at the same time: a teacher's signing key is never replaced
 // (plan of step 3, 3a).
 func WriteNew(path string, data []byte, perm, dirPerm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, dirPerm); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(dir)
+	root, err := openDir(filepath.Dir(path), dirPerm)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	return write(root, filepath.Base(path), copyFrom(bytes.NewReader(data)), perm, false)
+	return write(root, filepath.Base(path), bytes.NewReader(data), perm, false, true)
+}
+
+// openDir makes dir if it is missing and opens it as a root.
+func openDir(dir string, dirPerm os.FileMode) (*os.Root, error) {
+	if err := os.MkdirAll(dir, dirPerm); err != nil {
+		return nil, err
+	}
+	return os.OpenRoot(dir)
 }
 
 // WriteFileIn is WriteFile for the file name in root's folder. Nothing it
@@ -85,12 +75,64 @@ func WriteIn(root *os.Root, name string, r io.Reader, perm, dirPerm os.FileMode)
 	if err := root.MkdirAll(filepath.Dir(name), dirPerm); err != nil {
 		return err
 	}
-	return write(root, name, copyFrom(r), perm, true)
+	return write(root, name, r, perm, true, true)
+}
+
+// CopyIn copies the file from in src to to in dst, as WriteIn writes, and
+// returns its SHA-256 (hex). It does not wait for the disk (no sync): it
+// copies a course's files, which kingo has elsewhere and checks by their
+// SHA-256, so a file a crash cut short it notices and copies again. A Mac
+// takes about 5 ms to sync each file (efficiency review of step 3).
+func CopyIn(src *os.Root, from string, dst *os.Root, to string, perm, dirPerm os.FileMode) (string, error) {
+	f, _, err := OpenIn(src, from)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if err := dst.MkdirAll(filepath.Dir(to), dirPerm); err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	if err := write(dst, to, io.TeeReader(f, h), perm, true, false); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// OpenIn opens the file name in root for reading, and its size: without
+// waiting on a pipe someone put there, and only if it is a regular file.
+func OpenIn(root *os.Root, name string) (*os.File, int64, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	fi, err := f.Stat()
+	if err == nil && !fi.Mode().IsRegular() {
+		err = fmt.Errorf("%s is no file", name)
+	}
+	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	return f, fi.Size(), nil
+}
+
+// HashIn is the SHA-256 (hex) of the file name in root, and its size.
+func HashIn(root *os.Root, name string) (string, int64, error) {
+	f, _, err := OpenIn(root, name)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	return hex.EncodeToString(h.Sum(nil)), n, err
 }
 
 // write writes a temporary file next to name and puts it in place: renamed
 // over name if replace, else linked as name, which fails if name is there.
-func write(root *os.Root, name string, fill func(io.Writer) error, perm os.FileMode, replace bool) error {
+// With sync it waits until the file is on the disk first.
+func write(root *os.Root, name string, r io.Reader, perm os.FileMode, replace, sync bool) error {
 	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+"."+strings.ToLower(rand.Text()[:10]))
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
@@ -106,13 +148,15 @@ func write(root *os.Root, name string, fill func(io.Writer) error, perm os.FileM
 		f.Close()
 		return err
 	}
-	if err := fill(f); err != nil {
+	if _, err := io.Copy(f, r); err != nil {
 		f.Close()
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
+	if sync {
+		if err := f.Sync(); err != nil {
+			f.Close()
+			return err
+		}
 	}
 	if err := f.Close(); err != nil {
 		return err
@@ -125,6 +169,31 @@ func write(root *os.Root, name string, fill func(io.Writer) error, perm os.FileM
 	}
 	ok = true
 	return nil
+}
+
+// Lock takes the lock in file, which it makes if it is missing, and waits
+// while another kingo holds it. unlock lets go of it.
+func Lock(file string) (unlock func(), err error) {
+	return lock(file, syscall.LOCK_EX)
+}
+
+// TryLock is Lock without the wait: ok is false while another kingo holds
+// the lock.
+func TryLock(file string) (unlock func(), ok bool) {
+	unlock, err := lock(file, syscall.LOCK_EX|syscall.LOCK_NB)
+	return unlock, err == nil
+}
+
+func lock(file string, how int) (func(), error) {
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil // closing lets go of it
 }
 
 // RealDir makes the folder name in root, and each folder on its way, a real

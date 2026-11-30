@@ -75,21 +75,32 @@ func (a *App) pickKey(f *keys.File, name string, p *project.Project, agent, proj
 	if !choose {
 		return k, nil
 	}
-	var list []choice
-	for _, k := range f.Keys {
-		if slices.Contains(agentKinds(agent), k.Kind) {
-			list = append(list, choice{keyLabel(k), k.ID()})
-		}
-	}
+	mine := f.OfKind(agentKinds(agent)...)
 	if !a.interactive() {
-		return nil, fmt.Errorf("you have %d keys for the model; say which one %s uses: %s", len(list), projectName, hint)
+		return nil, fmt.Errorf("you have %d keys for the model; say which one %s uses: %s", len(mine), projectName, hint)
 	}
-	id, err := a.choose(fmt.Sprintf("Which key should %s use?", projectName), list)
+	picked, err := a.chooseKey(fmt.Sprintf("Which key should %s use?", projectName), mine)
 	if err != nil {
 		return nil, err
 	}
-	picked, _ := f.Find(id)
 	return &picked, nil
+}
+
+// chooseKey lets the student choose one of list.
+func (a *App) chooseKey(title string, list []keys.Key) (keys.Key, error) {
+	var choices []choice
+	for _, k := range list {
+		choices = append(choices, choice{keyLabel(k), k.ID()})
+	}
+	id, err := a.choose(title, choices)
+	if err != nil {
+		return keys.Key{}, err
+	}
+	i := slices.IndexFunc(list, func(k keys.Key) bool { return k.ID() == id })
+	if i < 0 {
+		return keys.Key{}, errors.New("no key chosen")
+	}
+	return list[i], nil
 }
 
 // keyLabel is a key in a menu: its name, kind and beginning.

@@ -22,15 +22,25 @@ type State struct {
 	// an unchanged file then costs one short answer (304).
 	ETag         string `toml:"etag,omitempty"`
 	LastModified string `toml:"last-modified,omitempty"`
-	// Waits is a version that waits for kingo update, why, and its file's
-	// payload SHA-256.
-	Waits       string `toml:"waits,omitempty"`
-	WaitsWhy    string `toml:"waits-why,omitempty"`
-	WaitsSHA256 string `toml:"waits-sha256,omitempty"`
-	// Refused is the payload SHA-256 of a file kingo did not take, and why:
-	// kingo does not download it again.
-	Refused    string `toml:"refused,omitempty"`
-	RefusedWhy string `toml:"refused-why,omitempty"`
+	// Waits is a version that waits for kingo update; nil if none.
+	Waits *Waiting `toml:"waits,omitempty"`
+	// Refused is the payload SHA-256 of a file kingo did not take: kingo
+	// does not download it again.
+	Refused string `toml:"refused,omitempty"`
+}
+
+// Waiting is a version that waits for kingo update: which, why, and its
+// file's payload SHA-256.
+type Waiting struct {
+	Version string `toml:"version"`
+	Why     string `toml:"why"`
+	SHA256  string `toml:"sha256"`
+}
+
+// Said reports whether kingo told the student about the file with the
+// payload sum already: it refused it, or it waits.
+func (s State) Said(sum string) bool {
+	return sum == s.Refused || s.Waits != nil && sum == s.Waits.SHA256
 }
 
 // LoadState reads the state; a missing or damaged one is none.

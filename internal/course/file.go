@@ -96,12 +96,72 @@ func (e *NewerError) Error() string {
 	return what + " needs a newer kingo. Get it with: kingo update"
 }
 
-// refused starts each reason kingo gives for not taking a file.
-func refused(format string, a ...any) error {
-	return fmt.Errorf("kingo does not take this course file: "+format, a...)
+// RefusedError says why kingo does not take a course file. Again: a new
+// download may help.
+type RefusedError struct {
+	Why   string
+	Again bool
 }
 
-var errShort = refused("it is cut short. Download it again")
+func (e *RefusedError) Error() string {
+	s := "kingo does not take this course file: " + e.Why
+	if e.Again {
+		s += ". Download it again"
+	}
+	return s
+}
+
+func refused(format string, a ...any) error {
+	return &RefusedError{Why: fmt.Sprintf(format, a...)}
+}
+
+// refusedAgain is refused for a file a new download may mend.
+func refusedAgain(why string) error {
+	return &RefusedError{Why: why, Again: true}
+}
+
+var errShort = refusedAgain("it is cut short")
+
+// PublicKey is a teacher's key in base64, as a file's head and
+// courses.toml keep it.
+func PublicKey(s string) (ed25519.PublicKey, error) {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(b) != ed25519.PublicKeySize {
+		return nil, errors.New("the key is damaged")
+	}
+	return b, nil
+}
+
+// validVersion: a version like 1.2.3, short enough to show.
+func validVersion(v string) bool {
+	return version.Valid(v) && len(v) <= 40
+}
+
+// decodeStrict decodes data into v and refuses fields v does not have.
+func decodeStrict(data []byte, v any) error {
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+// recipient encrypts a course with password; identity opens it again.
+func recipient(password string) (*age.ScryptRecipient, error) {
+	r, err := age.NewScryptRecipient(password)
+	if err != nil {
+		return nil, err
+	}
+	r.SetWorkFactor(workFactor)
+	return r, nil
+}
+
+func identity(password string) (*age.ScryptIdentity, error) {
+	id, err := age.NewScryptIdentity(password)
+	if err != nil {
+		return nil, err
+	}
+	id.SetMaxWorkFactor(maxWorkFactor)
+	return id, nil
+}
 
 // Want is what kingo knows of a course before it opens a file of it: at a
 // first install nothing; later the course's name, the teacher's public key,
@@ -132,8 +192,8 @@ func Check(r io.ReaderAt, size int64, want Want) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	pub, err := base64.StdEncoding.DecodeString(h.Public)
-	if err != nil || len(pub) != ed25519.PublicKeySize {
+	pub, err := PublicKey(h.Public)
+	if err != nil {
 		return nil, refused("its key is damaged")
 	}
 	if want.Public != nil && !bytes.Equal(pub, want.Public) {
@@ -149,7 +209,7 @@ func Check(r io.ReaderAt, size int64, want Want) (*File, error) {
 	if want.Course != "" && h.Course != want.Course {
 		return nil, refused("it is the course %s, not %s", h.Course, want.Course)
 	}
-	if !version.Valid(h.Version) || len(h.Version) > 40 {
+	if !validVersion(h.Version) {
 		return nil, refused("its version is damaged")
 	}
 	if sum, err := hex.DecodeString(h.SHA256); err != nil || len(sum) != sha256.Size || h.Size < 0 || h.Size > fetch.MaxSize {
@@ -181,7 +241,7 @@ func Check(r io.ReaderAt, size int64, want Want) (*File, error) {
 		return nil, errShort
 	}
 	if hex.EncodeToString(sum.Sum(nil)) != h.SHA256 {
-		return nil, refused("its content does not fit its signature. Download it again")
+		return nil, refusedAgain("its content does not fit its signature")
 	}
 	if _, err := tr.Next(); err != io.EOF {
 		return nil, refused("it holds more than a course file does")
@@ -192,8 +252,8 @@ func Check(r io.ReaderAt, size int64, want Want) (*File, error) {
 // PeekHead reads the head of the course file in r, unchecked: only so
 // that kingo knows which course it is, and what it knows of it, before
 // Check checks the file against that.
-func PeekHead(r io.ReaderAt, size int64) (Head, error) {
-	h, _, _, err := readHead(tar.NewReader(io.NewSectionReader(r, 0, size)))
+func PeekHead(r io.Reader) (Head, error) {
+	h, _, _, err := readHead(tar.NewReader(r))
 	if err == nil && CheckName(h.Course) != nil {
 		err = refused("its course name is damaged")
 	}
@@ -222,7 +282,7 @@ func readHead(tr *tar.Reader) (h Head, raw, sig []byte, err error) {
 	}
 	if f.Format > Format {
 		e := &NewerError{}
-		if CheckName(f.Course) == nil && version.Valid(f.Version) && len(f.Version) <= 40 {
+		if CheckName(f.Course) == nil && validVersion(f.Version) {
 			e.Course, e.Version = f.Course, f.Version
 		}
 		return h, nil, nil, e
@@ -230,9 +290,7 @@ func readHead(tr *tar.Reader) (h Head, raw, sig []byte, err error) {
 	if f.Format != Format {
 		return h, nil, nil, refused("its head is damaged")
 	}
-	dec := toml.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&h); err != nil {
+	if err := decodeStrict(raw, &h); err != nil {
 		return h, nil, nil, refused("its head is damaged")
 	}
 	return h, raw, sig, nil
@@ -291,17 +349,16 @@ func (f *File) Unpack(dir, password string) (*Unpacked, error) {
 		if password == "" {
 			return nil, ErrPassword
 		}
-		id, err := age.NewScryptIdentity(password)
+		id, err := identity(password)
 		if err != nil {
 			return nil, err
 		}
-		id.SetMaxWorkFactor(maxWorkFactor)
 		in, err = age.Decrypt(raw, id)
 		if errors.Is(err, age.ErrIncorrectIdentity) {
 			return nil, ErrPassword
 		}
 		if err != nil {
-			return nil, refused("it cannot be decrypted. Download it again")
+			return nil, refusedAgain("it cannot be decrypted")
 		}
 	}
 	files, err := unpackPayload(in, dir)
@@ -310,13 +367,13 @@ func (f *File) Unpack(dir, password string) (*Unpacked, error) {
 	}
 	// the rest: so that age checks its last part, and the sum covers all
 	if _, err := io.Copy(io.Discard, in); err != nil {
-		return nil, refused("its content is damaged. Download it again")
+		return nil, refusedAgain("its content is damaged")
 	}
 	if _, err := io.Copy(io.Discard, raw); err != nil {
 		return nil, errShort
 	}
 	if hex.EncodeToString(sum.Sum(nil)) != f.SHA256 {
-		return nil, refused("it changed while kingo read it. Download it again")
+		return nil, refusedAgain("it changed while kingo read it")
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {

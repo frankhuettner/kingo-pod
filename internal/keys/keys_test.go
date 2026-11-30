@@ -271,3 +271,35 @@ func TestChecksRoundTrip(t *testing.T) {
 		t.Error("missing file gives checks")
 	}
 }
+
+// Accepts: each way a new key comes in (keys add, setup, a course's
+// install) is checked the same.
+func TestAccepts(t *testing.T) {
+	f := &File{}
+	if err := f.Put(Key{Name: "course key", Kind: "openrouter", Value: "sk-or-v1-0123456789abcdef"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		k    Key
+		want string
+	}{
+		{Key{Name: "x", Kind: "anthropic", Value: "sk-ant-oat01-0123456789abcdef"}, "the token of a Claude login"},
+		{Key{Name: "x", Kind: "openrouter", Value: "sk-ant-api03-0123456789abcdef"}, "looks like a key for Anthropic, not for OpenRouter"},
+		{Key{Name: "course key", Kind: "naver", Value: "abc0123456789"}, `your key "course key" is for OpenRouter, and this one is for naver`},
+		{Key{Name: "x", Kind: "naver", Value: "abc 0123456789"}, "one word"},
+		{Key{Name: "x", Kind: "Naver", Value: "abc0123456789"}, "cannot name a kind"},
+	} {
+		if err := f.Accepts(c.k); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%+v: %v", c.k, err)
+		}
+		if err := f.Put(c.k); err == nil {
+			t.Errorf("Put took %+v", c.k)
+		}
+	}
+	if err := f.Put(Key{Name: "course key", Kind: "openrouter", Value: "sk-or-v1-fedcba9876543210"}); err != nil {
+		t.Errorf("a new value for a key: %v", err)
+	}
+	if len(f.Keys) != 1 || len(f.OfKind("openrouter")) != 1 || len(f.OfKind("anthropic")) != 0 {
+		t.Errorf("%+v", f.Keys)
+	}
+}

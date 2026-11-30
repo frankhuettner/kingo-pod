@@ -59,6 +59,17 @@ func Current() (Places, error) {
 // course, in it one per version (plan of step 3, "Wo was liegt").
 func (p Places) Courses() string { return filepath.Join(p.Share, "courses") }
 
+// Course holds the versions of the course name kingo keeps.
+func (p Places) Course(name string) string { return filepath.Join(p.Courses(), name) }
+
+// CourseLock lets one kingo at a time ask the server of the course name.
+func (p Places) CourseLock(name string) string {
+	return filepath.Join(p.State, "courses", name+".lock")
+}
+
+// CourseDownloads holds course files while kingo gets and checks them.
+func (p Places) CourseDownloads() string { return filepath.Join(p.Cache, "courses") }
+
 // CoursesFile lists the courses kingo installed, with their addresses,
 // keys and passwords: beside the keys, readable by the student only (plan
 // of step 3, "Wo was liegt").
@@ -73,7 +84,10 @@ func (p Places) CourseState(name string) string {
 // Written is the list of the files kingo wrote from a course into the
 // project id, with their SHA-256: outside the project, so that no agent
 // can make kingo delete the student's files.
-func (p Places) Written(id string) string { return filepath.Join(p.Share, "written", id+".toml") }
+func (p Places) Written(id string) string { return filepath.Join(p.WrittenLists(), id+".toml") }
+
+// WrittenLists holds those lists, one per project.
+func (p Places) WrittenLists() string { return filepath.Join(p.Share, "written") }
 
 // Preview is the preview project of kingo course preview for the course
 // name: in the home folder, where a teacher looks at it as a student would
@@ -105,5 +119,8 @@ func (p Places) LogFile() string { return filepath.Join(p.State, "kingo.log") }
 // folder of its own, because kingo 1.x reads ~/.config/kingo/*.key (plan of
 // step 3, "Wo was liegt").
 func (p Places) CourseKey(name string) string {
-	return filepath.Join(p.Config, "course-keys", name+".key")
+	return filepath.Join(p.CourseKeys(), name+".key")
 }
+
+// CourseKeys holds the teachers' signing keys.
+func (p Places) CourseKeys() string { return filepath.Join(p.Config, "course-keys") }

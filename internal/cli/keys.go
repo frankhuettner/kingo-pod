@@ -192,6 +192,9 @@ func (a *App) keyKind(name, value, given string) (string, error) {
 // saveKey checks a key with its provider, where kingo can, and keeps it; a
 // key the provider does not accept is not kept.
 func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k keys.Key, existed bool) error {
+	if err := f.Accepts(k); err != nil {
+		return err
+	}
 	credit, cerr := a.checkKey(ctx, k, checks, 10*time.Second)
 	if errors.Is(cerr, keys.ErrRejected) {
 		return fmt.Errorf("%s does not accept this key. Copy all of it and try again; nothing changed", keys.KindName(k.Kind))
@@ -205,7 +208,7 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 	checks.Save(a.checksFile())
 	fmt.Fprintf(a.Out, "✓ Saved %q (%s, %s).\n", k.Name, k.Kind, keys.Mask(k.Value))
 	switch {
-	case cerr == nil && k.Kind == "openrouter":
+	case cerr == nil && credit.Known:
 		fmt.Fprintf(a.Out, "  %s\n", credit)
 	case cerr == nil:
 		fmt.Fprintf(a.Out, "  %s accepts it.\n", keys.KindName(k.Kind))
@@ -236,14 +239,8 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 // there are two of its kind; with one key kingo never asks (Skizze, "Keys
 // pro Projekt").
 func (a *App) offerProjects(f *keys.File, k keys.Key) {
-	n := 0
-	for _, x := range f.Keys {
-		if x.Kind == k.Kind {
-			n++
-		}
-	}
 	l, err := a.loadProjects()
-	if n < 2 || err != nil || len(l.Projects) == 0 {
+	if len(f.OfKind(k.Kind)) < 2 || err != nil || len(l.Projects) == 0 {
 		return
 	}
 	if !a.interactive() {
@@ -298,7 +295,7 @@ func (a *App) keysCheck(ctx context.Context, name string) error {
 	for _, k := range list {
 		credit, err := a.checkKey(ctx, k, checks, 10*time.Second)
 		switch {
-		case err == nil && k.Kind != "openrouter":
+		case err == nil && !credit.Known:
 			fmt.Fprintf(a.Out, "✓ %s: %s accepts it.\n", k.Name, keys.KindName(k.Kind))
 		case err == nil:
 			sign := "✓"
@@ -402,12 +399,21 @@ func (a *App) keyLine(k keys.Key, checks keys.Checks) string {
 		return s + "kingo does not check this kind"
 	case !ok:
 		return s + "not checked yet"
-	case c.Rejected:
-		return s + keys.KindName(k.Kind) + " does not accept it (" + when(c.Checked, a.Now()) + ")"
-	case k.Kind != "openrouter":
-		return s + keys.KindName(k.Kind) + " accepts it (checked " + when(c.Checked, a.Now()) + ")"
 	}
-	return s + c.Credit.String() + " (checked " + when(c.Checked, a.Now()) + ")"
+	return s + a.checkSays(k, c)
+}
+
+// checkSays is what the last check of k found, and when: the credit, or
+// whether its provider accepts it.
+func (a *App) checkSays(k keys.Key, c keys.Check) string {
+	at := " (checked " + when(c.Checked, a.Now()) + ")"
+	switch {
+	case c.Rejected:
+		return keys.KindName(k.Kind) + " does not accept it" + at
+	case !c.Credit.Known:
+		return keys.KindName(k.Kind) + " accepts it" + at
+	}
+	return c.Credit.String() + at
 }
 
 func (a *App) keysMenu(ctx context.Context) error {

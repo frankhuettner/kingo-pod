@@ -27,35 +27,26 @@ func splitFolders(args []string) (want string, read, write, rest []string, err e
 	took := false
 	for len(args) > 0 {
 		a := args[0]
-		var dir string
-		var into *[]string
-		switch {
-		case a == "--read" || a == "--write":
-			if len(args) < 2 || args[1] == "" || strings.HasPrefix(args[1], "-") {
-				return "", nil, nil, nil, usageError{fmt.Sprintf("%s needs a folder, for example: kc %s ~/projects/notes", a, a)}
+		name, value, eq := strings.Cut(a, "=")
+		if name != "--read" && name != "--write" {
+			if !took && !strings.HasPrefix(a, "-") {
+				want, took, args = a, true, args[1:]
+				continue
 			}
-			dir, args = args[1], args[2:]
-			into = &read
-			if a == "--write" {
-				into = &write
-			}
-		case strings.HasPrefix(a, "--read=") || strings.HasPrefix(a, "--write="):
-			name, value, _ := strings.Cut(a, "=")
-			if value == "" {
-				return "", nil, nil, nil, usageError{fmt.Sprintf("%s needs a folder, for example: kc %s ~/projects/notes", name, name)}
-			}
-			dir, args = value, args[1:]
-			into = &read
-			if name == "--write" {
-				into = &write
-			}
-		case !took && !strings.HasPrefix(a, "-"):
-			want, took, args = a, true, args[1:]
-			continue
-		default:
 			return want, read, write, args, nil
 		}
-		*into = append(*into, dir)
+		args = args[1:]
+		if !eq && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			value, args = args[0], args[1:]
+		}
+		if value == "" {
+			return "", nil, nil, nil, usageError{fmt.Sprintf("%s needs a folder, for example: kc %s ~/projects/notes", name, name)}
+		}
+		if name == "--read" {
+			read = append(read, value)
+		} else {
+			write = append(write, value)
+		}
 	}
 	return want, read, write, nil, nil
 }
@@ -163,11 +154,7 @@ func (a *App) addFolder(l *project.List, p *project.Project, want string, write 
 func (a *App) foldersLine(p project.Project) string {
 	var out []string
 	for _, f := range p.Folders {
-		how := "read"
-		if f.Write {
-			how = "read and write"
-		}
-		out = append(out, fmt.Sprintf("%s (%s)", a.short(f.Dir), how))
+		out = append(out, fmt.Sprintf("%s (%s)", a.short(f.Dir), f.How()))
 	}
 	return strings.Join(out, " · ")
 }
@@ -176,11 +163,7 @@ func (a *App) foldersLine(p project.Project) string {
 func (a *App) projectFolders(l *project.List, p *project.Project) error {
 	list := []choice{{"+ Add a folder", "+"}}
 	for _, f := range p.Folders {
-		how := "read"
-		if f.Write {
-			how = "read and write"
-		}
-		list = append(list, choice{fmt.Sprintf("%s  (%s) · take it away", a.short(f.Dir), how), f.Dir})
+		list = append(list, choice{fmt.Sprintf("%s  (%s) · take it away", a.short(f.Dir), f.How()), f.Dir})
 	}
 	picked, err := a.choose(fmt.Sprintf("More folders for %s: its agents may use them at each start", p.Name), list)
 	if err != nil {

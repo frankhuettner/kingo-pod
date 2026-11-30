@@ -62,15 +62,6 @@ func read(t *testing.T, p string) string {
 	return string(data)
 }
 
-func has(t *testing.T, what, got string, want ...string) {
-	t.Helper()
-	for _, w := range want {
-		if !strings.Contains(got, w) {
-			t.Errorf("%s lacks %q:\n%s", what, w, got)
-		}
-	}
-}
-
 // preview: the first time like an install, then like an update, with the
 // message the students see; the same version again shows what changed.
 func TestCoursePreview(t *testing.T) {
@@ -89,8 +80,8 @@ func TestCoursePreview(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
-	has(t, "err", r.err, "✓ The course abp-fmba-2027-preview 1.0.0 is in abp-fmba-2027-preview now.")
-	has(t, "out", r.out,
+	contains(t, "err", r.err, "✓ The course abp-fmba-2027-preview 1.0.0 is in abp-fmba-2027-preview now.")
+	contains(t, "out", r.out,
 		"✓ abp-fmba-2027-preview is a kingo project now (~/kingo-preview/abp-fmba-2027).",
 		"Not for your students: README.md. Only kingo-course.toml and the three folders go to them",
 		"Open the preview project as your students will: kc ~/kingo-preview/abp-fmba-2027\n",
@@ -118,8 +109,8 @@ func TestCoursePreview(t *testing.T) {
 	if slices.Contains(files, "course-material/welcome.md") || slices.Contains(files, "ai-briefing/from-kingo/about-the-course.md") || !slices.Contains(files, ".gitignore") {
 		t.Errorf("in git: %v", files)
 	}
-	has(t, ".gitignore", read(t, filepath.Join(dir, ".gitignore")), "/course-material/")
-	has(t, "AGENTS.md", read(t, filepath.Join(dir, "AGENTS.md")), "abp-fmba-2027-preview")
+	contains(t, ".gitignore", read(t, filepath.Join(dir, ".gitignore")), "/course-material/")
+	contains(t, "AGENTS.md", read(t, filepath.Join(dir, "AGENTS.md")), "abp-fmba-2027-preview")
 	if _, err := os.Stat(filepath.Join(l.places.Courses(), "abp-fmba-2027")); err == nil {
 		t.Error("preview touched the course's real place")
 	}
@@ -149,7 +140,7 @@ func TestCoursePreview(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("1.1.0: %d %s %s", r.code, r.out, r.err)
 	}
-	has(t, "err", r.err,
+	contains(t, "err", r.err,
 		"✓ abp-fmba-2027-preview 1.1.0 is here (before: 1.0.0): Workbook 2 is new.\n  course-material/welcome.md\n  course-material/workbook-2.md\n",
 		"! These files of the course were changed: course-material/welcome.md. kingo kept them in kingo-saved/2027-03-02-114000/")
 	if got := read(t, filepath.Join(dir, "kingo-saved", "2027-03-02-114000", "course-material", "welcome.md")); got != "my notes" {
@@ -175,8 +166,8 @@ func TestCoursePreview(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("fresh: %d %s %s", r.code, r.out, r.err)
 	}
-	has(t, "out", r.out, "✓ kingo deleted the preview project ~/kingo-preview/abp-fmba-2027.")
-	has(t, "err", r.err, "✓ The course abp-fmba-2027-preview 1.0.5 is in abp-fmba-2027-preview now.")
+	contains(t, "out", r.out, "✓ kingo deleted the preview project ~/kingo-preview/abp-fmba-2027.")
+	contains(t, "err", r.err, "✓ The course abp-fmba-2027-preview 1.0.5 is in abp-fmba-2027-preview now.")
 	p = previewOf(t, l, "abp-fmba-2027")
 	if p == nil || p.ID == first || p.CourseVersion != "1.0.5" {
 		t.Fatalf("fresh project %+v", p)

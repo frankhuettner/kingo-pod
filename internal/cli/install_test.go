@@ -28,6 +28,9 @@ type courseServer struct {
 	plain bool
 	// hang: the server takes this long before it answers
 	hang time.Duration
+	// send: the server sends this many bytes of a file and then nothing
+	// for 5 s, as a slow line would; 0: all
+	send int
 }
 
 func (s *courseServer) requests() []string {
@@ -60,7 +63,7 @@ func (s *courseServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	file, ok := s.files[r.URL.Path]
 	s.asked = append(s.asked, r.URL.Path+" "+r.Header.Get("If-None-Match"))
-	plain, hang := s.plain, s.hang
+	plain, hang, send := s.plain, s.hang, s.send
 	s.mu.Unlock()
 	if hang > 0 {
 		select {
@@ -76,6 +79,15 @@ func (s *courseServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
+		return
+	}
+	if send > 0 {
+		w.Write(data[:send])
+		w.(http.Flusher).Flush()
+		select {
+		case <-time.After(5 * time.Second):
+		case <-r.Context().Done():
+		}
 		return
 	}
 	if plain {
@@ -148,13 +160,13 @@ func TestInstallFromAddress(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
-	has(t, "out", r.out,
+	contains(t, "out", r.out,
 		"The course abp-fmba-2027 is signed with the key ",
 		"kingo remembers it: its new versions must carry the same signature.",
 		"abp-fmba-2027, version 1.0.0\n  from "+addr+"\n  It opens nothing outside its project.",
 		"✓ abp-fmba-2027 is a kingo project now (~/abp-fmba-2027).",
 		"Open it with: kc ~/abp-fmba-2027")
-	has(t, "err", r.err, "Getting "+addr+" …", "✓ The course abp-fmba-2027 1.0.0 is in abp-fmba-2027 now.")
+	contains(t, "err", r.err, "Getting "+addr+" …", "✓ The course abp-fmba-2027 1.0.0 is in abp-fmba-2027 now.")
 	dir := filepath.Join(l.places.Home, "abp-fmba-2027")
 	if _, err := os.Stat(filepath.Join(dir, "course-material", "welcome.md")); err != nil {
 		t.Error(err)
@@ -286,7 +298,7 @@ func TestSetupWithCourse(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
-	has(t, "out", r.out, "✓ abp-fmba-2027 is a kingo project now (~/abp-fmba-2027).", "✓ kingo is set up.",
+	contains(t, "out", r.out, "✓ abp-fmba-2027 is a kingo project now (~/abp-fmba-2027).", "✓ kingo is set up.",
 		`! The course needs a key for OpenRouter. Add it: kingo keys add "course key"`+"\n")
 	if _, err := os.Stat(filepath.Join(l.places.Home, "projects", "practice")); err == nil {
 		t.Error("a practice project too")

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
@@ -35,7 +34,7 @@ func (a *App) coursePreview(args []string, fresh bool) error {
 	if err != nil {
 		return err
 	}
-	p := previewProject(l, name)
+	p := l.ByCourse(name)
 	switch {
 	case p != nil && fresh:
 		if err := a.dropPreview(l, p, place); err != nil {
@@ -56,7 +55,7 @@ func (a *App) coursePreview(args []string, fresh bool) error {
 
 	// the course where kingo keeps courses, as kingo install puts it there:
 	// only this version, so that a lower one after --fresh counts
-	err = fsx.ReplaceDir(filepath.Join(a.Places.Courses(), name), func(tmp string) error {
+	err = fsx.ReplaceDir(a.Places.Course(name), func(tmp string) error {
 		at := filepath.Join(tmp, c.Spec.Version)
 		if err := os.Mkdir(at, 0o755); err != nil {
 			return err
@@ -80,35 +79,17 @@ func (a *App) coursePreview(args []string, fresh bool) error {
 	return nil
 }
 
-// previewProject is the preview project of kingo course preview with the course
-// name (<course>-preview), or nil.
-func previewProject(l *project.List, name string) *project.Project {
-	for i := range l.Projects {
-		if l.Projects[i].Course == name {
-			return &l.Projects[i]
-		}
-	}
-	return nil
-}
-
 // makePreview makes the preview project at place, with the course name in it, as
 // kingo install will make a student's project. Its key it leaves to kc.
 func (a *App) makePreview(l *project.List, name, place string) (*project.Project, error) {
 	if err := a.previewPlaceFree(place); err != nil {
 		return nil, err
 	}
-	made, err := makeDirs(place)
+	res, err := a.newFolder(place, a.short(place))
 	if err != nil {
-		return nil, fmt.Errorf("kingo could not make the folder %s: %w", a.short(place), err)
-	}
-	res, err := folder.Check(place, a.folderEnv(a.cwd()))
-	if err != nil {
-		for i := len(made) - 1; i >= 0; i-- {
-			os.Remove(made[i])
-		}
 		return nil, err
 	}
-	return a.makeProject(l, projectToMake{dir: res.Dir, name: name, keyLater: true, course: name})
+	return a.makeProject(l, projectToMake{dir: res.Dir, name: name, course: name})
 }
 
 // previewAgain puts the course into the preview project p once more: for a new

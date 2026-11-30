@@ -197,19 +197,51 @@ func (f *File) Find(nameOrID string) (Key, bool) {
 	return Key{}, false
 }
 
-// Put adds a key, or replaces the key with the same id.
-func (f *File) Put(k Key) error {
+// Accepts says why f cannot take k, or nil: its name, kind and value must
+// do, its beginning must not say another kind, and a key that replaces
+// one keeps its kind.
+func (f *File) Accepts(k Key) error {
 	if err := CheckName(k.Name); err != nil {
 		return err
 	}
 	if err := CheckKind(k.Kind); err != nil {
 		return err
 	}
-	k.Name = strings.TrimSpace(k.Name)
-	k.Value = strings.TrimSpace(k.Value)
-	if err := CheckValue(k.Value); err != nil {
+	value := strings.TrimSpace(k.Value)
+	if err := CheckValue(value); err != nil {
 		return err
 	}
+	seen, err := KindOf(value)
+	switch {
+	case err != nil:
+		return err
+	case seen != "" && seen != k.Kind:
+		return fmt.Errorf("this looks like a key for %s, not for %s", KindName(seen), KindName(k.Kind))
+	}
+	if old, ok := f.Find(k.Name); ok && old.Kind != k.Kind {
+		return fmt.Errorf("your key %q is for %s, and this one is for %s. Give it a name of its own", old.Name, KindName(old.Kind), KindName(k.Kind))
+	}
+	return nil
+}
+
+// OfKind are the keys of the kinds named.
+func (f *File) OfKind(kinds ...string) []Key {
+	var out []Key
+	for _, k := range f.Keys {
+		if slices.Contains(kinds, k.Kind) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// Put adds a key, or replaces the key with the same id, if f accepts it.
+func (f *File) Put(k Key) error {
+	if err := f.Accepts(k); err != nil {
+		return err
+	}
+	k.Name = strings.TrimSpace(k.Name)
+	k.Value = strings.TrimSpace(k.Value)
 	for i := range f.Keys {
 		if f.Keys[i].ID() == k.ID() {
 			f.Keys[i] = k

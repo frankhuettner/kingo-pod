@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -241,10 +240,9 @@ type projectToMake struct {
 	dir  string // checked with folder.Check
 	name string // "" for the folder's name
 	key  string // the name of the key the student chose, if any
-	// keyLater leaves the key to kc, which asks at the first start if
-	// there are several
-	keyLater bool
-	course   string // the course, by the name kingo keeps it under
+	// course is the course, by the name kingo keeps it under. A course's
+	// project gets its keys from install, or from kc at the first start
+	course string
 }
 
 // makeProject turns a checked folder into a project: kingo's files and the
@@ -259,7 +257,7 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 		name = filepath.Base(dir)
 	}
 	var key *keys.Key
-	if !np.keyLater {
+	if np.course == "" {
 		key, err = a.pickKey(f, np.key, nil, "claude", name, "kingo projects new "+quoteArg(a.short(dir))+" --key \"my own\"")
 		if err != nil {
 			return nil, err
@@ -321,20 +319,9 @@ func (a *App) projectsNew(want, keyName string) error {
 	if strings.HasPrefix(want, "-") {
 		return usageError{fmt.Sprintf("%s is not a folder. Name a folder, for example ~/projects/practice", want)}
 	}
-	full := a.full(want)
-	made, err := makeDirs(full)
+	res, err := a.newFolder(a.full(want), want)
 	if err != nil {
-		return fmt.Errorf("kingo could not make the folder %s: %w", want, err)
-	}
-	res, err := folder.Check(full, a.folderEnv(a.cwd()))
-	if err != nil {
-		for i := len(made) - 1; i >= 0; i-- {
-			os.Remove(made[i]) // only what kingo made, and only when empty
-		}
 		return err
-	}
-	if res.Warning != "" {
-		fmt.Fprintln(a.Err, "! "+res.Warning)
 	}
 	l, err := a.loadProjects()
 	if err != nil {
@@ -372,6 +359,27 @@ func makeDirs(dir string) ([]string, error) {
 		}
 	}
 	return missing, nil
+}
+
+// newFolder makes the folder full, if it is missing, and checks it for a
+// project (folder.Check). What it made for a folder that does not do, it
+// removes again. shown is the folder as the student named it.
+func (a *App) newFolder(full, shown string) (folder.Result, error) {
+	made, err := makeDirs(full)
+	if err != nil {
+		return folder.Result{}, fmt.Errorf("kingo could not make the folder %s: %w", shown, err)
+	}
+	res, err := folder.Check(full, a.folderEnv(a.cwd()))
+	if err != nil {
+		for i := len(made) - 1; i >= 0; i-- {
+			os.Remove(made[i]) // only what kingo made, and only when empty
+		}
+		return res, err
+	}
+	if res.Warning != "" {
+		fmt.Fprintln(a.Err, "! "+res.Warning)
+	}
+	return res, nil
 }
 
 // findProject is the project a student names by its folder, also when the
@@ -427,13 +435,13 @@ func (a *App) projectsRemove(want string, yes bool) error {
 // copies; a preview's copy goes without a question. A course another
 // project still has stays.
 func (a *App) removeCourse(name string, l *project.List, yes bool) error {
-	if name == "" || slices.ContainsFunc(l.Projects, func(p project.Project) bool { return p.Course == name }) {
+	if name == "" || l.ByCourse(name) != nil {
 		return nil
 	}
-	if strings.HasSuffix(name, course.PreviewSuffix) && a.installed(name) == nil {
-		return a.forgetCourse(name)
-	}
 	if a.installed(name) == nil {
+		if course.IsPreview(name) {
+			return a.forgetCourse(name)
+		}
 		return nil
 	}
 	if yes || !a.interactive() {

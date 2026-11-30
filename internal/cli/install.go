@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -11,13 +13,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
-	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -84,25 +86,53 @@ func (a *App) courseClient() *http.Client {
 
 // courseFile is the course file src names: an address kingo downloads
 // (addr is then that address), or a file on this laptop. done removes a
-// download.
-func (a *App) courseFile(ctx context.Context, src string) (file, addr string, done func(), err error) {
-	if strings.Contains(src, "://") {
-		if addr, err = courseAddress(src); err != nil {
-			return "", "", nil, err
+// download. A file at an address that holds the version kingo has (its
+// head says so) kingo does not download: kingo update asks each time.
+// That gives a *haveError.
+func (a *App) courseFile(ctx context.Context, src string, list *course.Installs) (file, addr string, done func(), err error) {
+	if !strings.Contains(src, "://") {
+		file = a.full(src)
+		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() {
+			return "", "", nil, fmt.Errorf("%s is no file. Name the course file, or the address your teacher gave you (https://…)", src)
 		}
-		fmt.Fprintf(a.Err, "Getting %s …\n", addr)
-		file, err = fetch.Save(ctx, a.courseClient(), addr, "course", filepath.Join(a.Places.Cache, "courses"))
-		if err != nil {
-			return "", "", nil, err
-		}
-		return file, addr, func() { os.Remove(file) }, nil
+		return file, "", func() {}, nil
 	}
-	file = a.full(src)
-	if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() {
-		return "", "", nil, fmt.Errorf("%s is no file. Name the course file, or the address your teacher gave you (https://…)", src)
+	if addr, err = courseAddress(src); err != nil {
+		return "", "", nil, err
 	}
-	return file, "", func() {}, nil
+	fmt.Fprintf(a.Err, "Getting %s …\n", addr)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	quiet := time.AfterFunc(time.Minute, cancel) // as fetch.Save: a Wi-Fi that hangs
+	ans, err := a.askFile(ctx, addr, nil)
+	if !quiet.Stop() && err != nil {
+		err = errors.New("nothing came for a minute")
+	}
+	switch {
+	case err != nil:
+		return "", "", nil, fmt.Errorf("cannot download the course: %w", err)
+	case ans.status != http.StatusOK:
+		return "", "", nil, fmt.Errorf("cannot download the course: the server answered %d", ans.status)
+	}
+	defer ans.body.Close()
+	h := ans.head
+	if ans.headErr != nil {
+		return "", "", nil, ans.headErr
+	}
+	if in := list.Find(h.Course); in != nil && h.Public == in.Public && h.Version == in.Version && h.SHA256 == in.SHA256 {
+		return "", addr, nil, &haveError{h.Course, h.Version}
+	}
+	file, err = fetch.SaveFrom(io.MultiReader(bytes.NewReader(ans.start), ans.body), cancel, "course", a.Places.CourseDownloads())
+	if err != nil {
+		return "", "", nil, err
+	}
+	return file, addr, func() { os.Remove(file) }, nil
 }
+
+// haveError: the file holds the version of the course kingo has.
+type haveError struct{ name, version string }
+
+func (e *haveError) Error() string { return e.name + " " + e.version + " is installed already" }
 
 // install installs the course in src (plan of step 3, "Installieren"):
 // it checks the file, the first time shows the teacher's key, which kingo
@@ -110,7 +140,15 @@ func (a *App) courseFile(ctx context.Context, src string) (file, addr string, do
 // makes its project with its keys. A course kingo has already gets the
 // file's version if it is newer, never an older one.
 func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Project, error) {
-	file, addr, done, err := a.courseFile(ctx, src)
+	list, err := course.LoadInstalls(a.Places.CoursesFile())
+	if err != nil {
+		return nil, err
+	}
+	file, addr, done, err := a.courseFile(ctx, src, list)
+	var have *haveError
+	if errors.As(err, &have) {
+		return a.haveCourse(ctx, have.name, have.version)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -124,15 +162,11 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 	if err != nil {
 		return nil, err
 	}
-	head, err := course.PeekHead(f, fi.Size())
+	head, err := course.PeekHead(f)
 	if err != nil {
 		return nil, err
 	}
 	name := head.Course
-	list, err := course.LoadInstalls(a.Places.CoursesFile())
-	if err != nil {
-		return nil, err
-	}
 	var prev *course.Install // a copy: list.Put replaces the entry
 	if p := list.Find(name); p != nil {
 		c := *p
@@ -152,13 +186,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 	}
 	cf, err := course.Check(f, fi.Size(), want)
 	if errors.Is(err, course.ErrHave) {
-		fmt.Fprintf(a.Out, "✓ %s %s is installed already.\n", name, head.Version)
-		a.noteTaken(name, head.Version)
-		in, err := course.Installed(a.Places.Courses(), name)
-		if err != nil || in == nil {
-			return nil, fmt.Errorf("kingo knows %s %s, but cannot read it on this laptop (%v). Remove it from kingo's courses, then install it again", name, head.Version, err)
-		}
-		return a.courseProject(ctx, name, &in.Spec)
+		return a.haveCourse(ctx, name, head.Version)
 	}
 	if err != nil {
 		return nil, err
@@ -182,18 +210,17 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 		}
 	}
 
-	dir := filepath.Join(a.Places.Courses(), name, cf.Version)
+	dir := filepath.Join(a.Places.Course(name), cf.Version)
 	password, up, err := a.unpackCourse(cf, dir, prev)
 	if err != nil {
 		return nil, err
 	}
 	spec := up.Spec
-	title := spec.Title
 	from := addr
 	if from == "" {
 		from = a.short(file) + "; a course from a file gets no new versions by itself"
 	}
-	fmt.Fprintf(a.Out, "\n%s, version %s\n  from %s\n  It opens nothing outside its project.\n\n", title, spec.Version, from)
+	fmt.Fprintf(a.Out, "\n%s, version %s\n  from %s\n  It opens nothing outside its project.\n\n", spec.Title, spec.Version, from)
 	if prev == nil && a.interactive() {
 		yes, err := a.confirm(fmt.Sprintf("Install %s?", name))
 		if err != nil || !yes {
@@ -204,10 +231,8 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 			return nil, err
 		}
 	}
-	in := course.Install{Name: name, Address: addr, Public: cf.Public, Version: cf.Version, SHA256: cf.SHA256, Added: a.Now().UTC()}
-	if cf.Encrypted {
-		in.Password = password
-	}
+	// password is "" for a file without one
+	in := course.Install{Name: name, Address: addr, Public: cf.Public, Password: password, Version: cf.Version, SHA256: cf.SHA256, Added: a.Now().UTC()}
 	if prev != nil {
 		in.Added = prev.Added
 		if in.Address == "" {
@@ -219,12 +244,24 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 		os.RemoveAll(dir)
 		return nil, err
 	}
-	fsx.Prune(filepath.Join(a.Places.Courses(), name), cf.Version)
+	fsx.Prune(a.Places.Course(name), cf.Version)
 	a.noteTaken(name, cf.Version)
 	if prev != nil {
 		fmt.Fprintf(a.Out, "✓ %s %s is here (before: %s): %s\n", name, spec.Version, prev.Version, spec.Changes)
 	}
 	return a.courseProject(ctx, name, &spec)
+}
+
+// haveCourse is install for a file of the version kingo has: nothing new,
+// but the project gets the keys it lacks.
+func (a *App) haveCourse(ctx context.Context, name, v string) (*project.Project, error) {
+	fmt.Fprintf(a.Out, "✓ %s %s is installed already.\n", name, v)
+	a.noteTaken(name, v)
+	in, err := course.Installed(a.Places.Courses(), name)
+	if err != nil || in == nil {
+		return nil, fmt.Errorf("kingo knows %s %s, but cannot read it on this laptop (%v). Remove it from kingo's courses, then install it again", name, v, err)
+	}
+	return a.courseProject(ctx, name, &in.Spec)
 }
 
 // unpackCourse unpacks cf into dir, with the password kingo has for it,
@@ -275,30 +312,28 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec)
 	if err != nil {
 		return nil, err
 	}
-	for i := range l.Projects {
-		if p := &l.Projects[i]; p.Course == name {
-			// keys of kinds the course did not need before
-			lacks := &course.Spec{Keys: map[string]course.Use{}}
-			for kind, use := range spec.Keys {
-				if p.Keys[kind] == "" {
-					lacks.Keys[kind] = use
-				}
+	if p := l.ByCourse(name); p != nil {
+		// keys of kinds the course did not need before
+		lacks := &course.Spec{Keys: map[string]course.Use{}}
+		for kind, use := range spec.Keys {
+			if p.Keys[kind] == "" {
+				lacks.Keys[kind] = use
 			}
-			if len(lacks.Keys) > 0 {
-				given, err := a.courseKeys(ctx, lacks)
-				if err != nil {
-					return nil, err
-				}
-				for _, k := range given {
-					giveKey(p, k)
-				}
-				if err := a.saveProjects(l); err != nil {
-					return nil, err
-				}
-			}
-			fmt.Fprintf(a.Out, "✓ Your project for %s: %s. kc puts the course's new files in at its next start.\n", name, a.short(p.Dir))
-			return p, nil
 		}
+		if len(lacks.Keys) > 0 {
+			given, err := a.courseKeys(ctx, lacks)
+			if err != nil {
+				return nil, err
+			}
+			for _, k := range given {
+				giveKey(p, k)
+			}
+			if err := a.saveProjects(l); err != nil {
+				return nil, err
+			}
+		}
+		fmt.Fprintf(a.Out, "✓ Your project for %s: %s. kc puts the course's new files in at its next start.\n", name, a.short(p.Dir))
+		return p, nil
 	}
 	where := "~/" + name
 	if a.interactive() {
@@ -310,20 +345,9 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec)
 			where = v
 		}
 	}
-	full := a.full(where)
-	made, err := makeDirs(full)
+	res, err := a.newFolder(a.full(where), where)
 	if err != nil {
-		return nil, fmt.Errorf("kingo could not make the folder %s: %w", where, err)
-	}
-	res, err := folder.Check(full, a.folderEnv(a.cwd()))
-	if err != nil {
-		for i := len(made) - 1; i >= 0; i-- {
-			os.Remove(made[i])
-		}
 		return nil, err
-	}
-	if res.Warning != "" {
-		fmt.Fprintln(a.Err, "! "+res.Warning)
 	}
 	given, err := a.courseKeys(ctx, spec)
 	if err != nil {
@@ -342,7 +366,7 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec)
 			return nil, err
 		}
 	default:
-		if p, err = a.makeProject(l, projectToMake{dir: res.Dir, keyLater: true, course: name}); err != nil {
+		if p, err = a.makeProject(l, projectToMake{dir: res.Dir, course: name}); err != nil {
 			return nil, err
 		}
 	}
@@ -369,12 +393,7 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 	}
 	var out []keys.Key
 	for _, kind := range slices.Sorted(maps.Keys(spec.Keys)) {
-		var have []keys.Key
-		for _, k := range f.Keys {
-			if k.Kind == kind {
-				have = append(have, k)
-			}
-		}
+		have := f.OfKind(kind)
 		what := fmt.Sprintf("The course needs a key for %s.", keys.KindName(kind))
 		switch {
 		case len(have) == 1 && !a.interactive():
@@ -390,15 +409,10 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 		case len(have) > 1 && !a.interactive():
 			fmt.Fprintf(a.Out, "! %s You have %d; kc asks which one.\n", what, len(have))
 		case len(have) > 1:
-			var list []choice
-			for _, k := range have {
-				list = append(list, choice{keyLabel(k), k.ID()})
-			}
-			id, err := a.choose(what+" Which of yours?", list)
+			k, err := a.chooseKey(what+" Which of yours?", have)
 			if err != nil {
 				return nil, err
 			}
-			k, _ := f.Find(id)
 			out = append(out, k)
 		default:
 			name := newKeyName(f, kind)
@@ -419,14 +433,6 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 				continue
 			}
 			k := keys.Key{Name: name, Kind: kind, Value: value, Added: a.Now()}
-			if err := keys.CheckValue(value); err != nil {
-				fmt.Fprintf(a.Err, "! %v. Add it later: %s\n", err, later)
-				continue
-			}
-			if seen, _ := keys.KindOf(value); seen != "" && seen != kind {
-				fmt.Fprintf(a.Err, "! This looks like a key for %s, not for %s. Add it later: %s\n", keys.KindName(seen), keys.KindName(kind), later)
-				continue
-			}
 			if err := a.saveKey(ctx, f, checks, k, false); err != nil {
 				fmt.Fprintf(a.Err, "! %v. Add it later: %s\n", err, later)
 				continue

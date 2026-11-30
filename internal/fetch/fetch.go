@@ -23,7 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
+	"sync/atomic"
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
@@ -124,15 +124,7 @@ func lock(dir string) (func(), error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o644)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		f.Close()
-		return nil, err
-	}
-	return func() { f.Close() }, nil // closing lets go of it
+	return fsx.Lock(filepath.Join(dir, ".lock"))
 }
 
 // stall is how long a download may bring nothing before kingo gives up on
@@ -167,12 +159,25 @@ func Save(ctx context.Context, client *http.Client, src, name, dir string) (stri
 	return path, err
 }
 
+// SaveFrom is Save for the body of a request kingo made itself (it read
+// the first bytes already): stop ends that request when nothing comes for
+// a minute.
+func SaveFrom(body io.Reader, stop func(), name, dir string) (string, error) {
+	var stopped atomic.Bool
+	quiet := time.AfterFunc(stall, func() { stopped.Store(true); stop() })
+	defer quiet.Stop()
+	path, _, err := saveBody(body, quiet, name, dir, func(err error) error {
+		if stopped.Load() {
+			return errStalled
+		}
+		return err
+	})
+	return path, err
+}
+
 // save gets src into a new file in dir, at most MaxSize, and gives up when
 // nothing comes for a minute. It returns the file and its SHA-256.
 func save(ctx context.Context, client *http.Client, src, name, dir string) (path, sum string, err error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", "", err
-	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	quiet := time.AfterFunc(stall, func() { cancel(errStalled) })
@@ -188,6 +193,15 @@ func save(ctx context.Context, client *http.Client, src, name, dir string) (path
 		return "", "", fmt.Errorf("cannot download %s: %w", name, stalled(err))
 	}
 	defer body.Close()
+	return saveBody(body, quiet, name, dir, stalled)
+}
+
+// saveBody writes body into a new file in dir, at most MaxSize; each read
+// resets quiet. stalled says why a read failed.
+func saveBody(body io.Reader, quiet *time.Timer, name, dir string, stalled func(error) error) (path, sum string, err error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", err
+	}
 	f, err := os.CreateTemp(dir, name+"-*.download")
 	if err != nil {
 		return "", "", err

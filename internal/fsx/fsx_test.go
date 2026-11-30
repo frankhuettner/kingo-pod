@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -179,14 +181,11 @@ func TestPrune(t *testing.T) {
 	}
 }
 
-func TestWriteWith(t *testing.T) {
+func TestWriteStopped(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "abp.kingo")
 	os.WriteFile(path, []byte("old"), 0o644)
-	err := WriteWith(path, 0o644, 0o755, func(w io.Writer) error {
-		io.WriteString(w, "half")
-		return errors.New("stopped")
-	})
+	err := Write(path, io.MultiReader(strings.NewReader("half"), iotest.ErrReader(errors.New("stopped"))), 0o644, 0o755)
 	if err == nil || err.Error() != "stopped" {
 		t.Errorf("%v", err)
 	}
@@ -196,7 +195,7 @@ func TestWriteWith(t *testing.T) {
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("left behind: %v", entries)
 	}
-	if err := WriteWith(path, 0o644, 0o755, func(w io.Writer) error { _, err := io.WriteString(w, "new"); return err }); err != nil {
+	if err := Write(path, strings.NewReader("new"), 0o644, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(path); string(data) != "new" {

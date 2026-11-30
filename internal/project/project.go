@@ -57,6 +57,14 @@ type Folder struct {
 	Write bool   `toml:"write,omitempty"`
 }
 
+// How says what the agents may do in f: "read", or "read and write".
+func (f Folder) How() string {
+	if f.Write {
+		return "read and write"
+	}
+	return "read"
+}
+
 // List is the content of projects.toml.
 type List struct {
 	Projects []Project `toml:"project"`
@@ -105,6 +113,16 @@ func ValidID(id string) bool {
 		}
 	}
 	return true
+}
+
+// ByCourse is the project of the course name, or nil.
+func (l *List) ByCourse(name string) *Project {
+	for i := range l.Projects {
+		if l.Projects[i].Course == name {
+			return &l.Projects[i]
+		}
+	}
+	return nil
 }
 
 // ByID is the project with this ID, or nil.

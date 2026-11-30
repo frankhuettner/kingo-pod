@@ -1,7 +1,6 @@
 package course
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -49,9 +48,7 @@ func LoadInstalls(path string) (*Installs, error) {
 	if err != nil {
 		return nil, err
 	}
-	dec := toml.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(l); err != nil {
+	if err := decodeStrict(data, l); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return l, nil

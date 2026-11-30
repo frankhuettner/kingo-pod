@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
@@ -38,12 +36,82 @@ import (
 // courseWait is how long kc waits for the course's server.
 var courseWait = 3 * time.Second
 
-// headBytes is how much of a new file kingo reads to know its version
-// and its signer: the head and the signature, with room to spare.
+// headBytes is the most kingo reads of a file to know its version and
+// its signer: the head and the signature need about 5 KB.
 const headBytes = 64 << 10
 
-// look is kingo's first look at a course's file on its server: the answer,
-// and for a 200 the file's head, with the rest of the body still to read.
+// answer is a course server's answer to kingo's question for the file:
+// its status, and for a 200 the file's head, with the rest of the body
+// still to read.
+type answer struct {
+	status     int
+	start      []byte // what kingo read of the body
+	head       course.Head
+	headErr    error
+	body       io.ReadCloser // the rest, for a 200
+	etag, date string
+}
+
+// askFile asks addr for the course file and reads its head. With st, it
+// asks only for a file that changed since the one st names (304: none).
+func (a *App) askFile(ctx context.Context, addr string, st *course.State) (*answer, error) {
+	addr, err := courseAddress(addr)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr, nil)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case st == nil:
+	case st.ETag != "":
+		req.Header.Set("If-None-Match", st.ETag)
+	case st.LastModified != "":
+		req.Header.Set("If-Modified-Since", st.LastModified)
+	}
+	resp, err := a.courseClient().Do(req)
+	if err != nil {
+		if u := errors.Unwrap(err); u != nil {
+			err = u // without "Get <address>:"
+		}
+		return nil, err
+	}
+	ans := &answer{status: resp.StatusCode}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return ans, nil
+	}
+	// the head as it comes, not a fixed amount: on a slow line the head
+	// is there long before 64 KB would be
+	var start bytes.Buffer
+	r := &readErr{r: io.LimitReader(resp.Body, headBytes)}
+	ans.head, ans.headErr = course.PeekHead(io.TeeReader(r, &start))
+	if r.err != nil { // the line, not the file
+		resp.Body.Close()
+		return nil, r.err
+	}
+	ans.start, ans.body = start.Bytes(), resp.Body
+	ans.etag, ans.date = resp.Header.Get("ETag"), resp.Header.Get("Last-Modified")
+	return ans, nil
+}
+
+// readErr keeps the first error of r other than its end.
+type readErr struct {
+	r   io.Reader
+	err error
+}
+
+func (e *readErr) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err != nil && err != io.EOF && e.err == nil {
+		e.err = err
+	}
+	return n, err
+}
+
+// look is kingo's first look at a course's file on its server, at the
+// start of kc.
 type look struct {
 	in     course.Install
 	state  string // the state file
@@ -53,31 +121,26 @@ type look struct {
 	unlock func()
 	once   sync.Once
 
-	missed      string // no answer: why
-	notModified bool
-	start       []byte // the first bytes of a 200
-	head        course.Head
-	headErr     error
-	body        io.ReadCloser
-	etag, date  string
+	missed string // no answer: why
+	ans    *answer
 }
 
 // lookAtCourse starts the first look at the server of p's course, if it
-// has one; wait gives its result. nil: nothing to look at, or another kc
+// has one; takeCourse waits for it. nil: nothing to look at, or another kc
 // is looking now (one lock per course).
 func (a *App) lookAtCourse(ctx context.Context, p *project.Project) *look {
 	if p == nil || p.Course == "" {
 		return nil
 	}
-	list, err := course.LoadInstalls(a.Places.CoursesFile())
-	if err != nil {
-		return nil
-	}
-	in := list.Find(p.Course)
+	in := a.installed(p.Course)
 	if in == nil || in.Address == "" {
 		return nil
 	}
-	unlock, ok := tryLock(filepath.Join(a.Places.State, "courses", in.Name+".lock"))
+	lockFile := a.Places.CourseLock(in.Name)
+	if os.MkdirAll(filepath.Dir(lockFile), 0o700) != nil {
+		return nil
+	}
+	unlock, ok := fsx.TryLock(lockFile)
 	if !ok {
 		return nil
 	}
@@ -88,64 +151,19 @@ func (a *App) lookAtCourse(ctx context.Context, p *project.Project) *look {
 		defer close(lk.done)
 		timer := time.AfterFunc(courseWait, cancel)
 		defer timer.Stop()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, in.Address, nil)
-		if err != nil {
-			lk.missed = err.Error()
-			return
-		}
+		ans, err := a.askFile(ctx, lk.in.Address, &lk.st)
 		switch {
-		case lk.st.ETag != "":
-			req.Header.Set("If-None-Match", lk.st.ETag)
-		case lk.st.LastModified != "":
-			req.Header.Set("If-Modified-Since", lk.st.LastModified)
-		}
-		resp, err := a.courseClient().Do(req)
-		if err != nil {
+		case err != nil && ctx.Err() != nil:
 			lk.missed = "no answer"
-			if ctx.Err() == nil {
-				lk.missed = "no answer: " + errors.Unwrap(err).Error()
-			}
-			return
-		}
-		switch resp.StatusCode {
-		case http.StatusNotModified:
-			lk.notModified = true
-			resp.Body.Close()
-			return
-		case http.StatusOK:
+		case err != nil:
+			lk.missed = "no answer: " + err.Error()
+		case ans.status != http.StatusOK && ans.status != http.StatusNotModified:
+			lk.missed = fmt.Sprintf("the server answered %d", ans.status)
 		default:
-			lk.missed = fmt.Sprintf("the server answered %d", resp.StatusCode)
-			resp.Body.Close()
-			return
+			lk.ans = ans
 		}
-		lk.start = make([]byte, headBytes)
-		n, err := io.ReadFull(resp.Body, lk.start)
-		if err != nil && err != io.ErrUnexpectedEOF {
-			lk.missed = "no answer"
-			resp.Body.Close()
-			return
-		}
-		lk.start = lk.start[:n]
-		lk.head, lk.headErr = course.PeekHead(bytes.NewReader(lk.start), int64(n))
-		lk.body, lk.etag, lk.date = resp.Body, resp.Header.Get("ETag"), resp.Header.Get("Last-Modified")
 	}()
 	return lk
-}
-
-// tryLock takes the lock in file, or says another kingo has it.
-func tryLock(file string) (unlock func(), ok bool) {
-	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		return nil, false
-	}
-	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, false
-	}
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-		f.Close()
-		return nil, false
-	}
-	return func() { f.Close() }, true
 }
 
 // close lets go of what the look holds; once is enough.
@@ -154,28 +172,40 @@ func (lk *look) close() {
 		return
 	}
 	lk.once.Do(func() {
+		lk.cancel() // no need to wait for an answer now
 		<-lk.done
-		if lk.body != nil {
-			lk.body.Close()
+		if lk.ans != nil && lk.ans.body != nil {
+			lk.ans.body.Close()
 		}
-		lk.cancel()
+		lk.ans = nil // kc runs on for hours
 		lk.unlock()
 	})
 }
 
 // decodeKey is the teacher's public key as courses.toml keeps it.
 func decodeKey(s string) (ed25519.PublicKey, error) {
-	b, err := base64.StdEncoding.DecodeString(s)
-	if err != nil || len(b) != ed25519.PublicKeySize {
+	pub, err := course.PublicKey(s)
+	if err != nil {
 		return nil, errors.New("kingo's note of the course's key is damaged. Install the course again: kingo install <its address>")
 	}
-	return b, nil
+	return pub, nil
+}
+
+// refusedWhy is why kingo did not take a course file, without "kingo does
+// not take this course file" and "Download it again": kingo remembers the
+// file and does not download it again.
+func refusedWhy(err error) string {
+	var r *course.RefusedError
+	if errors.As(err, &r) {
+		return r.Why
+	}
+	return err.Error()
 }
 
 // takeCourse waits for the look and acts on what it found: a new version
 // with files only kingo gets and puts where kingo keeps courses (ensure
 // then puts it into the project, with the message the students see).
-func (a *App) takeCourse(ctx context.Context, lk *look) {
+func (a *App) takeCourse(lk *look) {
 	if lk == nil {
 		return
 	}
@@ -189,32 +219,32 @@ func (a *App) takeCourse(ctx context.Context, lk *look) {
 			a.Log.Info("course state", "error", err.Error())
 		}
 	}()
-	if lk.missed != "" || lk.notModified {
+	ans := lk.ans
+	if ans == nil || ans.status == http.StatusNotModified {
 		return
 	}
-	in, h := &lk.in, lk.head
-	answered := func() { st.ETag, st.LastModified = lk.etag, lk.date }
+	in, h := &lk.in, ans.head
+	answered := func() { st.ETag, st.LastModified = ans.etag, ans.date }
 	refuse := func(sum, why string) {
-		why = strings.TrimSuffix(why, ". Download it again") // kingo does not: it remembers the file
 		answered()
-		st.Refused, st.RefusedWhy = sum, why
+		st.Refused = sum
 		fmt.Fprintf(a.Err, "! kingo did not take the new file of %s: %s. It goes on with %s %s.\n", in.Name, why, in.Name, in.Version)
 	}
 	wait := func(why string) {
 		answered()
-		st.Waits, st.WaitsWhy, st.WaitsSHA256 = h.Version, why, h.SHA256
+		st.Waits = &course.Waiting{Version: h.Version, Why: why, SHA256: h.SHA256}
 		fmt.Fprintf(a.Err, "! %s %s waits: %s. Get it with: kingo update\n", in.Name, h.Version, why)
 	}
 	newer := 0
-	if lk.headErr == nil {
+	if ans.headErr == nil {
 		newer, _ = version.Compare(h.Version, in.Version)
 	}
 	switch {
-	case lk.headErr != nil:
-		refuse("", strings.TrimPrefix(lk.headErr.Error(), "kingo does not take this course file: "))
+	case ans.headErr != nil:
+		refuse("", refusedWhy(ans.headErr))
 		return
-	case h.SHA256 == st.Refused || h.SHA256 == st.WaitsSHA256:
-		answered() // said already
+	case st.Said(h.SHA256):
+		answered()
 		return
 	case h.Course != in.Name || h.Public != in.Public:
 		refuse(h.SHA256, fmt.Sprintf("it is %s, signed with the key %s, not your course's", h.Course, course.FingerprintOf(h.Public)))
@@ -228,7 +258,7 @@ func (a *App) takeCourse(ctx context.Context, lk *look) {
 	}
 
 	fmt.Fprintf(a.Err, "Getting %s %s …\n", in.Name, h.Version)
-	file, err := a.saveRest(lk)
+	file, err := fetch.SaveFrom(io.MultiReader(bytes.NewReader(ans.start), ans.body), lk.cancel, in.Name, a.Places.CourseDownloads())
 	if err != nil {
 		st.Missed = "the download stopped"
 		fmt.Fprintf(a.Err, "! kingo could not get %s %s (%v). It goes on with %s; the next start tries again.\n", in.Name, h.Version, err, in.Version)
@@ -241,7 +271,7 @@ func (a *App) takeCourse(ctx context.Context, lk *look) {
 	switch {
 	case err == nil:
 		answered()
-		st.Waits, st.WaitsWhy, st.WaitsSHA256, st.Refused, st.RefusedWhy = "", "", "", "", ""
+		st.Waits, st.Refused = nil, ""
 	case errors.As(err, &newerKingo):
 		wait("it needs a newer kingo")
 	case errors.Is(err, course.ErrPassword):
@@ -249,45 +279,9 @@ func (a *App) takeCourse(ctx context.Context, lk *look) {
 	case errors.As(err, &needs):
 		wait(needs.Error())
 	default:
-		refuse(h.SHA256, strings.TrimPrefix(err.Error(), "kingo does not take this course file: "))
+		refuse(h.SHA256, refusedWhy(err))
 	}
 }
-
-// saveRest writes the new file, its first bytes and the rest of the body,
-// into kingo's cache: at most fetch.MaxSize, and it gives up when nothing
-// comes for a minute.
-func (a *App) saveRest(lk *look) (string, error) {
-	dir := filepath.Join(a.Places.Cache, "courses")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	f, err := os.CreateTemp(dir, lk.in.Name+"-*.kingo")
-	if err != nil {
-		return "", err
-	}
-	quiet := time.AfterFunc(time.Minute, lk.cancel)
-	defer quiet.Stop()
-	watched := readFunc(func(p []byte) (int, error) {
-		quiet.Reset(time.Minute)
-		return lk.body.Read(p)
-	})
-	n, err := io.Copy(f, io.LimitReader(io.MultiReader(bytes.NewReader(lk.start), watched), fetch.MaxSize+1))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil && n > fetch.MaxSize {
-		err = fmt.Errorf("larger than %d MB", fetch.MaxSize>>20)
-	}
-	if err != nil {
-		os.Remove(f.Name())
-		return "", err
-	}
-	return f.Name(), nil
-}
-
-type readFunc func([]byte) (int, error)
-
-func (f readFunc) Read(p []byte) (int, error) { return f(p) }
 
 // errKeys: the new version needs keys of kinds the course did not need
 // before; the student gives them in kingo update.
@@ -326,7 +320,7 @@ func (a *App) putCourse(file string, in *course.Install) error {
 	if old, err := course.Installed(a.Places.Courses(), in.Name); err == nil && old != nil {
 		had = old.Spec.Keys
 	}
-	err = fsx.ReplaceDir(filepath.Join(a.Places.Courses(), in.Name, cf.Version), func(tmp string) error {
+	err = fsx.ReplaceDir(filepath.Join(a.Places.Course(in.Name), cf.Version), func(tmp string) error {
 		up, err := cf.Unpack(tmp, in.Password)
 		if err != nil {
 			return err
@@ -357,7 +351,7 @@ func (a *App) putCourse(file string, in *course.Install) error {
 	if err := list.Save(a.Places.CoursesFile()); err != nil {
 		return err
 	}
-	fsx.Prune(filepath.Join(a.Places.Courses(), in.Name), cf.Version)
+	fsx.Prune(a.Places.Course(in.Name), cf.Version)
 	return nil
 }
 
@@ -365,13 +359,13 @@ func (a *App) putCourse(file string, in *course.Install) error {
 func (a *App) noteTaken(name, v string) {
 	path := a.Places.CourseState(name)
 	st := course.LoadState(path)
-	if st.Waits == "" {
+	if st.Waits == nil {
 		return
 	}
-	if c, err := version.Compare(st.Waits, v); err == nil && c > 0 {
+	if c, err := version.Compare(st.Waits.Version, v); err == nil && c > 0 {
 		return
 	}
-	st.Waits, st.WaitsWhy, st.WaitsSHA256 = "", "", ""
+	st.Waits = nil
 	st.Save(path)
 }
 
