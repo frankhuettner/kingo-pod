@@ -1,0 +1,38 @@
+name: kingo 2.0 release
+
+# Only for a tag v2.…, made on Frank's word (scripts/release.sh).
+on:
+  push:
+    tags: ["v2.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: the tag is the version
+        run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
+      - run: scripts/build.sh
+      # The same source gives the same programs (scripts/build.sh), so the
+      # sums in install.sh, written before the tag, must match this build.
+      - name: the programs are those install.sh names
+        run: |
+          scripts/stamp-install.sh dist install.sh "$RUNNER_TEMP/install.sh"
+          diff install.sh "$RUNNER_TEMP/install.sh"
+      # not "latest": the releases of kingo 1.x keep that
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$(cat VERSION)" in *-*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/kingo-* dist/SHA256SUMS \
+            --title "kingo $(cat VERSION)" --latest=false $pre \
+            --notes "kingo 2. Install it with the line in install.sh on the branch feature/kingo-2.0."

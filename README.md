@@ -16,6 +16,43 @@ The build goes step by step:
 4. a course with apps (n8n, Langflow, PostgreSQL in Podman)
 5. releases
 
+## Install
+
+Paste this line into a terminal (on Windows: in Ubuntu, WSL):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh | sh
+```
+
+`install.sh` puts kingo into `~/.local/bin`, checks it against the SHA-256
+it names, and starts `kingo setup`. No admin password, and nothing outside
+your home folder. curl marks no download for Gatekeeper, and Go signs the
+Mac program itself, so macOS shows no warning.
+
+`kingo setup` asks:
+
+- the folder of your first project (`~/projects/practice`)
+- on a Mac, the right-click entries for a folder in the Finder, under
+  Quick Actions: "kingo: Claude Code" (`kc`), "…, no questions" (`kcy`),
+  "…, with login" (`kcl`), "…, with login, no questions" (`kcyl`),
+  "kingo: OpenCode" (`ko`), "…, no questions" (`koy`); ticked at first:
+  `kc`, `kcyl`, `koy`
+- Tab completion, the commits around each session, the sandbox's list
+  after a session
+- your course key, if you have none yet
+
+Then it gets nono, Claude Code and OpenCode, makes the project, and writes
+its lines into the file a new terminal reads (`~/.zshrc`; for bash
+`~/.bashrc`, on a Mac `~/.bash_profile`): `~/.local/bin` on the PATH, the
+shortcuts `kc kcy kcl kcyl ko koy`, and Tab completion. It keeps a copy of
+the file first, changes nothing outside its two marked lines, and asks
+before it takes a name that means something in your terminal already.
+`kingo setup` asks it all again later.
+
+`kingo uninstall` takes out kingo, its lines, its right-click entries and
+the agents it got. Your projects always stay; your keys and kingo's data
+go only after a yes (`--keys-and-data`).
+
 ## Build and test
 
 ```sh
@@ -26,6 +63,14 @@ scripts/build.sh          # dist/kingo-{darwin,linux}-{arm64,amd64} and SHA256SU
 
 `KINGO_DRY_RUN=1` makes kingo print what it would do instead of doing it.
 
+The CI also runs the line itself, with its own build, in a fresh home
+folder on Ubuntu and macOS (`test/install/run.sh`).
+
+A release (only on the instructor's word): `scripts/release.sh` builds the
+programs and writes their SHA-256 into `install.sh`; then commit, tag
+`v<version>`, push. The workflow "kingo 2.0 release" builds again from the
+tag, checks that the programs match `install.sh`, and publishes them.
+
 ## Where kingo keeps its files
 
 | Place | What |
@@ -34,7 +79,12 @@ scripts/build.sh          # dist/kingo-{darwin,linux}-{arm64,amd64} and SHA256SU
 | `~/.config/kingo/` | `settings.toml`, `keys.toml` (readable by you only) |
 | `~/.local/share/kingo/` | fixed copies of nono, Claude Code, OpenCode; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data |
 | `~/.local/state/kingo/` | `kingo.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles |
-| `~/.cache/kingo/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only) |
+| `~/.cache/kingo/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
+
+Outside these, with their reason: kingo's lines in `~/.zshrc`, `~/.bashrc`
+or `~/.bash_profile` (where a new terminal looks), and on a Mac the
+right-click entries in `~/Library/Services/kingo - ….workflow` (where the
+Finder looks).
 
 XDG variables (`XDG_CONFIG_HOME` …) count when they hold an absolute path.
 

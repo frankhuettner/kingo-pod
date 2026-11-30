@@ -5,6 +5,10 @@
 # Go signs the macOS programs itself, ad hoc, also when built on Linux
 # (src/cmd/link/internal/ld/macho.go: "machoCodeSign code-signs Mach-O file
 # fname with an ad-hoc signature"). Apple silicon needs that signature.
+#
+# The same source gives the same programs, on any computer with the same Go
+# (-trimpath; -buildvcs=false: no commit in the program). So the release
+# can build again and check the sums in install.sh.
 set -eu
 cd "$(dirname "$0")/.."
 version=$(cat VERSION)
@@ -13,7 +17,7 @@ mkdir -p dist
 for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
 	os=${target%/*}
 	arch=${target#*/}
-	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
 		-ldflags "-s -w -X github.com/frankhuettner/kingo-pod/v2/internal/version.Version=$version" \
 		-o "dist/kingo-$os-$arch" ./cmd/kingo
 done

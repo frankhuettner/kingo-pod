@@ -76,6 +76,26 @@ jobs:
           echo "$got"
           [ "$got" = "$want" ]
 
+  # The line a student pastes, with this build, in a fresh home folder:
+  # install, a new terminal, right-click, a damaged download, uninstall
+  # (test/install/run.sh). kingo setup gets the real agents.
+  install:
+    name: install (${{ matrix.os }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: kingo-dist
+          path: dist
+      - run: test/install/run.sh
+
   # The real nono and the real Claude Code, started by kingo, with a
   # stand-in for OpenRouter (test/sandbox). It downloads the fixed copies.
   sandbox:
