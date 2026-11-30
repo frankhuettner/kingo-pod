@@ -13,6 +13,8 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 )
 
 var now = time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)
@@ -549,5 +551,31 @@ func TestRootFSOutside(t *testing.T) {
 	tmp.Close()
 	if err := f.Rename(tmp.Name(), filepath.Join("objects", "ab", "cd")); err != nil {
 		t.Error(err)
+	}
+}
+
+// What kingo writes into from-kingo/ a course cannot bring: course.Reserved
+// names each of kingo's own files there.
+func TestCourseReservesKingosFiles(t *testing.T) {
+	dir := filepath.Join(home(t), "practice")
+	os.MkdirAll(dir, 0o755)
+	if _, _, err := Ensure(dir, "id1", "", now); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, folder := range []string{"ai-briefing", "ai-skills"} {
+		entries, err := os.ReadDir(filepath.Join(dir, folder, "from-kingo"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			n++
+			if name := folder + "/" + e.Name(); !slices.Contains(course.Reserved, name) {
+				t.Errorf("kingo writes %s/from-kingo/%s, but course.Reserved lacks %s", folder, e.Name(), name)
+			}
+		}
+	}
+	if n != len(course.Reserved) {
+		t.Errorf("kingo writes %d files into from-kingo/, course.Reserved names %d", n, len(course.Reserved))
 	}
 }

@@ -2,6 +2,7 @@ package fsx
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -175,5 +176,30 @@ func TestPrune(t *testing.T) {
 	}
 	if want := []string{".4.0-filling", "3.0", "4.0"}; !slices.Equal(names, want) {
 		t.Errorf("left %v, want %v", names, want)
+	}
+}
+
+func TestWriteWith(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "abp.kingo")
+	os.WriteFile(path, []byte("old"), 0o644)
+	err := WriteWith(path, 0o644, 0o755, func(w io.Writer) error {
+		io.WriteString(w, "half")
+		return errors.New("stopped")
+	})
+	if err == nil || err.Error() != "stopped" {
+		t.Errorf("%v", err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "old" {
+		t.Errorf("a failed write changed the file: %q", data)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("left behind: %v", entries)
+	}
+	if err := WriteWith(path, 0o644, 0o755, func(w io.Writer) error { _, err := io.WriteString(w, "new"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "new" {
+		t.Errorf("%q", data)
 	}
 }

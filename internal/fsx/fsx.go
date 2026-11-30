@@ -30,6 +30,12 @@ func WriteFile(path string, data []byte, perm, dirPerm os.FileMode) error {
 // Write is WriteFile for what r gives, without holding it all in memory (a
 // program of 100 MB).
 func Write(path string, r io.Reader, perm, dirPerm os.FileMode) error {
+	return WriteWith(path, perm, dirPerm, copyFrom(r))
+}
+
+// WriteWith is WriteFile for what fill writes. If fill fails, path stays as
+// it was.
+func WriteWith(path string, perm, dirPerm os.FileMode, fill func(io.Writer) error) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return err
@@ -39,7 +45,14 @@ func Write(path string, r io.Reader, perm, dirPerm os.FileMode) error {
 		return err
 	}
 	defer root.Close()
-	return write(root, filepath.Base(path), r, perm, true)
+	return write(root, filepath.Base(path), fill, perm, true)
+}
+
+func copyFrom(r io.Reader) func(io.Writer) error {
+	return func(w io.Writer) error {
+		_, err := io.Copy(w, r)
+		return err
+	}
 }
 
 // WriteNew is WriteFile for a file that must not be there yet. If it is,
@@ -56,7 +69,7 @@ func WriteNew(path string, data []byte, perm, dirPerm os.FileMode) error {
 		return err
 	}
 	defer root.Close()
-	return write(root, filepath.Base(path), bytes.NewReader(data), perm, false)
+	return write(root, filepath.Base(path), copyFrom(bytes.NewReader(data)), perm, false)
 }
 
 // WriteFileIn is WriteFile for the file name in root's folder. Nothing it
@@ -67,12 +80,12 @@ func WriteFileIn(root *os.Root, name string, data []byte, perm, dirPerm os.FileM
 	if err := root.MkdirAll(filepath.Dir(name), dirPerm); err != nil {
 		return err
 	}
-	return write(root, name, bytes.NewReader(data), perm, true)
+	return write(root, name, copyFrom(bytes.NewReader(data)), perm, true)
 }
 
 // write writes a temporary file next to name and puts it in place: renamed
 // over name if replace, else linked as name, which fails if name is there.
-func write(root *os.Root, name string, r io.Reader, perm os.FileMode, replace bool) error {
+func write(root *os.Root, name string, fill func(io.Writer) error, perm os.FileMode, replace bool) error {
 	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+"."+strings.ToLower(rand.Text()[:10]))
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
@@ -88,7 +101,7 @@ func write(root *os.Root, name string, r io.Reader, perm os.FileMode, replace bo
 		f.Close()
 		return err
 	}
-	if _, err := io.Copy(f, r); err != nil {
+	if err := fill(f); err != nil {
 		f.Close()
 		return err
 	}

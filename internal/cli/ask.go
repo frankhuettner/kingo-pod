@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -25,13 +26,17 @@ func (a *App) runForm(fields ...huh.Field) error {
 	return err
 }
 
-// askSecret asks for a key. In a terminal the key stays hidden; from a pipe
-// (a workbook script) kingo reads one line.
+// askSecret asks for a key or a password. In a terminal it stays hidden;
+// from a pipe (a workbook script) kingo reads one line.
 func (a *App) askSecret(title string) (string, error) {
 	if !a.interactive() {
 		line, err := bufio.NewReader(a.In).ReadString('\n')
 		if err != nil && line == "" {
-			return "", errors.New("no key on the input; nothing changed")
+			what := "key"
+			if strings.Contains(strings.ToLower(title), "password") {
+				what = "password"
+			}
+			return "", fmt.Errorf("no %s on the input; nothing changed", what)
 		}
 		return strings.TrimSpace(line), nil
 	}

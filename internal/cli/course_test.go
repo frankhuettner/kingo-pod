@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 )
@@ -103,5 +106,199 @@ func TestCourseHelp(t *testing.T) {
 	r := l.run("", "course")
 	if r.code != 0 || !strings.Contains(r.out, "new") {
 		t.Errorf("kingo course: %d\n%s", r.code, r.out)
+	}
+}
+
+// setVersion sets the version and changes in a course's kingo-course.toml.
+func setVersion(t *testing.T, dir, v, changes string) {
+	t.Helper()
+	p := filepath.Join(dir, course.SpecFile)
+	data, _ := os.ReadFile(p)
+	s := regexp.MustCompile(`(?m)^version = ".*"$`).ReplaceAllString(string(data), `version = "`+v+`"`)
+	s = regexp.MustCompile(`(?m)^changes = ".*"$`).ReplaceAllString(s, `changes = "`+changes+`"`)
+	os.WriteFile(p, []byte(s), 0o644)
+}
+
+func TestCourseBuild(t *testing.T) {
+	l := newLaptop(t)
+	dir := filepath.Join(l.places.Home, "courses", "abp-fmba-2027")
+	if r := l.run("", "course", "new", "~/courses/abp-fmba-2027"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	os.WriteFile(filepath.Join(dir, "README.md"), []byte("for colleagues"), 0o644)
+	os.WriteFile(filepath.Join(dir, "course-material", ".env"), []byte("x"), 0o644)
+
+	// from inside the course folder, without naming it
+	l.cwd = filepath.Join(dir, "course-material")
+	r := l.run("", "course", "build")
+	if r.code != 0 {
+		t.Fatalf("code %d: %s %s", r.code, r.out, r.err)
+	}
+	for _, want := range []string{
+		"abp-fmba-2027 1.0.0, the first file, with 4 files:\n  ai-briefing/about-the-course.md\n",
+		"Not in the file: README.md, course-material/.env. Only kingo-course.toml and the three folders go to your students",
+		"✓ kingo built abp-fmba-2027.kingo: version 1.0.0, 4 files, ",
+		"KB, without a password.\n  In ~/courses/abp-fmba-2027. Signed with your key, fingerprint ",
+		"kingo opened it as your students' kingo will: it is good.",
+		"Next: upload abp-fmba-2027.kingo to your website, always to the same address.",
+	} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("out lacks %q:\n%s", want, r.out)
+		}
+	}
+	if strings.Contains(r.out, "Your signing key") {
+		t.Errorf("course new made the key already:\n%s", r.out)
+	}
+	file := filepath.Join(dir, "abp-fmba-2027.kingo")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := course.LoadKey(l.places.CourseKey("abp-fmba-2027"), "abp-fmba-2027")
+	f, err := course.Check(bytes.NewReader(data), int64(len(data)), course.Want{Course: "abp-fmba-2027", Public: key.Public})
+	if err != nil || f.Encrypted {
+		t.Fatalf("%+v %v", f, err)
+	}
+	built, err := course.LoadBuilt(dir)
+	if err != nil || built.Version != "1.0.0" || len(built.Files) != 4 || built.Encrypted {
+		t.Fatalf("%+v %v", built, err)
+	}
+
+	// the same version again
+	r = l.run("", "course", "build", "~/courses/abp-fmba-2027")
+	if r.code != 1 || !strings.Contains(r.err, "kingo-course.toml says version 1.0.0, and the last file was 1.0.0. Raise it: 1.0.1 for a fix, 1.1.0 for new material") {
+		t.Errorf("same version: %d %s", r.code, r.err)
+	}
+
+	// a new version, with a password
+	setVersion(t, dir, "1.1.0", "Workbook 1 is new.")
+	os.WriteFile(filepath.Join(dir, "course-material", "workbook-1.md"), []byte("# Workbook 1\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "course-material", "welcome.md"), []byte("# Welcome\n"), 0o644)
+	r = l.run("k7mq-x2pd-9hfa-3rtw\n", "course", "build", "~/courses/abp-fmba-2027", "--password")
+	if r.code != 0 {
+		t.Fatalf("code %d: %s %s", r.code, r.out, r.err)
+	}
+	for _, want := range []string{
+		"abp-fmba-2027 1.1.0; the last file was 1.0.0 (today 11:40):\n",
+		"  New      course-material/workbook-1.md\n",
+		"  Changed  course-material/welcome.md\n  Changed  kingo-course.toml\n",
+		"! The files of abp-fmba-2027 you built before have no password; whoever has one keeps it.",
+		"5 files, ", "with a password.",
+	} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("out lacks %q:\n%s", want, r.out)
+		}
+	}
+	built, _ = course.LoadBuilt(dir)
+	if !built.Encrypted || !built.HasPassword("k7mq-x2pd-9hfa-3rtw") {
+		t.Errorf("%+v", built)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, course.BuiltFile)); strings.Contains(string(b), "k7mq") {
+		t.Errorf(".kingo-built holds the password:\n%s", b)
+	}
+
+	// the next build keeps the password, and takes only the right one
+	setVersion(t, dir, "1.1.1", "A fix.")
+	r = l.run("k7mq-x2pd-9hfa-3rtx\n", "course", "build")
+	if r.code != 1 || !strings.Contains(r.err, "that is not the password of abp-fmba-2027 1.1.0. To give the course a new one: kingo course build --password") {
+		t.Errorf("wrong password: %d %s", r.code, r.err)
+	}
+	r = l.run("", "course", "build")
+	if r.code != 1 || !strings.Contains(r.err, "no password on the input") {
+		t.Errorf("no password: %d %s", r.code, r.err)
+	}
+	r = l.run("k7mq-x2pd-9hfa-3rtw\n", "course", "build")
+	if r.code != 0 || !strings.Contains(r.out, "No file changed since 1.1.0.") && !strings.Contains(r.out, "Changed  kingo-course.toml") ||
+		!strings.Contains(r.out, "with a password.") {
+		t.Errorf("right password: %d %s %s", r.code, r.out, r.err)
+	}
+	data, _ = os.ReadFile(file)
+	f, err = course.Check(bytes.NewReader(data), int64(len(data)), course.Want{Public: key.Public, After: "1.1.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Unpack(t.TempDir(), "k7mq-x2pd-9hfa-3rtw"); err != nil {
+		t.Errorf("unpack: %v", err)
+	}
+	setVersion(t, dir, "1.1.2", "Another fix.")
+	r = l.run("short\n", "course", "build", "--password")
+	if r.code != 1 || !strings.Contains(r.err, "at least 10 characters") {
+		t.Errorf("short password: %d %s", r.code, r.err)
+	}
+}
+
+// A file signed with another key would lock the students out: kingo
+// builds only with the key that signed the last file.
+func TestCourseBuildKeepsTheKey(t *testing.T) {
+	l := newLaptop(t)
+	dir := filepath.Join(l.places.Home, "courses", "om-2027")
+	os.MkdirAll(dir, 0o755)
+	for name, text := range course.Starter("om-2027") {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
+		os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
+	}
+	// a course folder from a colleague, built never: the first build makes the key
+	r := l.run("", "course", "build", "~/courses/om-2027")
+	if r.code != 0 || !strings.Contains(r.out, "✓ Your signing key for om-2027: ~/.config/kingo/course-keys/om-2027.key") {
+		t.Fatalf("first: %d %s %s", r.code, r.out, r.err)
+	}
+	keyPath := l.places.CourseKey("om-2027")
+	first, _ := course.LoadKey(keyPath, "om-2027")
+
+	setVersion(t, dir, "1.0.1", "A fix.")
+	os.Rename(keyPath, keyPath+".away")
+	r = l.run("", "course", "build", "~/courses/om-2027")
+	if r.code != 1 || !strings.Contains(r.err, "there is no signing key for the course om-2027") ||
+		!strings.Contains(r.err, "The last file of om-2027 was signed with the key "+course.Fingerprint(first.Public)) {
+		t.Errorf("no key: %d %s", r.code, r.err)
+	}
+	if _, err := os.Stat(keyPath); err == nil {
+		t.Error("kingo made a new key")
+	}
+	course.NewKey(keyPath, "om-2027", time.Now())
+	r = l.run("", "course", "build", "~/courses/om-2027")
+	if r.code != 1 || !strings.Contains(r.err, "is not the one that signed the last file ("+course.Fingerprint(first.Public)+")") {
+		t.Errorf("another key: %d %s", r.code, r.err)
+	}
+	os.Remove(keyPath)
+	os.Rename(keyPath+".away", keyPath)
+	if r = l.run("", "course", "build", "~/courses/om-2027"); r.code != 0 {
+		t.Errorf("its key back: %d %s", r.code, r.err)
+	}
+}
+
+func TestCourseBuildRefuses(t *testing.T) {
+	l := newLaptop(t)
+	l.cwd = filepath.Join(l.places.Home, "Desktop")
+	os.MkdirAll(l.cwd, 0o755)
+	r := l.run("", "course", "build")
+	if r.code != 1 || !strings.Contains(r.err, "kingo found no course in ~/Desktop: no kingo-course.toml there or above") {
+		t.Errorf("no course: %d %s", r.code, r.err)
+	}
+	r = l.run("", "course", "new", "~/courses/abp-fmba-2027")
+	os.Symlink(l.places.KeysFile(), filepath.Join(l.places.Home, "courses", "abp-fmba-2027", "course-material", "keys.toml"))
+	r = l.run("", "course", "build", "~/courses/abp-fmba-2027")
+	if r.code != 1 || !strings.Contains(r.err, "course-material/keys.toml is a link") {
+		t.Errorf("a link: %d %s", r.code, r.err)
+	}
+	if _, err := os.Stat(filepath.Join(l.places.Home, "courses", "abp-fmba-2027", "abp-fmba-2027.kingo")); err == nil {
+		t.Error("a file anyway")
+	}
+}
+
+// A long list shows 20 names and how many more.
+func TestCourseBuildLongList(t *testing.T) {
+	l := newLaptop(t)
+	dir := filepath.Join(l.places.Home, "courses", "abp-fmba-2027")
+	l.run("", "course", "new", "~/courses/abp-fmba-2027")
+	l.run("", "course", "build", "~/courses/abp-fmba-2027")
+	for i := range 25 {
+		os.WriteFile(filepath.Join(dir, "course-material", fmt.Sprintf("slide-%02d.pdf", i)), []byte("x"), 0o644)
+	}
+	setVersion(t, dir, "1.1.0", "Slides are new.")
+	r := l.run("", "course", "build", "~/courses/abp-fmba-2027")
+	if r.code != 0 || !strings.Contains(r.out, "  New      course-material/slide-19.pdf\n           … and 5 more\n") ||
+		strings.Contains(r.out, "slide-20.pdf") {
+		t.Errorf("%d\n%s%s", r.code, r.out, r.err)
 	}
 }

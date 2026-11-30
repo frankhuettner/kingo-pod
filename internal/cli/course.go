@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -30,6 +32,17 @@ func (a *App) courseCmd() *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error { return a.courseNew(args[0]) },
 	})
+	build := &cobra.Command{
+		Use:   "build [<folder>]",
+		Short: "make the signed file for your students: <course>.kingo",
+		Long: "Makes <course>.kingo in the course folder: the course in one file, signed with your key.\n" +
+			"Upload it to your website, always to the same address.\n" +
+			"Without a folder, kingo builds the course you are in.",
+		Args: cobra.MaximumNArgs(1),
+	}
+	password := build.Flags().Bool("password", false, "lock the course with a password, or give it a new one")
+	build.RunE = func(_ *cobra.Command, args []string) error { return a.courseBuild(args, *password) }
+	c.AddCommand(build)
 	return c
 }
 
@@ -68,9 +81,7 @@ func (a *App) courseNew(want string) error {
 	}
 	fmt.Fprintln(a.Out)
 	if made {
-		fmt.Fprintf(a.Out, "✓ Your signing key for %s: %s\n", name, a.short(keyPath))
-		fmt.Fprintln(a.Out, "  Keep a copy in a safe place, such as your password manager. Without it,")
-		fmt.Fprintln(a.Out, "  no new version reaches the students who installed the course.")
+		a.sayNewKey(name, keyPath)
 	} else {
 		fmt.Fprintf(a.Out, "✓ kingo keeps your signing key for %s: %s\n", name, a.short(keyPath))
 		fmt.Fprintln(a.Out, "  So students who installed the course get your new versions too.")
@@ -78,4 +89,250 @@ func (a *App) courseNew(want string) error {
 	fmt.Fprintf(a.Out, "  Fingerprint: %s\n\n", course.Fingerprint(key.Public))
 	fmt.Fprintf(a.Out, "Next: open %s and fill the folders.\n", filepath.Join(a.short(dir), course.SpecFile))
 	return nil
+}
+
+func (a *App) sayNewKey(name, keyPath string) {
+	fmt.Fprintf(a.Out, "✓ Your signing key for %s: %s\n", name, a.short(keyPath))
+	fmt.Fprintln(a.Out, "  Keep a copy in a safe place, such as your password manager. Without it,")
+	fmt.Fprintln(a.Out, "  no new version reaches the students who installed the course.")
+}
+
+// courseBuild makes <course>.kingo in the course folder (plan of step 3,
+// 3b): it shows what is new since the last file and asks, signs with the
+// teacher's key, and with --password, or if the last file had one,
+// encrypts. .kingo-built remembers the file for the next build.
+func (a *App) courseBuild(args []string, newPassword bool) error {
+	dir, err := a.courseDir(args)
+	if err != nil {
+		return err
+	}
+	c, err := course.Collect(dir)
+	if err != nil {
+		return err
+	}
+	last, err := course.LoadBuilt(dir)
+	if err != nil {
+		return err
+	}
+	if last != nil {
+		if err := last.CheckVersion(c.Spec.Version); err != nil {
+			return err
+		}
+	}
+	keyPath := a.Places.CourseKey(c.Name)
+	var key *course.Key
+	if _, err := os.Lstat(keyPath); err == nil || last != nil {
+		if key, err = a.buildKey(c.Name, keyPath, last); err != nil {
+			return err
+		}
+	}
+
+	a.showBuild(c, last)
+	if a.interactive() {
+		yes, err := a.confirmWith(fmt.Sprintf("Build %s.kingo?", c.Name), "kingo signs it with your key; then you upload it.")
+		if err != nil {
+			return err
+		}
+		if !yes {
+			fmt.Fprintln(a.Out, "Nothing changed.")
+			return nil
+		}
+	}
+	password, check, err := a.buildPassword(c.Name, last, newPassword)
+	if err != nil {
+		return err
+	}
+	made := false
+	if key == nil { // the first file, and no key yet
+		if key, made, err = course.NewKey(keyPath, c.Name, a.Now()); err != nil {
+			return err
+		}
+	}
+	out := filepath.Join(dir, c.Name+".kingo")
+	head, err := c.Pack(out, key, password)
+	if err != nil {
+		return err
+	}
+	err = course.WriteBuilt(dir, &course.Built{
+		Version: c.Spec.Version, Changes: c.Spec.Changes, When: a.Now().UTC().Truncate(time.Second),
+		Public: head.Public, Encrypted: head.Encrypted, PasswordCheck: check, Files: c.Files,
+	})
+	if err != nil {
+		return fmt.Errorf("kingo built %s, but cannot note it in %s: %w", a.short(out), course.BuiltFile, err)
+	}
+
+	lock := "without a password"
+	if head.Encrypted {
+		lock = "with a password"
+	}
+	fmt.Fprintf(a.Out, "✓ kingo built %s.kingo: version %s, %d files, %s, %s.\n",
+		c.Name, head.Version, len(c.Files), fileSize(head.Size), lock)
+	fmt.Fprintf(a.Out, "  In %s. Signed with your key, fingerprint %s.\n", a.short(dir), course.Fingerprint(key.Public))
+	fmt.Fprintln(a.Out, "  kingo opened it as your students' kingo will: it is good.")
+	if made {
+		fmt.Fprintln(a.Out)
+		a.sayNewKey(c.Name, keyPath)
+	}
+	fmt.Fprintf(a.Out, "\nNext: upload %s.kingo to your website, always to the same address.\n", c.Name)
+	return nil
+}
+
+// courseDir is the course folder build works on: the one named, else the
+// one kingo was started in, or above it.
+func (a *App) courseDir(args []string) (string, error) {
+	if len(args) == 1 {
+		if strings.HasPrefix(args[0], "-") {
+			return "", usageError{fmt.Sprintf("%s is not a folder. Name the course folder, for example ~/courses/abp-fmba-2027", args[0])}
+		}
+		return a.full(args[0]), nil
+	}
+	start := a.cwd()
+	for dir := start; ; dir = filepath.Dir(dir) {
+		if fi, err := os.Lstat(filepath.Join(dir, course.SpecFile)); err == nil && fi.Mode().IsRegular() {
+			return dir, nil
+		}
+		if dir == a.Places.Home || dir == filepath.Dir(dir) {
+			return "", fmt.Errorf("kingo found no course in %s: no %s there or above. Name the course folder, for example: kingo course build ~/courses/abp-fmba-2027",
+				a.short(start), course.SpecFile)
+		}
+	}
+}
+
+// buildKey is the teacher's signing key; after a first file, the one that
+// signed it, else no student's kingo takes the new file.
+func (a *App) buildKey(name, keyPath string, last *course.Built) (*course.Key, error) {
+	key, err := course.LoadKey(keyPath, name)
+	switch {
+	case err != nil && last != nil:
+		return nil, fmt.Errorf("%w. The last file of %s was signed with the key %s: the next one must be too, or your students' kingo does not take it",
+			err, name, course.FingerprintOf(last.Public))
+	case err != nil:
+		return nil, err
+	case last != nil && course.FingerprintOf(last.Public) != course.Fingerprint(key.Public):
+		return nil, fmt.Errorf("your signing key for %s (%s) is not the one that signed the last file (%s), so your students' kingo would not take the new file. Put a copy of that key at %s",
+			name, course.Fingerprint(key.Public), course.FingerprintOf(last.Public), a.short(keyPath))
+	}
+	return key, nil
+}
+
+// showBuild lists what goes into the file: what changed since the last
+// one, or, for the first, each file; and what stays out.
+func (a *App) showBuild(c *course.Contents, last *course.Built) {
+	added, changed, gone := c.Since(last)
+	if last == nil {
+		fmt.Fprintf(a.Out, "%s %s, the first file, with %d files:\n", c.Name, c.Spec.Version, len(c.Files))
+	} else {
+		fmt.Fprintf(a.Out, "%s %s; the last file was %s (%s):\n", c.Name, c.Spec.Version, last.Version, when(last.When, a.Now()))
+	}
+	for _, g := range []struct {
+		label string
+		names []string
+	}{{"New", added}, {"Changed", changed}, {"Gone", gone}} {
+		label := fmt.Sprintf("%-8s ", g.label)
+		if last == nil { // the first file: each file, without a label
+			label = ""
+		}
+		for i, name := range g.names {
+			if i == 20 {
+				fmt.Fprintf(a.Out, "  %s… and %d more\n", strings.Repeat(" ", len(label)), len(g.names)-i)
+				break
+			}
+			fmt.Fprintf(a.Out, "  %s%s\n", label, name)
+		}
+	}
+	if last != nil && len(added)+len(changed)+len(gone) == 0 {
+		fmt.Fprintf(a.Out, "  No file changed since %s.\n", last.Version)
+	}
+	if len(c.Left) > 0 {
+		fmt.Fprintf(a.Out, "Not in the file: %s. Only %s and the three folders go to your students, without hidden files.\n",
+			strings.Join(c.Left, ", "), course.SpecFile)
+	}
+	if last != nil && c.Spec.Changes == last.Changes {
+		fmt.Fprintf(a.Out, "! changes still says what it said for %s: %q\n", last.Version, last.Changes)
+	}
+	for _, w := range c.Warnings {
+		fmt.Fprintln(a.Out, "! "+w)
+	}
+	fmt.Fprintln(a.Out)
+}
+
+// buildPassword is the password for the file, "" for none, and the check
+// for .kingo-built. A course keeps its password: the next build asks for
+// it, and --password gives it a new one.
+func (a *App) buildPassword(name string, last *course.Built, change bool) (password, check string, err error) {
+	locked := last != nil && last.Encrypted
+	switch {
+	case change:
+		if password, err = a.newCoursePassword(); err != nil {
+			return "", "", err
+		}
+		switch {
+		case locked && last.HasPassword(password):
+			return password, last.PasswordCheck, nil
+		case locked:
+			fmt.Fprintln(a.Out, "! A new password: your students type it once, at their next update.")
+		case last != nil:
+			fmt.Fprintf(a.Out, "! The files of %s you built before have no password; whoever has one keeps it.\n", name)
+		}
+	case locked:
+		if password, err = a.askSecret(fmt.Sprintf("Password of %s (the one your students have)", name)); err != nil {
+			return "", "", err
+		}
+		if !last.HasPassword(password) {
+			return "", "", fmt.Errorf("that is not the password of %s %s. To give the course a new one: kingo course build --password", name, last.Version)
+		}
+		return password, last.PasswordCheck, nil
+	default:
+		return "", "", nil
+	}
+	check, err = course.NewPasswordCheck(password)
+	return password, check, err
+}
+
+// newCoursePassword asks for a new password: one kingo makes, or the
+// teacher's own, typed twice. From a pipe kingo reads one line.
+func (a *App) newCoursePassword() (string, error) {
+	if !a.interactive() {
+		p, err := a.askSecret("password")
+		if err == nil {
+			err = course.CheckPassword(p)
+		}
+		return p, err
+	}
+	how, err := a.choose("A password for the course", []choice{
+		{"Let kingo make one (recommended)", "make"},
+		{"Type my own", "own"},
+	})
+	if err != nil {
+		return "", err
+	}
+	if how == "make" {
+		p := course.NewPassword()
+		fmt.Fprintf(a.Out, "The password: %s\n", p)
+		fmt.Fprintln(a.Out, "Keep it in your password manager. Your students type it once, when they install the course.")
+		return p, nil
+	}
+	p, err := a.askSecret("Password (at least 10 characters)")
+	if err != nil {
+		return "", err
+	}
+	if err := course.CheckPassword(p); err != nil {
+		return "", err
+	}
+	again, err := a.askSecret("The same password again")
+	if err != nil {
+		return "", err
+	}
+	if again != p {
+		return "", errors.New("the two passwords differ; nothing changed")
+	}
+	return p, nil
+}
+
+// fileSize says a file's size: "3 KB", "2.1 MB".
+func fileSize(n int64) string {
+	if n < 1e6 {
+		return fmt.Sprintf("%d KB", max(1, (n+999)/1000))
+	}
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e6), ".0") + " MB"
 }

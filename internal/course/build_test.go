@@ -1,0 +1,241 @@
+package course
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+func newCourse(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "abp-fmba-2027")
+	if err := New(dir); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func write(t *testing.T, dir, name, text string) {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Only kingo-course.toml and the three folders go into the file; hidden
+// files and what else is in the folder stay out, and kingo says so.
+func TestCollect(t *testing.T) {
+	dir := newCourse(t)
+	write(t, dir, "README.md", "for colleagues")
+	write(t, dir, "notes/plan.md", "x")
+	write(t, dir, ".git/config", "x")
+	write(t, dir, ".kingo-built", "x")
+	write(t, dir, "abp-fmba-2027.kingo", "x")
+	write(t, dir, "course-material/.env", "OPENROUTER_API_KEY=x")
+	write(t, dir, "course-material/.DS_Store", "x")
+	write(t, dir, "ai-skills/.claude/settings.json", "{}")
+	c, err := Collect(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for name := range c.Files {
+		files = append(files, name)
+	}
+	slices.Sort(files)
+	want := []string{"ai-briefing/about-the-course.md", "ai-skills/find-in-course-material/SKILL.md", "course-material/welcome.md", SpecFile}
+	if !slices.Equal(files, want) {
+		t.Errorf("files %v\nwant %v", files, want)
+	}
+	if want := []string{".git/", "README.md", "ai-skills/.claude/", "course-material/.env", "notes/"}; !slices.Equal(c.Left, want) {
+		t.Errorf("left %v\nwant %v", c.Left, want)
+	}
+	if want := []string{"ai-briefing", "ai-skills", "ai-skills/find-in-course-material", "course-material"}; !slices.Equal(c.Dirs, want) {
+		t.Errorf("dirs %v", c.Dirs)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(c.Files[SpecFile]) || c.Size == 0 {
+		t.Errorf("sum %q size %d", c.Files[SpecFile], c.Size)
+	}
+}
+
+func TestCollectRefuses(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "keys.toml")
+	os.WriteFile(outside, []byte("secret"), 0o600)
+	cases := []struct {
+		name string
+		make func(dir string)
+		msg  string
+	}{
+		{"a link to a file", func(dir string) { os.Symlink(outside, filepath.Join(dir, "course-material", "keys.toml")) },
+			"course-material/keys.toml is a link. A course file holds no links"},
+		{"a link to a folder", func(dir string) { os.Symlink(filepath.Dir(outside), filepath.Join(dir, "ai-briefing", "more")) },
+			"ai-briefing/more is a link"},
+		{"a folder that is a link", func(dir string) {
+			os.RemoveAll(filepath.Join(dir, "ai-skills"))
+			os.Symlink(filepath.Dir(outside), filepath.Join(dir, "ai-skills"))
+		}, "ai-skills must be a folder, not a link or a file"},
+		{"kingo-course.toml as a link", func(dir string) {
+			data, _ := os.ReadFile(filepath.Join(dir, SpecFile))
+			other := filepath.Join(filepath.Dir(outside), "spec.toml")
+			os.WriteFile(other, data, 0o644)
+			os.Remove(filepath.Join(dir, SpecFile))
+			os.Symlink(other, filepath.Join(dir, SpecFile))
+		}, "kingo-course.toml is a link"},
+		{"a pipe", func(dir string) { syscall.Mkfifo(filepath.Join(dir, "course-material", "pipe"), 0o644) },
+			"course-material/pipe is no file and no folder"},
+		{"kingo's own file", func(dir string) { write(t, dir, "ai-briefing/look-at-pages.md", "x") },
+			"ai-briefing/look-at-pages.md is the name of a file kingo writes into each project itself"},
+		{"kingo's own skill", func(dir string) { write(t, dir, "ai-skills/write-notes-for-next-session/SKILL.md", "x") },
+			"ai-skills/write-notes-for-next-session is the name of a file kingo writes"},
+		{"a control character", func(dir string) { write(t, dir, "course-material/a\x1b[2J.md", "x") },
+			"holds a character that does not show"},
+		{"a backslash", func(dir string) { write(t, dir, `course-material/a\b.md`, "x") }, `holds a \`},
+		{"a file for a folder", func(dir string) {
+			os.RemoveAll(filepath.Join(dir, "ai-briefing"))
+			write(t, dir, "ai-briefing", "x")
+		}, "ai-briefing must be a folder"},
+		{"a bad version", func(dir string) {
+			data, _ := os.ReadFile(filepath.Join(dir, SpecFile))
+			os.WriteFile(filepath.Join(dir, SpecFile), []byte(strings.Replace(string(data), `"1.0.0"`, `"1.0"`, 1)), 0o644)
+		}, `version "1.0" is not a version`},
+	}
+	for _, c := range cases {
+		dir := newCourse(t)
+		c.make(dir)
+		if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), c.msg) {
+			t.Errorf("%s:\n got %v\nwant …%s…", c.name, err, c.msg)
+		}
+	}
+}
+
+// Two names that differ only in case are two files on Linux, one on a Mac.
+func TestCollectRefusesCase(t *testing.T) {
+	dir := newCourse(t)
+	write(t, dir, "course-material/Data.csv", "1")
+	write(t, dir, "course-material/data.csv", "2")
+	if entries, _ := os.ReadDir(filepath.Join(dir, "course-material")); len(entries) != 3 {
+		t.Skip("this file system does not tell case apart")
+	}
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "would be one file on a Mac") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestCollectWarnsOfALongBriefing(t *testing.T) {
+	dir := newCourse(t)
+	write(t, dir, "ai-briefing/long.md", strings.Repeat("x", briefBytes))
+	c, err := Collect(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "ai-briefing/ holds 2 files (201 KB)") {
+		t.Errorf("%v", c.Warnings)
+	}
+}
+
+func TestSince(t *testing.T) {
+	dir := newCourse(t)
+	c, err := Collect(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, changed, gone := c.Since(nil)
+	if len(added) != 4 || changed != nil || gone != nil {
+		t.Errorf("first: %v %v %v", added, changed, gone)
+	}
+	b := &Built{Files: c.Files}
+	write(t, dir, "course-material/workbook.md", "new")
+	write(t, dir, "course-material/welcome.md", "changed")
+	os.Remove(filepath.Join(dir, "ai-briefing", "about-the-course.md"))
+	c, _ = Collect(dir)
+	added, changed, gone = c.Since(b)
+	if !slices.Equal(added, []string{"course-material/workbook.md"}) || !slices.Equal(changed, []string{"course-material/welcome.md"}) ||
+		!slices.Equal(gone, []string{"ai-briefing/about-the-course.md"}) {
+		t.Errorf("%v %v %v", added, changed, gone)
+	}
+}
+
+// A file that changes between the list and the file stops the build.
+func TestPackSeesAChange(t *testing.T) {
+	c, key := testCourse(t)
+	write(t, c.Dir, "course-material/workbook-1.md", "changed")
+	out := filepath.Join(t.TempDir(), "abp-fmba-2027.kingo")
+	if _, err := c.Pack(out, key, ""); err == nil || !strings.Contains(err.Error(), "course-material/workbook-1.md changed while kingo built the file") {
+		t.Errorf("%v", err)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("a file anyway")
+	}
+}
+
+func TestBuilt(t *testing.T) {
+	dir := newCourse(t)
+	if b, err := LoadBuilt(dir); b != nil || err != nil {
+		t.Fatalf("none yet: %v %v", b, err)
+	}
+	check, err := NewPasswordCheck("k7mq-x2pd-9hfa-3rtw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &Built{Version: "1.2.0", Changes: "Workbook 3 is new.", When: day, Public: "cHVi", Encrypted: true,
+		PasswordCheck: check, Files: map[string]string{"course-material/a.md": strings.Repeat("0", 64)}}
+	if err := WriteBuilt(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, BuiltFile))
+	if !strings.HasPrefix(string(data), "# kingo course build wrote this file.") || strings.Contains(string(data), "k7mq") {
+		t.Errorf("%s", data)
+	}
+	b, err := LoadBuilt(dir)
+	if err != nil || b.Version != "1.2.0" || !b.When.Equal(day) || b.Files["course-material/a.md"] == "" {
+		t.Fatalf("%+v %v", b, err)
+	}
+	if !b.HasPassword("k7mq-x2pd-9hfa-3rtw") || b.HasPassword("k7mq-x2pd-9hfa-3rtx") || b.HasPassword("") {
+		t.Error("HasPassword")
+	}
+
+	for v, msg := range map[string]string{
+		"1.2.0":      "says version 1.2.0, and the last file was 1.2.0. Raise it: 1.2.1 for a fix, 1.3.0 for new material, then build again",
+		"1.1.9":      "the last file was 1.2.0. Raise it",
+		"1.2.0-rc.1": "the last file was 1.2.0",
+	} {
+		if err := b.CheckVersion(v); err == nil || !strings.Contains(err.Error(), msg) {
+			t.Errorf("%s: %v", v, err)
+		}
+	}
+	if err := b.CheckVersion("1.2.1"); err != nil {
+		t.Error(err)
+	}
+	b.Version = "2.0.0-rc.1"
+	if err := b.CheckVersion("2.0.0-rc.1"); err == nil || !strings.Contains(err.Error(), "Raise the version, then build again") {
+		t.Errorf("%v", err)
+	}
+
+	os.WriteFile(filepath.Join(dir, BuiltFile), []byte("version = 3\n"), 0o644)
+	if _, err := LoadBuilt(dir); err == nil || !strings.Contains(err.Error(), "is damaged") {
+		t.Errorf("damaged: %v", err)
+	}
+	os.Remove(filepath.Join(dir, BuiltFile))
+	os.Symlink(filepath.Join(t.TempDir(), "x"), filepath.Join(dir, BuiltFile))
+	if _, err := LoadBuilt(dir); err == nil || !strings.Contains(err.Error(), "is no file (a link?)") {
+		t.Errorf("link: %v", err)
+	}
+}
+
+func TestNewPassword(t *testing.T) {
+	a, b := NewPassword(), NewPassword()
+	if !regexp.MustCompile(`^[a-km-np-z2-9]{4}(-[a-km-np-z2-9]{4}){3}$`).MatchString(a) || a == b {
+		t.Errorf("%q %q", a, b)
+	}
+	if CheckPassword(a) != nil || CheckPassword("abp2027") == nil || CheckPassword("abp-2027-fmba\u200b") == nil {
+		t.Error("CheckPassword")
+	}
+}

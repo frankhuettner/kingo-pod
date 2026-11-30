@@ -138,6 +138,15 @@ func LoadKey(path, course string) (*Key, error) {
 // Sign signs msg with the private half.
 func (k *Key) Sign(msg []byte) []byte { return ed25519.Sign(k.private, msg) }
 
+// FingerprintOf is Fingerprint for a key in base64, as kingo keeps it.
+func FingerprintOf(public string) string {
+	pub, err := base64.StdEncoding.DecodeString(public)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return "(damaged)"
+	}
+	return Fingerprint(pub)
+}
+
 // Fingerprint shows a public key short enough to compare by eye, as kingo
 // shows it at a first install: "3f9a 1c2b 7d8e 0a11 c4f2" (the first 80
 // bits of its SHA-256).
