@@ -250,7 +250,7 @@ func TestSetupWithCourse(t *testing.T) {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
 	has(t, "out", r.out, "✓ abp-fmba-2027 is a kingo project now (~/abp-fmba-2027).", "✓ kingo is set up.",
-		`! The course needs a key for OpenRouter. Add it: kingo keys add "course key" --kind openrouter`)
+		`! The course needs a key for OpenRouter. Add it: kingo keys add "course key"`+"\n")
 	if _, err := os.Stat(filepath.Join(l.places.Home, "projects", "practice")); err == nil {
 		t.Error("a practice project too")
 	}

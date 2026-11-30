@@ -382,8 +382,12 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 			out = append(out, k)
 		default:
 			name := newKeyName(f, kind)
+			later := fmt.Sprintf("kingo keys add %q", name)
+			if !slices.Contains(keys.Kinds, kind) { // kingo tells the others by their beginning
+				later += " --kind " + kind
+			}
 			if !a.interactive() {
-				fmt.Fprintf(a.Out, "! %s Add it: kingo keys add %q --kind %s\n", what, name, kind)
+				fmt.Fprintf(a.Out, "! %s Add it: %s\n", what, later)
 				continue
 			}
 			value, err := a.askSecret(what + " Paste it (it stays hidden), or press Enter to add it later")
@@ -391,20 +395,20 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 				return nil, err
 			}
 			if value == "" {
-				fmt.Fprintf(a.Out, "Later: kingo keys add %q --kind %s\n", name, kind)
+				fmt.Fprintf(a.Out, "Later: %s\n", later)
 				continue
 			}
 			k := keys.Key{Name: name, Kind: kind, Value: value, Added: a.Now()}
 			if err := keys.CheckValue(value); err != nil {
-				fmt.Fprintf(a.Err, "! %v. Add it later: kingo keys add %q --kind %s\n", err, name, kind)
+				fmt.Fprintf(a.Err, "! %v. Add it later: %s\n", err, later)
 				continue
 			}
 			if seen, _ := keys.KindOf(value); seen != "" && seen != kind {
-				fmt.Fprintf(a.Err, "! This looks like a key for %s, not for %s. Add it later: kingo keys add %q --kind %s\n", keys.KindName(seen), keys.KindName(kind), name, kind)
+				fmt.Fprintf(a.Err, "! This looks like a key for %s, not for %s. Add it later: %s\n", keys.KindName(seen), keys.KindName(kind), later)
 				continue
 			}
 			if err := a.saveKey(ctx, f, checks, k, false); err != nil {
-				fmt.Fprintf(a.Err, "! %v. Add it later: kingo keys add %q --kind %s\n", err, name, kind)
+				fmt.Fprintf(a.Err, "! %v. Add it later: %s\n", err, later)
 				continue
 			}
 			out = append(out, k)
