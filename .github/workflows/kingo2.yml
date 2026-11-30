@@ -32,7 +32,11 @@ jobs:
           out=$(gofmt -l .)
           if [ -n "$out" ]; then echo "not formatted: $out"; exit 1; fi
       - run: go vet ./...
+      # KINGO_TEST_AUTOMATOR: on a Mac, run the right-click entry through
+      # Automator (internal/rightclick); a sandbox would not allow it
       - run: go test -race ./...
+        env:
+          KINGO_TEST_AUTOMATOR: "1"
 
   build:
     runs-on: ubuntu-latest
