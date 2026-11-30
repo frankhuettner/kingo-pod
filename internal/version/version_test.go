@@ -22,7 +22,11 @@ func TestCompare(t *testing.T) {
 	if c, err := Compare("2.0.0+abc", "2.0.0"); err != nil || c != 0 {
 		t.Errorf("build metadata: %d %v", c, err)
 	}
-	for _, bad := range []string{"dev", "", "2.0", "2.0.0.0", "v2.0.0", "02.0.0", "2.0.0-", "2.0.0-rc..1", "2.0.0-rc_1", "2.x.0"} {
+	if c, err := Compare("2.0.0-rc.1+build.5", "2.0.0-rc.1"); err != nil || c != 0 {
+		t.Errorf("build metadata on a pre-release: %d %v", c, err)
+	}
+	for _, bad := range []string{"dev", "", "2.0", "2.0.0.0", "v2.0.0", "02.0.0", "2.0.0-", "2.0.0-rc..1", "2.0.0-rc_1", "2.x.0",
+		"2.0.0+", "2.0.0+$(evil)", "2.0.0+;rm", "2.0.0+a..b", "2.0.0+a/../b", "2.0.0-rc.01"} {
 		if Valid(bad) {
 			t.Errorf("%q counts as a version", bad)
 		}

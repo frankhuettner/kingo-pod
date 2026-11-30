@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // Info is what kingo knows about this laptop.
@@ -27,6 +25,9 @@ type Info struct {
 	MemUsed   uint64
 	DiskTotal uint64 // the disk of the home folder
 	DiskFree  uint64 // what the user may still write
+	// DiskWindows: under WSL, the numbers are those of drive C: of
+	// Windows, which is fuller than Linux's own disk
+	DiskWindows bool
 }
 
 // Read reads the laptop. It runs a few small programs of the system on a
@@ -60,10 +61,17 @@ func Read(ctx context.Context, goos string, wsl bool, home string) Info {
 			in.MemTotal, in.MemUsed = memInfo(string(data))
 		}
 	}
-	var st unix.Statfs_t
-	if home != "" && unix.Statfs(home, &st) == nil {
-		in.DiskTotal = st.Blocks * uint64(st.Bsize)
-		in.DiskFree = st.Bavail * uint64(st.Bsize)
+	if total, free, ok := space(home); ok && home != "" {
+		in.DiskTotal, in.DiskFree = total, free
+	}
+	// Under WSL 2, Linux lives in a virtual disk on the Windows drive that
+	// grows as files come (up to 1 TB by default; Microsoft Learn, "How to
+	// manage WSL disk space"). Its own numbers then say nearly nothing of
+	// the room left on C:, so the smaller free room counts.
+	if wsl {
+		if total, free, ok := space("/mnt/c"); ok && free < in.DiskFree {
+			in.DiskTotal, in.DiskFree, in.DiskWindows = total, free, true
+		}
 	}
 	return in
 }

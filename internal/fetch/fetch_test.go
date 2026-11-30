@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func tgz(t *testing.T, name string, body []byte) []byte {
@@ -105,18 +106,58 @@ func TestGetRejectsWrongChecksum(t *testing.T) {
 	}
 }
 
+// The version before stays, for a session that still runs from it; older
+// ones go.
 func TestGetRemovesOldVersions(t *testing.T) {
 	prog := []byte("x")
 	srv, _ := serve(t, map[string][]byte{"/c": prog})
 	share := t.TempDir()
-	old := filepath.Join(share, "claude", "2.1.1")
-	os.MkdirAll(old, 0o755)
+	older := filepath.Join(share, "claude", "2.1.0")
+	before := filepath.Join(share, "claude", "2.1.1")
+	os.MkdirAll(older, 0o755)
+	os.MkdirAll(before, 0o755)
+	os.Chtimes(older, time.Now().Add(-48*time.Hour), time.Now().Add(-48*time.Hour))
 	it := Item{Name: "claude", Version: "2.1.2", URL: srv.URL + "/c", SHA256: sum(prog)}
 	if _, err := Get(context.Background(), srv.Client(), it, share, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(old); err == nil {
-		t.Error("old version still there")
+	if _, err := os.Stat(older); err == nil {
+		t.Error("the older version is still there")
+	}
+	if _, err := os.Stat(before); err != nil {
+		t.Error("the version before went")
+	}
+}
+
+func TestOpen(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Date", "Tue, 02 Mar 2027 11:40:00 GMT")
+		w.Header().Set("Age", "290")
+		if r.URL.Path == "/gone" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte("hi"))
+	}))
+	defer srv.Close()
+	want := time.Date(2027, 3, 2, 11, 44, 50, 0, time.UTC)
+	body, date, err := Open(context.Background(), srv.Client(), srv.URL+"/x")
+	if err != nil || !date.Equal(want) {
+		t.Fatalf("%v %v", date, err)
+	}
+	body.Close()
+	if _, date, err := Open(context.Background(), srv.Client(), srv.URL+"/gone"); err == nil || !strings.Contains(err.Error(), "answered 404") || !date.Equal(want) {
+		t.Errorf("gone: %v %v", date, err)
+	}
+	file := filepath.Join(t.TempDir(), "a b")
+	os.WriteFile(file, []byte("x"), 0o644)
+	for _, src := range []string{"file://" + file, "file:" + file} {
+		body, _, err := Open(context.Background(), nil, src)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		body.Close()
 	}
 }
 

@@ -75,10 +75,13 @@ func (a *App) updateSelf(ctx context.Context) (done bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	ask, cancelAsk := context.WithTimeout(ctx, 20*time.Second)
-	r, _, err := update.Newest(ask, a.HTTP, a.updateSource())
+	r, answered, err := update.Newest(ask, a.HTTP, a.updateSource())
 	cancelAsk()
-	if err != nil {
+	switch {
+	case err != nil && answered.IsZero():
 		return false, fmt.Errorf("kingo could not find out which kingo is the newest (%v). Check the internet connection, then try again", err)
+	case err != nil:
+		return false, fmt.Errorf("GitHub answered, but kingo could not read which kingo is the newest (%v). Try again later; if it stays so, tell your teacher", err)
 	}
 	c, err := version.Compare(r.Version, v)
 	if err != nil {
@@ -169,8 +172,8 @@ func (a *App) refreshBlock(s settings.Settings) {
 	if err != nil {
 		return
 	}
-	names, err := shell.Have(rc)
-	if err != nil || len(names) == 0 {
+	names, found, err := shell.Block(rc)
+	if err != nil || !found {
 		return
 	}
 	res, err := a.writeBlock(rc, kind, names, s)

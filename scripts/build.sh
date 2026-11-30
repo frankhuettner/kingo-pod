@@ -1,8 +1,11 @@
 #!/bin/sh
-# Builds kingo for the four platforms of the class into dist/ (or the
-# folder named: scripts/build.sh <folder>), with a SHA256SUMS file. The
-# version comes from VERSION; KINGO_VERSION names another one (the CI's
-# newer kingo for the test of kingo update).
+# Builds kingo for the four platforms of the class into dist/, with a
+# SHA256SUMS file. The version comes from VERSION.
+#
+#   scripts/build.sh [<folder> [<version>]]
+#
+# names another folder and version: the CI's newer kingo for the test of
+# kingo update. A release builds without them.
 #
 # Go signs the macOS programs itself, ad hoc, also when built on Linux
 # (src/cmd/link/internal/ld/macho.go: "machoCodeSign code-signs Mach-O file
@@ -12,15 +15,21 @@
 # (-trimpath; -buildvcs=false: no commit in the program). So the release
 # can build again and check the sums in install.sh.
 set -eu
+case ${1:-} in
+"") out= ;;
+/*) out=$1 ;;
+*) out=$PWD/$1 ;;
+esac
 cd "$(dirname "$0")/.."
-out=${1:-dist}
-version=${KINGO_VERSION:-$(cat VERSION)}
+out=${out:-$PWD/dist}
+version=${2:-$(cat VERSION)}
 # exactly the Go of go.mod, and nothing from the shell that changes the code
 GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)
 export GOTOOLCHAIN
 unset GOFLAGS GOAMD64 GOARM64 GOEXPERIMENT GOARM
 mkdir -p "$out"
-rm -f "$out"/kingo-* "$out/SHA256SUMS" "$out/VERSION"
+# only what this script writes
+rm -f "$out/kingo-darwin-arm64" "$out/kingo-darwin-amd64" "$out/kingo-linux-arm64" "$out/kingo-linux-amd64" "$out/SHA256SUMS" "$out/VERSION"
 for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
 	os=${target%/*}
 	arch=${target#*/}

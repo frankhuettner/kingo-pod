@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -39,10 +41,7 @@ const clockSkew = 5 * time.Minute
 
 func (a *App) doctor(ctx context.Context) error {
 	fmt.Fprint(a.Out, "kingo doctor checks kingo, the sandbox and the agents on this laptop.\n\n")
-	lk, err := a.look(ctx, 10*time.Second, false)
-	if err != nil {
-		return err
-	}
+	lk := a.look(ctx, 10*time.Second, false)
 	// the slow ones at once, next to the question to GitHub
 	var sandbox, key, disk finding
 	var wg sync.WaitGroup
@@ -64,6 +63,9 @@ func (a *App) doctor(ctx context.Context) error {
 			broken++
 		}
 		fmt.Fprintf(a.Out, "%s %s\n", a.paint(f.sign, f.sign.String()), f.text)
+	}
+	for _, f := range lk.broken {
+		show(f)
 	}
 	show(a.kingoFinding(lk))
 	show(a.internetFinding(lk))
@@ -93,23 +95,35 @@ func (a *App) doctor(ctx context.Context) error {
 }
 
 // internetFinding: kingo reached GitHub (where updates come from), and the
-// laptop's clock agrees with GitHub's.
+// laptop's clock agrees with GitHub's when it answered.
 func (a *App) internetFinding(lk *looked) finding {
-	if err := lk.newestErr; err != nil {
-		if strings.Contains(err.Error(), "certificate has expired or is not yet valid") {
-			return finding{bad, "The laptop's clock seems wrong: the internet's certificates look invalid to it. " + a.clockAdvice()}
-		}
+	err := lk.newestErr
+	var invalid x509.CertificateInvalidError
+	var unverified *tls.CertificateVerificationError
+	switch {
+	case err == nil:
+	case errors.As(err, &invalid) && invalid.Reason == x509.Expired,
+		strings.Contains(err.Error(), "certificate has expired or is not yet valid"):
+		return finding{bad, "The laptop's clock seems wrong: GitHub's certificate looks out of date to it. " + a.clockAdvice()}
+	case errors.As(err, &unverified), strings.Contains(err.Error(), "x509:"):
+		return finding{warn, fmt.Sprintf("kingo's connection to GitHub did not check out (%v). A wrong clock does this, and so does a network that reads along (some campus or hotel networks). If the clock is wrong: %s", err, a.clockAdvice())}
+	case lk.serverTime.IsZero():
 		return finding{warn, fmt.Sprintf("kingo could not reach GitHub, where updates come from (%v). Check the internet connection", err)}
 	}
-	if lk.serverTime.IsZero() {
+	if !lk.serverTime.IsZero() {
+		off := lk.answered.Sub(lk.serverTime)
+		if off < 0 {
+			off = -off
+		}
+		if off > clockSkew {
+			return finding{bad, fmt.Sprintf("The laptop's clock is off by %s. %s", span(off), a.clockAdvice())}
+		}
+	}
+	switch {
+	case err != nil:
+		return finding{warn, fmt.Sprintf("GitHub answered, but kingo could not read which kingo is the newest (%v). Try again later; if it stays so, tell your teacher", err)}
+	case lk.serverTime.IsZero():
 		return finding{good, "kingo can reach where its updates come from"}
-	}
-	off := time.Since(lk.serverTime)
-	if off < 0 {
-		off = -off
-	}
-	if off > clockSkew {
-		return finding{bad, fmt.Sprintf("The laptop's clock is off by %s. %s", span(off), a.clockAdvice())}
 	}
 	return finding{good, "The internet works, and the laptop's clock is right"}
 }
@@ -186,7 +200,7 @@ func (a *App) programFinding(name string) finding {
 // records the answer, which keyFinding then reads as status does.
 func (a *App) liveKeyFinding(ctx context.Context, lk *looked) finding {
 	k := lk.key
-	if k == nil {
+	if k == nil || a.DryRun() { // a dry run checks no key
 		return a.keyFinding(lk)
 	}
 	_, err := a.checkKey(ctx, *k, lk.checks, 10*time.Second)

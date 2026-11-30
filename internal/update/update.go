@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -63,12 +62,13 @@ func Parse(script []byte) (Release, error) {
 }
 
 // Newest reads install.sh from src (Source, or a file:// or local address
-// in tests). serverTime is the server's clock (its Date header), zero if
-// it gave none: kingo doctor compares it with the laptop's.
+// in tests). serverTime is the server's clock when it answered (see
+// fetch.Open), also with an error: kingo doctor compares it with the
+// laptop's.
 func Newest(ctx context.Context, client *http.Client, src string) (r Release, serverTime time.Time, err error) {
-	body, date, err := open(ctx, client, src)
+	body, date, err := fetch.Open(ctx, client, src)
 	if err != nil {
-		return Release{}, time.Time{}, err
+		return Release{}, date, err
 	}
 	defer body.Close()
 	data, err := io.ReadAll(io.LimitReader(body, 1<<20))
@@ -104,30 +104,4 @@ func Replace(ctx context.Context, client *http.Client, src, v, sum, dest string)
 		return err
 	}
 	return os.Rename(file, dest)
-}
-
-// open reads an http(s) address, or a file:// one (the CI's own build).
-func open(ctx context.Context, client *http.Client, src string) (io.ReadCloser, time.Time, error) {
-	u, err := url.Parse(src)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	if u.Scheme == "file" {
-		f, err := os.Open(u.Path)
-		return f, time.Time{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	date, _ := http.ParseTime(resp.Header.Get("Date"))
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, date, fmt.Errorf("%s answered %d", u.Host, resp.StatusCode)
-	}
-	return resp.Body, date, nil
 }

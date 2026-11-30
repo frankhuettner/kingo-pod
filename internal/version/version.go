@@ -59,7 +59,10 @@ type parsed struct {
 func parse(v string) (parsed, error) {
 	var p parsed
 	bad := fmt.Errorf("%q is not a version like 2.0.0 or 2.0.0-rc.1", v)
-	v, _, _ = strings.Cut(v, "+") // build metadata does not count
+	v, build, hasBuild := strings.Cut(v, "+") // build metadata does not count
+	if hasBuild && !identifiers(build) {
+		return p, bad
+	}
 	core, pre, hasPre := strings.Cut(v, "-")
 	parts := strings.Split(core, ".")
 	if len(parts) != 3 {
@@ -73,14 +76,28 @@ func parse(v string) (parsed, error) {
 		p.core[i] = n
 	}
 	if hasPre {
+		if !identifiers(pre) {
+			return p, bad
+		}
 		p.pre = strings.Split(pre, ".")
 		for _, s := range p.pre {
-			if s == "" || strings.Trim(s, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") != "" {
-				return p, bad
+			if strings.Trim(s, "0123456789") == "" && len(s) > 1 && s[0] == '0' {
+				return p, bad // a number with a leading zero (semver.org, item 9)
 			}
 		}
 	}
 	return p, nil
+}
+
+// identifiers reports whether s is dot-separated, non-empty parts of
+// [0-9A-Za-z-] (semver.org, items 9 and 10).
+func identifiers(s string) bool {
+	for _, part := range strings.Split(s, ".") {
+		if part == "" || strings.Trim(part, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // number reads a numeric part; semver allows no leading zero.

@@ -25,7 +25,7 @@ scripts/stamp-install.sh "$dist" install.sh "$work/install.sh"
 
 # a newer kingo for kingo update, built as a release is, as version 99.0.0
 next=$work/next
-KINGO_VERSION=99.0.0 scripts/build.sh "$next" >/dev/null
+scripts/build.sh "$next" 99.0.0 >/dev/null
 scripts/stamp-install.sh "$next" install.sh "$next/install.sh"
 
 export HOME="$work/home"

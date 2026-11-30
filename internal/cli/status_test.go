@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +30,7 @@ type releases struct {
 	version string
 	program []byte
 	damaged bool
+	missing bool // install.sh answers 404
 	clock   time.Time
 }
 
@@ -36,11 +41,13 @@ func newReleases(t *testing.T, l *laptop, v string) *releases {
 			w.Header().Set("Date", r.clock.UTC().Format(http.TimeFormat))
 		}
 		h := sha256.Sum256(r.program)
-		switch req.URL.Path {
-		case "/install.sh":
+		switch {
+		case req.URL.Path == "/install.sh" && r.missing:
+			http.NotFound(w, req)
+		case req.URL.Path == "/install.sh":
 			fmt.Fprintf(w, "#!/bin/sh\nversion=\"%s\"\nsha256_%s=\"%s\"\n", r.version,
 				strings.Replace(versions.Platform(), "-", "_", 1), hex.EncodeToString(h[:]))
-		case "/dl/kingo-" + versions.Platform():
+		case req.URL.Path == "/dl/kingo-"+versions.Platform():
 			w.Write(r.program)
 			if r.damaged {
 				w.Write([]byte("x"))
@@ -402,5 +409,179 @@ func TestUpdateSourceStaysLocal(t *testing.T) {
 		if got := a.installFrom() == v && v != ""; got != ok {
 			t.Errorf("KINGO_INSTALL_FROM=%q taken: %v", v, got)
 		}
+	}
+}
+
+// A file kingo cannot read is said first; status and doctor go on.
+func TestStatusWithABrokenFile(t *testing.T) {
+	l := setupLaptop(t)
+	practice(t, l)
+	if r := l.run("", "setup"); r.code != 0 {
+		t.Fatalf("setup: %q %q", r.out, r.err)
+	}
+	os.WriteFile(l.places.SettingsFile(), []byte("tab-complete = yes\n"), 0o644)
+	r := l.run("", "status")
+	if r.code != 0 {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	contains(t, "status", r.out,
+		"  1. ✗ kingo cannot read your settings (~/.config/kingo/settings.toml): ",
+		"Correct it, or move it away and run: kingo setup\n",
+		"  kc opens   practice, because")
+	if strings.Contains(r.out, "not set up yet") {
+		t.Errorf("a broken file counts as no setup:\n%s", r.out)
+	}
+	fakeNono(t, l, "ok", 0)
+	r = l.run("", "doctor")
+	contains(t, "doctor", r.out, "✗ kingo cannot read your settings", "✓ The sandbox (nono ", `✓ Your key "course key" works`)
+
+	os.WriteFile(l.places.KeysFile(), []byte("[[key]\n"), 0o600)
+	r = l.run("", "status", "--all")
+	contains(t, "status --all", r.out, "✗ kingo cannot read your keys (~/.config/kingo/keys.toml): ")
+	if strings.Contains(r.out, "no key for the model yet") {
+		t.Errorf("a broken keys file counts as no key:\n%s", r.out)
+	}
+}
+
+// What status says kc opens is what kc does.
+func TestStatusAsKcDoes(t *testing.T) {
+	l := newLaptop(t)
+	l.cwd = filepath.Join(l.places.Home, "thesis")
+	os.MkdirAll(l.cwd, 0o755)
+	r := l.run("", "status")
+	contains(t, "status", r.out, "  kc opens   a new project in ~/thesis, after asking you\n")
+	if strings.Contains(r.out, "no project yet") {
+		t.Errorf("no project, though kc makes one here:\n%s", r.out)
+	}
+
+	// a project kc would refuse: its folder is the home folder now
+	id := "abcdefghij"
+	os.MkdirAll(l.places.Share, 0o700)
+	os.WriteFile(l.places.ProjectsFile(), []byte(fmt.Sprintf("[[project]]\nname = \"home\"\ndir = %q\nid = %q\nadded = 2027-03-01T10:00:00Z\n", l.places.Home, id)), 0o600)
+	os.MkdirAll(l.places.State, 0o700)
+	os.WriteFile(filepath.Join(l.places.State, "last-project"), []byte(id+"\n"), 0o600)
+	l.cwd = l.places.Home
+	r = l.run("", "status")
+	contains(t, "status", r.out, "✗ kc cannot open home: choose a folder inside your home folder")
+	if r := l.run("", "kc"); r.code == 0 || !strings.Contains(r.err, "choose a folder inside your home folder") {
+		t.Errorf("kc opened it: %d %q", r.code, r.err)
+	}
+
+	// a project whose key went: kc takes the only one, and so does status
+	l2 := newLaptop(t)
+	dir := practice(t, l2)
+	l2.run(goodKey+"\n", "keys", "add", "my own")
+	l2.run("", "keys", "remove", "course key", "--yes")
+	l2.cwd = dir
+	r = l2.run("", "status")
+	contains(t, "status", r.out, "  Your key   my own: ")
+	if strings.Contains(r.out, "kc asks") {
+		t.Errorf("status says kc asks:\n%s", r.out)
+	}
+}
+
+// A block without shortcuts (the student kept their own) is a block.
+func TestStatusBlockWithoutNames(t *testing.T) {
+	l := setupLaptop(t)
+	practice(t, l)
+	if r := l.run("", "setup"); r.code != 0 {
+		t.Fatalf("setup: %q %q", r.out, r.err)
+	}
+	rc := filepath.Join(l.places.Home, ".bash_profile")
+	old := shell.Body("bash", "/old/place/kingo", nil, true)
+	data, _ := os.ReadFile(rc)
+	body, _, _ := strings.Cut(string(data), shell.Start)
+	os.WriteFile(rc, []byte(body+shell.Start+"\n"+old+shell.End+"\n"), 0o644)
+	r := l.run("", "status")
+	if strings.Contains(r.out, "kc is not in your terminal") {
+		t.Errorf("status:\n%s", r.out)
+	}
+	r = l.run("", "update", "--programs")
+	contains(t, "update", r.out, "✓ kingo's lines in ~/.bash_profile are new")
+	if data, _ := os.ReadFile(rc); strings.Contains(string(data), "/old/place") {
+		t.Errorf("the old lines stayed:\n%s", data)
+	}
+}
+
+// A missing entry counts, also when an old one makes up the number.
+func TestStatusRightClickByName(t *testing.T) {
+	l := setupLaptop(t)
+	practice(t, l)
+	if r := l.run("", "setup"); r.code != 0 {
+		t.Fatalf("setup: %q %q", r.out, r.err)
+	}
+	dir := filepath.Join(l.places.Home, "Library", "Services")
+	os.Rename(filepath.Join(dir, "kingo - Claude Code, with login, no questions.workflow"), filepath.Join(dir, "kingo - an old name.workflow"))
+	r := l.run("", "status")
+	contains(t, "status", r.out, "! Some right-click entries are missing. Make them again: kingo setup")
+}
+
+func TestDoctorInADryRun(t *testing.T) {
+	l := setupLaptop(t)
+	practice(t, l)
+	before, _ := os.ReadFile(filepath.Join(l.places.State, "checks.toml"))
+	l.srv.Close() // OpenRouter: nothing may go there
+	l.env["KINGO_DRY_RUN"] = "1"
+	fakeNono(t, l, "ok", 0)
+	r := l.run("", "doctor")
+	if strings.Contains(r.out, "could not reach OpenRouter") {
+		t.Errorf("a dry run checked the key:\n%s", r.out)
+	}
+	if after, _ := os.ReadFile(filepath.Join(l.places.State, "checks.toml")); string(after) != string(before) {
+		t.Errorf("a dry run changed the checks")
+	}
+}
+
+func TestInternetFinding(t *testing.T) {
+	a := &App{GOOS: "darwin"}
+	now := time.Now()
+	for _, c := range []struct {
+		lk   looked
+		want string
+	}{
+		{looked{newestErr: x509.CertificateInvalidError{Reason: x509.Expired}}, "✗ The laptop's clock seems wrong"},
+		{looked{newestErr: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}}, "! kingo's connection to GitHub did not check out"},
+		{looked{newestErr: errors.New("dial tcp: no route to host")}, "! kingo could not reach GitHub"},
+		{looked{newestErr: errors.New("raw.githubusercontent.com answered 404"), serverTime: now, answered: now}, "! GitHub answered, but kingo could not read"},
+		{looked{newestErr: errors.New("raw.githubusercontent.com answered 500"), serverTime: now.Add(-time.Hour), answered: now}, "✗ The laptop's clock is off by 60 minutes"},
+		{looked{serverTime: now.Add(-4 * time.Minute), answered: now}, "✓ The internet works"},
+		{looked{}, "✓ kingo can reach"},
+	} {
+		f := a.internetFinding(&c.lk)
+		if got := f.sign.String() + " " + f.text; !strings.HasPrefix(got, c.want) {
+			t.Errorf("%v: %q, want %q", c.lk.newestErr, got, c.want)
+		}
+	}
+}
+
+func TestDoctorWhenGitHubAnswersAnError(t *testing.T) {
+	l := setupLaptop(t)
+	released(t, "2.0.0-rc.1")
+	rel := newReleases(t, l, "2.0.0-rc.1")
+	rel.missing = true
+	rel.clock = time.Now().Add(-30 * time.Minute)
+	practice(t, l)
+	fakeNono(t, l, "ok", 0)
+	r := l.run("", "doctor")
+	contains(t, "doctor", r.out, "✗ The laptop's clock is off by 30 minutes.")
+	rel.clock = time.Now()
+	r = l.run("", "doctor")
+	contains(t, "doctor", r.out, "! GitHub answered, but kingo could not read which kingo is the newest (")
+	r = l.run("", "update")
+	if r.code != 1 || !strings.Contains(r.err, "GitHub answered, but kingo could not read") {
+		t.Errorf("update: %d %q", r.code, r.err)
+	}
+}
+
+func TestDirSizeStops(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a"), make([]byte, 1000), 0o644)
+	if n, done := dirSize(context.Background(), dir); n != 1000 || !done {
+		t.Errorf("%d %v", n, done)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, done := dirSize(ctx, dir); done {
+		t.Error("done after the end")
 	}
 }

@@ -14,10 +14,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
@@ -91,9 +95,9 @@ func Download(ctx context.Context, client *http.Client, it Item, dir string) (st
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	body, err := open(ctx, client, it)
+	body, _, err := Open(ctx, client, it.URL)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("cannot download %s: %w", it.Name, err)
 	}
 	defer body.Close()
 	f, err := os.CreateTemp(dir, it.Name+"-*.download")
@@ -121,23 +125,38 @@ func Download(ctx context.Context, client *http.Client, it Item, dir string) (st
 	return f.Name(), nil
 }
 
-func open(ctx context.Context, client *http.Client, it Item) (io.ReadCloser, error) {
-	if path, ok := strings.CutPrefix(it.URL, "file://"); ok {
-		return os.Open(path)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, it.URL, nil)
+// Open reads an http(s) address, or a file:/// one on this laptop (the
+// CI's own build). date is the server's clock when it answered (its Date
+// header, plus Age for an answer from a cache); zero for a file or a
+// server that says none. A server that answers with an error still gives
+// its date.
+func Open(ctx context.Context, client *http.Client, src string) (body io.ReadCloser, date time.Time, err error) {
+	u, err := url.Parse(src)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
+	}
+	if u.Scheme == "file" {
+		f, err := os.Open(u.Path)
+		return f, time.Time{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+	if err != nil {
+		return nil, time.Time{}, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("cannot download %s: %w", it.Name, err)
+		return nil, time.Time{}, err
+	}
+	if date, err = http.ParseTime(resp.Header.Get("Date")); err == nil {
+		if age, err := strconv.Atoi(resp.Header.Get("Age")); err == nil && age > 0 {
+			date = date.Add(time.Duration(age) * time.Second)
+		}
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("cannot download %s: the server answered %d", it.Name, resp.StatusCode)
+		return nil, date, fmt.Errorf("%s answered %d", u.Host, resp.StatusCode)
 	}
-	return resp.Body, nil
+	return resp.Body, date, nil
 }
 
 // install puts the program at dest, from a plain file or from an archive.
@@ -202,14 +221,24 @@ func install(file string, it Item, dest string) error {
 	return fsx.WriteFile(dest, data, 0o755, 0o755)
 }
 
+// removeOthers removes the versions other than keep, all but the newest of
+// them: a session started before the update may still run from that one,
+// and an agent may start its own program again. It goes with the next.
 func removeOthers(parent, keep string) {
 	entries, err := os.ReadDir(parent)
 	if err != nil {
 		return
 	}
+	var others []os.FileInfo
 	for _, e := range entries {
-		if e.IsDir() && e.Name() != keep {
-			os.RemoveAll(filepath.Join(parent, e.Name()))
+		if fi, err := e.Info(); err == nil && e.IsDir() && e.Name() != keep {
+			others = append(others, fi)
+		}
+	}
+	slices.SortFunc(others, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	for i, fi := range others {
+		if i > 0 {
+			os.RemoveAll(filepath.Join(parent, fi.Name()))
 		}
 	}
 }

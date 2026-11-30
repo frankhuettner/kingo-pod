@@ -69,10 +69,7 @@ func (a *App) statusCmd() *cobra.Command {
 		Annotations: map[string]string{levelKey: Student},
 		Args:        cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			lk, err := a.look(c.Context(), 2*time.Second, true)
-			if err != nil {
-				return err
-			}
+			lk := a.look(c.Context(), 2*time.Second, true)
 			lk.wait()
 			if all {
 				a.writeAll(a.Out, lk)
@@ -104,8 +101,13 @@ type looked struct {
 	settings settings.Settings
 	setUp    bool // kingo setup ran (it writes the settings)
 
+	// a file kingo cannot read: said first, and what depends on it is not
+	broken                                     []finding
+	projectsBroken, keysBroken, settingsBroken bool
+
 	p       *project.Project // what kc opens without a folder
 	why     reason           // and why
+	openErr error            // kc would refuse p's folder
 	askHere string           // else: the folder kc asks to make a project
 	hereErr error            // else: why kc opens nothing here
 
@@ -115,14 +117,16 @@ type looked struct {
 	newer      newer
 	newest     update.Release
 	newestErr  error
-	serverTime time.Time
+	serverTime time.Time // GitHub's clock when it answered
+	answered   time.Time // the laptop's then
 
 	laptop    machine.Info
-	kingoSize int64
+	kingoSize int64 // -1: not counted in time
 
 	rc       string
 	rcErr    error    // a shell kingo does not know
-	names    []string // in kingo's block
+	hasBlock bool     // kingo's block is in rc
+	names    []string // and the names in it
 	blockErr error    // kingo's block cannot be read
 	kingo1   bool     // kingo 1's shortcuts are in the file too
 	entries  []string // right-click bundles
@@ -132,9 +136,11 @@ type looked struct {
 }
 
 // look gathers what is on this laptop. The question for a newer kingo goes
-// out to the internet, at most for wait, and with sizes the size of
-// kingo's files is counted; both run on while look returns: lk.wait().
-func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) (*looked, error) {
+// out to the internet, and with sizes the size of kingo's files is
+// counted, each for at most wait; both run on while look returns:
+// lk.wait(). A file kingo cannot read is a finding, not an end: status and
+// doctor are what a student runs then.
+func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) *looked {
 	lk := &looked{}
 	var wg sync.WaitGroup
 	lk.wait = wg.Wait
@@ -142,38 +148,49 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) (*looked
 		ctx, cancel := context.WithTimeout(ctx, wait)
 		defer cancel()
 		lk.newest, lk.serverTime, lk.newestErr = update.Newest(ctx, a.HTTP, a.updateSource())
+		lk.answered = time.Now()
 		lk.newer = newerState(lk)
 	})
 	if sizes {
 		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, wait)
+			defer cancel()
 			for _, d := range []string{a.Places.Programs(), filepath.Join(a.Places.Share, "agents"), filepath.Join(a.Places.Cache, "agents")} {
-				lk.kingoSize += dirSize(d)
+				n, done := dirSize(ctx, d)
+				if !done {
+					lk.kingoSize = -1
+					return
+				}
+				lk.kingoSize += n
 			}
 		})
 	}
-	fail := func(err error) (*looked, error) {
-		wg.Wait()
-		return nil, err
+	broken := func(what, path string, err error, fix string) {
+		lk.broken = append(lk.broken, finding{bad, fmt.Sprintf("kingo cannot read %s (%s): %v. %s", what, a.short(path), err, fix)})
 	}
 	var err error
 	if lk.projects, err = a.loadProjects(); err != nil {
-		return fail(err)
+		lk.projects, lk.projectsBroken = &project.List{}, true
+		broken("the list of your projects", a.Places.ProjectsFile(), err, "Correct it, or move it away: your folders stay, and kingo projects new <folder> adds each again")
 	}
 	if lk.keys, lk.checks, err = a.loadKeys(); err != nil {
-		return fail(err)
+		lk.keys, lk.checks, lk.keysBroken = &keys.File{}, keys.Checks{}, true
+		broken("your keys", a.Places.KeysFile(), err, `Correct it, or move it away and add your key again: kingo keys add "course key"`)
 	}
 	if lk.settings, err = settings.Load(a.Places.SettingsFile()); err != nil {
-		return fail(err)
+		lk.settings, lk.settingsBroken = settings.Defaults(), true
+		broken("your settings", a.Places.SettingsFile(), err, "Correct it, or move it away and run: kingo setup")
 	}
 	_, err = os.Stat(a.Places.SettingsFile())
 	lk.setUp = err == nil
 	cwd := a.cwd()
-	if lk.p, lk.why = a.pick(lk.projects, cwd); lk.p == nil {
-		if res, err := folder.Check(cwd, a.folderEnv(cwd)); err != nil {
-			lk.hereErr = err
-		} else {
-			lk.askHere = a.short(res.Dir)
-		}
+	env := a.folderEnv(cwd)
+	if lk.p, lk.why = a.pick(lk.projects, cwd); lk.p != nil {
+		_, lk.openErr = folder.Check(lk.p.Dir, env) // as kc does before it opens it
+	} else if res, err := folder.Check(cwd, env); err != nil {
+		lk.hereErr = err
+	} else {
+		lk.askHere = a.short(res.Dir)
 	}
 	current := ""
 	if lk.p != nil {
@@ -183,7 +200,7 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) (*looked
 	lk.laptop = a.Laptop(ctx)
 	lk.rc, _, lk.rcErr = shell.RC(a.Getenv("SHELL"), a.Places.Home, a.Getenv("ZDOTDIR"), a.GOOS)
 	if lk.rcErr == nil {
-		lk.names, lk.blockErr = shell.Have(lk.rc)
+		lk.names, lk.hasBlock, lk.blockErr = shell.Block(lk.rc)
 		if data, err := os.ReadFile(lk.rc); err == nil {
 			lk.kingo1 = strings.Contains(string(data), shell.Old)
 		}
@@ -193,7 +210,7 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) (*looked
 	}
 	_, err = os.Stat(filepath.Join(agent.LoginDir(a.Places), ".credentials.json"))
 	lk.login = err == nil
-	return lk, nil
+	return lk
 }
 
 func newerState(lk *looked) newer {
@@ -212,20 +229,25 @@ func newerState(lk *looked) newer {
 
 // problems are what needs the student, worst first.
 func (a *App) problems(lk *looked) []finding {
-	var out []finding
+	out := slices.Clone(lk.broken)
 	add := func(f finding) {
 		if f.sign != good {
 			out = append(out, f)
 		}
 	}
-	if lk.p == nil && len(lk.projects.Projects) == 0 {
+	switch {
+	case lk.openErr != nil:
+		add(finding{bad, fmt.Sprintf("kc cannot open %s: %v", lk.p.Name, lk.openErr)})
+	case lk.p == nil && len(lk.projects.Projects) == 0 && lk.askHere == "" && !lk.projectsBroken:
 		add(finding{bad, "You have no project yet. Make one: kingo projects new ~/projects/practice"})
 	}
 	add(a.keyFinding(lk))
 	add(a.roomFinding(lk.laptop))
-	if !lk.setUp {
+	switch {
+	case lk.settingsBroken:
+	case !lk.setUp:
 		add(finding{warn, "kingo is not set up yet: kc is not in your terminal. Set it up: kingo setup"})
-	} else {
+	default:
 		add(a.terminalFinding(lk))
 		add(a.rightClickFinding(lk))
 	}
@@ -238,6 +260,8 @@ func (a *App) problems(lk *looked) []finding {
 // keyFinding is what the last check said about the key kc takes.
 func (a *App) keyFinding(lk *looked) finding {
 	switch {
+	case lk.keysBroken:
+		return finding{} // said already
 	case lk.keyChoice:
 		return finding{good, "kc asks which of your keys to use"}
 	case lk.key == nil:
@@ -291,20 +315,24 @@ func (a *App) terminalFinding(lk *looked) finding {
 		return finding{good, ""} // a shell kingo does not know: setup said so
 	case lk.blockErr != nil:
 		return finding{warn, fmt.Sprintf("kingo cannot read its lines in %s: %v. Take them out by hand, from %q to %q, then: kingo setup", a.short(lk.rc), lk.blockErr, shell.Start, shell.End)}
-	case len(lk.names) == 0:
+	case !lk.hasBlock:
 		return finding{warn, "kc is not in your terminal yet. Add it: kingo setup"}
+	case len(lk.names) == 0:
+		return finding{good, fmt.Sprintf("kingo's lines in %s, without shortcuts: you kept your own", a.short(lk.rc))}
 	}
 	return finding{good, fmt.Sprintf("kingo's lines in %s: %s", a.short(lk.rc), strings.Join(lk.names, " "))}
 }
 
 func (a *App) rightClickFinding(lk *looked) finding {
-	if a.GOOS != "darwin" || len(lk.settings.RightClick) == 0 {
-		return finding{good, ""}
+	if a.GOOS != "darwin" || !lk.setUp || len(lk.settings.RightClick) == 0 {
+		return finding{good, ""} // kingo setup makes them
 	}
-	if len(lk.entries) < len(lk.settings.RightClick) {
-		return finding{warn, "Some right-click entries are missing. Make them again: kingo setup"}
+	for _, e := range rightclick.Entries {
+		if slices.Contains(lk.settings.RightClick, e.Name) && !slices.Contains(lk.entries, filepath.Join(rightclick.Dir(a.Places.Home), rightclick.Bundle(e))) {
+			return finding{warn, "Some right-click entries are missing. Make them again: kingo setup"}
+		}
 	}
-	return finding{good, fmt.Sprintf("%d right-click entries", len(lk.entries))}
+	return finding{good, fmt.Sprintf("%d right-click entries", len(lk.settings.RightClick))}
 }
 
 func (a *App) kingoFinding(lk *looked) finding {
@@ -372,7 +400,11 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		row("Memory", fmt.Sprintf("%s  %s of %s %s", a.bar(in.MemUsed, in.MemTotal), size(in.MemUsed, 1<<30), size(in.MemTotal, 1<<30), label))
 	}
 	if in.DiskTotal > 0 {
-		row("Storage", fmt.Sprintf("%s  %s free of %s%s", a.bar(in.DiskTotal-in.DiskFree, in.DiskTotal), size(in.DiskFree, 1e9), size(in.DiskTotal, 1e9), a.kingoUses(lk)))
+		where := ""
+		if in.DiskWindows {
+			where = " on Windows' drive C:"
+		}
+		row("Storage", fmt.Sprintf("%s  %s free of %s%s%s", a.bar(in.DiskTotal-in.DiskFree, in.DiskTotal), size(in.DiskFree, 1e9), size(in.DiskTotal, 1e9), where, a.kingoUses(lk)))
 	}
 	var others []string
 	for _, p := range lk.projects.Projects {
@@ -445,7 +477,11 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 	in := lk.laptop
 	row("System", strings.Join(nonEmpty(versions.Platform(), in.Kind, systemName(in, a.WSL), in.Chip, fmt.Sprintf("%d cores", in.Cores)), " · "))
 	row("Memory", fmt.Sprintf("%s of %s in use", size(in.MemUsed, 1<<30), size(in.MemTotal, 1<<30)))
-	row("Storage", fmt.Sprintf("%s free of %s%s", size(in.DiskFree, 1e9), size(in.DiskTotal, 1e9), a.kingoUses(lk)))
+	disk := "the home folder's disk"
+	if in.DiskWindows {
+		disk = "drive C: of Windows, fuller than Linux's own disk"
+	}
+	row("Storage", fmt.Sprintf("%s free of %s (%s)%s", size(in.DiskFree, 1e9), size(in.DiskTotal, 1e9), disk, a.kingoUses(lk)))
 	sh := a.Getenv("SHELL")
 	switch {
 	case lk.rcErr != nil:
@@ -454,8 +490,8 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 		row("Shell", sh+" · "+a.short(lk.rc)+" · "+lk.blockErr.Error())
 	default:
 		names := "no kingo lines"
-		if len(lk.names) > 0 {
-			names = "kingo's lines: " + strings.Join(lk.names, " ")
+		if lk.hasBlock {
+			names = "kingo's lines: " + orNone(strings.Join(lk.names, " "))
 		}
 		if lk.kingo1 {
 			names += " · kingo 1's lines too"
@@ -642,10 +678,13 @@ func (a *App) color(code, text string) string {
 	return "\x1b[" + code + "m" + text + "\x1b[0m"
 }
 
-// dirSize is the size of the files in a folder, without following links.
-func dirSize(dir string) int64 {
-	var n int64
+// dirSize is the size of the files in a folder, without following links;
+// done is false when ctx ended first.
+func dirSize(ctx context.Context, dir string) (n int64, done bool) {
 	filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return filepath.SkipAll
+		}
 		if err == nil && d.Type().IsRegular() {
 			if fi, err := d.Info(); err == nil {
 				n += fi.Size()
@@ -653,5 +692,5 @@ func dirSize(dir string) int64 {
 		}
 		return nil
 	})
-	return n
+	return n, ctx.Err() == nil
 }

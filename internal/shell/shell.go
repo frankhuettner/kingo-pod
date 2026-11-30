@@ -236,16 +236,24 @@ func backup(rc string, old []byte, mode os.FileMode, now time.Time) (string, err
 // Have are the names in kingo's block of rc now: the student said yes to
 // each of them before.
 func Have(rc string) ([]string, error) {
+	names, _, err := Block(rc)
+	return names, err
+}
+
+// Block reports whether rc has kingo's block, and the names in it; a block
+// may have none, when the student kept their own for each.
+func Block(rc string) (names []string, found bool, err error) {
 	data, err := os.ReadFile(rc)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	body, _, err := block.Get(string(data), Start, End)
-	if err != nil {
-		return nil, err
+	var body string
+	body, found, err = block.Get(string(data), Start, End)
+	if err != nil || !found {
+		return nil, false, err
 	}
 	var out []string
 	for _, l := range strings.Split(body, "\n") {
@@ -253,7 +261,7 @@ func Have(rc string) ([]string, error) {
 			out = append(out, f[1])
 		}
 	}
-	return out, nil
+	return out, true, nil
 }
 
 // Probe asks a shell what names mean there.
