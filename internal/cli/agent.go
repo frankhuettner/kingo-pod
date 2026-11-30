@@ -23,6 +23,7 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
 	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
+	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
 	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
 
@@ -166,10 +167,11 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 			return fmt.Errorf("no free port for OpenCode's server: %w", err)
 		}
 	}
+	tdir, read := a.writeTools()
 	plan, err := agent.Build(req, agent.Env{
 		Places: a.Places, GOOS: a.GOOS, Kingo: self, Nono: nono, Program: prog,
 		NonoList: s.NonoList, Upstream: modelUpstream(a.Getenv), Parent: a.Environ(), WSL: a.WSL,
-		ServerPort: port,
+		ServerPort: port, Tools: tdir, ToolsRead: read, DevPort: a.devPort(),
 	})
 	if err != nil {
 		return err
@@ -278,6 +280,51 @@ func label(name string) string {
 		return "playwright-core"
 	}
 	return name
+}
+
+// writeTools writes look and clickthrough for this session and returns
+// their folder and the fixed copies the sandbox must read for them. Without
+// them the agent starts all the same.
+func (a *App) writeTools() (string, []string) {
+	var p tools.Paths
+	var read []string
+	for _, name := range []string{"browser", "node", "playwright"} {
+		it, err := versions.Item(name, versions.Platform())
+		if err != nil {
+			return "", nil // no browser for this laptop
+		}
+		switch name {
+		case "browser":
+			p.Browser = it.Program(a.Places.Programs())
+		case "node":
+			p.Node = it.Program(a.Places.Programs())
+		case "playwright":
+			p.Playwright = it.Dir(a.Places.Programs())
+		}
+		if isDir(it.Dir(a.Places.Programs())) {
+			read = append(read, it.Dir(a.Places.Programs()))
+		}
+	}
+	dir, err := tools.Write(a.Places.Programs(), p)
+	if err != nil {
+		fmt.Fprintf(a.Err, "! kingo could not write look and clickthrough: %v\n", err)
+		return "", nil
+	}
+	return dir, read
+}
+
+// devPort is the port of the student's dev server for clickthrough --dev:
+// Vite's 5173, or the one in KINGO_DEV_PORT (kingo 1.4).
+func (a *App) devPort() int {
+	v := a.Getenv("KINGO_DEV_PORT")
+	if v == "" {
+		return 5173
+	}
+	if n, err := strconv.Atoi(v); err == nil && n >= 1024 && n <= 65535 && strconv.Itoa(n) == v {
+		return n
+	}
+	fmt.Fprintf(a.Err, "! KINGO_DEV_PORT=%s is not a port from 1024 to 65535, so the dev server's port is 5173.\n", v)
+	return 5173
 }
 
 // browserNeeds are the packages of the system the browser lacks: Linux

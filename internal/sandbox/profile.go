@@ -6,6 +6,7 @@ package sandbox
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
@@ -33,6 +34,10 @@ type Spec struct {
 	Vars       []string // environment variables that reach the agent
 	Upstream   string   // the model's address behind nono's proxy
 	KeyCommand []string // the command nono runs outside the sandbox to get the key; OpenRouter only
+	// Browser: look and clickthrough run in the sandbox (Chrome's rule on
+	// a Mac); DevPort the port of the student's dev server, 0 for none.
+	Browser bool
+	DevPort int
 }
 
 // keyCapture is the name of the command that gives nono the key
@@ -83,8 +88,35 @@ func Profile(s Spec) map[string]any {
 			"read":  s.Readable,
 		},
 		"environment": map[string]any{
-			"allow_vars": append(append([]string{}, baseVars...), s.Vars...),
+			"allow_vars": slices.Compact(slices.Sorted(slices.Values(append(append([]string{}, baseVars...), s.Vars...)))),
 		},
+	}
+	var mac []string
+	if s.Browser {
+		// Chrome registers a Mach service for its helper programs, named
+		// org.chromium.Chromium.MachPortRendezvousServer.<its process
+		// number>; nono's sandbox allows no mach-register, and Chrome then
+		// stops at its start. The rule allows names with exactly this
+		// beginning. It gives no file and no network. What it leaves open: a
+		// program in the sandbox could take such a name before a Chromium
+		// outside the sandbox with that process number asks for it, and that
+		// Chromium would then not start (kingo 1.4, nono-profile-core.json).
+		mac = append(mac, `(allow mach-register (global-name-prefix "org.chromium.Chromium.MachPortRendezvousServer."))`)
+	}
+	if s.DevPort > 0 {
+		// The student's dev server for clickthrough --dev. Mac: a rule for
+		// exactly this connection; a program in the sandbox cannot listen
+		// there (Seatbelt cannot limit listening to one port, so nono's
+		// open_port is not used on a Mac). Linux and WSL: open_port, which is
+		// limited to this port there; a program in the sandbox may also
+		// listen on it, so the agent can start the dev server (kingo 1.4).
+		mac = append(mac, fmt.Sprintf(`(allow network-outbound (remote tcp "localhost:%d"))`, s.DevPort))
+		p["platform_overrides"] = map[string]any{
+			"linux": map[string]any{"network": map[string]any{"open_port": []int{s.DevPort}}},
+		}
+	}
+	if len(mac) > 0 {
+		p["unsafe_macos_seatbelt_rules"] = mac
 	}
 	if len(s.Deny) > 0 {
 		p["filesystem"].(map[string]any)["deny"] = s.Deny

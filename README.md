@@ -41,7 +41,10 @@ Mac program itself, so macOS shows no warning.
   after a session
 - your course key, if you have none yet
 
-Then it gets nono, Claude Code and OpenCode, makes the project, and writes
+Then it gets nono, Claude Code and OpenCode, and Chrome without a window,
+Node.js and playwright-core for look and clickthrough (about 180 MB; under
+Linux it asks to install the libraries and fonts Chrome needs, with sudo
+apt-get), makes the project, and writes
 its lines into the file a new terminal reads (`~/.zshrc`; for bash
 `~/.bashrc`, on a Mac `~/.bash_profile`): `~/.local/bin` on the PATH, the
 shortcuts `kc kcy kcl kcyl ko koy`, and Tab completion. It keeps a copy of
@@ -52,6 +55,18 @@ before it takes a name that means something in your terminal already.
 `kingo uninstall` takes out kingo, its lines, its right-click entries and
 the agents it got. Your projects always stay; your keys and kingo's data
 go only after a yes (`--keys-and-data`).
+
+## look and clickthrough
+
+In a session, the agent sees and tries the pages it writes:
+`look page.html` makes pictures of the whole page in `look/` (`--width
+600` for a phone, `--pdf` as it prints), and `clickthrough script.cjs`
+runs a Node.js script with playwright-core that fills in a form or presses
+a button. Both run inside the sandbox, and no page reaches a service on
+this laptop over http or a WebSocket; `clickthrough --dev <port>` opens the
+student's dev server (`KINGO_DEV_PORT`, 5173). Each project's
+`ai-briefing/from-kingo/look-at-pages.md` tells the agent. The details, and
+what the sandbox allows for it: `docs/sandbox.md`.
 
 ## Status, doctor, update
 
@@ -111,7 +126,7 @@ students get the release only then.
 |---|---|
 | `~/.local/bin/kingo` | the program |
 | `~/.config/kingo/` | `settings.toml`, `keys.toml` (readable by you only) |
-| `~/.local/share/kingo/` | `programs/`: fixed copies of nono, Claude Code, OpenCode; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data |
+| `~/.local/share/kingo/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo wrote them; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data |
 | `~/.local/state/kingo/` | `kingo.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles |
 | `~/.cache/kingo/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
 

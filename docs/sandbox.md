@@ -3,8 +3,9 @@
 `kc` and `ko` start the coding agent (Claude Code or OpenCode) inside
 [nono](https://github.com/nolabs-ai/nono). This page says what the agent can
 reach there, what it cannot, and what stays shared. Every line under
-"cannot" is a probe in the CI's sandbox test (`test/sandbox`, P1 to P12), on
-Ubuntu and on macOS, with the real nono, Claude Code and OpenCode.
+"cannot" is a probe in the CI's sandbox test (`test/sandbox`, P1 to P12, and
+L1 to D1 for look and clickthrough), on Ubuntu and on macOS, with the real
+nono, Claude Code and OpenCode.
 
 ## What the agent can reach
 
@@ -20,8 +21,16 @@ Ubuntu and on macOS, with the real nono, Claude Code and OpenCode.
   - on a Mac, Claude Code's own cache for this project
     (`~/Library/Caches/claude-cli-nodejs/<project>`, the logs of its MCP
     servers; see below)
-- the fixed copies of the programs kingo brings (read only)
+- the fixed copies of the programs kingo brings (read only), the browser,
+  Node.js and playwright-core among them, and the fonts you installed
+  (`~/Library/Fonts`; `~/.local/share/fonts`, `~/.fonts`), so that a page
+  shows them
 - the model, through nono's proxy, which adds the key on the way out
+- the student's dev server, on one port (`KINGO_DEV_PORT`, 5173 unless the
+  student names another): on a Mac to connect, under Linux and WSL also to
+  listen, so that the agent can start it there
+- look and clickthrough, which kingo puts first on the agent's PATH (see
+  below)
 
 ## What the agent cannot reach
 
@@ -34,6 +43,7 @@ Ubuntu and on macOS, with the real nono, Claude Code and OpenCode.
 | another project's conversations (in that project) and config (in kingo's folder) | P8 |
 | another project's temp files | P12 |
 | the temp files of Claude Code outside kingo (`/tmp/claude-<uid>`) | P9 |
+| from a page in look or clickthrough: an http address or a WebSocket on this laptop (a service there) | C1 |
 
 Each project has its own folders, so an agent in one project cannot read
 what an agent did in another, even with the same key. Before 30 Nov 2026 all
@@ -46,6 +56,34 @@ The sandbox profile for each project lives in kingo's own state
 it, and kingo writes it again at every start. kingo gives nono its path, so
 it needs no place in nono's own folder (`~/.config/nono/profiles/`), which
 stays for profiles you write yourself.
+
+## look and clickthrough: a browser in the sandbox
+
+`look page.html` makes pictures of a page; `clickthrough script.cjs` runs a
+script that clicks through one (kingo 1.4, now for both agents). Both run
+inside the sandbox, with kingo's Chrome without a window, Node.js and
+playwright-core, and with two locks from kingo 1.4 (`internal/tools/assets/
+setup.js`, reviewed on 15 Nov 2026): Chrome sends https through nono's proxy
+and http to a proxy that is not there, and every context aborts http and
+WebSockets before they leave. So no page, from the internet or a file,
+reaches a service on this laptop. Open: https pages, files, data:, blob:,
+and with `clickthrough --dev <port>` the student's dev server on that one
+port.
+
+What the profile adds for them:
+
+- on a Mac, one rule for Chrome: it may register Mach services named
+  `org.chromium.Chromium.MachPortRendezvousServer.<process number>`, for
+  its helper programs; nono allows none otherwise, and Chrome stops at its
+  start. It gives no file and no network. What it leaves open: a program in
+  the sandbox could take such a name before a Chromium outside the sandbox
+  with that process number asks for it, and that Chromium would then not
+  start. Should a Mac refuse it all the same, Chrome runs as one program.
+- the dev server's port (above): on a Mac a rule for exactly that
+  connection; under Linux and WSL nono's `open_port`.
+
+The pictures land in the project's `look/`, which kingo's `.gitignore`
+block keeps out of git.
 
 ## /tmp: what stays shared
 

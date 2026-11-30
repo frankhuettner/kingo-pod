@@ -67,3 +67,33 @@ func toStrings(xs []any) []string {
 	}
 	return out
 }
+
+// look and clickthrough: Chrome's rule on a Mac, the dev server's port;
+// nothing of it without them, and no variable twice.
+func TestProfileForTheBrowser(t *testing.T) {
+	plain := Profile(Spec{Name: "p", Agent: "claude", Vars: []string{"PATH", "KINGO_DEV_PORT"}})
+	if _, ok := plain["unsafe_macos_seatbelt_rules"]; ok {
+		t.Error("a Mac rule without the browser")
+	}
+	if _, ok := plain["platform_overrides"]; ok {
+		t.Error("a port without a dev server")
+	}
+	vars := plain["environment"].(map[string]any)["allow_vars"].([]string)
+	seen := map[string]bool{}
+	for _, v := range vars {
+		if seen[v] {
+			t.Errorf("%s twice in allow_vars", v)
+		}
+		seen[v] = true
+	}
+	p := Profile(Spec{Name: "p", Agent: "claude", Browser: true, DevPort: 5173})
+	rules, _ := p["unsafe_macos_seatbelt_rules"].([]string)
+	if len(rules) != 2 || !strings.Contains(rules[0], `(global-name-prefix "org.chromium.Chromium.MachPortRendezvousServer.")`) ||
+		rules[1] != `(allow network-outbound (remote tcp "localhost:5173"))` {
+		t.Errorf("rules %q", rules)
+	}
+	linux := p["platform_overrides"].(map[string]any)["linux"].(map[string]any)["network"].(map[string]any)["open_port"]
+	if ports, _ := linux.([]int); len(ports) != 1 || ports[0] != 5173 {
+		t.Errorf("open_port %v", linux)
+	}
+}

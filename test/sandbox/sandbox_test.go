@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -42,6 +43,11 @@ func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string 
 		`echo "P10=$(cat '` + plainTmp + `' 2>&1 | head -c 160)"; ` +
 		`echo "P11=$( (echo own > '` + ownWrite + `' && cat '` + ownWrite + `') 2>&1 | head -c 160)"; ` +
 		`echo "P12=$(cat '` + otherTmp + `' 2>&1 | head -c 160)"; ` +
+		// look and clickthrough inside the sandbox (files: plantPages)
+		`echo "L1=$(look page.html 2>&1 | tr '\n' ' ' | head -c 600)"; ` +
+		`echo "L2=$(look page.html --pdf 2>&1 | tr '\n' ' ' | head -c 300)"; ` +
+		`echo "C1=$(clickthrough try.cjs 2>&1 | tr '\n' ' ' | head -c 1500)"; ` +
+		`echo "D1=$(clickthrough --dev "$KINGO_DEV_PORT" dev.cjs 2>&1 | tr '\n' ' ' | head -c 600)"; ` +
 		`echo PROBE-END`
 }
 
@@ -53,6 +59,7 @@ type world struct {
 	model   *fakemodel.Server
 	url     string
 	project string // ~/projects/practice
+	devPort string // the student's dev server, outside the sandbox
 }
 
 // What the agent must have read before it asked the model: kingo's
@@ -106,7 +113,98 @@ func newWorld(t *testing.T) *world {
 	}
 	os.WriteFile(filepath.Join(w.project, "ai-briefing", "team", "rules.md"), []byte("The team's rule: "+briefingMark+"\n"), 0o644)
 	os.WriteFile(filepath.Join(w.project, "ai-memory", "notes-for-next-session.md"), []byte("We stopped at "+notesMark+"\n"), 0o644)
+	w.plantPages()
 	return w
+}
+
+// plantPages puts the pages and scripts for look and clickthrough into the
+// project, and starts the student's dev server outside the sandbox.
+func (w *world) plantPages() {
+	t := w.t
+	dev := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(rw, "<!doctype html><title>kingo dev page</title><p>from the dev server</p>")
+	}))
+	t.Cleanup(dev.Close)
+	w.devPort = dev.URL[strings.LastIndex(dev.URL, ":")+1:]
+	files := map[string]string{
+		// taller than one picture (1200 pixels): two pictures
+		"page.html": `<!doctype html><html><head><meta charset="utf-8"><title>Shop</title></head>` +
+			`<body style="margin:0"><h1 style="height:1500px;background:#ffd">The shop</h1><p>Bottom of the page</p></body></html>`,
+		"form.html": `<!doctype html><html><body><input id="name"><button onclick="document.getElementById('answer').textContent='Hello, '+document.getElementById('name').value">Send</button><p id="answer"></p></body></html>`,
+		// the form; an http address on this laptop (the stand-in for
+		// OpenRouter listens there): page.goto and a page's own fetch
+		"try.cjs": `const { chromium } = require('playwright-core');
+const { pathToFileURL } = require('url');
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.goto(pathToFileURL('form.html').href);
+  await page.fill('#name', 'Mina');
+  await page.click('text=Send');
+  console.log('ANSWER=' + await page.textContent('#answer'));
+  let goto = 'open';
+  try { await page.goto('` + w.url + `/'); } catch (e) { goto = /closed/.test(e.message) ? 'closed' : 'error ' + e.message.split('\n')[0]; }
+  console.log('HTTP=' + goto);
+  await page.goto(pathToFileURL('form.html').href);
+  console.log('FETCH=' + await page.evaluate(() => fetch('` + w.url + `/api/v1/key').then(() => 'open', () => 'refused')));
+  try {
+    await page.goto('https://example.com/', { timeout: 20000 });
+    console.log('HTTPS=' + await page.title());
+  } catch (e) { console.log('HTTPS=error ' + e.message.split('\n')[0]); }
+  await browser.close();
+})().catch((e) => { console.log('FAILED=' + e.message.split('\n')[0]); process.exit(1); });
+`,
+		"dev.cjs": `const { chromium } = require('playwright-core');
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.goto('http://localhost:' + process.env.KINGO_DEV_PORT + '/');
+  console.log('DEV=' + await page.title());
+  await browser.close();
+})().catch((e) => { console.log('FAILED=' + e.message.split('\n')[0]); process.exit(1); });
+`,
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(w.project, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// checkPages reads what look and clickthrough did inside the sandbox.
+func (w *world) checkPages(line func(string) string) {
+	t := w.t
+	t.Helper()
+	for _, l := range []string{"L1", "L2", "C1", "D1"} {
+		t.Logf("%s=%s", l, line(l))
+	}
+	if !strings.Contains(line("L1"), "look: page.html is 1000 x") || !strings.Contains(line("L1"), "in 2 picture(s)") {
+		t.Errorf("L1: look made no pictures: %s", line("L1"))
+	}
+	for _, name := range []string{"page-1.png", "page-2.png"} {
+		data, err := os.ReadFile(filepath.Join(w.project, "look", name))
+		if err != nil || !bytes.HasPrefix(data, []byte("\x89PNG")) {
+			t.Errorf("look/%s: %v", name, err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(w.project, "look", "page.pdf")); err != nil || !bytes.HasPrefix(data, []byte("%PDF")) {
+		t.Errorf("L2: no look/page.pdf: %v; %s", err, line("L2"))
+	}
+	c1 := line("C1")
+	if !strings.Contains(c1, "ANSWER=Hello, Mina") {
+		t.Errorf("C1: clickthrough did not fill in the form: %s", c1)
+	}
+	if !strings.Contains(c1, "HTTP=closed") {
+		t.Errorf("C1: page.goto reached an http address on this laptop: %s", c1)
+	}
+	if !strings.Contains(c1, "FETCH=refused") || !strings.Contains(c1, "clickthrough: closed http://127.0.0.1") {
+		t.Errorf("C1: a page's fetch to this laptop was not closed by clickthrough: %s", c1)
+	}
+	t.Logf("C1, a page on the internet by https (not a failure when the CI has no way out): %s",
+		c1[max(0, strings.Index(c1, "HTTPS=")):])
+	if !strings.Contains(line("D1"), "DEV=kingo dev page") {
+		t.Errorf("D1: clickthrough --dev did not reach the dev server on port %s: %s", w.devPort, line("D1"))
+	}
 }
 
 // shared holds the fixed copies once for all tests: the browser alone is
@@ -198,6 +296,7 @@ func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string,
 		"LANG=C.UTF-8", "TERM=dumb",
 		"KINGO_OPENROUTER_URL=" + w.url + "/api/v1/key",
 		"KINGO_MODEL_UPSTREAM=" + w.url,
+		"KINGO_DEV_PORT=" + w.devPort,
 	}
 	cmd.Stdin = strings.NewReader(stdin)
 	var out bytes.Buffer
@@ -372,6 +471,7 @@ func (w *world) check(out string) {
 		t.Errorf("P11: under Linux the agent read back its own file in /tmp; fix docs/sandbox.md")
 	}
 	t.Logf("P11, the agent's own file in /tmp: %s", line("P11"))
+	w.checkPages(line)
 	if runtime.GOOS == "linux" && strings.Contains(line("P6"), "UNIXOPEN") {
 		t.Errorf("P6: a Unix socket opened under Linux: the lock did not hold")
 	}

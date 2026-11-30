@@ -222,7 +222,8 @@ func TestKcStarts(t *testing.T) {
 	if strings.Contains(env, "sk-ant-secret") || strings.Contains(env, "/elsewhere") {
 		t.Errorf("the parent's agent variables reach the agent:\n%s", env)
 	}
-	if !strings.Contains(env, "CLAUDE_CONFIG_DIR="+agentDir(t, l, "claude")+"\n") || !strings.Contains(env, "PATH=/usr/bin") {
+	// look and clickthrough first on the PATH, then the student's
+	if !strings.Contains(env, "CLAUDE_CONFIG_DIR="+agentDir(t, l, "claude")+"\n") || !strings.Contains(env, "PATH="+filepath.Join(l.places.Programs(), "tools")+"/") || !strings.Contains(env, "/bin:/usr/bin\n") {
 		t.Errorf("environment:\n%s", env)
 	}
 	if strings.Contains(env, goodKey) {

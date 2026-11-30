@@ -15,6 +15,7 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/block"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
 )
 
 // The folders of a project (Skizze, "Projekt-Ordner"). Who writes decides
@@ -69,6 +70,9 @@ func Ensure(dir, id, lastSum string, now time.Time) (sum string, notes []string,
 		}
 	}
 	if err := writeIfChanged(filepath.Join(dir, "ai-skills", "from-kingo", "write-notes-for-next-session", "SKILL.md"), notesSkill); err != nil {
+		return "", nil, err
+	}
+	if err := writeIfChanged(filepath.Join(dir, "ai-briefing", "from-kingo", "look-at-pages.md"), tools.Briefing); err != nil {
 		return "", nil, err
 	}
 	notesPath := filepath.Join(dir, NotesFile)
@@ -274,6 +278,7 @@ var ignored = []string{
 	"__pycache__/",
 	".venv/",
 	".ipynb_checkpoints/",
+	"look/", // the pictures of look
 }
 
 func gitignoreBody() string {

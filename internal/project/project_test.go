@@ -127,7 +127,7 @@ func TestEnsure(t *testing.T) {
 		t.Errorf("ReadID %q, want %q", ReadID(dir), id)
 	}
 	agents := read(t, filepath.Join(dir, "AGENTS.md"))
-	for _, want := range []string{Header(id) + "\n", "- @ai-memory/notes-for-next-session.md\n", "/write-notes-for-next-session", "There are no briefing files yet."} {
+	for _, want := range []string{Header(id) + "\n", "- @ai-memory/notes-for-next-session.md\n", "/write-notes-for-next-session", "- @ai-briefing/from-kingo/look-at-pages.md\n"} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("AGENTS.md lacks %q:\n%s", want, agents)
 		}
