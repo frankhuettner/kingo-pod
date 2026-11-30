@@ -294,6 +294,11 @@ func (a *App) roomFinding(in machine.Info) finding {
 	switch {
 	case in.DiskTotal == 0:
 		return finding{good, ""}
+	case in.DiskFree < roomFull && a.GOOS == "darwin":
+		// macOS frees some room only when it is needed (local Time Machine
+		// snapshots, iCloud files); the Finder counts it, statfs does not,
+		// so kingo cannot know (Frank, 30 Nov: "ok")
+		return finding{warn, fmt.Sprintf("Your Mac is nearly full (%s free; the Finder may show more, which macOS frees only when it is needed). If the agents fail, delete files you no longer need%s", free, trash(a.GOOS))}
 	case in.DiskFree < roomFull:
 		return finding{bad, fmt.Sprintf("Your laptop is nearly full (%s free), so the agents may fail. Delete files you no longer need%s", free, trash(a.GOOS))}
 	case in.DiskFree < roomLow:

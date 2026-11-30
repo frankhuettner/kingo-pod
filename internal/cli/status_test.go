@@ -160,19 +160,22 @@ func TestStatusNeeds(t *testing.T) {
 		"(checked yesterday 16:40)",
 		"kingo 2.0.0-rc.1, a newer one is out: 2.0.0-rc.2\n")
 
-	// worse comes first
+	// worse comes first; on a Mac, a nearly full disk is a ! (macOS frees room by itself)
 	l.machine.DiskFree = 0.5e9
+	if r := l.run("", "status"); !strings.Contains(r.out, "! Your Mac is nearly full (500 MB free; the Finder may show more") {
+		t.Errorf("a nearly full Mac:\n%s", r.out)
+	}
+	l.goos = "linux"
 	checks["course-key"] = keys.Check{Checked: time.Date(2027, 3, 1, 16, 40, 0, 0, time.Local), Rejected: true}
 	checks.Save(filepath.Join(l.places.State, "checks.toml"))
 	os.WriteFile(filepath.Join(l.places.Home, ".bash_profile"), nil, 0o644)
 	r = l.run("", "status")
 	contains(t, "status", r.out,
-		"✗ 5 things need you:\n",
+		"✗ 4 things need you:\n",
 		`  1. ✗ OpenRouter does not accept your key "course key" any more. Replace it: kingo keys add "course key" --replace`,
 		"  2. ✗ Your laptop is nearly full (500 MB free), so the agents may fail.",
 		"  3. ! kc is not in your terminal yet. Add it: kingo setup\n",
-		"  4. ! Some right-click entries are missing.",
-		"  5. ! A newer kingo is out")
+		"  4. ! A newer kingo is out") // on Linux: no right-click
 }
 
 func TestStatusAll(t *testing.T) {
