@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 )
 
-// Places are kingo's own folders. Each folder named here belongs to kingo
-// alone; the parents (~/.config, ~/.local/share …) do not.
+// Places are kingo's own folders; the parents (~/.config, ~/.local/share …)
+// are not. kingo 1.x uses two of them too (~/.config/kingo for its keys,
+// ~/.local/share/kingo for nono and its browser), so kingo 2 touches only
+// its own files in those two.
 type Places struct {
 	Home   string // the user's home folder
 	Bin    string // ~/.local/bin: the program kingo
@@ -55,6 +57,11 @@ func Current() (Places, error) {
 
 // Program is the path of the kingo program itself.
 func (p Places) Program() string { return filepath.Join(p.Bin, "kingo") }
+
+// Programs holds the fixed copies of nono, Claude Code and OpenCode, one
+// folder per version. Not straight in Share: kingo 1.x keeps its own nono in
+// ~/.local/share/kingo/nono/ and deletes every other version it finds there.
+func (p Places) Programs() string { return filepath.Join(p.Share, "programs") }
 
 // SettingsFile holds what `kingo setup` changes. It never holds keys.
 func (p Places) SettingsFile() string { return filepath.Join(p.Config, "settings.toml") }

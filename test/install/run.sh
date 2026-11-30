@@ -42,7 +42,7 @@ kingo=$HOME/.local/bin/kingo
 [ "$("$kingo" --version)" = "kingo $version" ] || fail "kingo --version: $("$kingo" --version)"
 grep -q "✓ kingo is set up" "$work/out" || fail "no setup"
 for name in nono claude opencode; do
-	ls "$HOME/.local/share/kingo/$name"/*/ >/dev/null || fail "kingo setup did not get $name"
+	ls "$HOME/.local/share/kingo/programs/$name"/*/ >/dev/null || fail "kingo setup did not get $name"
 done
 project=$HOME/projects/practice
 [ -f "$project/AGENTS.md" ] || fail "no project"

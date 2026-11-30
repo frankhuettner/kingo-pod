@@ -36,6 +36,7 @@ type laptop struct {
 	exitCode  int    // and how it ends
 	opened    string // the folder kingo showed
 	commands  [][]string
+	root      bool
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -79,6 +80,7 @@ func (l *laptop) run(stdin string, args ...string) result {
 			return l.exitCode, nil
 		},
 		Open: func(dir string) error { l.opened = dir; return nil },
+		Root: func() bool { return l.root },
 		Command: func(name string, args ...string) error {
 			l.commands = append(l.commands, append([]string{name}, args...))
 			return nil

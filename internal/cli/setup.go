@@ -51,6 +51,11 @@ func (a *App) setupCmds() []*cobra.Command {
 }
 
 func (a *App) setup(ctx context.Context, yes bool) error {
+	if a.Root() {
+		// with sudo, the files in the home folder would belong to root, and
+		// kingo would fail for the student later
+		return errors.New("kingo setup runs as you, not as root: run it without sudo")
+	}
 	s, err := settings.Load(a.Places.SettingsFile())
 	if err != nil {
 		return err
@@ -163,7 +168,10 @@ func (a *App) writeShortcuts(ctx context.Context, s settings.Settings, ask bool)
 		fmt.Fprintf(a.Err, "! %s: %v. kingo changed nothing there. Take out kingo's lines from %q to %q by hand, then run kingo setup again.\n", a.short(rc), err, shell.Start, shell.End)
 		return
 	}
-	p := shell.Probe{Shell: sh, Kind: kind, Home: a.Places.Home, Env: a.Environ(), GOOS: a.GOOS, Own: a.Places.Program()}
+	if data, err := os.ReadFile(rc); err == nil && strings.Contains(string(data), shell.Old) {
+		fmt.Fprintf(a.Out, "%s has the shortcuts of kingo 1 (for the course). kingo 2 takes none of their names without your yes.\n", a.short(rc))
+	}
+	p := shell.Probe{Shell: sh, Kind: kind, Home: a.Places.Home, Env: a.Environ(), GOOS: a.GOOS, RC: rc, Own: a.Places.Program()}
 	taken, late := p.Taken(ctx, shell.Names)
 	if late {
 		fmt.Fprintln(a.Err, "! Your shell did not answer within 10 seconds, so kingo checked only the programs on your PATH.")
@@ -191,6 +199,7 @@ func (a *App) writeShortcuts(ctx context.Context, s settings.Settings, ask bool)
 		fmt.Fprintf(a.Err, "! kingo could not write %s: %v\n", a.short(rc), err)
 		return
 	}
+	a.rememberRC(rc)
 	var short []string
 	for _, n := range keep {
 		if n != "kingo" {
@@ -208,6 +217,43 @@ func (a *App) writeShortcuts(ctx context.Context, s settings.Settings, ask bool)
 	if res.From != "" {
 		fmt.Fprintf(a.Out, "  kingo made this file; it reads ~/%s first, as bash did before.\n", res.From)
 	}
+}
+
+// rcFilesFile lists the files kingo wrote its block into, for uninstall: a
+// $ZDOTDIR of then may not be set now.
+func (a *App) rcFilesFile() string { return filepath.Join(a.Places.State, "shell-files") }
+
+func (a *App) rememberRC(rc string) {
+	noted := a.notedRCs()
+	if slices.Contains(noted, rc) {
+		return
+	}
+	if os.MkdirAll(a.Places.State, 0o700) == nil {
+		os.WriteFile(a.rcFilesFile(), []byte(strings.Join(append(noted, rc), "\n")+"\n"), 0o600)
+	}
+}
+
+func (a *App) notedRCs() []string {
+	data, _ := os.ReadFile(a.rcFilesFile())
+	var out []string
+	for _, f := range strings.Split(string(data), "\n") {
+		if filepath.IsAbs(f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// rcFiles are the files kingo may have written into: the usual ones, and
+// those it noted.
+func (a *App) rcFiles() []string {
+	files := shell.Files(a.Places.Home, a.Getenv("ZDOTDIR"))
+	for _, f := range a.notedRCs() {
+		if !slices.Contains(files, f) {
+			files = append(files, f)
+		}
+	}
+	return files
 }
 
 // pbs reads the Quick Actions again, so that the Finder shows a change at once.
@@ -310,7 +356,7 @@ func (a *App) uninstall(yes, all bool) error {
 			}
 		}
 	}
-	for _, rc := range shell.Files(a.Places.Home, a.Getenv("ZDOTDIR")) {
+	for _, rc := range a.rcFiles() {
 		res, err := shell.Write(rc, "", a.Now())
 		switch {
 		case err != nil:
@@ -327,17 +373,22 @@ func (a *App) uninstall(yes, all bool) error {
 			fmt.Fprintln(a.Out, "✓ Took out the right-click entries.")
 		}
 	}
-	gone := []string{a.Places.Cache, filepath.Join(a.Places.State, "sandbox")}
-	for _, name := range []string{"nono", "claude", "opencode"} {
-		gone = append(gone, filepath.Join(a.Places.Share, name)) // the fixed copies (fetch.Item.Dir)
+	// kingo 1.x keeps its keys in ~/.config/kingo and its nono and browser
+	// in ~/.local/share/kingo: there kingo 2 deletes only its own files,
+	// and the folder only when nothing else is left in it.
+	gone := []string{a.Places.Programs(), a.Places.Cache, filepath.Join(a.Places.State, "sandbox")}
+	if all {
+		gone = append(gone, a.Places.KeysFile(), a.Places.SettingsFile(),
+			a.Places.ProjectsFile(), filepath.Join(a.Places.Share, "agents"), a.Places.State)
+	}
+	for _, path := range gone {
+		if err := os.RemoveAll(path); err != nil {
+			fmt.Fprintf(a.Err, "! kingo could not delete %s: %v\n", a.short(path), err)
+		}
 	}
 	if all {
-		gone = append(gone, a.Places.Config, a.Places.Share, a.Places.State)
-	}
-	for _, dir := range gone {
-		if err := os.RemoveAll(dir); err != nil {
-			fmt.Fprintf(a.Err, "! kingo could not delete %s: %v\n", a.short(dir), err)
-		}
+		os.Remove(a.Places.Config) // only when empty
+		os.Remove(a.Places.Share)
 	}
 	if fi, err := os.Lstat(a.Places.Program()); err == nil && !fi.IsDir() {
 		if err := os.Remove(a.Places.Program()); err != nil {

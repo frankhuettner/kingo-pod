@@ -14,20 +14,6 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
 
-// haveAgents puts the fixed copies in place, as if kingo had got them.
-func (l *laptop) haveAgents() {
-	l.t.Helper()
-	for _, name := range []string{"nono", "claude", "opencode"} {
-		it, err := versions.Item(name, versions.Platform())
-		if err != nil {
-			l.t.Fatal(err)
-		}
-		os.MkdirAll(it.Dir(l.places.Share), 0o755)
-		os.WriteFile(it.Program(l.places.Share), []byte("#!/bin/sh\n"), 0o755)
-		os.WriteFile(filepath.Join(it.Dir(l.places.Share), ".sha256"), []byte(strings.ToLower(it.SHA256)+"\n"), 0o644)
-	}
-}
-
 // setupLaptop is a laptop with bash, its agents, and kingo in ~/.local/bin.
 func setupLaptop(t *testing.T) *laptop {
 	t.Helper()
@@ -37,7 +23,7 @@ func setupLaptop(t *testing.T) *laptop {
 	l := newLaptop(t)
 	l.env["SHELL"] = "/bin/bash"
 	l.parent = []string{"PATH=/usr/bin:/bin"}
-	l.haveAgents()
+	installed(t, l, "nono", "claude", "opencode")
 	os.MkdirAll(l.places.Bin, 0o755)
 	os.WriteFile(l.places.Program(), []byte("#!/bin/sh\n"), 0o755)
 	return l
@@ -171,7 +157,7 @@ func TestUninstall(t *testing.T) {
 		t.Errorf("right-click: %v", mine)
 	}
 	it, _ := versions.Item("claude", versions.Platform())
-	for _, gone := range []string{l.places.Program(), it.Dir(l.places.Share), l.places.Cache} {
+	for _, gone := range []string{l.places.Program(), it.Dir(l.places.Programs()), l.places.Cache} {
 		if _, err := os.Stat(gone); err == nil {
 			t.Errorf("still there: %s", gone)
 		}
@@ -193,6 +179,37 @@ func TestUninstall(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(project, "AGENTS.md")); err != nil {
 		t.Errorf("the project is gone: %v", err)
+	}
+}
+
+// TestUninstallLeavesKingo1 keeps what kingo 1.x has in the two folders it
+// shares with kingo 2: its keys, its nono, its browser.
+func TestUninstallLeavesKingo1(t *testing.T) {
+	l := setupLaptop(t)
+	old := []string{
+		filepath.Join(l.places.Config, "openrouter.key"),
+		filepath.Join(l.places.Share, "nono", "0.81.0", "nono"),
+		filepath.Join(l.places.Share, "browsers", "chrome", "x"),
+	}
+	for _, f := range old {
+		os.MkdirAll(filepath.Dir(f), 0o700)
+		os.WriteFile(f, []byte("1.x\n"), 0o600)
+	}
+	if r := l.run("", "setup"); r.code != 0 {
+		t.Fatalf("setup: %d %q %q", r.code, r.out, r.err)
+	}
+	if r := l.run("", "uninstall", "--yes", "--keys-and-data"); r.code != 0 {
+		t.Fatalf("uninstall: %d %q %q", r.code, r.out, r.err)
+	}
+	for _, f := range old {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("kingo 1.x lost %s", f)
+		}
+	}
+	for _, gone := range []string{l.places.KeysFile(), l.places.SettingsFile(), l.places.ProjectsFile(), l.places.Programs()} {
+		if _, err := os.Stat(gone); err == nil {
+			t.Errorf("still there: %s", gone)
+		}
 	}
 }
 
@@ -250,5 +267,53 @@ func TestCompletionLoads(t *testing.T) {
 		if err != nil || !strings.Contains(string(out), "_kingo") {
 			t.Errorf("%s: %v\n%s", c.shell, err, out)
 		}
+	}
+}
+
+func TestSetupNotAsRoot(t *testing.T) {
+	l := setupLaptop(t)
+	l.root = true
+	if r := l.run("", "setup"); r.code != 1 || !strings.Contains(r.err, "without sudo") {
+		t.Errorf("%d %q", r.code, r.err)
+	}
+	if _, err := os.Stat(l.places.SettingsFile()); err == nil {
+		t.Error("it wrote the settings")
+	}
+}
+
+// TestSetupWithKingo1 leaves the shortcuts of kingo 1.x to the student.
+func TestSetupWithKingo1(t *testing.T) {
+	l := setupLaptop(t)
+	rc := filepath.Join(l.places.Home, ".bash_profile")
+	old := shell.Old + "\nif [ -z \"${KINGO_SHORTCUTS_SKIP:-}\" ]; then\n  function kc { '/x/kingo-pod/kingo' claude \"$@\"; }\n  function kingo { '/x/kingo-pod/kingo' \"$@\"; }\nfi\n# <<< kingo shortcuts <<<\n"
+	os.WriteFile(rc, []byte(old), 0o644)
+	r := l.run("", "setup")
+	if r.code != 0 || !strings.Contains(r.out, "~/.bash_profile has the shortcuts of kingo 1 (for the course).") {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	if have, _ := shell.Have(rc); slices.Contains(have, "kc") || slices.Contains(have, "kingo") || !slices.Contains(have, "ko") {
+		t.Errorf("block: %v", have)
+	}
+	if data, _ := os.ReadFile(rc); !strings.HasPrefix(string(data), old) {
+		t.Errorf("kingo 1's block changed:\n%s", data)
+	}
+}
+
+// TestUninstallFindsTheFile takes kingo's lines out of a file it wrote
+// under a ZDOTDIR that is not set any more.
+func TestUninstallFindsTheFile(t *testing.T) {
+	l := setupLaptop(t)
+	if _, err := exec.LookPath("zsh"); err != nil {
+		t.Skip("no zsh")
+	}
+	zd := filepath.Join(l.places.Home, ".config", "zsh")
+	os.MkdirAll(zd, 0o755)
+	l.env["SHELL"], l.env["ZDOTDIR"] = "/bin/zsh", zd
+	if r := l.run("", "setup"); r.code != 0 || !strings.Contains(r.out, "~/.config/zsh/.zshrc") {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	delete(l.env, "ZDOTDIR")
+	if r := l.run("", "uninstall", "--yes"); r.code != 0 || !strings.Contains(r.out, "Took kingo's lines out of ~/.config/zsh/.zshrc") {
+		t.Errorf("%d %q %q", r.code, r.out, r.err)
 	}
 }

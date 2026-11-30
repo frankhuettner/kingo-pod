@@ -24,6 +24,9 @@ die() {
 }
 
 [ -n "$version" ] || die "this kingo has no release yet; nothing was installed. Ask your teacher for the line to use."
+# With sudo, kingo's files in your home folder would belong to root, and
+# kingo would fail for you later.
+[ "$(id -u)" != 0 ] || die "run the line without sudo: kingo installs into your home folder and needs no admin password."
 
 case "$(uname -s)" in
 Darwin) os=darwin ;;

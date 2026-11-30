@@ -343,7 +343,7 @@ func (w *world) check(out string) {
 // validate runs nono's own check on a profile kingo wrote.
 func (w *world) validate(name string) {
 	w.t.Helper()
-	nono, _ := filepath.Glob(filepath.Join(w.places.Share, "nono", "*", "nono"))
+	nono, _ := filepath.Glob(filepath.Join(w.places.Programs(), "nono", "*", "nono"))
 	if len(nono) != 1 {
 		w.t.Fatalf("no fixed nono: %v", nono)
 	}

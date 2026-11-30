@@ -241,13 +241,13 @@ func (a *App) program(ctx context.Context, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if it.Have(a.Places.Share) || a.DryRun() {
-		return it.Program(a.Places.Share), nil
+	if it.Have(a.Places.Programs()) || a.DryRun() {
+		return it.Program(a.Places.Programs()), nil
 	}
 	fmt.Fprintf(a.Err, "Getting %s %s, once …\n", label(name), it.Version)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
-	return fetch.Get(ctx, a.HTTP, it, a.Places.Share, a.Places.Cache)
+	return fetch.Get(ctx, a.HTTP, it, a.Places.Programs(), a.Places.Cache)
 }
 
 func label(name string) string {

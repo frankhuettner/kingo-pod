@@ -79,7 +79,7 @@ tag, checks that the programs match `install.sh`, and publishes them.
 |---|---|
 | `~/.local/bin/kingo` | the program |
 | `~/.config/kingo/` | `settings.toml`, `keys.toml` (readable by you only) |
-| `~/.local/share/kingo/` | fixed copies of nono, Claude Code, OpenCode; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data |
+| `~/.local/share/kingo/` | `programs/`: fixed copies of nono, Claude Code, OpenCode; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data |
 | `~/.local/state/kingo/` | `kingo.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles |
 | `~/.cache/kingo/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
 
@@ -89,6 +89,13 @@ right-click entries in `~/Library/Services/kingo - ….workflow` (where the
 Finder looks).
 
 XDG variables (`XDG_CONFIG_HOME` …) count when they hold an absolute path.
+
+kingo 1.x uses two of these folders too: `~/.config/kingo` for its keys,
+`~/.local/share/kingo` for its nono and browser. kingo 2 touches only its
+own files there, also in `kingo uninstall`, and keeps its programs in
+`programs/`, because kingo 1.x deletes every other nono next to its own.
+The shortcuts of kingo 1.x (`kc kcl ky kyl kingo`) count as taken: kingo 2
+asks before it takes one of their names.
 
 ## Projects
 

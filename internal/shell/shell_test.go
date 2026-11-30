@@ -237,3 +237,107 @@ func TestTakenLate(t *testing.T) {
 		t.Errorf("took %v", d)
 	}
 }
+
+// kingo 1.x's block steps aside for its own variable, not for kingo 2's:
+// its shortcuts count as taken.
+func TestTakenSeesKingo1(t *testing.T) {
+	sh, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	h := home(t)
+	rc, _, _ := RC(sh, h, "", runtime.GOOS)
+	old := Old + "\nif [ -z \"${KINGO_SHORTCUTS_SKIP:-}\" ]; then\n  function kc { '/x/kingo-pod/kingo' claude \"$@\"; }\n  function kingo { '/x/kingo-pod/kingo' \"$@\"; }\nfi\n# <<< kingo shortcuts <<<\n"
+	os.WriteFile(rc, []byte(old), 0o644)
+	p := Probe{Shell: sh, Kind: "bash", Home: h, Env: []string{"PATH=/usr/bin:/bin"}, GOOS: runtime.GOOS, RC: rc}
+	taken, late := p.Taken(context.Background(), Names)
+	if late || taken["kc"] == "" || taken["kingo"] == "" || taken["ko"] != "" {
+		t.Errorf("%v %v", taken, late)
+	}
+}
+
+// A startup file that ends the shell early (exit, exec tmux) leaves the
+// probe unanswered: then kingo reads the file itself.
+func TestTakenEndsEarly(t *testing.T) {
+	sh, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	h := home(t)
+	rc, _, _ := RC(sh, h, "", runtime.GOOS)
+	os.WriteFile(rc, []byte("exit 0\nalias kc='claude'\nko() { :; }\n"), 0o644)
+	p := Probe{Shell: sh, Kind: "bash", Home: h, Env: []string{"PATH=/usr/bin:/bin"}, GOOS: runtime.GOOS, RC: rc}
+	taken, late := p.Taken(context.Background(), Names)
+	if !late || taken["kc"] == "" || taken["ko"] == "" || taken["kcy"] != "" {
+		t.Errorf("%v %v", taken, late)
+	}
+}
+
+// What the startup file starts in the background goes with the probe, and
+// kingo does not wait for it.
+func TestTakenLeavesNothingRunning(t *testing.T) {
+	sh, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	h := home(t)
+	rc, _, _ := RC(sh, h, "", runtime.GOOS)
+	mark := filepath.Join(h, "still-running")
+	os.WriteFile(rc, []byte("(sleep 3; touch '"+mark+"') &\n"), 0o644)
+	p := Probe{Shell: sh, Kind: "bash", Home: h, Env: []string{"PATH=/usr/bin:/bin"}, GOOS: runtime.GOOS, RC: rc}
+	start := time.Now()
+	if _, late := p.Taken(context.Background(), Names); late {
+		t.Error("late")
+	}
+	if d := time.Since(start); d > 1500*time.Millisecond {
+		t.Errorf("took %v", d)
+	}
+	time.Sleep(3500 * time.Millisecond)
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the startup file's background job ran on")
+	}
+}
+
+func TestWriteRefuses(t *testing.T) {
+	h := home(t)
+	rc := filepath.Join(h, ".zshrc")
+	os.Symlink(filepath.Join(h, "Dropbox", "zshrc"), rc)
+	if _, err := Write(rc, "a\n", now); err == nil || !strings.Contains(err.Error(), "which is not there") {
+		t.Errorf("a link to nothing: %v", err)
+	}
+	if fi, _ := os.Lstat(rc); fi.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link is gone")
+	}
+	os.Remove(rc)
+	os.WriteFile(rc, []byte("mine\n"), 0o444)
+	if _, err := Write(rc, "a\n", now); err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Errorf("read-only: %v", err)
+	}
+	if got, _ := os.ReadFile(rc); string(got) != "mine\n" {
+		t.Errorf("%q", got)
+	}
+}
+
+// A startup file with set -e must not close the terminal because of kingo.
+func TestBodyUnderSetE(t *testing.T) {
+	for _, kind := range []string{"bash", "zsh"} {
+		sh, err := exec.LookPath(kind)
+		if err != nil {
+			continue
+		}
+		h := home(t)
+		k := fakeKingo(t, h)
+		rc := filepath.Join(h, "rc")
+		os.WriteFile(rc, []byte("set -e\n"+Start+"\n"+Body(kind, k, Names, true)+End+"\necho STILL-HERE\n"), 0o644)
+		args := []string{"-c", `. "$1"`, "x", rc}
+		if kind == "zsh" {
+			args = append([]string{"-f"}, args...)
+		}
+		cmd := exec.Command(sh, args...)
+		cmd.Env = []string{"HOME=" + h, "PATH=/usr/bin:/bin"}
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "STILL-HERE") {
+			t.Errorf("%s: %v\n%s", kind, err, out)
+		}
+	}
+}

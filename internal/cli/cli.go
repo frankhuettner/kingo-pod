@@ -47,6 +47,7 @@ type App struct {
 	Open  func(dir string) error // shows a folder in the Finder or the Explorer
 	// Command runs a helper of the system and waits: open -a Terminal, pbs.
 	Command func(name string, args ...string) error
+	Root    func() bool // kingo runs as root (sudo)
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -70,6 +71,7 @@ func Main() int {
 		Environ:       os.Environ,
 		Spawn:         spawn,
 		Command:       command,
+		Root:          func() bool { return os.Geteuid() == 0 },
 	}
 	a.Open = a.openFolder
 	return a.Run(os.Args[1:])

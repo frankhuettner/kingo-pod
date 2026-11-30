@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -25,12 +26,18 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
 
-// The marks of kingo's block. kingo 1.4 used "# >>> kingo shortcuts >>>";
-// its block, if a student still has it, stays and kingo 2's comes after it.
+// The marks of kingo's block. kingo 1.x used "# >>> kingo shortcuts >>>";
+// its block, if a student still has it, stays, and kingo 2's comes after it.
 const (
 	Start = "# >>> kingo >>>"
 	End   = "# <<< kingo <<<"
+	Old   = "# >>> kingo shortcuts >>>"
 )
+
+// skip is set while kingo asks the shell which names mean something
+// there: kingo's own block steps aside. Not kingo 1.x's KINGO_SHORTCUTS_SKIP,
+// so that the shortcuts of kingo 1.x count as taken.
+const skip = "KINGO2_PROBE"
 
 // Names are what the block defines, in its order: kingo itself (so that an
 // old alias or function named kingo does not hide it), and the shortcuts.
@@ -98,9 +105,11 @@ func Body(kind, kingo string, names []string, completion bool) string {
 		return b.String()
 	}
 	// Skipped while kingo asks the shell which names mean something there.
-	b.WriteString("if [ -z \"${KINGO_SHORTCUTS_SKIP:-}\" ]; then\n")
+	b.WriteString("if [ -z \"${" + skip + ":-}\" ]; then\n")
 	if len(names) > 0 {
-		fmt.Fprintf(&b, "  unalias %s 2>/dev/null\n", strings.Join(names, " "))
+		// || true: unalias fails for a name that is no alias, and a startup
+		// file with set -e would close the terminal
+		fmt.Fprintf(&b, "  unalias %s 2>/dev/null || true\n", strings.Join(names, " "))
 		for _, n := range names {
 			if n == "kingo" {
 				fmt.Fprintf(&b, "  function kingo { %s \"$@\"; }\n", q)
@@ -148,7 +157,12 @@ type Result struct {
 // writes the file it leads to.
 func Write(rc, body string, now time.Time) (Result, error) {
 	target := rc
-	if r, err := filepath.EvalSymlinks(rc); err == nil {
+	if fi, err := os.Lstat(rc); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		r, err := filepath.EvalSymlinks(rc)
+		if err != nil {
+			to, _ := os.Readlink(rc)
+			return Result{}, fmt.Errorf("it is a link to %s, which is not there; kingo changed nothing", to)
+		}
 		target = r
 	}
 	old, err := os.ReadFile(target)
@@ -168,6 +182,9 @@ func Write(rc, body string, now time.Time) (Result, error) {
 	if exists {
 		if fi, err := os.Stat(target); err == nil {
 			mode = fi.Mode().Perm()
+		}
+		if mode&0o200 == 0 {
+			return Result{}, errors.New("it is read-only, so kingo changed nothing")
 		}
 		if res.Backup, err = backup(rc, old, mode, now); err != nil {
 			return Result{}, fmt.Errorf("kingo could not make a copy of %s first, and changed nothing: %w", rc, err)
@@ -246,6 +263,7 @@ type Probe struct {
 	Home  string   // the home folder
 	Env   []string // the environment of a new terminal
 	GOOS  string
+	RC    string        // the startup file kingo writes to
 	Own   string        // the kingo program: a command that is this one is not taken
 	Wait  time.Duration // how long the shell may take; 0: 10 s
 }
@@ -253,8 +271,9 @@ type Probe struct {
 // Taken returns the names that mean something in the student's shell
 // already, each with what it is there ("kc is an alias for claude"). kingo
 // asks the shell itself, started as a new terminal starts it, without
-// kingo's block; aliases and functions live only there. late is true when
-// the shell did not answer in time: then kingo looked only on the PATH.
+// kingo 2's block; aliases and functions live only there. late is true when
+// the shell did not answer in time or ended early: then kingo looked in the
+// startup file and on the PATH.
 func (p Probe) Taken(ctx context.Context, names []string) (taken map[string]string, late bool) {
 	taken = map[string]string{}
 	seen := map[string]bool{}
@@ -273,7 +292,13 @@ func (p Probe) Taken(ctx context.Context, names []string) (taken map[string]stri
 			taken[n] = strings.TrimSpace(what)
 		}
 	} else {
+		// Like kingo 1.4: then the startup file itself, for aliases and
+		// functions written there.
 		late = true
+		for n, what := range p.definedIn(names) {
+			seen[n] = true
+			taken[n] = what
+		}
 	}
 	for _, n := range names {
 		if seen[n] {
@@ -286,8 +311,34 @@ func (p Probe) Taken(ctx context.Context, names []string) (taken map[string]stri
 	return taken, late
 }
 
+// definedIn finds the names that the startup file defines outside kingo
+// 2's block: as aliases or functions.
+func (p Probe) definedIn(names []string) map[string]string {
+	out := map[string]string{}
+	if p.RC == "" {
+		return out
+	}
+	data, err := os.ReadFile(p.RC)
+	if err != nil {
+		return out
+	}
+	text, err := block.Set(string(data), Start, End, "")
+	if err != nil {
+		text = string(data)
+	}
+	for _, n := range names {
+		q := regexp.QuoteMeta(n)
+		re := regexp.MustCompile(`(?m)^\s*(alias\s+(-g\s+)?` + q + `=|function\s+` + q + `\b|` + q + `\s*\(\s*\))`)
+		if re.MatchString(text) {
+			out[n] = fmt.Sprintf("%s is defined in %s", n, filepath.Base(p.RC))
+		}
+	}
+	return out
+}
+
 // ask runs the probe in the student's shell; ok is false when it did not
-// answer in time.
+// answer in time, or ended before the probe's last line (a startup file
+// with exit or exec tmux).
 func (p Probe) ask(ctx context.Context, names []string) ([]byte, bool) {
 	list := strings.Join(names, " ")
 	var probe string
@@ -308,9 +359,9 @@ func (p Probe) ask(ctx context.Context, names []string) ([]byte, bool) {
 		if !found {
 			return nil, true
 		}
-		probe = `for n in ` + list + `; do w=$(whence -w -- $n 2>/dev/null) || continue; print -r -- "KINGO-HAS $n ${w##*: } $(whence -p -- $n 2>/dev/null || print -- -) $(whence -v -- $n 2>/dev/null)"; done`
+		probe = `for n in ` + list + `; do w=$(whence -w -- $n 2>/dev/null) || continue; print -r -- "KINGO-HAS $n ${w##*: } $(whence -p -- $n 2>/dev/null || print -- -) $(whence -v -- $n 2>/dev/null)"; done; print -r -- ` + probeEnd
 	case "bash":
-		probe = `for n in ` + list + `; do t=$(type -t -- "$n" 2>/dev/null) || continue; echo "KINGO-HAS $n $t $(type -P -- "$n" 2>/dev/null || echo -) $(type -- "$n" 2>/dev/null | head -n 1)"; done`
+		probe = `for n in ` + list + `; do t=$(type -t -- "$n" 2>/dev/null) || continue; echo "KINGO-HAS $n $t $(type -P -- "$n" 2>/dev/null || echo -) $(type -- "$n" 2>/dev/null | head -n 1)"; done; echo ` + probeEnd
 	default:
 		return nil, true
 	}
@@ -326,20 +377,35 @@ func (p Probe) ask(ctx context.Context, names []string) ([]byte, bool) {
 	}
 	args = append(args, "-i", "-c", probe)
 	cmd := exec.CommandContext(ctx, p.Shell, args...)
-	cmd.Env = append(withHome(p.Env, p.Home), "KINGO_SHORTCUTS_SKIP=1")
+	cmd.Env = append(withHome(p.Env, p.Home), skip+"=1")
 	cmd.Dir = p.Home
-	var out bytes.Buffer
-	cmd.Stdout = &out
+	// A file, not a pipe: a program the startup file leaves running would
+	// hold a pipe open, and kingo would wait for it (kingo 1.4 used a file too).
+	f, err := os.CreateTemp("", "kingo-probe-*")
+	if err != nil {
+		return nil, false
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	cmd.Stdout = f
 	// its own session: an interactive shell must not take the terminal
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) } // an interactive shell ignores SIGTERM
-	cmd.WaitDelay = 2 * time.Second
-	cmd.Run()
-	if ctx.Err() != nil {
+	if err := cmd.Start(); err != nil {
 		return nil, false
 	}
-	return out.Bytes(), true
+	cmd.Wait()
+	// what the startup file left running (sleep 100 &, an ssh agent)
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	out, err := os.ReadFile(f.Name())
+	if err != nil || ctx.Err() != nil || !bytes.Contains(out, []byte(probeEnd+"\n")) {
+		return nil, false
+	}
+	return out, true
 }
+
+// probeEnd is the probe's last line: without it, the shell did not get there.
+const probeEnd = "KINGO-PROBE-END"
 
 func (p Probe) same(path string) bool {
 	if path == "" || path == "-" || p.Own == "" {

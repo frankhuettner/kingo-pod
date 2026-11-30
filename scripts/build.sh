@@ -12,6 +12,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 version=$(cat VERSION)
+# exactly the Go of go.mod, and nothing from the shell that changes the code
+GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)
+export GOTOOLCHAIN
+unset GOFLAGS GOAMD64 GOARM64 GOEXPERIMENT GOARM
 rm -rf dist
 mkdir -p dist
 for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
