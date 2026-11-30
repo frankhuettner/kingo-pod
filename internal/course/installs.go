@@ -84,3 +84,10 @@ func (l *Installs) Put(c Install) {
 	}
 	l.Courses = append(l.Courses, c)
 }
+
+// Remove takes the course name off the list and says whether it was there.
+func (l *Installs) Remove(name string) bool {
+	n := len(l.Courses)
+	l.Courses = slices.DeleteFunc(l.Courses, func(c Install) bool { return c.Name == name })
+	return len(l.Courses) != n
+}

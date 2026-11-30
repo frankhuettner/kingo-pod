@@ -8,11 +8,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -412,11 +414,41 @@ func (a *App) projectsRemove(want string, yes bool) error {
 			return nil
 		}
 	}
-	name, dir := p.Name, p.Dir
+	name, dir, crs := p.Name, p.Dir, p.Course
 	if err := a.forget(l, p.ID); err != nil {
 		return err
 	}
 	fmt.Fprintf(a.Out, "✓ kingo forgot %s. The folder %s stays as it is.\n", name, a.short(dir))
+	return a.removeCourse(crs, l, yes)
+}
+
+// removeCourse asks, after the course's project went, whether the course
+// goes too (plan of step 3, "Remove …"): its key, its password and its
+// copies; a preview's copy goes without a question. A course another
+// project still has stays.
+func (a *App) removeCourse(name string, l *project.List, yes bool) error {
+	if name == "" || slices.ContainsFunc(l.Projects, func(p project.Project) bool { return p.Course == name }) {
+		return nil
+	}
+	if strings.HasSuffix(name, course.PreviewSuffix) && a.installed(name) == nil {
+		return a.forgetCourse(name)
+	}
+	if a.installed(name) == nil {
+		return nil
+	}
+	if yes || !a.interactive() {
+		fmt.Fprintf(a.Out, "  kingo keeps the course %s. To install it in another folder: kingo install <its address>\n", name)
+		return nil
+	}
+	sure, err := a.confirmWith(fmt.Sprintf("Remove the course %s too?", name),
+		"kingo forgets its address, its teacher's key and its password, and deletes its copies. You can install it again.")
+	if err != nil || !sure {
+		return err
+	}
+	if err := a.forgetCourse(name); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.Out, "✓ kingo forgot the course %s too.\n", name)
 	return nil
 }
 

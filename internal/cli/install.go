@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"maps"
@@ -146,7 +145,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 				"Take it only if your teacher told you of a new key: kingo install %s --new-key",
 				name, course.FingerprintOf(head.Public), course.FingerprintOf(prev.Public), quoteArg(src))
 		}
-		if pub, err := base64.StdEncoding.DecodeString(prev.Public); err == nil && !newKey {
+		if pub, err := decodeKey(prev.Public); err == nil && !newKey {
 			want.Public = pub
 		}
 		want.After, want.AfterSHA256 = prev.Version, prev.SHA256
@@ -154,6 +153,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 	cf, err := course.Check(f, fi.Size(), want)
 	if errors.Is(err, course.ErrHave) {
 		fmt.Fprintf(a.Out, "✓ %s %s is installed already.\n", name, head.Version)
+		a.noteTaken(name, head.Version)
 		in, err := course.Installed(a.Places.Courses(), name)
 		if err != nil || in == nil {
 			return nil, fmt.Errorf("kingo knows %s %s, but cannot read it on this laptop (%v). Remove it from kingo's courses, then install it again", name, head.Version, err)
@@ -220,6 +220,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 		return nil, err
 	}
 	fsx.Prune(filepath.Join(a.Places.Courses(), name), cf.Version)
+	a.noteTaken(name, cf.Version)
 	if prev != nil {
 		fmt.Fprintf(a.Out, "✓ %s %s is here (before: %s): %s\n", name, spec.Version, prev.Version, spec.Changes)
 	}
@@ -276,6 +277,25 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec)
 	}
 	for i := range l.Projects {
 		if p := &l.Projects[i]; p.Course == name {
+			// keys of kinds the course did not need before
+			lacks := &course.Spec{Keys: map[string]course.Use{}}
+			for kind, use := range spec.Keys {
+				if p.Keys[kind] == "" {
+					lacks.Keys[kind] = use
+				}
+			}
+			if len(lacks.Keys) > 0 {
+				given, err := a.courseKeys(ctx, lacks)
+				if err != nil {
+					return nil, err
+				}
+				for _, k := range given {
+					giveKey(p, k)
+				}
+				if err := a.saveProjects(l); err != nil {
+					return nil, err
+				}
+			}
 			fmt.Fprintf(a.Out, "✓ Your project for %s: %s. kc puts the course's new files in at its next start.\n", name, a.short(p.Dir))
 			return p, nil
 		}

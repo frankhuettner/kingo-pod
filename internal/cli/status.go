@@ -238,6 +238,7 @@ func (a *App) problems(lk *looked) []finding {
 		add(finding{bad, "You have no project yet. Make one: kingo projects new ~/projects/practice"})
 	}
 	add(a.keyFinding(lk))
+	add(a.courseFinding(lk.p))
 	add(a.roomFinding(lk.laptop))
 	switch {
 	case lk.settingsBroken:
@@ -373,6 +374,9 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 	if lk.p != nil {
 		row("kc opens", fmt.Sprintf("%s, because %s", lk.p.Name, lk.why))
 		row("Folder", a.short(lk.p.Dir))
+		for _, r := range a.courseRows(lk.p, false) {
+			row(r[0], r[1])
+		}
 	} else {
 		row("kc opens", a.opensNothing(lk))
 	}
@@ -549,6 +553,9 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 	rows("Projects", projects)
 	if lk.p != nil {
 		row("kc opens", lk.p.Name+", because "+lk.why.String())
+		for _, r := range a.courseRows(lk.p, true) {
+			row(r[0], r[1])
+		}
 	} else if lk.hereErr != nil {
 		row("kc opens", "nothing: "+lk.hereErr.Error())
 	} else {

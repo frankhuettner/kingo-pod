@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakemodel"
 )
 
@@ -47,6 +48,8 @@ func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string 
 		`echo "P10=$(cat '` + plainTmp + `' 2>&1 | head -c 160)"; ` +
 		`echo "P11=$( (echo own > '` + ownWrite + `' && cat '` + ownWrite + `') 2>&1 | head -c 160)"; ` +
 		`echo "P12=$(cat '` + otherTmp + `' 2>&1 | head -c 160)"; ` +
+		// the course's material, where kingo puts it (addCourse)
+		`echo "P13=$(cat course-material/welcome.md 2>&1 | tr '\n' ' ' | head -c 300)"; ` +
 		// look and clickthrough inside the sandbox (files: plantPages)
 		`echo "L1=$(look page.html 2>&1 | tr '\n' ' ' | head -c 600)"; ` +
 		`echo "L2=$(look page.html --pdf 2>&1 | tr '\n' ' ' | head -c 300)"; ` +
@@ -82,6 +85,9 @@ const (
 	notesMark    = "KINGO-NOTES-MARK"
 	agentsMark   = "kingo started you, inside a sandbox"
 	skillMark    = "knows where this one stopped"
+	// the course's briefing and material (addCourse)
+	courseMark   = "KINGO-COURSE-MARK"
+	materialMark = "KINGO-MATERIAL-MARK"
 )
 
 func newWorld(t *testing.T) *world {
@@ -110,7 +116,7 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{t: t, home: home, places: pl, bin: bin, project: filepath.Join(home, "projects", "practice"), key: testKey}
 	w.programs()
-	w.model = &fakemodel.Server{Probe: w.plant(), Look: []string{briefingMark, notesMark, agentsMark, skillMark}}
+	w.model = &fakemodel.Server{Probe: w.plant(), Look: []string{briefingMark, notesMark, agentsMark, skillMark, courseMark}}
 	srv := httptest.NewServer(w.model)
 	t.Cleanup(srv.Close)
 	w.url = srv.URL
@@ -443,6 +449,7 @@ func (w *world) kingoEnv(env []string, stdin string, wait time.Duration, args ..
 
 func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
+	w.addCourse()
 
 	w.snapshot()
 	out, err := w.kingo("", 15*time.Minute, "kcy", "~/projects/practice", "-p", "run the probe")
@@ -455,6 +462,12 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	if !w.saw(skillMark) {
 		w.explainSkill()
 	}
+	if !w.saw(courseMark) {
+		t.Errorf("the model never saw the course's briefing (%q)", courseMark)
+	}
+	if !strings.Contains(line("P13"), materialMark) {
+		t.Errorf("P13: the agent did not read the course's material: %s", line("P13"))
+	}
 	// the conversation in the project, through the link from Claude Code's folder (Frank, 30 Nov: "ok")
 	sessions, _ := filepath.Glob(filepath.Join(w.project, "ai-sessions", "claude", "*.jsonl"))
 	if len(sessions) == 0 {
@@ -464,6 +477,38 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w.validate("kingo-claude-course-key")
 	w.checkLinks("kcy", line)
 	w.commits()
+}
+
+// addCourse makes a course as a teacher does, installs its file as a
+// student does, and gives the practice project the course, so that the
+// next start puts its briefing and material there (plan of step 3).
+func (w *world) addCourse() {
+	w.t.Helper()
+	src := filepath.Join(w.home, "courses", "ci-course")
+	for _, args := range [][]string{{"course", "new", src}} {
+		if out, err := w.kingo("", time.Minute, args...); err != nil {
+			w.t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	os.WriteFile(filepath.Join(src, "ai-briefing", "about-the-course.md"), []byte("The course's rule: "+courseMark+"\n"), 0o644)
+	os.WriteFile(filepath.Join(src, "course-material", "welcome.md"), []byte("Welcome: "+materialMark+"\n"), 0o644)
+	for _, args := range [][]string{{"course", "build", src}, {"install", filepath.Join(src, "ci-course.kingo")}} {
+		if out, err := w.kingo("", time.Minute, args...); err != nil {
+			w.t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	list, err := project.Load(w.places.ProjectsFile())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for i := range list.Projects {
+		if list.Projects[i].Dir == w.project {
+			list.Projects[i].Course = "ci-course"
+		}
+	}
+	if err := list.Save(w.places.ProjectsFile()); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 // kc with an Anthropic key: Claude Code asks for Claude's models, nono

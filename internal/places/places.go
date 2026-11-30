@@ -64,6 +64,12 @@ func (p Places) Courses() string { return filepath.Join(p.Share, "courses") }
 // of step 3, "Wo was liegt").
 func (p Places) CoursesFile() string { return filepath.Join(p.Config, "courses.toml") }
 
+// CourseState is what kingo found when it last asked the server of the
+// course name for a new file (plan of step 3, "Wo was liegt").
+func (p Places) CourseState(name string) string {
+	return filepath.Join(p.State, "courses", name+".toml")
+}
+
 // Written is the list of the files kingo wrote from a course into the
 // project id, with their SHA-256: outside the project, so that no agent
 // can make kingo delete the student's files.

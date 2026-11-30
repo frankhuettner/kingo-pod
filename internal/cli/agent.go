@@ -106,12 +106,9 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err != nil || p == nil {
 		return err
 	}
-	// kingo's files again at each start: new briefing files and skills,
-	// and the course's
-	c, err := a.ensure(p)
-	if err != nil {
-		return err
-	}
+	// a new version of the course: asked beside the check of the key
+	lk := a.lookAtCourse(ctx, p)
+	defer lk.close()
 
 	req := agent.Request{Agent: name, Yolo: yolo, Login: login, Dir: p.Dir, Args: args, ID: p.ID}
 	if !login {
@@ -120,6 +117,13 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 			return err
 		}
 		req.KeyID, req.KeyKind = k.ID(), k.Kind
+	}
+	a.takeCourse(ctx, lk)
+	// kingo's files again at each start: new briefing files and skills,
+	// and the course's
+	c, err := a.ensure(p)
+	if err != nil {
+		return err
 	}
 	if err := a.saveProjects(l); err != nil {
 		return err

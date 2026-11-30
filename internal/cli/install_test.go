@@ -1,13 +1,18 @@
 package cli
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 )
@@ -17,6 +22,18 @@ import (
 type courseServer struct {
 	mu    sync.Mutex
 	files map[string]string
+	// asked are the requests, each as its path and its If-None-Match
+	asked []string
+	// plain: no ETag and no Last-Modified, as some servers do
+	plain bool
+	// hang: the server takes this long before it answers
+	hang time.Duration
+}
+
+func (s *courseServer) requests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.asked)
 }
 
 func (s *courseServer) put(path, file string) {
@@ -42,12 +59,32 @@ func (s *courseServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	file, ok := s.files[r.URL.Path]
+	s.asked = append(s.asked, r.URL.Path+" "+r.Header.Get("If-None-Match"))
+	plain, hang := s.plain, s.hang
 	s.mu.Unlock()
+	if hang > 0 {
+		select {
+		case <-time.After(hang):
+		case <-r.Context().Done():
+			return
+		}
+	}
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	http.ServeFile(w, r, file)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	if plain {
+		w.Write(data)
+		return
+	}
+	sum := sha256.Sum256(data)
+	w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:8])+`"`)
+	http.ServeContent(w, r, "", time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC), bytes.NewReader(data))
 }
 
 // tlsServer starts the course server for the laptop.

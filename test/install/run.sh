@@ -2,7 +2,8 @@
 # The installer as a student runs it, in a fresh home folder, with the
 # CI's own build in dist/ (job "install" in kingo2.yml): the line, a new
 # terminal, the right-click entries on a Mac, kingo status and doctor, a
-# damaged download, kingo update to a newer build, and kingo uninstall.
+# damaged download, the line with a course and its next version, kingo
+# update to a newer build, and kingo uninstall.
 # kingo setup gets the real nono, Claude Code and OpenCode. Needs Go for
 # the newer build.
 set -eu
@@ -100,6 +101,53 @@ if KINGO_INSTALL_FROM="file://$work/bad" sh "$work/install.sh" </dev/null >"$wor
 grep -q "is not the kingo $version it should be" "$work/out" || fail "$(cat "$work/out")"
 [ "$("$kingo" --version)" = "kingo $version" ] || fail "the damaged download replaced kingo"
 if ls "$HOME/.local/bin"/.kingo-download.* >/dev/null 2>&1; then fail "a half download stayed"; fi
+
+echo "== the line with a course"
+# The teacher's file on a server on this laptop (kingo takes http only
+# there), as the line a teacher shares: install.sh <address>.
+courses=$work/courses
+mkdir -p "$courses"
+"$kingo" course new "$courses/ci-course" >/dev/null
+"$kingo" course build "$courses/ci-course" </dev/null >/dev/null
+port=8765
+python3 -m http.server "$port" --bind 127.0.0.1 --directory "$courses/ci-course" >"$work/http.log" 2>&1 &
+server=$!
+trap 'kill $server 2>/dev/null || true' EXIT
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	if curl -fsS "http://127.0.0.1:$port/ci-course.kingo" -o /dev/null 2>/dev/null; then break; fi
+	sleep 1
+done
+address=http://127.0.0.1:$port/ci-course.kingo
+KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" "$address" </dev/null | tee "$work/out"
+grep -q "^✓ ci-course is a kingo project now (~/ci-course).$" "$work/out" || fail "the line with a course"
+[ -f "$HOME/ci-course/course-material/welcome.md" ] || fail "no course material"
+grep -qF "$address" "$HOME/.config/kingo/courses.toml" || fail "courses.toml: $(cat "$HOME/.config/kingo/courses.toml")"
+
+echo "== a new version, at the next start"
+sleep 1 # http.server says when a file changed to the second
+sed -i.bak 's/^version = .*/version = "1.1.0"/; s/^changes = .*/changes = "Workbook 2 is new."/' "$courses/ci-course/kingo-course.toml"
+echo "# Workbook 2" >"$courses/ci-course/course-material/workbook-2.md"
+"$kingo" course build "$courses/ci-course" </dev/null >/dev/null
+# kcl needs no key; the dry run starts no agent
+KINGO_DRY_RUN=1 "$kingo" kcl "$HOME/ci-course" >"$work/kc" 2>&1 || fail "kcl: $(cat "$work/kc")"
+cat "$work/kc"
+grep -q "^Getting ci-course 1.1.0 …$" "$work/kc" || fail "kcl did not get 1.1.0"
+grep -q "^✓ ci-course 1.1.0 is here (before: 1.0.0): Workbook 2 is new.$" "$work/kc" || fail "kcl: the message"
+[ -f "$HOME/ci-course/course-material/workbook-2.md" ] || fail "no workbook 2"
+
+echo "== a changed file"
+sleep 1
+sed -i.bak 's/^version = .*/version = "1.2.0"/' "$courses/ci-course/kingo-course.toml"
+"$kingo" course build "$courses/ci-course" </dev/null >/dev/null
+# one bit in the middle, in the signed content (a byte after the end of
+# the tar changes nothing that kingo reads)
+python3 -c 'import sys; p = sys.argv[1]; b = bytearray(open(p, "rb").read()); b[len(b) // 2] ^= 1; open(p, "wb").write(b)' "$courses/ci-course/ci-course.kingo"
+KINGO_DRY_RUN=1 "$kingo" kcl "$HOME/ci-course" >"$work/kc" 2>&1 || fail "kcl: $(cat "$work/kc")"
+cat "$work/kc"
+grep -q "^! kingo did not take the new file of ci-course: " "$work/kc" || fail "kcl took a changed file"
+grep -q "^version = .1\.1\.0.$" "$HOME/.config/kingo/courses.toml" || fail "courses.toml after the changed file: $(cat "$HOME/.config/kingo/courses.toml")"
+kill $server 2>/dev/null || true
+trap - EXIT
 
 echo "== kingo update"
 export KINGO_UPDATE_FROM="file://$next/install.sh"

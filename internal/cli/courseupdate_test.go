@@ -1,0 +1,222 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+)
+
+// installedCourse: a laptop with the course abp-fmba-2027 1.0.0 installed
+// from its server, a key, and nono and Claude Code, so that kc starts.
+func installedCourse(t *testing.T) (*laptop, *courseServer, string) {
+	t.Helper()
+	l := newLaptop(t)
+	srv := tlsServer(t, l)
+	l.run(goodKey+"\n", "keys", "add", "course key")
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil))
+	if r := l.run("", "install", l.tls.URL+"/abp-fmba-2027.kingo"); r.code != 0 {
+		t.Fatalf("install: %s %s", r.out, r.err)
+	}
+	installed(t, l, "nono", "claude")
+	return l, srv, filepath.Join(l.places.Home, "abp-fmba-2027")
+}
+
+func courseState(t *testing.T, l *laptop) course.State {
+	return course.LoadState(l.places.CourseState("abp-fmba-2027"))
+}
+
+// kc asks with the ETag of the last answer; a new version with files only
+// it gets and puts in, with the message the students see.
+func TestKcGetsANewVersion(t *testing.T) {
+	l, srv, dir := installedCourse(t)
+	if r := l.run("", "kc", dir); r.code != 0 || strings.Contains(r.err, "Getting abp-fmba-2027") {
+		t.Fatalf("kc: %d %s", r.code, r.err)
+	}
+	if r := l.run("", "kc", dir); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	asked := srv.requests()
+	if last := asked[len(asked)-1]; !strings.HasPrefix(last, "/abp-fmba-2027.kingo \"") {
+		t.Errorf("the second kc asked without the ETag: %v", asked)
+	}
+	if st := courseState(t, l); st.ETag == "" || st.Missed != "" || st.Checked.IsZero() {
+		t.Errorf("state %+v", st)
+	}
+
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "Workbook 2 is new.", "", map[string]string{"course-material/workbook-2.md": "# 2\n"}))
+	r := l.run("", "kc", dir)
+	if r.code != 0 {
+		t.Fatalf("kc: %d %s", r.code, r.err)
+	}
+	has(t, "err", r.err, "Getting abp-fmba-2027 1.1.0 …\n",
+		"✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Workbook 2 is new.\n  course-material/workbook-2.md\n")
+	if _, err := os.Stat(filepath.Join(dir, "course-material", "workbook-2.md")); err != nil {
+		t.Error(err)
+	}
+	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.1.0" {
+		t.Errorf("courses.toml %+v", in)
+	}
+	if left, _ := filepath.Glob(filepath.Join(l.places.Cache, "courses", "*")); len(left) != 0 {
+		t.Errorf("downloads left: %v", left)
+	}
+
+}
+
+// A version that needs a new kind of key, or has a new password, waits
+// for kingo update; kc says so once and starts with the version it has.
+func TestKcLetsAVersionWait(t *testing.T) {
+	l, srv, dir := installedCourse(t)
+	src := filepath.Join(l.places.Home, "courses", "abp-fmba-2027")
+	spec := filepath.Join(src, course.SpecFile)
+	data, _ := os.ReadFile(spec)
+	os.WriteFile(spec, []byte(strings.Replace(string(data), `openrouter = { for = ["agents"] }`, `openrouter = { for = ["agents"] }`+"\nanthropic = { for = [\"agents\"] }", 1)), 0o644)
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "Claude too.", "", nil))
+	r := l.run("", "kc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "! abp-fmba-2027 1.1.0 waits: it needs a key for Anthropic. Get it with: kingo update") {
+		t.Fatalf("kc: %d %s", r.code, r.err)
+	}
+	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.0.0" {
+		t.Errorf("courses.toml %+v", in)
+	}
+	if v := courseVersion(t, l, dir); v != "1.0.0" {
+		t.Errorf("project at %s", v)
+	}
+	if st := courseState(t, l); st.Waits != "1.1.0" || st.WaitsWhy != "it needs a key for Anthropic" {
+		t.Errorf("state %+v", st)
+	}
+	if r = l.run("", "kc", dir); r.code != 0 || strings.Contains(r.err, "waits") {
+		t.Errorf("again: %d %s", r.code, r.err)
+	}
+	srv.mu.Lock()
+	srv.plain = true // no ETag: kingo reads the head, and knows the file
+	srv.mu.Unlock()
+	if r = l.run("", "kc", dir); r.code != 0 || strings.Contains(r.err, "waits") || strings.Contains(r.err, "Getting abp-fmba-2027") {
+		t.Errorf("without ETag: %d %s", r.code, r.err)
+	}
+}
+
+// A file kingo refuses it says so once and does not download again, also
+// from a server without ETag.
+func TestKcRefusesAFileOnce(t *testing.T) {
+	l, srv, dir := installedCourse(t)
+	first := filepath.Join(t.TempDir(), "first.kingo")
+	data, _ := os.ReadFile(filepath.Join(l.places.Home, "courses", "abp-fmba-2027", "abp-fmba-2027.kingo"))
+	os.WriteFile(first, data, 0o644)
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "More.", "", nil))
+	if r := l.run("", "kc", dir); r.code != 0 || !strings.Contains(r.err, "1.1.0 is here") {
+		t.Fatalf("kc 1.1.0: %d %s", r.code, r.err)
+	}
+
+	// the server goes back to 1.0.0
+	srv.put("/abp-fmba-2027.kingo", first)
+	r := l.run("", "kc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "! kingo did not take the new file of abp-fmba-2027: it holds 1.0.0, not newer than your 1.1.0. It goes on with abp-fmba-2027 1.1.0.") {
+		t.Fatalf("older: %d %s", r.code, r.err)
+	}
+	if r = l.run("", "kc", dir); strings.Contains(r.err, "did not take") {
+		t.Errorf("said twice: %s", r.err)
+	}
+	srv.mu.Lock()
+	srv.plain = true
+	srv.mu.Unlock()
+	if r = l.run("", "kc", dir); strings.Contains(r.err, "did not take") || strings.Contains(r.err, "Getting abp-fmba-2027") {
+		t.Errorf("without ETag: %s", r.err)
+	}
+
+	// the same version with other content: refused from its head, without the download
+	os.Remove(filepath.Join(l.places.Home, "courses", "abp-fmba-2027", course.BuiltFile))
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "More.", "", map[string]string{"course-material/x.md": "x\n"}))
+	r = l.run("", "kc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "it holds 1.1.0, not newer than your 1.1.0") || strings.Contains(r.err, "Getting abp-fmba-2027") {
+		t.Errorf("same version: %d %s", r.code, r.err)
+	}
+
+	// a file signed with another key
+	os.Remove(l.places.CourseKey("abp-fmba-2027"))
+	os.Remove(filepath.Join(l.places.Home, "courses", "abp-fmba-2027", course.BuiltFile))
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.2.0", "Other key.", "", nil))
+	r = l.run("", "kc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "! kingo did not take the new file of abp-fmba-2027: it is abp-fmba-2027, signed with the key ") {
+		t.Errorf("other key: %d %s", r.code, r.err)
+	}
+	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.1.0" {
+		t.Errorf("courses.toml %+v", in)
+	}
+}
+
+// A server that does not answer: kc starts all the same, in time; one
+// that is gone (404) changes nothing either.
+func TestKcCourseServerHangs(t *testing.T) {
+	l, srv, dir := installedCourse(t)
+	defer func(w time.Duration) { courseWait = w }(courseWait)
+	courseWait = 200 * time.Millisecond
+	srv.mu.Lock()
+	srv.hang = 10 * time.Second
+	srv.mu.Unlock()
+	start := time.Now()
+	r := l.run("", "kc", dir)
+	if r.code != 0 || time.Since(start) > 3*time.Second {
+		t.Fatalf("kc: %d after %v: %s", r.code, time.Since(start), r.err)
+	}
+	if st := courseState(t, l); st.Missed != "no answer" {
+		t.Errorf("state %+v", st)
+	}
+	srv.mu.Lock()
+	srv.hang, srv.files = 0, map[string]string{}
+	srv.mu.Unlock()
+	if r = l.run("", "kc", dir); r.code != 0 || courseState(t, l).Missed != "the server answered 404" {
+		t.Errorf("404: %d %s %+v", r.code, r.err, courseState(t, l))
+	}
+	if in := installs(t, l).Find("abp-fmba-2027"); in == nil {
+		t.Error("the course is gone")
+	}
+}
+
+// Two kc at once: the second does not ask the server.
+func TestKcCourseLocked(t *testing.T) {
+	l, srv, dir := installedCourse(t)
+	lock := filepath.Join(l.places.State, "courses", "abp-fmba-2027.lock")
+	os.MkdirAll(filepath.Dir(lock), 0o700)
+	f, err := os.OpenFile(lock, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	before := len(srv.requests())
+	if r := l.run("", "kc", dir); r.code != 0 || len(srv.requests()) != before {
+		t.Errorf("kc: %d %s %v", r.code, r.err, srv.requests())
+	}
+}
+
+// A new password: the version waits for kingo update, which asks for it.
+func TestKcNewPasswordWaits(t *testing.T) {
+	l := newLaptop(t)
+	srv := tlsServer(t, l)
+	l.run(goodKey+"\n", "keys", "add", "course key")
+	srv.put("/om-2027.kingo", buildCourse(t, l, "om-2027", "1.0.0", "First.", "pass-one-2027", nil))
+	if r := l.run("pass-one-2027\n", "install", l.tls.URL+"/om-2027.kingo"); r.code != 0 {
+		t.Fatalf("install: %s %s", r.out, r.err)
+	}
+	installed(t, l, "nono", "claude")
+	src := filepath.Join(l.places.Home, "courses", "om-2027")
+	setVersion(t, src, "1.1.0", "New password.")
+	if r := l.run("pass-two-2027\n", "course", "build", src, "--password"); r.code != 0 {
+		t.Fatalf("build: %s %s", r.out, r.err)
+	}
+	srv.put("/om-2027.kingo", filepath.Join(src, "om-2027.kingo"))
+	dir := filepath.Join(l.places.Home, "om-2027")
+	if r := l.run("", "kc", dir); r.code != 0 || !strings.Contains(r.err, "! om-2027 1.1.0 waits: it has a new password. Get it with: kingo update") {
+		t.Errorf("kc: %d %s", r.code, r.err)
+	}
+	if in := installs(t, l).Find("om-2027"); in.Version != "1.0.0" || in.Password != "pass-one-2027" {
+		t.Errorf("courses.toml %+v", in)
+	}
+}
