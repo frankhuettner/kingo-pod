@@ -261,6 +261,16 @@ func TestProjectsRemove(t *testing.T) {
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.run("", "kc", dir)
 	cfg := agentDir(t, l, "claude")
+	// a conversation in the project, where Claude Code's folder links to
+	links, _ := filepath.Glob(filepath.Join(cfg, "projects", "*"))
+	if len(links) != 1 {
+		t.Fatalf("Claude Code's folder for the project's conversations: %v", links)
+	}
+	if target, err := os.Readlink(links[0]); err != nil || target != filepath.Join(dir, "ai-sessions", "claude") {
+		t.Fatalf("not a link into the project: %q %v", target, err)
+	}
+	talk := filepath.Join(links[0], "talk.jsonl")
+	os.WriteFile(talk, []byte("{}\n"), 0o600)
 	if r := l.run("", "projects", "remove", "~/projects/practice"); r.code != 1 || !strings.Contains(r.err, "--yes") {
 		t.Errorf("without --yes: %d %q", r.code, r.err)
 	}
@@ -276,6 +286,9 @@ func TestProjectsRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		t.Errorf("the project's folder lost its files: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ai-sessions", "claude", "talk.jsonl")); err != nil {
+		t.Errorf("the conversation went with the agent's folder: %v", err)
 	}
 }
 
