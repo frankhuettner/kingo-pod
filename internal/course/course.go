@@ -187,6 +187,8 @@ func Parse(data []byte) (Spec, error) {
 			return s, fail("[gitignore] lines: an empty line. Take it out", "gitignore", "lines")
 		case strings.HasPrefix(strings.TrimSpace(l), "!"):
 			return s, fail(fmt.Sprintf("[gitignore] lines: %q starts with !, which would bring files back into git, maybe .env. kingo does not take such lines", l), "gitignore", "lines")
+		case strings.HasPrefix(strings.TrimSpace(l), "# kingo"):
+			return s, fail(fmt.Sprintf("[gitignore] lines: %q: kingo marks its own lines so. Write it another way", l), "gitignore", "lines")
 		case len(l) > 200:
 			return s, fail("[gitignore] lines: a line has more than 200 characters", "gitignore", "lines")
 		case strings.ContainsFunc(l, hidden):

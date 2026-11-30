@@ -250,11 +250,11 @@ func (a *App) makeProject(l *project.List, dir, keyName string) (*project.Projec
 		return nil, err
 	}
 	id := project.NewID()
-	sum, notes, err := project.Ensure(dir, id, "", a.Now())
+	res, err := project.Ensure(dir, id, "", a.Now(), nil)
 	if err != nil {
 		return nil, err
 	}
-	for _, n := range notes {
+	for _, n := range res.Notes {
 		fmt.Fprintln(a.Out, "! "+n)
 	}
 	switch above := project.GitAbove(dir, a.Places.Home); {
@@ -270,7 +270,7 @@ func (a *App) makeProject(l *project.List, dir, keyName string) (*project.Projec
 			a.commit(dir, project.MsgNew)
 		}
 	}
-	p := project.Project{Name: name, Dir: dir, ID: id, Added: a.Now(), AgentsMD: sum}
+	p := project.Project{Name: name, Dir: dir, ID: id, Added: a.Now(), AgentsMD: res.Sum}
 	if keyID != "" {
 		p.Keys = map[string]string{"openrouter": keyID}
 	}
@@ -286,8 +286,8 @@ func (a *App) makeProject(l *project.List, dir, keyName string) (*project.Projec
 
 // commit saves the project's files in git and says what it left out; it
 // never stops a start.
-func (a *App) commit(dir, message string) {
-	s, err := project.Save(dir, message, a.Now())
+func (a *App) commit(dir, message string, outOfGit ...string) {
+	s, err := project.Save(dir, message, a.Now(), outOfGit...)
 	if err != nil {
 		fmt.Fprintf(a.Err, "! kingo could not commit your files: %v\n", err)
 		a.Log.Info("commit failed", "error", err.Error())

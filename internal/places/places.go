@@ -55,6 +55,15 @@ func Current() (Places, error) {
 	return From(home, os.Getenv)
 }
 
+// Courses is where kingo keeps the courses, unpacked: one folder per
+// course, in it one per version (plan of step 3, "Wo was liegt").
+func (p Places) Courses() string { return filepath.Join(p.Share, "courses") }
+
+// Written is the list of the files kingo wrote from a course into the
+// project id, with their SHA-256: outside the project, so that no agent
+// can make kingo delete the student's files.
+func (p Places) Written(id string) string { return filepath.Join(p.Share, "written", id+".toml") }
+
 // Program is the path of the kingo program itself.
 func (p Places) Program() string { return filepath.Join(p.Bin, "kingo") }
 

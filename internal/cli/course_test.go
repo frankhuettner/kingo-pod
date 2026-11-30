@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
 
 func TestCourseNew(t *testing.T) {
@@ -300,5 +301,94 @@ func TestCourseBuildLongList(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.out, "  New      course-material/slide-19.pdf\n           … and 5 more\n") ||
 		strings.Contains(r.out, "slide-20.pdf") {
 		t.Errorf("%d\n%s%s", r.code, r.out, r.err)
+	}
+}
+
+// installCourse puts version v of a course where kingo keeps courses, as
+// kingo install will (step 3e), and gives the project the course.
+func installCourse(t *testing.T, l *laptop, projectDir, name, v, changes string, files map[string]string) {
+	t.Helper()
+	dir := filepath.Join(l.places.Courses(), name, v)
+	for f, text := range course.Starter(name) {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
+		os.WriteFile(filepath.Join(dir, f), []byte(text), 0o644)
+	}
+	for f, text := range files {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
+		os.WriteFile(filepath.Join(dir, f), []byte(text), 0o644)
+	}
+	setVersion(t, dir, v, changes)
+	list, err := project.Load(l.places.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range list.Projects {
+		if list.Projects[i].Dir == projectDir {
+			list.Projects[i].Course = name
+		}
+	}
+	if err := list.Save(l.places.ProjectsFile()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func courseVersion(t *testing.T, l *laptop, projectDir string) string {
+	t.Helper()
+	list, _ := project.Load(l.places.ProjectsFile())
+	for _, p := range list.Projects {
+		if p.Dir == projectDir {
+			return p.CourseVersion
+		}
+	}
+	return "?"
+}
+
+// kc puts the project's course in, and a new version at the next start.
+func TestKcWithCourse(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	installed(t, l, "nono", "claude")
+	installCourse(t, l, dir, "abp-fmba-2027", "1.0.0", "First version.", nil)
+	r := l.run("", "kc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "✓ The course abp-fmba-2027 1.0.0 is in practice now.") {
+		t.Fatalf("%d %s", r.code, r.err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "course-material", "welcome.md")); err != nil {
+		t.Error(err)
+	}
+	if v := courseVersion(t, l, dir); v != "1.0.0" {
+		t.Errorf("course-version %q", v)
+	}
+	// the same version again: the student's change stays
+	welcome := filepath.Join(dir, "course-material", "welcome.md")
+	os.Chmod(welcome, 0o644)
+	os.WriteFile(welcome, []byte("my notes"), 0o644)
+	if r = l.run("", "kc", dir); strings.Contains(r.err, "abp-fmba-2027") || strings.Contains(r.err, "kingo-saved") {
+		t.Errorf("again: %s", r.err)
+	}
+	if data, _ := os.ReadFile(welcome); string(data) != "my notes" {
+		t.Errorf("welcome.md: %q", data)
+	}
+
+	installCourse(t, l, dir, "abp-fmba-2027", "1.1.0", "Workbook 2 is new.", map[string]string{"course-material/workbook-2.md": "# Workbook 2\n"})
+	r = l.run("", "kc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Workbook 2 is new.\n  course-material/welcome.md\n  course-material/workbook-2.md\n") ||
+		!strings.Contains(r.err, "! These files of the course were changed: course-material/welcome.md. kingo kept them in kingo-saved/2027-03-02-114000/") {
+		t.Errorf("%d %s", r.code, r.err)
+	}
+	if v := courseVersion(t, l, dir); v != "1.1.0" {
+		t.Errorf("course-version %q", v)
+	}
+
+	os.RemoveAll(l.places.Courses())
+	r = l.run("", "kc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "! The course abp-fmba-2027 is not on this laptop. practice starts without the course's new files.") {
+		t.Errorf("%d %s", r.code, r.err)
+	}
+	if v := courseVersion(t, l, dir); v != "1.1.0" {
+		t.Errorf("course-version %q", v)
+	}
+	if ignore, _ := os.ReadFile(filepath.Join(dir, ".gitignore")); !strings.Contains(string(ignore), "course-material/") {
+		t.Errorf(".gitignore lost course-material/:\n%s", ignore)
 	}
 }

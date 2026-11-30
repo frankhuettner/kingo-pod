@@ -77,10 +77,15 @@ func WriteNew(path string, data []byte, perm, dirPerm os.FileMode) error {
 // kingo writes into projects, where an agent may have put links (plan of
 // step 3, part 0).
 func WriteFileIn(root *os.Root, name string, data []byte, perm, dirPerm os.FileMode) error {
+	return WriteIn(root, name, bytes.NewReader(data), perm, dirPerm)
+}
+
+// WriteIn is WriteFileIn for what r gives.
+func WriteIn(root *os.Root, name string, r io.Reader, perm, dirPerm os.FileMode) error {
 	if err := root.MkdirAll(filepath.Dir(name), dirPerm); err != nil {
 		return err
 	}
-	return write(root, name, copyFrom(bytes.NewReader(data)), perm, true)
+	return write(root, name, copyFrom(r), perm, true)
 }
 
 // write writes a temporary file next to name and puts it in place: renamed

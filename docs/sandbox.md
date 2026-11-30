@@ -59,19 +59,25 @@ project's `AGENTS.md`: a project folder that moved keeps them.
 
 kingo runs outside the sandbox. At each start it writes its files into the
 project (`AGENTS.md`, `.gitignore`, the `from-kingo/` folders, the links in
-`.claude/skills/`) and into the agent's own folders, and it commits before
-and after each session. In between, the agent can change everything there,
+`.claude/skills/`; with a course, `course-material/` too) and into the
+agent's own folders, and it commits before and after each session. In between, the agent can change everything there,
 and put links there too. So kingo:
 
 - works in the project and in the agent's folders through Go's `os.Root`:
   no path and no link leads it out of them
+- keeps the list of the course files it wrote into a project, with their
+  SHA-256, outside the project (`~/.local/share/kingo/written/<ID>.toml`).
+  It deletes a course file only if it is as kingo wrote it, and moves one
+  that changed into `kingo-saved/` before it replaces it: no agent can make
+  kingo delete or overwrite a student's file
 - never reads one of its own files through a link. Where it writes a file
   or makes a folder and finds a link, it replaces the link and says so
   ("AGENTS.md was a link …"); what the link pointed to stays untouched
 - commits through `os.Root` too. It ignores `.git/commondir`, and it does not
   commit when `.git` is a file or a link (a worktree or a submodule of git)
-- keeps its own `.gitignore` lines in each commit, even when the agent took
-  them out of `.gitignore`
+- keeps its own `.gitignore` lines, and those of the project's course
+  (with `/course-material/`), in each commit, even when the agent took them
+  out of `.gitignore`: a course's material may be behind a password
 
 Until 2.0.0-rc.2 (30 Nov 2026) an agent could make `AGENTS.md` a link to
 `~/.config/kingo/keys.toml`. kingo's next start then copied the keys into

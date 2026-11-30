@@ -36,6 +36,11 @@ type Project struct {
 	// AgentsMD is the SHA-256 of the AGENTS.md kingo wrote last: a file
 	// that differs was changed by someone else (Ensure).
 	AgentsMD string `toml:"agents-md,omitempty"`
+	// Course is the project's course, if it has one; CourseVersion the
+	// version kingo put in last, noted only when all of it went in (plan
+	// of step 3).
+	Course        string `toml:"course,omitempty"`
+	CourseVersion string `toml:"course-version,omitempty"`
 }
 
 // List is the content of projects.toml.

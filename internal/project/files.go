@@ -61,10 +61,17 @@ func ReadID(dir string) string {
 	return id
 }
 
+// Result is what Ensure did.
+type Result struct {
+	Sum    string   // the SHA-256 of the AGENTS.md kingo wrote
+	Notes  []string // what the student should know
+	Placed Placed   // what came from the course
+}
+
 // Ensure puts kingo's files into a project folder: when it becomes a
 // project, and again at each start of an agent, so that new briefing files
-// and skills are found. lastSum is the SHA-256 of the AGENTS.md kingo wrote
-// last; Ensure returns the new one, and what the student should know.
+// and skills are found; with a course c, the course's files too. lastSum is
+// the SHA-256 of the AGENTS.md kingo wrote last.
 //
 // kingo runs outside the sandbox, the agent inside, with the project open
 // to it. So Ensure reads and writes through os.Root: no path and no link
@@ -72,17 +79,24 @@ func ReadID(dir string) string {
 // links; Ensure replaces one it finds. Before, an agent could make AGENTS.md
 // a link to kingo's keys file, and kingo copied the keys into
 // ai-briefing/team/, where the agent reads (plan of step 3, part 0).
-func Ensure(dir, id, lastSum string, now time.Time) (sum string, notes []string, err error) {
+func Ensure(dir, id, lastSum string, now time.Time, c *Course) (res Result, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", nil, err
+		return res, err
 	}
 	defer root.Close()
+	note := func(n ...string) {
+		for _, x := range n {
+			if x != "" {
+				res.Notes = append(res.Notes, x)
+			}
+		}
+	}
 	for _, f := range slices.Concat(folders, []string{skillsDir, notesSkillDir}) {
 		n, err := realDir(root, f)
-		notes = append(notes, n...)
+		note(n...)
 		if err != nil {
-			return "", notes, err
+			return res, err
 		}
 	}
 	for name, content := range map[string]string{
@@ -90,39 +104,40 @@ func Ensure(dir, id, lastSum string, now time.Time) (sum string, notes []string,
 		filepath.Join("ai-briefing", "from-kingo", "look-at-pages.md"): tools.Briefing,
 	} {
 		if err := writeIfChanged(root, name, content); err != nil {
-			return "", notes, err
+			return res, err
 		}
 	}
 	if _, err := root.Lstat(NotesFile); errors.Is(err, fs.ErrNotExist) {
 		// what an agent does with a missing file the docs do not say (Runde 9)
 		if err := fsx.WriteFileIn(root, NotesFile, []byte("No notes yet.\n"), 0o644, 0o755); err != nil {
-			return "", notes, err
+			return res, err
 		}
 	}
-	note, err := writeGitignore(root)
-	if err != nil {
-		return "", notes, err
+	if c != nil && c.Dir != "" {
+		placed, n, err := placeCourse(root, c, now)
+		note(n...)
+		if err != nil {
+			return res, err
+		}
+		res.Placed = placed
 	}
-	notes = appendNote(notes, note)
-	sum, note, err = writeAgentsMD(root, id, lastSum, now)
+	n, err := writeGitignore(root, c)
+	note(n)
 	if err != nil {
-		return "", notes, err
+		return res, err
 	}
-	notes = appendNote(notes, note)
-	return sum, notes, linkSkills(root)
+	res.Sum, n, err = writeAgentsMD(root, id, lastSum, now, c)
+	note(n)
+	if err != nil {
+		return res, err
+	}
+	return res, linkSkills(root)
 }
 
 var (
 	skillsDir     = filepath.Join(".claude", "skills") // where kingo links the skills for Claude Code
 	notesSkillDir = filepath.Join("ai-skills", "from-kingo", "write-notes-for-next-session")
 )
-
-func appendNote(notes []string, note string) []string {
-	if note == "" {
-		return notes
-	}
-	return append(notes, note)
-}
 
 // realDir is fsx.RealDir, with a note for each link it replaced.
 func realDir(root *os.Root, name string) (notes []string, err error) {
@@ -169,8 +184,8 @@ func sha(data []byte) string {
 // writeAgentsMD writes AGENTS.md, the entry for both agents (Skizze:
 // "CLAUDE.md fällt weg"). An AGENTS.md kingo did not write, or one changed
 // since, moves into ai-briefing/team/, where the agent still reads it.
-func writeAgentsMD(root *os.Root, id, lastSum string, now time.Time) (sum, note string, err error) {
-	text := agentsMD(id, briefing(root))
+func writeAgentsMD(root *os.Root, id, lastSum string, now time.Time, c *Course) (sum, note string, err error) {
+	text := agentsMD(id, briefing(root), c)
 	old, err := readOwn(root, "AGENTS.md")
 	switch {
 	case err == nil && string(old) == text:
@@ -194,7 +209,7 @@ func writeAgentsMD(root *os.Root, id, lastSum string, now time.Time) (sum, note 
 			return "", "", err
 		}
 		note = fmt.Sprintf("kingo writes AGENTS.md. The text that was in it is now in %s, where the agent reads it too.", filepath.ToSlash(keep))
-		text = agentsMD(id, briefing(root))
+		text = agentsMD(id, briefing(root), c)
 	}
 	if err := fsx.WriteFileIn(root, "AGENTS.md", []byte(text), 0o644, 0o755); err != nil {
 		return "", "", err
@@ -257,21 +272,34 @@ func briefing(root *os.Root) []string {
 // @file in its place ("Inside each AGENTS.md: @path imports are expanded",
 // code.claude.com/docs/en/memory); OpenCode reads the @ as text (Skizze,
 // Runde 9), so the text says in words which files to read, and kingo lists
-// them under instructions in OpenCode's config too.
-func agentsMD(id string, briefing []string) string {
+// them under instructions in OpenCode's config too. With a course c, it
+// names the course and its folders (plan of step 3).
+func agentsMD(id string, briefing []string, c *Course) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n# This project\n\n", Header(id))
-	b.WriteString(`You work with a student in this folder. kingo started you, inside a sandbox: you can read and change the files of this folder, and little else.
-
-## The folders
-
-- ` + "`ai-briefing/`" + `: what you should know about this project. Read its files before you start.
+	b.WriteString("You work with a student in this folder")
+	if c != nil {
+		b.WriteString(", for the course " + c.title())
+	}
+	b.WriteString(". kingo started you, inside a sandbox: you can read and change the files of this folder, and little else.\n\n## The folders\n\n")
+	if c != nil {
+		b.WriteString("- `course-material/`: what the course brings, such as workbooks, data and slides. Read it, but do not change it: kingo puts in each new version of the course. To change a file, copy it to another folder first.\n")
+	}
+	b.WriteString(`- ` + "`ai-briefing/`" + `: what you should know about this project. Read its files before you start.
 - ` + "`ai-skills/`" + `: skills for this project.
 - ` + "`ai-memory/`" + `: what you keep from session to session.
 - ` + "`ai-sessions/`" + `: the conversations. Read them only when the student asks.
-- ` + "`from-kingo/`" + ` holds what kingo brings. kingo replaces it with each update. Put your own versions in ` + "`team/`" + `.
-
-kingo commits the student's files before and after each session. What kingo or you write (this file, ` + "`from-kingo/`" + `, ` + "`ai-memory/`" + `, ` + "`ai-sessions/`" + `) stays out of git.
+`)
+	outside := "`from-kingo/`"
+	if c != nil {
+		b.WriteString("- `from-kingo/` holds what kingo and the course bring. kingo replaces it with each update. Put your own versions in `team/`.\n")
+		b.WriteString("- `" + SavedDir + "/`: files the student had changed, kept there when kingo put in a new version of the course.\n")
+		outside = "`course-material/`, " + outside
+	} else {
+		b.WriteString("- `from-kingo/` holds what kingo brings. kingo replaces it with each update. Put your own versions in `team/`.\n")
+	}
+	b.WriteString(`
+kingo commits the student's files before and after each session. What kingo or you write (this file, ` + outside + `, ` + "`ai-memory/`" + `, ` + "`ai-sessions/`" + `) stays out of git.
 
 ## Briefing
 `)
@@ -347,18 +375,32 @@ var ignored = []string{
 	"look/", // the pictures of look
 }
 
-func gitignoreBody() string {
-	return "# kingo writes the lines up to \"" + endMark + "\"; put your own lines outside them.\n" +
-		strings.Join(ignored, "\n") + "\n"
+// gitignoreBody is kingo's block. With a course, the course's lines come
+// first, and kingo's own after them, so that a line of the course cannot
+// undo one of kingo's; course-material/ is kingo's, so not in git either.
+func gitignoreBody(c *Course) string {
+	var b strings.Builder
+	b.WriteString("# kingo writes the lines up to \"" + endMark + "\"; put your own lines outside them.\n")
+	if c != nil {
+		if len(c.Lines) > 0 {
+			b.WriteString("# from the course " + c.Name + ":\n" + strings.Join(c.Lines, "\n") + "\n# kingo's own:\n")
+		}
+		b.WriteString(materialLine + "\n")
+	}
+	b.WriteString(strings.Join(ignored, "\n") + "\n")
+	return b.String()
 }
 
 // withBlock is the .gitignore with kingo's block in it: the old block
 // replaced, or a new one at the end.
-func withBlock(old string) (string, error) {
-	return block.Set(old, startMark, endMark, gitignoreBody())
+func withBlock(old string, c *Course) (string, error) {
+	return block.Set(old, startMark, endMark, gitignoreBody(c))
 }
 
-func writeGitignore(root *os.Root) (note string, err error) {
+func writeGitignore(root *os.Root, c *Course) (note string, err error) {
+	if c != nil && c.Dir == "" {
+		return "", nil // the course is missing: its lines stay as they are
+	}
 	old, err := readOwn(root, ".gitignore")
 	switch {
 	case errors.Is(err, errLink):
@@ -366,7 +408,7 @@ func writeGitignore(root *os.Root) (note string, err error) {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return "", err
 	}
-	text, err := withBlock(string(old))
+	text, err := withBlock(string(old), c)
 	if err != nil {
 		return "", fmt.Errorf("%s: %v. Put back the line kingo needs, or delete both, then start again", filepath.Join(root.Name(), ".gitignore"), err)
 	}

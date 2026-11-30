@@ -33,11 +33,11 @@ func newProject(t *testing.T, dir string) (id, sum string) {
 	t.Helper()
 	os.MkdirAll(dir, 0o755)
 	id = NewID()
-	sum, _, err := Ensure(dir, id, "", now)
+	res, err := Ensure(dir, id, "", now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return id, sum
+	return id, res.Sum
 }
 
 func read(t *testing.T, path string) string {
@@ -155,7 +155,8 @@ func TestEnsure(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, NotesFile), []byte("We stopped at step 3.\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "ai-briefing", "team", "rules.md"), []byte("Use English.\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "ai-briefing", "team", "my notes.md"), []byte("x\n"), 0o644)
-	sum2, notes, err := Ensure(dir, id, sum, now)
+	res, err := Ensure(dir, id, sum, now, nil)
+	sum2, notes := res.Sum, res.Notes
 	if err != nil || len(notes) != 0 {
 		t.Fatalf("%v %v", notes, err)
 	}
@@ -169,7 +170,8 @@ func TestEnsure(t *testing.T) {
 
 	// the student changed AGENTS.md: their text moves to team/
 	os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte(Header(id)+"\nAlways answer in German.\n"), 0o644)
-	_, notes, err = Ensure(dir, id, sum2, now)
+	res, err = Ensure(dir, id, sum2, now, nil)
+	notes = res.Notes
 	if err != nil || len(notes) != 1 {
 		t.Fatalf("%v %v", notes, err)
 	}
@@ -183,7 +185,8 @@ func TestEnsureKeepsAForeignAgentsMD(t *testing.T) {
 	dir := filepath.Join(home(t), "thesis")
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("# Our rules\n"), 0o644)
-	_, notes, err := Ensure(dir, NewID(), "", now)
+	res, err := Ensure(dir, NewID(), "", now, nil)
+	notes := res.Notes
 	if err != nil || len(notes) != 1 {
 		t.Fatalf("%v %v", notes, err)
 	}
@@ -193,20 +196,20 @@ func TestEnsureKeepsAForeignAgentsMD(t *testing.T) {
 }
 
 func TestWithBlock(t *testing.T) {
-	ours := startMark + "\n" + gitignoreBody() + endMark + "\n"
+	ours := startMark + "\n" + gitignoreBody(nil) + endMark + "\n"
 	for _, c := range []struct{ old, want string }{
 		{"", ours},
 		{"data/", "data/\n\n" + ours},
 		{"data/\n", "data/\n\n" + ours},
 		{"a\n# kingo: start\nold\n# kingo: end\nb\n", "a\n" + ours + "b\n"},
 	} {
-		got, err := withBlock(c.old)
+		got, err := withBlock(c.old, nil)
 		if err != nil || got != c.want {
 			t.Errorf("%q:\n%q\nwant\n%q (%v)", c.old, got, c.want, err)
 		}
 	}
 	for _, bad := range []string{"# kingo: start\nx\n", "x\n# kingo: end\n", "# kingo: end\n# kingo: start\n", "# kingo: start\n# kingo: start\n# kingo: end\n"} {
-		if _, err := withBlock(bad); err == nil {
+		if _, err := withBlock(bad, nil); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
 	}
@@ -224,7 +227,7 @@ func TestLinkSkills(t *testing.T) {
 	own := filepath.Join(dir, ".claude", "skills", "mine")
 	os.MkdirAll(own, 0o755)
 	os.Symlink("../../ai-skills/team/gone", filepath.Join(dir, ".claude", "skills", "gone"))
-	if _, _, err := Ensure(dir, id, sum, now); err != nil {
+	if _, err := Ensure(dir, id, sum, now, nil); err != nil {
 		t.Fatal(err)
 	}
 	links := map[string]string{}
@@ -417,7 +420,8 @@ func TestEnsureReplacesLinks(t *testing.T) {
 	link(out, filepath.Join("ai-sessions", "claude"))
 	link(out, filepath.Join("ai-skills", "from-kingo", "write-notes-for-next-session"))
 
-	_, notes, err := Ensure(dir, id, sum, now)
+	res, err := Ensure(dir, id, sum, now, nil)
+	notes := res.Notes
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +450,7 @@ func TestEnsureReplacesLinks(t *testing.T) {
 	// a skill or a briefing file that leads out: not listed, not linked
 	os.Symlink(out, filepath.Join(dir, "ai-skills", "team", "evil"))
 	os.WriteFile(filepath.Join(out, "SKILL.md"), []byte("---\nname: evil\n---\n"), 0o644)
-	if _, _, err := Ensure(dir, id, "", now); err != nil {
+	if _, err := Ensure(dir, id, "", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Join(dir, ".claude", "skills", "evil")); err == nil {
@@ -559,7 +563,7 @@ func TestRootFSOutside(t *testing.T) {
 func TestCourseReservesKingosFiles(t *testing.T) {
 	dir := filepath.Join(home(t), "practice")
 	os.MkdirAll(dir, 0o755)
-	if _, _, err := Ensure(dir, "id1", "", now); err != nil {
+	if _, err := Ensure(dir, "id1", "", now, nil); err != nil {
 		t.Fatal(err)
 	}
 	n := 0

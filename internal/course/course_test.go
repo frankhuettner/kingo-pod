@@ -96,6 +96,7 @@ func TestParseErrors(t *testing.T) {
 		{head + "\n[gitignore]\nlines = [\"data/\", \"!.env\"]\n", `line 6: [gitignore] lines: "!.env" starts with !`},
 		{head + "\n[gitignore]\nlines = [\"  !.env\"]\n", "starts with !"},
 		{head + "\n[gitignore]\nlines = [\"\"]\n", "line 6: [gitignore] lines: an empty line"},
+		{head + "\n[gitignore]\nlines = [\"# kingo: end\"]\n", `line 6: [gitignore] lines: "# kingo: end": kingo marks its own lines so`},
 		{head + "\n[gitignore]\nlines = [\"a\\nb\"]\n", "line 6: [gitignore] lines: \"a\\nb\" holds a character that does not show"},
 		{"title = \"ABP\nversion = \"1.0.0\"\n", "line 1: "},
 		{"title = 3\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title has the wrong kind of value"},

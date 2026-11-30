@@ -106,15 +106,12 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err != nil || p == nil {
 		return err
 	}
-	// kingo's files again at each start: new briefing files and skills
-	sum, notes, err := project.Ensure(p.Dir, p.ID, p.AgentsMD, a.Now())
+	// kingo's files again at each start: new briefing files and skills,
+	// and the course's
+	c, err := a.ensure(p)
 	if err != nil {
 		return err
 	}
-	for _, n := range notes {
-		fmt.Fprintln(a.Err, "! "+n)
-	}
-	p.AgentsMD = sum
 
 	req := agent.Request{Agent: name, Yolo: yolo, Login: login, Dir: p.Dir, Args: args, ID: p.ID}
 	if !login {
@@ -183,12 +180,12 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	}
 	// kingo waits for the session, to commit after it (Skizze, "Projekt-Ordner")
 	if s.Commits {
-		a.commit(p.Dir, project.MsgBefore)
+		a.commit(p.Dir, project.MsgBefore, c.OutOfGit()...)
 	}
 	a.Log.Info("start", "agent", name, "yolo", yolo, "login", login)
 	code, err := a.Spawn(plan.Dir, plan.Argv[0], plan.Argv, plan.Env)
 	if s.Commits {
-		a.commit(p.Dir, project.MsgAfter)
+		a.commit(p.Dir, project.MsgAfter, c.OutOfGit()...)
 	}
 	if err != nil {
 		return fmt.Errorf("the sandbox did not start: %w", err)

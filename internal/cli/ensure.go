@@ -1,0 +1,81 @@
+package cli
+
+import (
+	"fmt"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+)
+
+// ensure puts kingo's files, and the project's course, into the project
+// (project.Ensure), says what the student should know, and returns the
+// course as Ensure took it. The course's
+// version it notes only after all of it went in, so that the next start
+// finishes an update that stopped (plan of step 3).
+func (a *App) ensure(p *project.Project) (*project.Course, error) {
+	c, spec := a.projectCourse(p)
+	res, err := project.Ensure(p.Dir, p.ID, p.AgentsMD, a.Now(), c)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range res.Notes {
+		fmt.Fprintln(a.Err, "! "+n)
+	}
+	p.AgentsMD = res.Sum
+	if spec != nil {
+		a.sayCourse(p, spec, res.Placed)
+		p.CourseVersion = spec.Version
+	}
+	return c, nil
+}
+
+// projectCourse is the course of p as Ensure takes it, and its
+// kingo-course.toml; nil, nil for a project without a course. A course
+// that is not on this laptop (or only older than the project's) gives a
+// Course without Dir: the project starts without the course's files.
+func (a *App) projectCourse(p *project.Project) (*project.Course, *course.Spec) {
+	if p.Course == "" {
+		return nil, nil
+	}
+	c := &project.Course{Name: p.Course, Written: a.Places.Written(p.ID)}
+	in, err := course.Installed(a.Places.Courses(), p.Course)
+	switch {
+	case err != nil:
+		fmt.Fprintf(a.Err, "! kingo cannot read the course %s: %v. %s starts without the course's new files.\n", p.Course, err, p.Name)
+		return c, nil
+	case in == nil:
+		fmt.Fprintf(a.Err, "! The course %s is not on this laptop. %s starts without the course's new files.\n", p.Course, p.Name)
+		return c, nil
+	}
+	if p.CourseVersion != "" {
+		if cmp, err := version.Compare(in.Spec.Version, p.CourseVersion); err == nil && cmp < 0 {
+			fmt.Fprintf(a.Err, "! kingo has only %s %s on this laptop, older than the project's %s. %s starts without the course's new files.\n",
+				p.Course, in.Spec.Version, p.CourseVersion, p.Name)
+			return c, nil
+		}
+	}
+	c.Title, c.Version, c.Dir, c.Lines = in.Spec.Title, in.Spec.Version, in.Dir, in.Spec.Ignore.Lines
+	c.New = p.CourseVersion != in.Spec.Version
+	return c, &in.Spec
+}
+
+// sayCourse tells what a new version of the course brought: its changes,
+// and at most 10 files (plan of step 3).
+func (a *App) sayCourse(p *project.Project, spec *course.Spec, placed project.Placed) {
+	switch {
+	case p.CourseVersion == spec.Version:
+		return
+	case p.CourseVersion == "":
+		fmt.Fprintf(a.Err, "✓ The course %s %s is in %s now.\n", p.Course, spec.Version, p.Name)
+		return
+	}
+	fmt.Fprintf(a.Err, "✓ %s %s is here (before: %s): %s\n", p.Course, spec.Version, p.CourseVersion, spec.Changes)
+	for i, f := range placed.Changed {
+		if i == 10 {
+			fmt.Fprintf(a.Err, "  and %d more\n", len(placed.Changed)-i)
+			break
+		}
+		fmt.Fprintln(a.Err, "  "+f)
+	}
+}

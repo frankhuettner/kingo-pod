@@ -72,9 +72,11 @@ func Init(dir string) error {
 }
 
 // Save commits what changed in dir, as .gitignore says, without files over
-// MaxFile. Nothing changed: no commit, and no error. go-git works through
-// os.Root here (rootFS): nothing it reads or writes lies outside dir.
-func Save(dir, message string, now time.Time) (Saved, error) {
+// MaxFile, and without what matches kingo's own lines and the lines in
+// outOfGit (a course's: Course.OutOfGit). Nothing changed: no commit, and
+// no error. go-git works through os.Root here (rootFS): nothing it reads or
+// writes lies outside dir.
+func Save(dir, message string, now time.Time, outOfGit ...string) (Saved, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return Saved{}, err
@@ -122,8 +124,9 @@ func Save(dir, message string, now time.Time) (Saved, error) {
 		return Saved{}, err
 	}
 	// kingo's own lines, also when an agent took them out of .gitignore
-	// after the last start: the conversations and .env stay out of git
-	for _, p := range ignored {
+	// after the last start: the conversations and .env stay out of git,
+	// and a course's material, which may be behind a password
+	for _, p := range slices.Concat(ignored, outOfGit) {
 		wt.Excludes = append(wt.Excludes, gitignore.ParsePattern(p, nil))
 	}
 	status, err := wt.Status()
