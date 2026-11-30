@@ -312,7 +312,7 @@ func (p Probe) Taken(ctx context.Context, names []string) (taken map[string]stri
 		if seen[n] {
 			continue
 		}
-		if path := lookPath(n, getenv(p.Env, "PATH")); path != "" && !p.same(path) {
+		if path := lookPath(n, Getenv(p.Env, "PATH")); path != "" && !p.same(path) {
 			taken[n] = n + " is " + path
 		}
 	}
@@ -354,7 +354,7 @@ func (p Probe) ask(ctx context.Context, names []string) ([]byte, bool) {
 	case "zsh":
 		// Without any startup file, zsh offers its setup for new users, and
 		// there is nothing of the student's to find (kingo 1.4).
-		zd := getenv(p.Env, "ZDOTDIR")
+		zd := Getenv(p.Env, "ZDOTDIR")
 		if zd == "" {
 			zd = p.Home
 		}
@@ -424,7 +424,8 @@ func (p Probe) same(path string) bool {
 	return err1 == nil && err2 == nil && a == b
 }
 
-func getenv(env []string, key string) string {
+// Getenv is a variable of env (KEY=value lines), the last one if twice.
+func Getenv(env []string, key string) string {
 	v := ""
 	for _, kv := range env {
 		if k, val, ok := strings.Cut(kv, "="); ok && k == key {

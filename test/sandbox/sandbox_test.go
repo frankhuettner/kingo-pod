@@ -212,8 +212,18 @@ func (w *world) checkPages(line func(string) string) {
 var (
 	sharedOnce sync.Once
 	shared     string
+	sharedDir  string // the folder that holds shared
 	sharedErr  error
 )
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if sharedDir != "" {
+		exec.Command("chmod", "-R", "u+w", sharedDir).Run()
+		os.RemoveAll(sharedDir)
+	}
+	os.Exit(code)
+}
 
 // programs puts the fixed copies into this test's home: the first test
 // gets them with kingo update, the others copy them.
@@ -224,8 +234,14 @@ func (w *world) programs() {
 			sharedErr = fmt.Errorf("kingo update --programs: %v\n%s", err, out)
 			return
 		}
-		shared = filepath.Join(filepath.Dir(w.home), "kingo-sandbox-programs")
-		os.RemoveAll(shared)
+		// beside the test homes (in the real home), gone after the last test
+		dir, err := os.MkdirTemp(filepath.Dir(w.home), "kingo-sandbox-programs-")
+		if err != nil {
+			sharedErr = err
+			return
+		}
+		sharedDir = dir
+		shared = filepath.Join(dir, "programs")
 		if out, err := exec.Command("cp", "-R", w.places.Programs(), shared).CombinedOutput(); err != nil {
 			sharedErr = fmt.Errorf("cp: %v\n%s", err, out)
 		}

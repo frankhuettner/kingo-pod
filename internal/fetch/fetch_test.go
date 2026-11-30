@@ -242,7 +242,7 @@ func TestGetTree(t *testing.T) {
 	}
 
 	p := Item{Name: "playwright", Version: "1.65.1", URL: srv.URL + "/p.tgz", SHA256: sum(pkg),
-		Tree: "package", Into: "node_modules/playwright-core", Main: "node_modules/playwright-core/package.json"}
+		Tree: "package", Into: "node_modules/playwright-core", Main: "node_modules/playwright-core/package.json", Data: true}
 	if _, err := Get(context.Background(), srv.Client(), p, share, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
@@ -261,6 +261,9 @@ func TestGetTreeRefusesWaysOut(t *testing.T) {
 		"dot-dot":       {{name: "pkg/../../evil", body: "x", mode: 0o644}, {name: "pkg/main", body: "m", mode: 0o755}},
 		"absolute link": {{name: "pkg/main", body: "m", mode: 0o755}, {name: "pkg/l", link: "/etc"}},
 		"link up":       {{name: "pkg/main", body: "m", mode: 0o755}, {name: "pkg/l", link: "../../x"}},
+		// each link stays inside on paper, together they lead out (/code-review, 30 Nov)
+		"chain of links": {{name: "pkg/main", body: "m", mode: 0o755}, {name: "pkg/x/y", link: ".."},
+			{name: "pkg/z", link: "x/y/.."}, {name: "pkg/z/evil", body: "x", mode: 0o644}},
 	} {
 		for _, kind := range []string{"zip", "tgz"} {
 			var data []byte
@@ -273,20 +276,51 @@ func TestGetTreeRefusesWaysOut(t *testing.T) {
 			srv, _ := serve(t, map[string][]byte{url: data})
 			share := t.TempDir()
 			it := Item{Name: "x", Version: "1", URL: srv.URL + url, SHA256: sum(data), Tree: "pkg", Main: "main"}
-			if _, err := Get(context.Background(), srv.Client(), it, share, t.TempDir()); err == nil || !strings.Contains(err.Error(), "leads out") {
-				// path.Clean folds pkg/../../evil to ../evil, outside pkg: skipped, not refused
-				if name != "dot-dot" {
-					t.Errorf("%s (%s): %v", name, kind, err)
+			if _, err := Get(context.Background(), srv.Client(), it, share, t.TempDir()); err == nil || !strings.Contains(err.Error(), "of its folder") {
+				t.Errorf("%s (%s): %v", name, kind, err)
+			}
+			for _, outside := range []string{filepath.Join(filepath.Dir(share), "evil"), filepath.Join(share, "evil"), filepath.Join(share, "x", "evil")} {
+				if _, err := os.Stat(outside); err == nil {
+					t.Errorf("%s (%s): a file outside: %s", name, kind, outside)
 				}
 			}
-			if _, err := os.Stat(filepath.Join(filepath.Dir(share), "evil")); err == nil {
-				t.Errorf("%s (%s): a file outside", name, kind)
-			}
-			if name != "dot-dot" {
-				if left, _ := os.ReadDir(filepath.Join(share, "x")); len(left) != 0 {
-					t.Errorf("%s (%s): left %v", name, kind, left)
-				}
+			if left, _ := os.ReadDir(filepath.Join(share, "x")); len(left) != 0 && !(len(left) == 1 && left[0].Name() == ".lock") {
+				t.Errorf("%s (%s): left %v", name, kind, left)
 			}
 		}
+	}
+}
+
+// A download that stops bringing data ends after a while, not after the
+// whole time kingo allows (a Wi-Fi that hangs; /code-review, 30 Nov).
+func TestDownloadStalls(t *testing.T) {
+	old := stall
+	stall = 200 * time.Millisecond
+	t.Cleanup(func() { stall = old })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("a bit"))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	start := time.Now()
+	_, err := Download(context.Background(), srv.Client(), Item{Name: "x", URL: srv.URL, SHA256: strings.Repeat("0", 64)}, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "nothing came") || time.Since(start) > 5*time.Second {
+		t.Errorf("%v after %v", err, time.Since(start))
+	}
+}
+
+// A program larger than kingo allows is refused, not cut short.
+func TestInstallRefusesTooLarge(t *testing.T) {
+	big := filepath.Join(t.TempDir(), "big")
+	f, _ := os.Create(big)
+	f.Truncate(MaxSize + 1)
+	f.Close()
+	dest := filepath.Join(t.TempDir(), "prog")
+	if err := install(big, Item{Name: "x"}, dest); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("%v", err)
+	}
+	if _, err := os.Stat(dest); err == nil {
+		t.Error("a cut program is there")
 	}
 }

@@ -26,6 +26,8 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
+	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
+	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
 )
 
 // Model is the model of the course, through OpenRouter (Entscheidungen,
@@ -160,9 +162,14 @@ func Build(r Request, e Env) (Plan, error) {
 	p.Profile.ConfigDir = f.cfg
 	p.Profile.Readable = append(p.Profile.Readable, filepath.Dir(e.Program))
 	if e.Tools != "" {
-		// look and clickthrough on the PATH, before the student's own
-		set["PATH"] = filepath.Join(e.Tools, "bin") + string(os.PathListSeparator) + parentVar(e.Parent, "PATH")
+		// look and clickthrough on the PATH, before the student's own; no
+		// empty part at its end, which a shell takes for this folder
+		set["PATH"] = filepath.Join(e.Tools, "bin")
+		if parent := shell.Getenv(e.Parent, "PATH"); parent != "" {
+			set["PATH"] += string(os.PathListSeparator) + parent
+		}
 		set["KINGO_DEV_PORT"] = strconv.Itoa(e.DevPort)
+		set["KINGO_APP_PORTS"] = strings.Trim(fmt.Sprint(tools.AppPorts), "[]")
 		p.Profile.Readable = append(p.Profile.Readable, e.Tools)
 		p.Profile.Readable = append(p.Profile.Readable, e.ToolsRead...)
 		// the fonts the student installed: the system knows them by name,
@@ -184,7 +191,7 @@ func Build(r Request, e Env) (Plan, error) {
 		p.Profile.MachRegister = []string{"org.chromium.Chromium.MachPortRendezvousServer."}
 		p.Profile.DevPort = e.DevPort
 		// the student's (single: Chrome as one program)
-		p.Profile.Vars = []string{"KINGO_BROWSER_MODE"}
+		p.Profile.Vars = append(p.Profile.Vars, "KINGO_BROWSER_MODE")
 	}
 	// every variable kingo sets reaches the agent, but nono's own
 	p.Profile.Vars = append(p.Profile.Vars, slices.DeleteFunc(slices.Sorted(maps.Keys(set)), func(k string) bool { return k == "NONO_NO_SAVE_PROMPT" })...)
@@ -247,16 +254,6 @@ func fontDirs(e Env) []string {
 		return []string{filepath.Join(e.Places.Home, "Library", "Fonts")}
 	}
 	return []string{filepath.Join(e.Places.Home, ".local", "share", "fonts"), filepath.Join(e.Places.Home, ".fonts")}
-}
-
-// parentVar is a variable of the environment kingo was started with.
-func parentVar(env []string, key string) string {
-	for _, kv := range slices.Backward(env) {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
-			return v
-		}
-	}
-	return ""
 }
 
 // folders are the agent's own folders for one project; the sandbox grants

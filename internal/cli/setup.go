@@ -130,7 +130,7 @@ func (a *App) setup(ctx context.Context, yes bool) error {
 			fmt.Fprintf(a.Err, "! kingo could not get %s now: %v. It tries again when you start kc.\n", versions.Label(name), err)
 		}
 	}
-	a.offerPackages(ctx)
+	a.offerPackages(ctx, ask)
 	if key != "" {
 		if err := a.saveKey(ctx, f, checks, "course key", key, false); err != nil {
 			fmt.Fprintf(a.Err, "! %v. Add it later: kingo keys add \"course key\"\n", err)

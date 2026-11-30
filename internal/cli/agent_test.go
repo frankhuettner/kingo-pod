@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -401,5 +402,29 @@ func TestNoProjectInKingosCache(t *testing.T) {
 	os.MkdirAll(l.places.Cache, 0o700)
 	if r := l.run("", "kc", l.places.Cache); r.code == 0 {
 		t.Errorf("kc in kingo's cache:\n%s", r.out)
+	}
+}
+
+// The dev server's port is never one of the course's apps: the sandbox would
+// open n8n to every program in it (kingo 1.4; /code-review, 30 Nov).
+func TestDevPortNeverAnAppPort(t *testing.T) {
+	l := newLaptop(t)
+	practice(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	l.env["KINGO_DEV_PORT"] = "5678"
+	r := l.run("", "kc")
+	if r.code != 0 {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	if !strings.Contains(r.err, "! KINGO_DEV_PORT=5678 is a port of the course's apps") {
+		t.Errorf("no word about it:\n%s", r.err)
+	}
+	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
+	rules := fmt.Sprint(p["unsafe_macos_seatbelt_rules"])
+	if !strings.Contains(rules, `"localhost:5173"`) || strings.Contains(rules, "5678") {
+		t.Errorf("rules %s", rules)
+	}
+	if !strings.Contains(r.out, "KINGO_APP_PORTS") {
+		t.Errorf("clickthrough is not told the apps' ports:\n%s", r.out)
 	}
 }

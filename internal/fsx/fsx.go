@@ -66,7 +66,8 @@ func Write(path string, r io.Reader, perm, dirPerm os.FileMode) error {
 
 // ReplaceDir fills a new folder next to dir and then renames it over dir,
 // so that dir is either the old folder or the whole new one. Until then the
-// new folder's name starts with a dot (Prune leaves it alone).
+// new folder's name starts with a dot (Prune leaves it alone). One writer
+// of dir at a time: a caller that may run twice at once locks (fetch.Get).
 func ReplaceDir(dir string, fill func(tmp string) error) error {
 	parent := filepath.Dir(dir)
 	if err := os.MkdirAll(parent, 0o755); err != nil {

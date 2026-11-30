@@ -125,3 +125,4 @@ sha256 = "6f5a60be62a4fddfbe7d10c448d8fbd54547da3358f2f8a04211440471ee863e"
 tree = "package"
 into = "node_modules/playwright-core"
 main = "node_modules/playwright-core/package.json"
+data = true

@@ -26,6 +26,13 @@ import (
 //go:embed assets
 var assets embed.FS
 
+// AppPorts are the ports of the course's apps on this laptop: the sandbox
+// never opens them for a dev server, and clickthrough --dev refuses them
+// (KINGO_APP_PORTS), so that no page reaches those apps (kingo 1.4: the
+// ports of kingo-pod's service table, and 5679, where n8n's task runner
+// listens). A page could reach n8n's webhooks and Langflow otherwise.
+var AppPorts = []int{3000, 4040, 5432, 5678, 5679, 6333, 6334, 7860, 8000, 8888, 8978}
+
 // Paths are the fixed copies look and clickthrough use; a copy that is not
 // there yet makes them say what to do.
 type Paths struct {

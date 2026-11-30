@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -267,13 +268,20 @@ func (a *App) writeTools(ctx context.Context) (string, []string) {
 	share := a.Places.Programs()
 	var p tools.Paths
 	var read []string
+	failed := false
 	for _, name := range versions.Tools {
 		it, err := versions.Item(name, versions.Platform())
-		if err == nil {
-			_, err = a.get(ctx, it)
-		}
 		if err != nil {
-			fmt.Fprintf(a.Err, "! kingo could not get %s now (%v), so look and clickthrough do not work in this session.\n", versions.Label(name), err)
+			fmt.Fprintf(a.Err, "! %v, so look and clickthrough do not work.\n", err)
+			continue
+		}
+		// one that cannot be got is enough: look needs all three, and the
+		// student should not wait for the others
+		if !failed {
+			if _, err := a.get(ctx, it); err != nil {
+				fmt.Fprintf(a.Err, "! kingo could not get %s now (%v), so look and clickthrough do not work in this session.\n", versions.Label(name), err)
+				failed = true
+			}
 		}
 		switch name {
 		case "browser":
@@ -302,10 +310,16 @@ func (a *App) devPort() int {
 	if v == "" {
 		return 5173
 	}
-	if n, err := strconv.Atoi(v); err == nil && n >= 1024 && n <= 65535 && strconv.Itoa(n) == v {
+	n, err := strconv.Atoi(v)
+	switch {
+	case err != nil || n < 1024 || n > 65535 || strconv.Itoa(n) != v:
+		fmt.Fprintf(a.Err, "! KINGO_DEV_PORT=%s is not a port from 1024 to 65535, so the dev server's port is 5173.\n", v)
+	case slices.Contains(tools.AppPorts, n):
+		// the sandbox would open it to every program in it (kingo 1.4)
+		fmt.Fprintf(a.Err, "! KINGO_DEV_PORT=%s is a port of the course's apps (n8n, Langflow and others), which the sandbox never opens, so the dev server's port is 5173.\n", v)
+	default:
 		return n
 	}
-	fmt.Fprintf(a.Err, "! KINGO_DEV_PORT=%s is not a port from 1024 to 65535, so the dev server's port is 5173.\n", v)
 	return 5173
 }
 
@@ -320,22 +334,24 @@ func (a *App) browserNeeds(ctx context.Context) []string {
 }
 
 // offerPackages asks to install what the browser lacks (kingo 1.4: a
-// warning before the agent starts scrolls away). Without a terminal, or
-// after a no, it names the line.
-func (a *App) offerPackages(ctx context.Context) {
+// warning before the agent starts scrolls away). When it may not ask
+// (no terminal, setup --yes), in a dry run, or after a no, it names the line.
+func (a *App) offerPackages(ctx context.Context, ask bool) {
 	pkgs := a.browserNeeds(ctx)
 	if len(pkgs) == 0 {
 		return
 	}
-	if a.interactive() && browser.CanInstall() {
+	if ask && !a.DryRun() && browser.CanInstall() {
 		yes, err := a.confirmWith("look and clickthrough need a few packages of your Linux: "+strings.Join(pkgs, " ")+". Install them now?",
 			"It asks for your Linux password (sudo apt-get).")
 		if err == nil && yes {
-			args := append([]string{"apt-get", "install", "-y"}, pkgs...)
-			// a fresh Ubuntu may lack the lists of packages: then once more after apt-get update
-			if a.Terminal("sudo", args...) != nil {
-				if a.Terminal("sudo", "apt-get", "update") == nil {
-					a.Terminal("sudo", args...)
+			install := func() error { return a.Terminal("sudo", append([]string{"apt-get", "install", "-y"}, pkgs...)...) }
+			// A fresh Ubuntu may lack the lists of packages. Without them
+			// kingo cannot tell the new names (…t64) from the old either, so
+			// it looks again after apt-get update.
+			if install() != nil && a.Terminal("sudo", "apt-get", "update") == nil {
+				if pkgs = a.browserNeeds(ctx); len(pkgs) > 0 {
+					install()
 				}
 			}
 			if pkgs = a.browserNeeds(ctx); len(pkgs) == 0 {

@@ -206,13 +206,10 @@ kingo commits the student's files before and after each session. What kingo or y
 
 ## Briefing
 `)
-	if len(briefing) == 0 {
-		b.WriteString("\nThere are no briefing files yet.\n")
-	} else {
-		b.WriteString("\nIf their text is not in front of you yet, read these files:\n\n")
-		for _, f := range briefing {
-			b.WriteString(atLine(f))
-		}
+	// never empty: kingo's own look-at-pages.md is always there
+	b.WriteString("\nIf their text is not in front of you yet, read these files:\n\n")
+	for _, f := range briefing {
+		b.WriteString(atLine(f))
 	}
 	b.WriteString(`
 ## Where the last session stopped
