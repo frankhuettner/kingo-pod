@@ -477,10 +477,16 @@ func TestSaveStaysInTheProject(t *testing.T) {
 	if err := Init(dir); err != nil {
 		t.Fatal(err)
 	}
+	os.MkdirAll(filepath.Join(dir, "notes"), 0o755)
+	os.WriteFile(filepath.Join(dir, "notes", "a.md"), []byte("a\n"), 0o644)
 	if s, err := Save(dir, MsgNew, now); err != nil || s.Hash == "" {
 		t.Fatalf("%+v %v", s, err)
 	}
 
+	// a folder git knows becomes a link: as with git, its files count as
+	// deleted, and the link is in the commit
+	os.RemoveAll(filepath.Join(dir, "notes"))
+	os.Symlink(out, filepath.Join(dir, "notes"))
 	// commondir: go-git's PlainOpen took objects and refs from there
 	os.WriteFile(filepath.Join(dir, ".git", "commondir"), []byte(out+"\n"), 0o644)
 	// a .gitignore that leads out: read as none, kingo's lines still hold
@@ -494,7 +500,8 @@ func TestSaveStaysInTheProject(t *testing.T) {
 		t.Fatalf("%+v %v", s, err)
 	}
 	got := files(t, dir)
-	if !slices.Contains(got, "report.md") || slices.Contains(got, ".env") || slices.Contains(got, "AGENTS.md") {
+	if !slices.Contains(got, "report.md") || !slices.Contains(got, "notes") || slices.Contains(got, "notes/a.md") ||
+		slices.Contains(got, ".env") || slices.Contains(got, "AGENTS.md") {
 		t.Errorf("committed: %v", got)
 	}
 	if left, _ := os.ReadDir(out); len(left) != 1 {
@@ -529,7 +536,7 @@ func TestRootFSOutside(t *testing.T) {
 	if _, err := f.Open("link"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("open: %v", err)
 	}
-	if _, err := f.Open("/../link"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := f.Open("/../link"); !os.IsNotExist(err) { // go-git asks so
 		t.Errorf("open: %v", err)
 	}
 	if fi, err := f.Lstat("link"); err != nil || fi.Mode()&fs.ModeSymlink == 0 {

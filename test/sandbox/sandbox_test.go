@@ -197,7 +197,8 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 	}
 	filepath.WalkDir(w.project, func(path string, d os.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
-			if data, _ := os.ReadFile(path); bytes.Contains(data, []byte("kingotest")) {
+			// the whole key: the word kingotest is in the probe, and so in the conversation
+			if data, _ := os.ReadFile(path); bytes.Contains(data, []byte(testKey)) {
 				t.Errorf("the key is in %s", path)
 			}
 		}
@@ -214,7 +215,7 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 	if err != nil {
 		t.Errorf("git cat-file: %v", err)
 	}
-	if bytes.Contains(objects, []byte("kingotest")) {
+	if bytes.Contains(objects, []byte(testKey)) {
 		t.Error("the key is in git")
 	}
 }

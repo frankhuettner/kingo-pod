@@ -3,7 +3,6 @@ package project
 import (
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -39,11 +38,11 @@ func rel(name string) string {
 // outside makes a path that leads out of the folder one that is not there,
 // as go-billy's BoundOS does: go-git then reads a .gitignore that is a link
 // to elsewhere as no .gitignore, and still commits (kingo's own lines hold:
-// Save).
+// Save). go-git asks os.IsNotExist, which unwraps only a *fs.PathError.
 func outside(err error) error {
 	var pe *fs.PathError
 	if errors.As(err, &pe) && pe.Err.Error() == "path escapes from parent" {
-		return fmt.Errorf("%s leads out of the project: %w", pe.Path, fs.ErrNotExist)
+		return &fs.PathError{Op: pe.Op, Path: pe.Path, Err: fs.ErrNotExist}
 	}
 	return err
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/cache"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
+	"github.com/go-git/go-git/v5/plumbing/format/index"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 )
@@ -112,6 +114,9 @@ func Save(dir, message string, now time.Time) (Saved, error) {
 	case err != nil && !errors.Is(err, plumbing.ErrReferenceNotFound):
 		return Saved{}, err
 	}
+	if err := dropBehindLinks(repo, root); err != nil {
+		return Saved{}, err
+	}
 	wt, err := repo.Worktree()
 	if err != nil {
 		return Saved{}, err
@@ -161,6 +166,39 @@ func Save(dir, message string, now time.Time) (Saved, error) {
 	}
 	out.Hash = hash.String()
 	return out, nil
+}
+
+// dropBehindLinks takes out of git's index the files below a folder that is
+// a link now: git itself counts them as deleted (has_symlink_leading_path,
+// symlinks.c), while go-git refuses to look through the link and stops the
+// whole commit ("leading component is a symlink", worktree_fs.go). The
+// commit then has the link in their place, as with git.
+func dropBehindLinks(repo *git.Repository, root *os.Root) error {
+	idx, err := repo.Storer.Index()
+	if err != nil {
+		return err
+	}
+	isLink := map[string]bool{}
+	behind := func(name string) bool {
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+			link, ok := isLink[dir]
+			if !ok {
+				fi, err := root.Lstat(filepath.FromSlash(dir))
+				link = err == nil && fi.Mode()&fs.ModeSymlink != 0
+				isLink[dir] = link
+			}
+			if link {
+				return true
+			}
+		}
+		return false
+	}
+	n := len(idx.Entries)
+	idx.Entries = slices.DeleteFunc(idx.Entries, func(e *index.Entry) bool { return behind(e.Name) })
+	if len(idx.Entries) == n {
+		return nil
+	}
+	return repo.Storer.SetIndex(idx)
 }
 
 // busy says why git is in the middle of something kingo must not commit
