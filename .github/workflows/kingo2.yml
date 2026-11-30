@@ -32,9 +32,12 @@ jobs:
           out=$(gofmt -l .)
           if [ -n "$out" ]; then echo "not formatted: $out"; exit 1; fi
       - run: go vet ./...
-      # KINGO_TEST_AUTOMATOR: on a Mac, run the right-click entry through
-      # Automator (internal/rightclick); a sandbox would not allow it
       - run: go test -race ./...
+      # The right-click entry, run through Automator as the Finder would
+      # (internal/rightclick); a program in a sandbox may not do this.
+      - name: right-click through Automator
+        if: runner.os == 'macOS'
+        run: go test -v -count=1 -run TestAutomatorRunsIt ./internal/rightclick
         env:
           KINGO_TEST_AUTOMATOR: "1"
 

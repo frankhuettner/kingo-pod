@@ -1,0 +1,361 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
+	"github.com/frankhuettner/kingo-pod/v2/internal/rightclick"
+	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
+	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
+)
+
+// The setup (Skizze, Runde 3, answer 5): the installer runs it once, and
+// `kingo setup` asks the same again; `kingo uninstall` takes it all out.
+func (a *App) setupCmds() []*cobra.Command {
+	var yes bool
+	setup := &cobra.Command{
+		Use:   "setup [--yes]",
+		Short: "set up kingo: shortcuts, right-click, Tab completion, commits",
+		Args:  cobra.NoArgs,
+		RunE:  func(c *cobra.Command, _ []string) error { return a.setup(c.Context(), yes) },
+	}
+	setup.Flags().BoolVar(&yes, "yes", false, "no questions: keep the choices as they are")
+
+	var sure, all bool
+	uninstall := &cobra.Command{
+		Use:   "uninstall [--yes] [--keys-and-data]",
+		Short: "take kingo off this laptop; your projects stay",
+		Args:  cobra.NoArgs,
+		RunE:  func(*cobra.Command, []string) error { return a.uninstall(sure, all) },
+	}
+	uninstall.Flags().BoolVar(&sure, "yes", false, "no question")
+	uninstall.Flags().BoolVar(&all, "keys-and-data", false, "delete your keys and kingo's data too")
+
+	rightClick := &cobra.Command{
+		Use:    "right-click <shortcut> <folder>…",
+		Short:  "open Terminal with a shortcut in a folder (the Finder's right-click runs this)",
+		Hidden: true,
+		Args:   cobra.MinimumNArgs(2),
+		RunE:   func(_ *cobra.Command, args []string) error { return a.rightClick(args[0], args[1:]) },
+	}
+	return []*cobra.Command{setup, uninstall, rightClick}
+}
+
+func (a *App) setup(ctx context.Context, yes bool) error {
+	s, err := settings.Load(a.Places.SettingsFile())
+	if err != nil {
+		return err
+	}
+	l, err := a.loadProjects()
+	if err != nil {
+		return err
+	}
+	f, checks, err := a.loadKeys()
+	if err != nil {
+		return err
+	}
+	ask := a.interactive() && !yes
+	where := ""
+	if len(l.Projects) == 0 {
+		where = "~/projects/practice" // the installer's suggestion (plan, gap 5)
+	}
+	hasKey := slices.ContainsFunc(f.Keys, func(k keys.Key) bool { return k.Kind == "openrouter" })
+	key := ""
+	if ask {
+		fmt.Fprintln(a.Out, "kingo setup: what kingo sets up on this laptop. Enter takes what is shown.")
+		fmt.Fprintln(a.Out, "Course: none, just the coding agent.")
+		if where != "" {
+			v, err := a.askText("Where should your project be?", where, nil)
+			if err != nil {
+				return err
+			}
+			if v != "" {
+				where = v
+			}
+		}
+		if a.GOOS == "darwin" {
+			var list []choice
+			for _, e := range rightclick.Entries {
+				list = append(list, choice{e.Title, e.Name})
+			}
+			if s.RightClick, err = a.chooseSome("Right-click on a folder in the Finder, then Quick Actions: which entries?  (Space ticks, Enter saves)", list, s.RightClick); err != nil {
+				return err
+			}
+		}
+		also := []choice{
+			{"Tab completes kingo's commands and folders", "tab"},
+			{"kingo keeps your files in git: a commit before and after each session", "commits"},
+			{"After a session, the sandbox lists what it blocked", "nono-list"},
+		}
+		var on []string
+		for v, b := range map[string]bool{"tab": s.TabCompletion, "commits": s.Commits, "nono-list": s.NonoList} {
+			if b {
+				on = append(on, v)
+			}
+		}
+		picked, err := a.chooseSome("Also:  (Space ticks, Enter saves)", also, on)
+		if err != nil {
+			return err
+		}
+		s.TabCompletion, s.Commits, s.NonoList = slices.Contains(picked, "tab"), slices.Contains(picked, "commits"), slices.Contains(picked, "nono-list")
+		if !hasKey {
+			if key, err = a.askSecret("Paste your course key from OpenRouter (it stays hidden). Enter skips"); err != nil {
+				return err
+			}
+		}
+	}
+
+	if err := settings.Save(a.Places.SettingsFile(), s); err != nil {
+		return err
+	}
+	// both agents now, so that the first kc starts at once (Gesamtbild, 1)
+	for _, name := range []string{"nono", "claude", "opencode"} {
+		if _, err := a.program(ctx, name); err != nil {
+			fmt.Fprintf(a.Err, "! kingo could not get %s now: %v. It tries again when you start it.\n", label(name), err)
+		}
+	}
+	if key != "" {
+		if err := a.saveKey(ctx, f, checks, "course key", key, false); err != nil {
+			fmt.Fprintf(a.Err, "! %v. Add it later: kingo keys add \"course key\"\n", err)
+		} else {
+			hasKey = true
+		}
+	}
+	if where != "" {
+		if err := a.projectsNew(where, ""); err != nil {
+			fmt.Fprintf(a.Err, "! %v. Make it later: kingo projects new ~/projects/practice\n", err)
+		}
+	}
+	a.writeShortcuts(ctx, s, ask)
+	if a.GOOS == "darwin" {
+		a.writeRightClick(s.RightClick)
+	}
+
+	fmt.Fprintln(a.Out, "\n✓ kingo is set up. To change it: kingo setup")
+	if !hasKey {
+		fmt.Fprintln(a.Out, "  Next, add your course key: kingo keys add \"course key\"")
+	}
+	fmt.Fprintln(a.Out, "  Then open a new terminal and type: kc")
+	return nil
+}
+
+// writeShortcuts writes kingo's block into the file a new terminal reads.
+// A name that means something already is written only when the student
+// says yes; one in kingo's block now, they said yes to before (kingo 1.4).
+func (a *App) writeShortcuts(ctx context.Context, s settings.Settings, ask bool) {
+	sh := a.Getenv("SHELL")
+	rc, kind, err := shell.RC(sh, a.Places.Home, a.Getenv("ZDOTDIR"), a.GOOS)
+	if err != nil {
+		fmt.Fprintf(a.Err, "! %v. Without them, type: %s kc\n", err, a.short(a.Places.Program()))
+		return
+	}
+	have, err := shell.Have(rc)
+	if err != nil {
+		fmt.Fprintf(a.Err, "! %s: %v. kingo changed nothing there. Take out kingo's lines from %q to %q by hand, then run kingo setup again.\n", a.short(rc), err, shell.Start, shell.End)
+		return
+	}
+	p := shell.Probe{Shell: sh, Kind: kind, Home: a.Places.Home, Env: a.Environ(), GOOS: a.GOOS, Own: a.Places.Program()}
+	taken, late := p.Taken(ctx, shell.Names)
+	if late {
+		fmt.Fprintln(a.Err, "! Your shell did not answer within 10 seconds, so kingo checked only the programs on your PATH.")
+	}
+	var keep []string
+	for _, n := range shell.Names {
+		what, isTaken := taken[n]
+		if !isTaken || slices.Contains(have, n) {
+			keep = append(keep, n)
+			continue
+		}
+		if !ask {
+			fmt.Fprintf(a.Err, "! %s already means something in your terminal (%s), so kingo left it out. To take kingo's %s in its place, run kingo setup in a terminal.\n", n, what, n)
+			continue
+		}
+		yes, err := a.confirmWith(fmt.Sprintf("%s already means something in your terminal. Take kingo's %s in its place?", n, n), what)
+		if err == nil && yes {
+			keep = append(keep, n)
+		} else {
+			fmt.Fprintf(a.Out, "Kept yours: kingo leaves %s out.\n", n)
+		}
+	}
+	res, err := shell.Write(rc, shell.Body(kind, a.Places.Program(), keep, s.TabCompletion), a.Now())
+	if err != nil {
+		fmt.Fprintf(a.Err, "! kingo could not write %s: %v\n", a.short(rc), err)
+		return
+	}
+	var short []string
+	for _, n := range keep {
+		if n != "kingo" {
+			short = append(short, n)
+		}
+	}
+	if !res.Changed {
+		fmt.Fprintf(a.Out, "✓ %s has kingo's lines already.\n", a.short(rc))
+		return
+	}
+	fmt.Fprintf(a.Out, "✓ Shortcuts for your terminal, in %s: %s\n", a.short(rc), strings.Join(short, " "))
+	if res.Backup != "" {
+		fmt.Fprintf(a.Out, "  The file as it was before: %s\n", a.short(res.Backup))
+	}
+	if res.From != "" {
+		fmt.Fprintf(a.Out, "  kingo made this file; it reads ~/%s first, as bash did before.\n", res.From)
+	}
+}
+
+// pbs reads the Quick Actions again, so that the Finder shows a change at once.
+const pbs = "/System/Library/CoreServices/pbs"
+
+func (a *App) writeRightClick(want []string) {
+	made, removed, err := rightclick.Write(a.Places.Home, a.Places.Program(), want)
+	if err != nil {
+		fmt.Fprintf(a.Err, "! %v\n", err)
+		return
+	}
+	if len(made)+len(removed) > 0 {
+		a.Command(pbs, "-update")
+	}
+	if len(want) == 0 {
+		fmt.Fprintln(a.Out, "✓ No right-click entries.")
+		return
+	}
+	var titles []string
+	for _, n := range want {
+		titles = append(titles, rightclick.Title(n))
+	}
+	fmt.Fprintf(a.Out, "✓ Right-click on a folder in the Finder, then Quick Actions: %s\n", strings.Join(titles, "; "))
+}
+
+// rightClick opens Terminal with the shortcut in each folder: a .command
+// file, which Terminal runs without the permission to be controlled.
+func (a *App) rightClick(name string, folders []string) error {
+	if rightclick.Title(name) == "" {
+		return usageError{fmt.Sprintf("right-click: kingo has no entry %q", name)}
+	}
+	if a.GOOS != "darwin" {
+		return errors.New("the right-click entries are for a Mac")
+	}
+	dir := filepath.Join(a.Places.Cache, "right-click")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	// a file Terminal never ran
+	if old, err := os.ReadDir(dir); err == nil {
+		for _, e := range old {
+			if fi, err := e.Info(); err == nil && a.Now().Sub(fi.ModTime()) > 24*time.Hour {
+				os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	for _, folder := range folders {
+		f, err := os.CreateTemp(dir, name+"-*.command")
+		if err != nil {
+			return err
+		}
+		text := rightclick.Command(name, folder, a.Places.Program())
+		_, err = f.WriteString(text)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err == nil {
+			err = os.Chmod(f.Name(), 0o700)
+		}
+		if err != nil {
+			os.Remove(f.Name())
+			return err
+		}
+		if a.DryRun() {
+			fmt.Fprintf(a.Out, "dry run: kingo would open Terminal with %s:\n%s", f.Name(), text)
+			continue
+		}
+		if err := a.Command("open", "-a", "Terminal", f.Name()); err != nil {
+			os.Remove(f.Name())
+			return fmt.Errorf("Terminal did not open: %w", err)
+		}
+	}
+	return nil
+}
+
+// uninstall takes kingo off the laptop (Skizze, Runde 4: "genau"): the
+// projects always stay; the keys and kingo's data only after a yes.
+func (a *App) uninstall(yes, all bool) error {
+	l, err := a.loadProjects()
+	if err != nil {
+		l = nil // a broken list must not keep kingo on the laptop
+	}
+	if !yes {
+		if !a.interactive() {
+			return errors.New("kingo uninstall asks first. Without the question: kingo uninstall --yes (with --keys-and-data, your keys and kingo's data go too)")
+		}
+		ok, err := a.confirmWith("Take kingo off this laptop?",
+			"kingo takes out itself, nono, Claude Code and OpenCode as kingo got them, its lines for your terminal and its right-click entries. Your projects stay.")
+		if err != nil {
+			return err
+		}
+		if !ok {
+			fmt.Fprintln(a.Out, "Nothing changed.")
+			return nil
+		}
+		if !all {
+			if all, err = a.confirmWith("Delete your keys and kingo's data too?",
+				"Your keys, the agents' logins and settings, the list of your projects and kingo's settings. A new kingo starts from scratch then."); err != nil {
+				return err
+			}
+		}
+	}
+	for _, rc := range shell.Files(a.Places.Home, a.Getenv("ZDOTDIR")) {
+		res, err := shell.Write(rc, "", a.Now())
+		switch {
+		case err != nil:
+			fmt.Fprintf(a.Err, "! %s: %v. Take out kingo's lines from %q to %q by hand.\n", a.short(rc), err, shell.Start, shell.End)
+		case res.Changed:
+			fmt.Fprintf(a.Out, "✓ Took kingo's lines out of %s (the file as it was before: %s).\n", a.short(rc), a.short(res.Backup))
+		}
+	}
+	if a.GOOS == "darwin" {
+		if _, removed, err := rightclick.Write(a.Places.Home, "", nil); err != nil {
+			fmt.Fprintf(a.Err, "! %v\n", err)
+		} else if len(removed) > 0 {
+			a.Command(pbs, "-update")
+			fmt.Fprintln(a.Out, "✓ Took out the right-click entries.")
+		}
+	}
+	gone := []string{a.Places.Cache, filepath.Join(a.Places.State, "sandbox")}
+	for _, name := range []string{"nono", "claude", "opencode"} {
+		gone = append(gone, filepath.Join(a.Places.Share, name)) // the fixed copies (fetch.Item.Dir)
+	}
+	if all {
+		gone = append(gone, a.Places.Config, a.Places.Share, a.Places.State)
+	}
+	for _, dir := range gone {
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintf(a.Err, "! kingo could not delete %s: %v\n", a.short(dir), err)
+		}
+	}
+	if fi, err := os.Lstat(a.Places.Program()); err == nil && !fi.IsDir() {
+		if err := os.Remove(a.Places.Program()); err != nil {
+			fmt.Fprintf(a.Err, "! kingo could not delete %s: %v\n", a.short(a.Places.Program()), err)
+		}
+	}
+
+	fmt.Fprintln(a.Out, "✓ kingo is off this laptop.")
+	if l != nil && len(l.Projects) > 0 {
+		var dirs []string
+		for _, p := range l.Projects {
+			dirs = append(dirs, a.short(p.Dir))
+		}
+		fmt.Fprintf(a.Out, "  Your projects stay: %s\n", strings.Join(dirs, ", "))
+	}
+	if !all {
+		fmt.Fprintf(a.Out, "  Your keys and kingo's data stay in %s and %s; a new kingo finds them.\n", a.short(a.Places.Config), a.short(a.Places.Share))
+	}
+	fmt.Fprintln(a.Out, "  This terminal keeps the shortcuts until you close it.")
+	return nil
+}

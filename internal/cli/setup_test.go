@@ -1,0 +1,254 @@
+package cli
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/rightclick"
+	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
+	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
+	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+)
+
+// haveAgents puts the fixed copies in place, as if kingo had got them.
+func (l *laptop) haveAgents() {
+	l.t.Helper()
+	for _, name := range []string{"nono", "claude", "opencode"} {
+		it, err := versions.Item(name, versions.Platform())
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		os.MkdirAll(it.Dir(l.places.Share), 0o755)
+		os.WriteFile(it.Program(l.places.Share), []byte("#!/bin/sh\n"), 0o755)
+		os.WriteFile(filepath.Join(it.Dir(l.places.Share), ".sha256"), []byte(strings.ToLower(it.SHA256)+"\n"), 0o644)
+	}
+}
+
+// setupLaptop is a laptop with bash, its agents, and kingo in ~/.local/bin.
+func setupLaptop(t *testing.T) *laptop {
+	t.Helper()
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	l := newLaptop(t)
+	l.env["SHELL"] = "/bin/bash"
+	l.parent = []string{"PATH=/usr/bin:/bin"}
+	l.haveAgents()
+	os.MkdirAll(l.places.Bin, 0o755)
+	os.WriteFile(l.places.Program(), []byte("#!/bin/sh\n"), 0o755)
+	return l
+}
+
+func TestSetupFirstTime(t *testing.T) {
+	l := setupLaptop(t)
+	r := l.run("", "setup")
+	if r.code != 0 {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	for _, want := range []string{
+		"✓ practice is a kingo project now (~/projects/practice).",
+		"✓ Shortcuts for your terminal, in ~/.bash_profile: kc kcy kcl kcyl ko koy",
+		"✓ Right-click on a folder in the Finder, then Quick Actions: kingo: Claude Code; kingo: Claude Code, with login, no questions; kingo: OpenCode, no questions",
+		"✓ kingo is set up. To change it: kingo setup",
+		`Next, add your course key: kingo keys add "course key"`,
+		"Then open a new terminal and type: kc",
+	} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("lacks %q:\n%s\n%s", want, r.out, r.err)
+		}
+	}
+	rc := filepath.Join(l.places.Home, ".bash_profile")
+	if have, _ := shell.Have(rc); !slices.Equal(have, shell.Names) {
+		t.Errorf("block: %v", have)
+	}
+	if data, _ := os.ReadFile(rc); !strings.Contains(string(data), "completion bash") {
+		t.Errorf("no Tab completion:\n%s", data)
+	}
+	mine, _ := rightclick.Mine(l.places.Home)
+	if len(mine) != 3 {
+		t.Errorf("right-click: %v", mine)
+	}
+	if !slices.ContainsFunc(l.commands, func(c []string) bool { return slices.Equal(c, []string{pbs, "-update"}) }) {
+		t.Errorf("the Finder was not told: %v", l.commands)
+	}
+	if _, err := os.Stat(l.places.SettingsFile()); err != nil {
+		t.Errorf("no settings: %v", err)
+	}
+
+	// again: nothing new, no copy of the file
+	l.commands = nil
+	r = l.run("", "setup")
+	if r.code != 0 || !strings.Contains(r.out, "✓ ~/.bash_profile has kingo's lines already.") || strings.Contains(r.out, "is a kingo project now") {
+		t.Errorf("again: %d %q %q", r.code, r.out, r.err)
+	}
+	if len(l.commands) != 0 {
+		t.Errorf("again: %v", l.commands)
+	}
+	backups, _ := filepath.Glob(rc + ".kingo-backup-*")
+	if len(backups) != 0 {
+		t.Errorf("copies: %v", backups)
+	}
+}
+
+func TestSetupKeepsWhatIsTaken(t *testing.T) {
+	l := setupLaptop(t)
+	rc := filepath.Join(l.places.Home, ".bash_profile")
+	os.WriteFile(rc, []byte("alias kc='echo mine'\n"), 0o644)
+	r := l.run("", "setup", "--yes")
+	if r.code != 0 || !strings.Contains(r.err, "! kc already means something in your terminal (kc is aliased to `echo mine'), so kingo left it out.") {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	if have, _ := shell.Have(rc); slices.Contains(have, "kc") || !slices.Contains(have, "kcy") {
+		t.Errorf("block: %v", have)
+	}
+	if !strings.Contains(r.out, "The file as it was before: ~/.bash_profile.kingo-backup-") {
+		t.Errorf("no copy: %s", r.out)
+	}
+}
+
+func TestSetupFollowsTheSettings(t *testing.T) {
+	l := setupLaptop(t)
+	l.goos = "linux"
+	l.parent = []string{"PATH=/usr/bin:/bin"}
+	s := settings.Defaults()
+	s.TabCompletion, s.RightClick = false, []string{"ko"}
+	settings.Save(l.places.SettingsFile(), s)
+	r := l.run("", "setup")
+	if r.code != 0 {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	data, _ := os.ReadFile(filepath.Join(l.places.Home, ".bashrc"))
+	if strings.Contains(string(data), "completion") || !strings.Contains(string(data), "function kc ") {
+		t.Errorf(".bashrc:\n%s", data)
+	}
+	if mine, _ := rightclick.Mine(l.places.Home); len(mine) != 0 || strings.Contains(r.out, "Right-click") {
+		t.Errorf("right-click under Linux: %v\n%s", mine, r.out)
+	}
+}
+
+func TestSetupWithAFish(t *testing.T) {
+	l := setupLaptop(t)
+	l.env["SHELL"] = "/usr/bin/fish"
+	r := l.run("", "setup")
+	if r.code != 0 || !strings.Contains(r.err, "kingo writes its shortcuts for zsh and bash, and your shell is fish. Without them, type: ~/.local/bin/kingo kc") {
+		t.Errorf("%d %q %q", r.code, r.out, r.err)
+	}
+}
+
+func TestUninstall(t *testing.T) {
+	l := setupLaptop(t)
+	l.run(goodKey+"\n", "keys", "add", "course key")
+	if r := l.run("", "setup"); r.code != 0 {
+		t.Fatalf("setup: %d %q %q", r.code, r.out, r.err)
+	}
+	project := filepath.Join(l.places.Home, "projects", "practice")
+	if r := l.run("", "uninstall"); r.code != 1 || !strings.Contains(r.err, "kingo uninstall --yes") {
+		t.Errorf("without --yes: %d %q", r.code, r.err)
+	}
+	r := l.run("", "uninstall", "--yes")
+	if r.code != 0 {
+		t.Fatalf("%d %q %q", r.code, r.out, r.err)
+	}
+	for _, want := range []string{
+		"✓ Took kingo's lines out of ~/.bash_profile (the file as it was before: ~/.bash_profile.kingo-backup-",
+		"✓ Took out the right-click entries.",
+		"✓ kingo is off this laptop.",
+		"Your projects stay: ~/projects/practice",
+		"Your keys and kingo's data stay in ~/.config/kingo and ~/.local/share/kingo",
+	} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("lacks %q:\n%s\n%s", want, r.out, r.err)
+		}
+	}
+	if have, _ := shell.Have(filepath.Join(l.places.Home, ".bash_profile")); len(have) != 0 {
+		t.Errorf("block: %v", have)
+	}
+	if mine, _ := rightclick.Mine(l.places.Home); len(mine) != 0 {
+		t.Errorf("right-click: %v", mine)
+	}
+	it, _ := versions.Item("claude", versions.Platform())
+	for _, gone := range []string{l.places.Program(), it.Dir(l.places.Share), l.places.Cache} {
+		if _, err := os.Stat(gone); err == nil {
+			t.Errorf("still there: %s", gone)
+		}
+	}
+	for _, stays := range []string{l.places.KeysFile(), l.places.ProjectsFile(), filepath.Join(project, "AGENTS.md")} {
+		if _, err := os.Stat(stays); err != nil {
+			t.Errorf("gone: %s", stays)
+		}
+	}
+
+	r = l.run("", "uninstall", "--yes", "--keys-and-data")
+	if r.code != 0 || strings.Contains(r.out, "Your keys and kingo's data stay") {
+		t.Errorf("%d %q %q", r.code, r.out, r.err)
+	}
+	for _, gone := range []string{l.places.Config, l.places.Share, l.places.State} {
+		if _, err := os.Stat(gone); err == nil {
+			t.Errorf("still there: %s", gone)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(project, "AGENTS.md")); err != nil {
+		t.Errorf("the project is gone: %v", err)
+	}
+}
+
+func TestRightClick(t *testing.T) {
+	l := newLaptop(t)
+	folder := filepath.Join(l.places.Home, "My Project")
+	os.MkdirAll(folder, 0o755)
+	r := l.run("", "right-click", "kcyl", folder)
+	if r.code != 0 || len(l.commands) != 1 || !slices.Equal(l.commands[0][:2], []string{"open", "-a"}) || l.commands[0][2] != "Terminal" {
+		t.Fatalf("%d %q %q %v", r.code, r.out, r.err, l.commands)
+	}
+	file := l.commands[0][3]
+	data, _ := os.ReadFile(file)
+	if string(data) != rightclick.Command("kcyl", folder, l.places.Program()) {
+		t.Errorf("%s:\n%s", file, data)
+	}
+	if fi, _ := os.Stat(file); fi.Mode().Perm() != 0o700 || filepath.Dir(file) != filepath.Join(l.places.Cache, "right-click") {
+		t.Errorf("%s %v", file, fi.Mode())
+	}
+	if r := l.run("", "right-click", "kx", folder); r.code != 2 {
+		t.Errorf("unknown entry: %d %q", r.code, r.err)
+	}
+	l.goos = "linux"
+	if r := l.run("", "right-click", "kc", folder); r.code != 1 || !strings.Contains(r.err, "for a Mac") {
+		t.Errorf("linux: %d %q", r.code, r.err)
+	}
+}
+
+// TestCompletionLoads loads kingo's Tab completion in the real shells, as
+// kingo's block does in every new terminal.
+func TestCompletionLoads(t *testing.T) {
+	l := newLaptop(t)
+	for _, c := range []struct{ shell, check string }{
+		{"zsh", `autoload -Uz compinit && compinit -i -D; eval "$(cat "$1")"; print -r -- ${_comps[kingo]}`},
+		{"bash", `[ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo _kingo; exit; }; eval "$(cat "$1")"; complete -p kingo`},
+	} {
+		sh, err := exec.LookPath(c.shell)
+		if err != nil {
+			t.Logf("no %s here", c.shell)
+			continue
+		}
+		r := l.run("", "completion", c.shell)
+		if r.code != 0 || !strings.Contains(r.out, "kingo") {
+			t.Fatalf("%s: %d %q", c.shell, r.code, r.err)
+		}
+		script := filepath.Join(t.TempDir(), "completion")
+		os.WriteFile(script, []byte(r.out), 0o644)
+		args := []string{"-c", c.check, "x", script}
+		if c.shell == "zsh" {
+			args = append([]string{"-f"}, args...)
+		}
+		cmd := exec.Command(sh, args...)
+		cmd.Env = []string{"HOME=" + l.places.Home, "PATH=/usr/bin:/bin"}
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "_kingo") {
+			t.Errorf("%s: %v\n%s", c.shell, err, out)
+		}
+	}
+}

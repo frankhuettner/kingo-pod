@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,11 +65,12 @@ func (a *App) confirmWith(title, what string) (bool, error) {
 	return yes, err
 }
 
-// chooseSome shows a list to tick; nothing ticked is an answer too.
-func (a *App) chooseSome(title string, choices []choice) ([]string, error) {
+// chooseSome shows a list to tick, with the values in ticked ticked
+// already; nothing ticked is an answer too.
+func (a *App) chooseSome(title string, choices []choice, ticked []string) ([]string, error) {
 	opts := make([]huh.Option[string], len(choices))
 	for i, c := range choices {
-		opts[i] = huh.NewOption(c.label, c.value)
+		opts[i] = huh.NewOption(c.label, c.value).Selected(slices.Contains(ticked, c.value))
 	}
 	var v []string
 	err := a.runForm(huh.NewMultiSelect[string]().Title(title).Options(opts...).Value(&v))

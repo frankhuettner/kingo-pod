@@ -123,6 +123,12 @@ func (a *App) keysAdd(ctx context.Context, name string, replace bool) error {
 	if value == "" {
 		return errors.New("no key given; nothing changed")
 	}
+	return a.saveKey(ctx, f, checks, name, value, existed)
+}
+
+// saveKey checks a key at OpenRouter and keeps it; a key OpenRouter does
+// not accept is not kept.
+func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, name, value string, existed bool) error {
 	k := keys.Key{Name: name, Kind: "openrouter", Value: value, Added: a.Now()}
 	credit, cerr := a.checkKey(ctx, k, checks, 10*time.Second)
 	if errors.Is(cerr, keys.ErrRejected) {
@@ -173,7 +179,7 @@ func (a *App) offerProjects(f *keys.File, k keys.Key) {
 	for _, p := range l.Projects {
 		list = append(list, choice{fmt.Sprintf("%-16s %s", p.Name, a.short(p.Dir)), p.ID})
 	}
-	picked, err := a.chooseSome(fmt.Sprintf("Which projects should use %q?  (Space ticks, Enter saves)", k.Name), list)
+	picked, err := a.chooseSome(fmt.Sprintf("Which projects should use %q?  (Space ticks, Enter saves)", k.Name), list, nil)
 	if err != nil || len(picked) == 0 {
 		return
 	}

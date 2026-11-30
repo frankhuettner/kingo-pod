@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,6 +45,8 @@ type App struct {
 	// Spawn runs nono in dir and waits for it; kingo commits after the session.
 	Spawn func(dir, path string, argv, env []string) (int, error)
 	Open  func(dir string) error // shows a folder in the Finder or the Explorer
+	// Command runs a helper of the system and waits: open -a Terminal, pbs.
+	Command func(name string, args ...string) error
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -66,6 +69,7 @@ func Main() int {
 		Cwd:           os.Getwd,
 		Environ:       os.Environ,
 		Spawn:         spawn,
+		Command:       command,
 	}
 	a.Open = a.openFolder
 	return a.Run(os.Args[1:])
@@ -114,7 +118,7 @@ func (a *App) Run(args []string, extra ...*cobra.Command) int {
 // commands are kingo's commands, in the order the help lists them.
 // Each part of the build adds its own here.
 func (a *App) commands() []*cobra.Command {
-	return append(a.agentCmds(), a.projectsCmd(), a.keysCmd())
+	return slices.Concat(a.agentCmds(), []*cobra.Command{a.projectsCmd(), a.keysCmd()}, a.setupCmds())
 }
 
 // isWSL reports whether this Linux runs inside Windows (WSL sets

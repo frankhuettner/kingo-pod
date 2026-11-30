@@ -35,6 +35,7 @@ type laptop struct {
 	during    func() // what the agent does in the session
 	exitCode  int    // and how it ends
 	opened    string // the folder kingo showed
+	commands  [][]string
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -78,6 +79,10 @@ func (l *laptop) run(stdin string, args ...string) result {
 			return l.exitCode, nil
 		},
 		Open: func(dir string) error { l.opened = dir; return nil },
+		Command: func(name string, args ...string) error {
+			l.commands = append(l.commands, append([]string{name}, args...))
+			return nil
+		},
 	}
 	code := a.Run(args)
 	closeLog()
