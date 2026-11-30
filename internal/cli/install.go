@@ -37,7 +37,7 @@ func (a *App) installCmd() *cobra.Command {
 			"and makes the course's project. A course from an address gets its new versions by itself.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			_, err := a.install(c.Context(), args[0], newKey)
+			_, err := a.installCourse(c.Context(), args[0], newKey)
 			return err
 		},
 	}
@@ -134,39 +134,60 @@ type haveError struct{ name, version string }
 
 func (e *haveError) Error() string { return e.name + " " + e.version + " is installed already" }
 
-// install installs the course in src (plan of step 3, "Installieren"):
-// it checks the file, the first time shows the teacher's key, which kingo
-// remembers, asks for the password, unpacks it, shows what it is, and
-// makes its project with its keys. A course kingo has already gets the
-// file's version if it is newer, never an older one.
-func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Project, error) {
+// installCourse is kingo install: the course, then its project with its
+// keys (plan of step 3, "Installieren").
+func (a *App) installCourse(ctx context.Context, src string, newKey bool) (*project.Project, error) {
+	name, spec, err := a.install(ctx, src, newKey)
+	if err != nil || spec == nil {
+		return nil, err
+	}
+	return a.courseProject(ctx, name, spec)
+}
+
+// install puts the course in src where kingo keeps courses: it checks the
+// file, the first time shows the teacher's key, which kingo remembers,
+// asks for the password, unpacks it and shows what it is. A course kingo
+// has already gets the file's version if it is newer, never an older one.
+// It returns the course's name and kingo-course.toml; nil: the student
+// said no.
+func (a *App) install(ctx context.Context, src string, newKey bool) (string, *course.Spec, error) {
 	list, err := course.LoadInstalls(a.Places.CoursesFile())
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	file, addr, done, err := a.courseFile(ctx, src, list)
 	var have *haveError
 	if errors.As(err, &have) {
-		return a.haveCourse(ctx, have.name, have.version)
+		return a.haveCourse(have.name, have.version)
 	}
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	defer done()
 	f, err := os.Open(file)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	head, err := course.PeekHead(f)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	name := head.Course
+	// one kingo at a time changes a course: kc may be putting in a new
+	// version now (code review of step 3)
+	unlock, err := a.lockCourse(name)
+	if err != nil {
+		return "", nil, err
+	}
+	defer unlock()
+	if list, err = course.LoadInstalls(a.Places.CoursesFile()); err != nil {
+		return "", nil, err
+	}
 	var prev *course.Install // a copy: list.Put replaces the entry
 	if p := list.Find(name); p != nil {
 		c := *p
@@ -175,7 +196,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 	want := course.Want{Course: name}
 	if prev != nil {
 		if !newKey && head.Public != prev.Public {
-			return nil, fmt.Errorf("this file of %s is signed with another key than the one kingo knows: %s, not %s. "+
+			return "", nil, fmt.Errorf("this file of %s is signed with another key than the one kingo knows: %s, not %s. "+
 				"Take it only if your teacher told you of a new key: kingo install %s --new-key",
 				name, course.FingerprintOf(head.Public), course.FingerprintOf(prev.Public), quoteArg(src))
 		}
@@ -186,34 +207,35 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 	}
 	cf, err := course.Check(f, fi.Size(), want)
 	if errors.Is(err, course.ErrHave) {
-		return a.haveCourse(ctx, name, head.Version)
+		unlock()
+		return a.haveCourse(name, head.Version)
 	}
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	switch {
 	case prev == nil:
 		fmt.Fprintf(a.Out, "The course %s is signed with the key %s.\nkingo remembers it: its new versions must carry the same signature.\n", name, course.Fingerprint(cf.Key))
 	case cf.Public != prev.Public:
 		if !a.interactive() {
-			return nil, fmt.Errorf("a new key needs your yes: run in a terminal: kingo install %s --new-key", quoteArg(src))
+			return "", nil, fmt.Errorf("a new key needs your yes: run in a terminal: kingo install %s --new-key", quoteArg(src))
 		}
 		yes, err := a.confirmWith(fmt.Sprintf("Take the new key of %s?", name),
 			fmt.Sprintf("The file is signed with %s; until now %s came with %s. Say yes only if your teacher told you of a new key.",
 				course.Fingerprint(cf.Key), name, course.FingerprintOf(prev.Public)))
 		if err != nil {
-			return nil, err
+			return "", nil, err
 		}
 		if !yes {
 			fmt.Fprintln(a.Out, "Nothing changed.")
-			return nil, nil
+			return "", nil, nil
 		}
 	}
 
 	dir := filepath.Join(a.Places.Course(name), cf.Version)
 	password, up, err := a.unpackCourse(cf, dir, prev)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	spec := up.Spec
 	from := addr
@@ -228,7 +250,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 			if err == nil {
 				fmt.Fprintln(a.Out, "Nothing changed.")
 			}
-			return nil, err
+			return "", nil, err
 		}
 	}
 	// password is "" for a file without one
@@ -242,26 +264,39 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (*project.Pr
 	list.Put(in)
 	if err := list.Save(a.Places.CoursesFile()); err != nil {
 		os.RemoveAll(dir)
-		return nil, err
+		return "", nil, err
 	}
 	fsx.Prune(a.Places.Course(name), cf.Version)
 	a.noteTaken(name, cf.Version)
 	if prev != nil {
 		fmt.Fprintf(a.Out, "✓ %s %s is here (before: %s): %s\n", name, spec.Version, prev.Version, spec.Changes)
 	}
-	return a.courseProject(ctx, name, &spec)
+	return name, &spec, nil
 }
 
-// haveCourse is install for a file of the version kingo has: nothing new,
-// but the project gets the keys it lacks.
-func (a *App) haveCourse(ctx context.Context, name, v string) (*project.Project, error) {
+// haveCourse is install for a file of the version kingo has: nothing new
+// (its project may still lack a key).
+func (a *App) haveCourse(name, v string) (string, *course.Spec, error) {
 	fmt.Fprintf(a.Out, "✓ %s %s is installed already.\n", name, v)
-	a.noteTaken(name, v)
+	if unlock, err := a.lockCourse(name); err == nil {
+		a.noteTaken(name, v)
+		unlock()
+	}
 	in, err := course.Installed(a.Places.Courses(), name)
 	if err != nil || in == nil {
-		return nil, fmt.Errorf("kingo knows %s %s, but cannot read it on this laptop (%v). Remove it from kingo's courses, then install it again", name, v, err)
+		return "", nil, fmt.Errorf("kingo knows %s %s, but cannot read it on this laptop (%v). Remove it from kingo's courses, then install it again", name, v, err)
 	}
-	return a.courseProject(ctx, name, &in.Spec)
+	return name, &in.Spec, nil
+}
+
+// lockCourse waits while another kingo changes the course name (kc holds
+// the lock while it asks for a new version and puts it in).
+func (a *App) lockCourse(name string) (unlock func(), err error) {
+	file := a.Places.CourseLock(name)
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return nil, err
+	}
+	return fsx.Lock(file)
 }
 
 // unpackCourse unpacks cf into dir, with the password kingo has for it,

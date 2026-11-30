@@ -297,6 +297,8 @@ func TestUnpackRefuses(t *testing.T) {
 		{"AGENTS.md", payload(t, false, reg("AGENTS.md")), "is no part of a course"},
 		{"kingo's own", payload(t, false, reg("ai-briefing/look-at-pages.md")), "kingo writes into each project itself"},
 		{"kingo's own skill", payload(t, false, reg("ai-skills/write-notes-for-next-session/SKILL.md")), "kingo writes into each project itself"},
+		{"kingo's own, in capitals", payload(t, false, reg("ai-briefing/Look-At-Pages.md")), "kingo writes into each project itself"},
+		{"kingo's own skill, in capitals", payload(t, false, reg("ai-skills/Write-Notes-For-Next-Session/SKILL.md")), "kingo writes into each project itself"},
 		{"a file for a folder", payload(t, false, reg("ai-skills")), "must be a folder"},
 		{"control character", payload(t, false, reg("course-material/a\x1b[2J.md")), "holds a character that does not show"},
 		{"twice", payload(t, false, reg("course-material/a.md"), reg("course-material/a.md")), `"course-material/a.md" twice`},

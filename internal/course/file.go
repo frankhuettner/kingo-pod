@@ -465,13 +465,17 @@ func unpackPayload(r io.Reader, dir string) (map[string]string, error) {
 			return nil, err
 		}
 		h := sha256.New()
-		n, err := io.Copy(io.MultiWriter(out, h), tr)
+		w := &writeErr{w: out}
+		n, err := io.Copy(io.MultiWriter(w, h), tr)
 		total += n
-		if cerr := out.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
+		cerr := out.Close()
+		switch {
+		case w.err != nil: // this laptop (a full disk), not the file
+			return nil, w.err
+		case err != nil:
 			return nil, refused("its content is damaged")
+		case cerr != nil:
+			return nil, cerr
 		}
 		files[name] = hex.EncodeToString(h.Sum(nil))
 	}
@@ -486,6 +490,21 @@ func unpackPayload(r io.Reader, dir string) (map[string]string, error) {
 		return nil, refused("it holds more than its files")
 	}
 	return files, nil
+}
+
+// writeErr keeps the error of writing to w, so that a full disk does not
+// count as a damaged file.
+type writeErr struct {
+	w   io.Writer
+	err error
+}
+
+func (e *writeErr) Write(p []byte) (int, error) {
+	n, err := e.w.Write(p)
+	if err != nil && e.err == nil {
+		e.err = err
+	}
+	return n, err
 }
 
 // checkPath says why name, a path in a course with / between its parts,
@@ -517,8 +536,9 @@ func checkPath(name string, dir bool) string {
 	case len(parts) == 1 && !dir:
 		return "must be a folder"
 	}
+	key := fold(name) // as a Mac compares names
 	for _, r := range Reserved {
-		if name == r || strings.HasPrefix(name, r+"/") {
+		if r = fold(r); key == r || strings.HasPrefix(key, r+"/") {
 			return "is the name of a file kingo writes into each project itself. Name yours another way"
 		}
 	}
@@ -532,7 +552,7 @@ func remember(seen map[string]string, name string) error {
 	parts := strings.Split(name, "/")
 	for i := range parts {
 		p := strings.Join(parts[:i+1], "/")
-		key := cases.Fold().String(norm.NFC.String(p))
+		key := fold(p)
 		if had, ok := seen[key]; ok && had != p {
 			return fmt.Errorf("%q and %q would be one file on a Mac. Rename one of them", had, p)
 		}
@@ -540,6 +560,10 @@ func remember(seen map[string]string, name string) error {
 	}
 	return nil
 }
+
+// fold is name as a Mac (APFS) compares names: without case, and é as
+// one character.
+func fold(name string) string { return cases.Fold().String(norm.NFC.String(name)) }
 
 // writeFile writes the three parts of a course file to w.
 func writeFile(w io.Writer, head, sig []byte, payload io.Reader, size int64) error {

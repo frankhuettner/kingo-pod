@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
 
@@ -255,5 +256,59 @@ func TestOnlyTheHeadOfAFileKingoHas(t *testing.T) {
 	contains(t, "update", r.out, "✓ abp-fmba-2027 1.0.0 is installed already.")
 	if d := time.Since(start); d > 4*time.Second {
 		t.Errorf("kc and update took %v", d)
+	}
+}
+
+// A new version kingo cannot put in for a reason on this laptop (here a
+// folder it may not write; a full disk alike) is no damaged file: the
+// next start tries again (code review of step 3).
+func TestKcRetriesWhatTheLaptopStopped(t *testing.T) {
+	l, srv, dir := installedCourse(t)
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "More.", "", nil))
+	store := l.places.Course("abp-fmba-2027")
+	os.Chmod(store, 0o500)
+	defer os.Chmod(store, 0o755)
+	r := l.run("", "kc", dir)
+	if st := courseState(t, l); r.code != 0 || st.Refused != "" || st.Missed != "kingo could not put it in" || strings.Contains(r.err, "did not take") {
+		t.Fatalf("kc: %d %s %+v", r.code, r.err, st)
+	}
+	os.Chmod(store, 0o755)
+	if r = l.run("", "kc", dir); !strings.Contains(r.err, "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0)") {
+		t.Errorf("the next start: %s", r.err)
+	}
+}
+
+// kingo install and update wait while kc changes the course, and an
+// update makes no project the student removed (code review of step 3).
+func TestUpdateWaitsAndMakesNoProject(t *testing.T) {
+	l, srv, dir := installedCourse(t)
+	installed(t, l, versions.Names...)
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "More.", "", nil))
+	unlock, err := fsx.Lock(l.places.CourseLock("abp-fmba-2027"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan result)
+	go func() { done <- l.run("", "install", l.tls.URL+"/abp-fmba-2027.kingo") }()
+	select {
+	case r := <-done:
+		t.Fatalf("install did not wait: %s %s", r.out, r.err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case r := <-done:
+		contains(t, "install", r.out, "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): More.")
+	case <-time.After(20 * time.Second):
+		t.Fatal("install still waits")
+	}
+
+	if r := l.run("", "projects", "remove", dir, "--yes"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	r := l.run("", "update", "--programs")
+	contains(t, "update", r.out, "✓ abp-fmba-2027 1.1.0 is installed already.", "It has no project now. To make one: kingo install "+l.tls.URL+"/abp-fmba-2027.kingo")
+	if n := len(projects(t, l).Projects); n != 0 || r.code != 0 {
+		t.Errorf("update: %d, %d projects: %s", r.code, n, r.err)
 	}
 }

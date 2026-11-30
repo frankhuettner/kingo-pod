@@ -113,6 +113,9 @@ func Ensure(dir, id, lastSum string, now time.Time, c *Course) (res Result, err 
 			return res, err
 		}
 	}
+	if c != nil && c.Dir == "" && len(c.Lines) == 0 {
+		c.Lines = writtenLines(c.Written) // for the commits: OutOfGit
+	}
 	if c != nil && c.Dir != "" {
 		placed, n, err := placeCourse(root, c, now)
 		note(n...)

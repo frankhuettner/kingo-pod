@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -193,7 +194,8 @@ func lock(file string, how int) (func(), error) {
 		f.Close()
 		return nil, err
 	}
-	return func() { f.Close() }, nil // closing lets go of it
+	var once sync.Once
+	return func() { once.Do(func() { f.Close() }) }, nil // closing lets go of it
 }
 
 // RealDir makes the folder name in root, and each folder on its way, a real

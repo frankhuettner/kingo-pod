@@ -73,6 +73,10 @@ type writtenList struct {
 	Course  string            `toml:"course"`
 	Version string            `toml:"version"`
 	Files   map[string]string `toml:"files"`
+	// Lines are the course's lines for .gitignore: kingo's commits keep
+	// them out of git also while the course is missing on this laptop
+	// (code review of step 3).
+	Lines []string `toml:"lines,omitempty"`
 }
 
 const writtenHeader = `# The files kingo wrote into the project from its course, with their
@@ -82,19 +86,20 @@ const writtenHeader = `# The files kingo wrote into the project from its course,
 
 // loadWritten reads the list; a missing or damaged one is empty, and then
 // kingo saves each file it would replace, as if the student had changed it.
-func loadWritten(file string) (map[string]string, error) {
+func loadWritten(file string) (writtenList, error) {
+	empty := writtenList{Files: map[string]string{}}
 	data, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
-		return map[string]string{}, nil
+		return empty, nil
 	}
 	if err != nil {
-		return nil, err
+		return writtenList{}, err
 	}
 	var w writtenList
 	if toml.Unmarshal(data, &w) != nil || w.Files == nil {
-		return map[string]string{}, nil
+		return empty, nil
 	}
-	return w.Files, nil
+	return w, nil
 }
 
 // projectPath is where a file of the course goes in the project.
@@ -126,10 +131,11 @@ func area(p string) string {
 // is as kingo wrote it. The list follows only when all went well, so that
 // the next start finishes what this one did not.
 func placeCourse(root *os.Root, c *Course, now time.Time) (out Placed, notes []string, err error) {
-	had, err := loadWritten(c.Written)
+	list, err := loadWritten(c.Written)
 	if err != nil {
 		return out, nil, err
 	}
+	had := list.Files
 	src, err := os.OpenRoot(c.Dir)
 	if err != nil {
 		return out, nil, err
@@ -165,6 +171,30 @@ func placeCourse(root *os.Root, c *Course, now time.Time) (out Placed, notes []s
 		}
 		return nil
 	}
+	// what the course no longer has: gone, if the student did not change
+	// it; first, so that a file kingo wrote makes room for a folder
+	for _, p := range slices.Sorted(maps.Keys(had)) {
+		if _, ok := want[p]; ok {
+			continue
+		}
+		fi, err := root.Lstat(p)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		if cur, _, err := fsx.HashIn(root, p); err != nil || cur != had[p] {
+			continue // changed: the student's now
+		}
+		if err := root.Remove(p); err != nil {
+			return out, notes, err
+		}
+		for d, top := path.Dir(p), area(p); strings.HasPrefix(d, top+"/"); d = path.Dir(d) {
+			if root.Remove(d) != nil { // not empty
+				break
+			}
+		}
+		out.Changed = append(out.Changed, p)
+	}
+
 	next := map[string]string{}
 	real := map[string]bool{}
 	for _, p := range slices.Sorted(maps.Keys(want)) {
@@ -174,6 +204,15 @@ func placeCourse(root *os.Root, c *Course, now time.Time) (out Placed, notes []s
 			perm = 0o444 // it belongs to the course: copy it to change it
 		}
 		if d := path.Dir(p); !real[d] {
+			// a file where the course now has a folder: not kingo's
+			// (kingo's went above), so the student's, saved
+			for q := d; q != "."; q = path.Dir(q) {
+				if fi, err := root.Lstat(q); err == nil && fi.Mode().IsRegular() {
+					if err := save(q); err != nil {
+						return out, notes, err
+					}
+				}
+			}
 			ns, err := realDir(root, d)
 			notes = append(notes, ns...)
 			if err != nil {
@@ -205,6 +244,13 @@ func placeCourse(root *os.Root, c *Course, now time.Time) (out Placed, notes []s
 			if err != nil {
 				return out, notes, err
 			}
+			if !c.New && cur == had[p] { // as kingo wrote it, from this version
+				next[p] = cur
+				if fi.Mode().Perm() != perm {
+					root.Chmod(p, perm)
+				}
+				continue
+			}
 			sum, _, err := fsx.HashIn(src, want[p])
 			if err != nil {
 				return out, notes, err
@@ -230,32 +276,10 @@ func placeCourse(root *os.Root, c *Course, now time.Time) (out Placed, notes []s
 		out.Changed = append(out.Changed, p)
 	}
 
-	// what the course no longer has: gone, if the student did not change it
-	for _, p := range slices.Sorted(maps.Keys(had)) {
-		if _, ok := want[p]; ok {
-			continue
-		}
-		fi, err := root.Lstat(p)
-		if err != nil || !fi.Mode().IsRegular() {
-			continue
-		}
-		if cur, _, err := fsx.HashIn(root, p); err != nil || cur != had[p] {
-			continue // changed: the student's now
-		}
-		if err := root.Remove(p); err != nil {
-			return out, notes, err
-		}
-		for d, top := path.Dir(p), area(p); strings.HasPrefix(d, top+"/"); d = path.Dir(d) {
-			if root.Remove(d) != nil { // not empty
-				break
-			}
-		}
-		out.Changed = append(out.Changed, p)
-	}
 	slices.Sort(out.Changed)
 
-	if !maps.Equal(had, next) {
-		body, err := toml.Marshal(writtenList{Course: c.Name, Version: c.Version, Files: next})
+	if !maps.Equal(had, next) || !slices.Equal(list.Lines, c.Lines) {
+		body, err := toml.Marshal(writtenList{Course: c.Name, Version: c.Version, Files: next, Lines: c.Lines})
 		if err != nil {
 			return out, notes, err
 		}
@@ -276,4 +300,11 @@ func savedNote(files []string, dir string) string {
 	}
 	return fmt.Sprintf("These files of the course were changed: %s. kingo kept them in %s/ and put in the course's own.",
 		strings.Join(list, ", "), dir)
+}
+
+// writtenLines are the course's lines for .gitignore that kingo wrote
+// last, from the list in file.
+func writtenLines(file string) []string {
+	w, _ := loadWritten(file)
+	return w.Lines
 }

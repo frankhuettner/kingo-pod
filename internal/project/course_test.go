@@ -116,8 +116,9 @@ func TestCourseFirstTime(t *testing.T) {
 			t.Errorf("AGENTS.md lacks %q:\n%s", want, agents)
 		}
 	}
-	w, _ := loadWritten(tc.written)
-	if len(w) != 6 || len(w["course-material/welcome.md"]) != 64 {
+	list, _ := loadWritten(tc.written)
+	w := list.Files
+	if len(w) != 6 || len(w["course-material/welcome.md"]) != 64 || !slices.Equal(list.Lines, []string{"data/raw/"}) {
 		t.Errorf("written %v", w)
 	}
 }
@@ -207,7 +208,8 @@ func TestCourseNewVersion(t *testing.T) {
 	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "These files of the course were changed: course-material/welcome.md. kingo kept them in kingo-saved/") {
 		t.Errorf("notes %v", res.Notes)
 	}
-	w, _ := loadWritten(tc.written)
+	list, _ := loadWritten(tc.written)
+	w := list.Files
 	if _, ok := w["course-material/old.md"]; ok || len(w) != 5 {
 		t.Errorf("written %v", w)
 	}
@@ -369,6 +371,46 @@ func TestCourseMissing(t *testing.T) {
 	}
 	if agents := read(t, filepath.Join(dir, "AGENTS.md")); !strings.Contains(agents, "for the course abp-fmba-2027.") {
 		t.Errorf("AGENTS.md:\n%s", agents)
+	}
+	// the commits keep the course's lines out of git all the same
+	c := &Course{Name: "abp-fmba-2027", Written: tc.written}
+	ensureCourse(t, dir, id, c)
+	if !slices.Contains(c.OutOfGit(), "data/raw/") {
+		t.Errorf("out of git: %v", c.OutOfGit())
+	}
+}
+
+// A file of the course becomes a folder in the next version, and a folder
+// a file: kingo's own files make room; one the student changed is saved.
+func TestCourseFileBecomesFolder(t *testing.T) {
+	tc := newTestCourse(t)
+	dir := filepath.Join(home(t), "abp")
+	id, _ := newProject(t, dir)
+	ensureCourse(t, dir, id, tc.version("1.0.0", true, map[string]string{
+		"course-material/data":        "one file\n",
+		"course-material/notes":       "mine to change\n",
+		"course-material/tables/a.md": "a\n",
+	}))
+	notes := filepath.Join(dir, "course-material", "notes")
+	os.Chmod(notes, 0o644)
+	os.WriteFile(notes, []byte("my own\n"), 0o644)
+	res := ensureCourse(t, dir, id, tc.version("1.1.0", true, map[string]string{
+		"course-material/data/a.csv": "x\n",
+		"course-material/notes/b.md": "b\n",
+		"course-material/tables":     "a file now\n",
+	}))
+	for name, want := range map[string]string{
+		"course-material/data/a.csv": "x\n",
+		"course-material/notes/b.md": "b\n",
+		"course-material/tables":     "a file now\n",
+		"kingo-saved/" + now.Format("2006-01-02-150405") + "/course-material/notes": "my own\n",
+	} {
+		if got := read(t, filepath.Join(dir, name)); got != want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	if !slices.Equal(res.Placed.Saved, []string{"course-material/notes"}) {
+		t.Errorf("saved %v", res.Placed.Saved)
 	}
 }
 

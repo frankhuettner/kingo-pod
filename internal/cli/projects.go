@@ -536,8 +536,9 @@ func (a *App) projectsMenu(ctx context.Context) error {
 		return nil
 	}
 	var list []choice
+	width := nameWidth(l)
 	for _, p := range l.Projects {
-		list = append(list, choice{fmt.Sprintf("%-*s %s", nameWidth(l), p.Name, a.projectLine(p, f)), p.ID})
+		list = append(list, choice{fmt.Sprintf("%-*s %s", width, p.Name, a.projectLine(p, f)), p.ID})
 	}
 	list = append(list, choice{"+ New project", "+"})
 	picked, err := a.choose("Your projects  (↑ ↓ Enter, Esc to leave)", list)

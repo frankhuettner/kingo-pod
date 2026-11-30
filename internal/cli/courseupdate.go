@@ -150,8 +150,14 @@ func (a *App) lookAtCourse(ctx context.Context, p *project.Project) *look {
 	go func() {
 		defer close(lk.done)
 		timer := time.AfterFunc(courseWait, cancel)
-		defer timer.Stop()
 		ans, err := a.askFile(ctx, lk.in.Address, &lk.st)
+		if !timer.Stop() && err == nil { // too late: the rest could not come
+			if ans.body != nil {
+				ans.body.Close()
+			}
+			lk.missed = "no answer"
+			return
+		}
 		switch {
 		case err != nil && ctx.Err() != nil:
 			lk.missed = "no answer"
@@ -278,8 +284,11 @@ func (a *App) takeCourse(lk *look) {
 		wait("it has a new password")
 	case errors.As(err, &needs):
 		wait(needs.Error())
-	default:
+	case errors.As(err, new(*course.RefusedError)):
 		refuse(h.SHA256, refusedWhy(err))
+	default: // this laptop, not the file (a full disk): the next start tries again
+		st.Missed = "kingo could not put it in"
+		fmt.Fprintf(a.Err, "! kingo could not put in %s %s: %v. It goes on with %s; the next start tries again.\n", in.Name, h.Version, err, in.Version)
 	}
 }
 
@@ -369,6 +378,22 @@ func (a *App) noteTaken(name, v string) {
 	st.Save(path)
 }
 
+// updateProject gives the project of the course name the keys its new
+// version needs. A course without a project keeps none: an update makes
+// no project the student removed (code review of step 3).
+func (a *App) updateProject(ctx context.Context, name string, spec *course.Spec, addr string) error {
+	l, err := a.loadProjects()
+	if err != nil {
+		return err
+	}
+	if l.ByCourse(name) == nil {
+		fmt.Fprintf(a.Out, "  It has no project now. To make one: kingo install %s\n", quoteArg(addr))
+		return nil
+	}
+	_, err = a.courseProject(ctx, name, spec)
+	return err
+}
+
 // updateCourses gets the newest file of each course that has an address,
 // also a version that waits: here kingo may ask for a new key or a new
 // password (plan of step 3, "kingo update").
@@ -388,7 +413,11 @@ func (a *App) updateCourses(ctx context.Context) error {
 			continue
 		}
 		fmt.Fprintf(a.Out, "\nThe course %s:\n", in.Name)
-		if _, err := a.install(ctx, in.Address, false); err != nil {
+		name, spec, err := a.install(ctx, in.Address, false)
+		if err == nil && spec != nil {
+			err = a.updateProject(ctx, name, spec, in.Address)
+		}
+		if err != nil {
 			var newer *course.NewerError
 			if errors.As(err, &newer) {
 				err = fmt.Errorf("its newest version needs a kingo newer than the newest there is now. Tell your teacher")
