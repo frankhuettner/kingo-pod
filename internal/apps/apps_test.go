@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -72,18 +73,22 @@ func testCourse(t *testing.T) Course {
 	return Course{Name: "abp-fmba-2027", Offset: 2028, On: []string{"n8n", "langflow"}, From: "2.0.0", Dir: t.TempDir()}
 }
 
+var testIPs = map[string]string{"postgres": "10.89.3.10", "n8n": "10.89.3.11", "langflow": "10.89.3.12"}
+
 func TestRunArgs(t *testing.T) {
 	c := testCourse(t)
 	m := &Manager{TZ: "Asia/Seoul"}
 	var sec Secrets
 	sec.Postgres.N8n = "n8npassword"
 	n8n, _ := Lookup("n8n")
-	args, env := m.runArgs(c, n8n, sec, true)
+	args, env := m.runArgs(c, n8n, sec, true, testIPs)
 	line := strings.Join(args, " ")
 	for _, want := range []string{
 		"run -d --name kingo-abp-fmba-2027-n8n",
 		"--label io.kingo.course=abp-fmba-2027 --label io.kingo.app=n8n",
-		"--network kingo-abp-fmba-2027",
+		"--network kingo-abp-fmba-2027 --ip 10.89.3.11",
+		// the others by name in /etc/hosts, not by Podman's DNS
+		"--add-host kingo-abp-fmba-2027-postgres:10.89.3.10 --add-host kingo-abp-fmba-2027-langflow:10.89.3.12",
 		"-p 127.0.0.1:7706:5678",
 		"-v kingo-abp-fmba-2027-n8n:/home/node/.n8n",
 		"-v " + filepath.Join(c.Dir, "files-for-apps") + ":/files-for-apps",
@@ -111,13 +116,13 @@ func TestRunArgs(t *testing.T) {
 	}
 
 	// without rootless Podman under Linux: no keep-id
-	args, _ = m.runArgs(c, n8n, sec, false)
+	args, _ = m.runArgs(c, n8n, sec, false, testIPs)
 	if slices.Contains(args, "--userns") {
 		t.Errorf("keep-id without rootless Linux: %v", args)
 	}
 	// PostgreSQL: no files-for-apps/, no keep-id
 	pg, _ := Lookup("postgres")
-	args, env = m.runArgs(c, pg, sec, true)
+	args, env = m.runArgs(c, pg, sec, true, testIPs)
 	if line := strings.Join(args, " "); strings.Contains(line, "files-for-apps") || strings.Contains(line, "--userns") || !strings.Contains(line, "-p 127.0.0.1:7460:5432") {
 		t.Errorf("postgres: %s", line)
 	}
@@ -125,7 +130,7 @@ func TestRunArgs(t *testing.T) {
 		t.Errorf("postgres env: %v", env)
 	}
 	// no empty variable: no TZ known
-	_, env = (&Manager{}).runArgs(c, pg, sec, true)
+	_, env = (&Manager{}).runArgs(c, pg, sec, true, testIPs)
 	if slices.ContainsFunc(env, func(e string) bool { return strings.HasSuffix(e, "=") }) {
 		t.Errorf("empty variable: %v", env)
 	}
@@ -136,7 +141,7 @@ func TestLangflowArgs(t *testing.T) {
 	var sec Secrets
 	sec.Postgres.Langflow = "lfpw"
 	lf, _ := Lookup("langflow")
-	args, env := (&Manager{}).runArgs(c, lf, sec, true)
+	args, env := (&Manager{}).runArgs(c, lf, sec, true, testIPs)
 	if line := strings.Join(args, " "); !strings.Contains(line, "-p 127.0.0.1:9888:7860") || !strings.Contains(line, "kingo-abp-fmba-2027-langflow:/app/data") {
 		t.Errorf("langflow: %s", line)
 	}
@@ -161,6 +166,7 @@ type fake struct {
 	failOn   string // the first argument of a call that fails
 	notReady int    // PostgreSQL answers pg_isready only after so many tries
 	tries    int
+	inspect  string                  // what network inspect says; "": a /24
 	stopped  bool                    // container inspect says the container does not run
 	n8nSQL   func(sql string) string // psql in the database n8n
 	// live: ps answers with the containers run made and rm did not take;
@@ -216,6 +222,8 @@ func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args 
 		if stop := f.stop[name]; stop != nil {
 			stop()
 		}
+	case args[0] == "network" && args[1] == "inspect":
+		io.WriteString(out, cmp.Or(f.inspect, "10.89.3.0/24 \n"))
 	case args[0] == "container" && args[1] == "inspect":
 		fmt.Fprintln(out, !f.stopped)
 	case len(args) == 3 && args[1] == "exists":
@@ -304,6 +312,7 @@ func TestUpMakesWhatIsMissing(t *testing.T) {
 	}
 	for _, want := range [][]string{
 		{"network", "create", "--ignore", "--label", "io.kingo.course=om-2027", "kingo-om-2027"},
+		{"network", "inspect", "kingo-om-2027"},
 		{"pull", "-q", sets["2.0.0"]["postgres"].Ref()},
 		{"volume", "create", "--ignore", "--label", "io.kingo.course=om-2027", "kingo-om-2027-postgres"},
 		{"run", "-d", "--name", "kingo-om-2027-postgres"},
@@ -564,5 +573,25 @@ func TestObjects(t *testing.T) {
 	json.Unmarshal([]byte(`{"data":[{"id":"a","label":"kingo"}]}`), &v)
 	if got := objects(v, "id", "label"); len(got) != 1 {
 		t.Errorf("a list: %v", got)
+	}
+}
+
+func TestNetworkAddresses(t *testing.T) {
+	c := testCourse(t)
+	for out, want := range map[string]string{
+		"10.89.3.0/24 \n":           "10.89.3.10 10.89.3.11 10.89.3.12",
+		"fd00::/64 10.89.7.128/25 ": "10.89.7.138 10.89.7.139 10.89.7.140",
+		" ":                         "", // no subnet at all
+		"10.89.3.0/30 ":             "",
+	} {
+		m := newManager(t, &fake{inspect: out})
+		ips, err := m.network(context.Background(), c)
+		got := ""
+		if err == nil {
+			got = ips["postgres"] + " " + ips["n8n"] + " " + ips["langflow"]
+		}
+		if got != want || (want == "") != (err != nil) {
+			t.Errorf("%q: %q %v", out, got, err)
+		}
 	}
 }

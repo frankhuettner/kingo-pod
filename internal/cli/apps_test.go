@@ -37,6 +37,10 @@ func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args
 		io.Copy(io.Discard, in)
 	}
 	switch args[0] {
+	case "network":
+		if args[1] == "inspect" {
+			io.WriteString(out, "10.89.3.0/24 \n")
+		}
 	case "ps":
 		ps := f.ps
 		if ps == "" {

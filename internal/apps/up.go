@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -121,12 +122,16 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	}
 	// rootless Podman, as every student's on Linux: kingo runs as no root
 	keepID := m.GOOS == "linux" && os.Geteuid() != 0
+	ips, err := m.network(ctx, c)
+	if err != nil {
+		return err
+	}
 	for _, a := range c.Apps() {
 		img, err := c.Image(a.Name)
 		if err != nil {
 			return err
 		}
-		args, env := m.runArgs(c, a, sec, keepID)
+		args, env := m.runArgs(c, a, sec, keepID, ips)
 		if err := m.start(ctx, c, a, img, args, env, find(have, c.Container(a.Name))); err != nil {
 			return fmt.Errorf("%s: %w", a.Label, err)
 		}
@@ -218,11 +223,9 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 			}
 		}
 	}
-	for _, made := range [][2]string{{"network", c.Network()}, {"volume", c.Volume(a.Name)}} {
-		// --ignore: one that is there stays as it is
-		if _, err := output(ctx, m.Podman, nil, made[0], "create", "--ignore", "--label", labelCourse+"="+c.Name, made[1]); err != nil {
-			return err
-		}
+	// --ignore: one that is there stays as it is
+	if _, err := output(ctx, m.Podman, nil, "volume", "create", "--ignore", "--label", labelCourse+"="+c.Name, c.Volume(a.Name)); err != nil {
+		return err
 	}
 	// the passwords in a file, not on the command line, where ps shows them
 	if err := os.MkdirAll(m.Temp, 0o700); err != nil {
@@ -244,6 +247,40 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 	return err
 }
 
+// network makes the course's network, if it is missing, and gives each
+// app its address there: the network's tenth address and on, in the order
+// of the table (PostgreSQL .10, n8n .11, Langflow .12). The apps find one
+// another by these, written into /etc/hosts (runArgs), not by Podman's
+// DNS: after PostgreSQL was made anew, n8n and Langflow could not find
+// its name for a while (aardvark-dns of Podman 4.9.3; CI runs 46565020212,
+// 46581155625).
+func (m *Manager) network(ctx context.Context, c Course) (map[string]string, error) {
+	if _, err := output(ctx, m.Podman, nil, "network", "create", "--ignore", "--label", labelCourse+"="+c.Name, c.Network()); err != nil {
+		return nil, err
+	}
+	out, err := output(ctx, m.Podman, nil, "network", "inspect", c.Network(), "--format", "{{range .Subnets}}{{.Subnet}} {{end}}")
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range strings.Fields(string(out)) {
+		p, err := netip.ParsePrefix(f)
+		if err != nil || !p.Addr().Is4() || p.Bits() > 28 {
+			continue
+		}
+		ips := map[string]string{}
+		ip := p.Masked().Addr()
+		for range 10 {
+			ip = ip.Next()
+		}
+		for _, a := range table {
+			ips[a.Name] = ip.String()
+			ip = ip.Next()
+		}
+		return ips, nil
+	}
+	return nil, fmt.Errorf("the network %s has no IPv4 subnet kingo can use: %q", c.Network(), strings.TrimSpace(string(out)))
+}
+
 // freePort fails when another program holds port on 127.0.0.1.
 func freePort(a App, port int) error {
 	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
@@ -256,15 +293,22 @@ func freePort(a App, port int) error {
 
 // runArgs is the podman run command line of a's container, without the
 // image, its environment and the label with its sum. env is the
-// environment, one KEY=value each. Ports only on 127.0.0.1; no restart
+// environment, one KEY=value each. ips are the apps' addresses in the
+// course's network (network): a's own, and the others' by their names in
+// its /etc/hosts. Ports only on 127.0.0.1; no restart
 // policy, because without systemd nothing would restart it: kc starts the
 // apps.
-func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool) (args, env []string) {
+func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[string]string) (args, env []string) {
 	args = []string{"run", "-d", "--name", c.Container(a.Name),
 		"--label", labelCourse + "=" + c.Name, "--label", labelApp + "=" + a.Name,
-		"--network", c.Network(),
+		"--network", c.Network(), "--ip", ips[a.Name],
 		"-p", fmt.Sprintf("127.0.0.1:%d:%d", c.HostPort(a), a.Port),
 		"-v", c.Volume(a.Name) + ":" + a.Data,
+	}
+	for _, other := range c.Apps() {
+		if other.Name != a.Name {
+			args = append(args, "--add-host", c.Container(other.Name)+":"+ips[other.Name])
+		}
 	}
 	if a.KeepID {
 		args = append(args, "-v", filepath.Join(c.Dir, FilesForApps)+":/"+FilesForApps)

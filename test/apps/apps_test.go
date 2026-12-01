@@ -498,37 +498,22 @@ func TestAppsInPodman(t *testing.T) {
 		}
 	})
 
-	// CI run 46565020212: right after a lost secrets file made all three
-	// containers anew, n8n could not find PostgreSQL by name for some
-	// seconds (getaddrinfo EAI_AGAIN); in run 46565826455 it could. Is
-	// Podman's DNS (aardvark-dns) gone for a moment after a container is
-	// made anew? Run 46571673155: no gap in 5 rounds; two keep watching.
-	t.Run("PostgreSQL made anew: n8n's DNS finds it", func(t *testing.T) {
-		resolves := func() bool {
-			out, _ := w.podman("", "exec", n8n, "nslookup", "-type=a", pg)
-			return strings.Contains(out, "Address") && strings.Contains(out, "Name:")
-		}
-		failed := 0
+	// CI runs 46565020212 and 46581155625: after PostgreSQL was made anew,
+	// n8n and Langflow could not find it by Podman's DNS for a while. Now
+	// each finds the others by fixed addresses in /etc/hosts.
+	t.Run("PostgreSQL made anew: n8n and Langflow find it", func(t *testing.T) {
 		for round := 1; round <= 2; round++ {
 			w.podmanOut(t, "rm", "-f", "-t", "10", pg)
 			if code, _, errOut := w.kingo(dir, "up"); code != 0 {
 				t.Fatalf("round %d: %s", round, errOut)
 			}
-			var gaps []string
-			for i := 0; i < 40; i++ {
-				if !resolves() {
-					gaps = append(gaps, fmt.Sprintf("%.1fs", float64(i)/2))
-				}
-				time.Sleep(500 * time.Millisecond)
-			}
-			ps, _ := exec.Command("sh", "-c", "ps -eo pid,etimes,args | grep '[a]ardvark-dns'").CombinedOutput()
-			t.Logf("round %d: no answer at %v of 20s · aardvark-dns: %s", round, gaps, strings.TrimSpace(string(ps)))
-			if len(gaps) > 0 {
-				failed++
-			}
+			sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+			testClassroom(t, sec)
 		}
-		if failed > 0 {
-			t.Errorf("n8n's DNS did not find PostgreSQL for a while in %d of 2 rounds", failed)
+		for _, app := range []string{n8n, lf} {
+			if hosts := w.podmanOut(t, "exec", app, "cat", "/etc/hosts"); !strings.Contains(hosts, pg) {
+				t.Errorf("%s's /etc/hosts:\n%s", app, hosts)
+			}
 		}
 	})
 
