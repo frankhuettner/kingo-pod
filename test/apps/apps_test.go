@@ -220,8 +220,27 @@ func TestAppsInPodman(t *testing.T) {
 			{"student reads what the agent built", "student", s, "classroom", "SELECT count(*) FROM project.mine", true},
 			{"student into n8n", "student", s, "n8n", "SELECT 1", false},
 			{"a wrong password", "agent", "wrong", "classroom", "SELECT 1", false},
+			{"the superuser without its password", "kingo", "wrong", "postgres", "SELECT 1", false},
 		} {
 			out, err := sql(c.user, c.pw, c.db, c.q)
+			if (err == nil) != c.ok {
+				t.Errorf("%s: %v %s", c.what, err, out)
+			}
+		}
+		// from the laptop, through the port, as the agent will come
+		psql, err := exec.LookPath("psql")
+		if err != nil {
+			t.Log("no psql on this runner: the port is not tried")
+			return
+		}
+		for _, c := range []struct {
+			what, user, pw string
+			ok             bool
+		}{{"agent through the port", "agent", a, true}, {"agent, wrong password, through the port", "agent", "wrong", false},
+			{"the superuser without its password, through the port", "kingo", "wrong", false}} {
+			cmd := exec.Command(psql, "-h", "127.0.0.1", "-p", "7460", "-U", c.user, "-d", "classroom", "-qAtc", "SELECT 1")
+			cmd.Env = append(os.Environ(), "PGPASSWORD="+c.pw, "PGCONNECT_TIMEOUT=5")
+			out, err := cmd.CombinedOutput()
 			if (err == nil) != c.ok {
 				t.Errorf("%s: %v %s", c.what, err, out)
 			}

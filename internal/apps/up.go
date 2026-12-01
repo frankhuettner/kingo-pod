@@ -248,6 +248,10 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool) (args, env 
 		vars["POSTGRES_USER"] = "kingo"
 		vars["POSTGRES_PASSWORD"] = sec.Postgres.Kingo
 		vars["POSTGRES_DB"] = "postgres"
+		// initdb trusts 127.0.0.1 without a password, unless told (CI run
+		// 46554529623: a wrong password let agent in); preparePostgres
+		// writes the rules again at each start
+		vars["POSTGRES_INITDB_ARGS"] = "--auth-host=scram-sha-256"
 	case "n8n":
 		for k, v := range map[string]string{
 			"DB_TYPE": "postgresdb", "DB_POSTGRESDB_HOST": pg, "DB_POSTGRESDB_PORT": "5432",
@@ -305,14 +309,29 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 	if !poll(ctx, wait, ready) {
 		return fmt.Errorf("PostgreSQL did not get ready in %s. See: kingo logs postgres", wait)
 	}
+	// who may come in, and how: written at each start, so that no image's
+	// default and no older volume lets anyone in without a password
+	if _, err := output(ctx, m.Podman, strings.NewReader(HBA),
+		"exec", "-i", name, "sh", "-c", `cat > "$PGDATA/pg_hba.conf"`); err != nil {
+		return fmt.Errorf("PostgreSQL: who may come in: %w", err)
+	}
 	// through stdin: a password on the command line shows in ps
-	_, err := output(ctx, m.Podman, strings.NewReader(InitSQL(sec)),
+	_, err := output(ctx, m.Podman, strings.NewReader("SELECT pg_reload_conf();\n"+InitSQL(sec)),
 		"exec", "-i", name, "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q")
 	if err != nil {
 		return fmt.Errorf("PostgreSQL: the roles and databases: %w", err)
 	}
 	return nil
 }
+
+// HBA is PostgreSQL's pg_hba.conf: over the network, also from 127.0.0.1
+// (the port on the laptop), only with a password; without one only through
+// the socket inside the container, which kingo uses with podman exec and
+// the agent cannot reach.
+const HBA = `# kingo writes this file at each start (plan of step 4).
+local all all trust
+host all all all scram-sha-256
+`
 
 // InitSQL makes the roles and databases (plan of step 4, probe 4):
 //   - n8n and langflow own their databases; nobody else connects there.

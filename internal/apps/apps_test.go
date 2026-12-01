@@ -260,8 +260,12 @@ func TestUpMakesWhatIsMissing(t *testing.T) {
 			t.Errorf("a password on the command line: %v", call)
 		}
 	}
-	if len(f.stdin) != 1 || !strings.Contains(f.stdin[0], "ALTER ROLE agent PASSWORD '"+sec.Postgres.Agent+"'") {
-		t.Errorf("psql got: %q", f.stdin)
+	if len(f.stdin) != 2 || f.stdin[0] != HBA || !strings.HasPrefix(f.stdin[1], "SELECT pg_reload_conf();\n") ||
+		!strings.Contains(f.stdin[1], "ALTER ROLE agent PASSWORD '"+sec.Postgres.Agent+"'") {
+		t.Errorf("podman exec got: %q", f.stdin)
+	}
+	if !strings.Contains(f.envFiles[0], "POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256\n") {
+		t.Errorf("env file: %q", f.envFiles[0])
 	}
 	if fi, err := os.Stat(filepath.Join(c.Dir, "files-for-apps")); err != nil || !fi.IsDir() {
 		t.Errorf("files-for-apps: %v", err)
