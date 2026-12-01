@@ -36,9 +36,27 @@ type Spec struct {
 	KeyCommand []string // the command nono runs outside the sandbox to get the key; OpenRouter only
 	// MachRegister: the beginnings of names of Mach services the agent's
 	// programs may register (macOS only; Chrome for look and clickthrough).
-	// DevPort: the port of the student's dev server, 0 for none.
 	MachRegister []string
-	DevPort      int
+	// Ports on this laptop the agent may connect to: the student's dev
+	// server, PostgreSQL.
+	Ports []int
+	// Apps are the routes to the course's apps through nono's proxy.
+	Apps []AppRoute
+}
+
+// AppRoute is the way to an app of the course: nono's proxy puts the
+// agent's key for the app into each request, so the agent holds only
+// nono's stand-in (kingo 1.x, nono-profile-course.json).
+type AppRoute struct {
+	// Name names the route; nono sets <NAME>_BASE_URL to it: "n8n" gives
+	// N8N_BASE_URL.
+	Name     string
+	Upstream string // "http://127.0.0.1:7706"
+	Header   string // where the key goes: "X-N8N-API-KEY"
+	// EnvVar holds nono's stand-in, which the agent sends in Header; nono
+	// puts the key in its place.
+	EnvVar     string
+	KeyCommand []string // as KeyCommand, for the app's key
 }
 
 // keyCapture is the name of the command that gives nono the key
@@ -97,16 +115,19 @@ func Profile(s Spec) map[string]any {
 		// names with exactly this beginning; no file, no network
 		mac = append(mac, fmt.Sprintf(`(allow mach-register (global-name-prefix %q))`, prefix))
 	}
-	if s.DevPort > 0 {
-		// The student's dev server for clickthrough --dev. Mac: a rule for
-		// exactly this connection; a program in the sandbox cannot listen
-		// there (Seatbelt cannot limit listening to one port, so nono's
-		// open_port is not used on a Mac). Linux and WSL: open_port, which is
-		// limited to this port there; a program in the sandbox may also
-		// listen on it, so the agent can start the dev server (kingo 1.4).
-		mac = append(mac, fmt.Sprintf(`(allow network-outbound (remote tcp "localhost:%d"))`, s.DevPort))
+	if len(s.Ports) > 0 {
+		// The student's dev server for clickthrough --dev, PostgreSQL for
+		// psql. Mac: a rule for exactly each connection; a program in the
+		// sandbox cannot listen there (Seatbelt cannot limit listening to
+		// one port, so nono's open_port is not used on a Mac). Linux and
+		// WSL: open_port, which is limited to these ports there; a program
+		// in the sandbox may also listen on them, so the agent can start
+		// the dev server (kingo 1.4).
+		for _, port := range s.Ports {
+			mac = append(mac, fmt.Sprintf(`(allow network-outbound (remote tcp "localhost:%d"))`, port))
+		}
 		p["platform_overrides"] = map[string]any{
-			"linux": map[string]any{"network": map[string]any{"open_port": []int{s.DevPort}}},
+			"linux": map[string]any{"network": map[string]any{"open_port": s.Ports}},
 		}
 	}
 	if len(mac) > 0 {
@@ -115,6 +136,9 @@ func Profile(s Spec) map[string]any {
 	if len(s.Deny) > 0 {
 		p["filesystem"].(map[string]any)["deny"] = s.Deny
 	}
+	net := map[string]any{}
+	var creds []string
+	routes, capture := map[string]any{}, map[string]any{}
 	switch s.Way {
 	case OpenRouter:
 		route := map[string]string{
@@ -138,15 +162,10 @@ func Profile(s Spec) map[string]any {
 		// injects the key. With a key route, the agent may connect only to
 		// nono's proxy; on a Mac this is also what keeps it from Unix
 		// sockets (Docker, Podman). Do not drop the route.
-		p["network"] = map[string]any{
-			"credentials":        []string{name},
-			"custom_credentials": map[string]any{name: route},
-		}
-		p["credential_capture"] = map[string]any{
-			keyCapture: map[string]any{"command": s.KeyCommand, "timeout_secs": 5, "cache_ttl_secs": 900},
-		}
+		creds, routes[name] = append(creds, name), route
+		capture[keyCapture] = map[string]any{"command": s.KeyCommand, "timeout_secs": 5, "cache_ttl_secs": 900}
 	case Login:
-		p["network"] = map[string]any{"block": false}
+		net["block"] = false
 		p["credential_providers"] = map[string]any{
 			"claude_code": map[string]any{
 				"type": "oauth_capture",
@@ -168,6 +187,24 @@ func Profile(s Spec) map[string]any {
 		}
 		p["credential_routes"] = []any{map[string]string{"name": "claude_code_oauth", "provider": "claude_code"}}
 	}
+	// the apps, in both ways (kingo 1.x: the login profile extended the
+	// course's, whose routes these are)
+	for _, a := range s.Apps {
+		creds = append(creds, a.Name)
+		routes[a.Name] = map[string]string{
+			"upstream":          a.Upstream,
+			"credential_key":    "cmd://kingo_" + a.Name,
+			"env_var":           a.EnvVar,
+			"inject_header":     a.Header,
+			"credential_format": "{}",
+		}
+		capture["kingo_"+a.Name] = map[string]any{"command": a.KeyCommand, "timeout_secs": 5, "cache_ttl_secs": 900}
+	}
+	if len(creds) > 0 {
+		net["credentials"], net["custom_credentials"] = creds, routes
+		p["credential_capture"] = capture
+	}
+	p["network"] = net
 	return p
 }
 

@@ -46,6 +46,25 @@ the real nono, Claude Code and OpenCode.
   `clickthrough --dev` refuses them too
 - look and clickthrough, which kingo puts first on the agent's PATH (see
   below)
+- the course's apps, once `kingo up` has set them up:
+  - n8n and Langflow through nono's proxy, at `$N8N_BASE_URL` and
+    `$LANGFLOW_BASE_URL`. The proxy puts the agent's own key into each
+    request (`X-N8N-API-KEY`, `x-api-key`); the agent holds only nono's
+    stand-ins in `$N8N_API_KEY` and `$LANGFLOW_API_KEY`. nono gets the keys
+    from `kingo app-key`, outside the sandbox. In n8n, the agent's key has
+    fewer scopes than kingo's: workflows, executions, data tables, folders
+    and tags, without deleting or moving; credentials only listed and read,
+    never their secret.
+  - PostgreSQL on its port, as the role `agent` (`PGHOST`, `PGPORT`,
+    `PGUSER`, `PGDATABASE`, `PGPASSWORD`; its own password only): it reads
+    the course's data in `classroom` and builds only in the schema
+    `project`. The port is open as the dev server's is: on a Mac to
+    connect, under Linux and WSL also to listen.
+  - What this leaves open: a workflow or flow the agent builds can use the
+    project's keys that lie in n8n and Langflow, and so send them anywhere
+    (the starter of a course says so). Under WSL the sandbox does not lock
+    the network, so the agent reaches the apps' ports directly too;
+    Langflow asks no login there, n8n does.
 
 ## What the agent cannot reach
 
@@ -64,8 +83,9 @@ the real nono, Claude Code and OpenCode.
 | through kingo, which runs outside the sandbox: a link the agent put in the project, for kingo to read or write through at its next start (see below) | S1 |
 
 kingo keeps the passwords of the courses it installed beside the keys, in
-`~/.config/kingo/courses.toml`. The sandbox grants nothing in that folder;
-P7 shows it for `keys.toml` there.
+`~/.config/kingo/courses.toml`, and the passwords and keys of each course's
+apps in `~/.config/kingo/apps/<course>.toml`. The sandbox grants nothing in
+that folder; P7 shows it for `keys.toml` there.
 
 Each project has its own folders, so an agent in one project cannot read
 what an agent did in another, even with the same key. Before 30 Nov 2026 all

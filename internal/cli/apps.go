@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
@@ -66,7 +69,59 @@ func (a *App) appsCmds() []*cobra.Command {
 			return a.appsMenu(c.Context(), want)
 		},
 	}
-	return []*cobra.Command{menu, up, down, logs}
+	key := &cobra.Command{
+		Use:    "app-key <course> <app>",
+		Short:  "print the agent's key for an app, for the sandbox (nono) only",
+		Hidden: true,
+		Args:   cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return a.appKey(args[0], args[1])
+		},
+	}
+	return []*cobra.Command{menu, up, down, logs, key}
+}
+
+// appKey prints the agent's key for app in the course: nono runs it
+// outside the sandbox and puts the key into the agent's requests.
+func (a *App) appKey(courseName, app string) error {
+	if courseName != filepath.Base(courseName) || strings.HasPrefix(courseName, ".") {
+		return fmt.Errorf("no course %q", courseName)
+	}
+	sec, err := apps.LoadSecrets(a.Places.AppsSecrets(courseName))
+	if err != nil {
+		return err
+	}
+	key := map[string]string{"n8n": sec.N8n.AgentKey, "langflow": sec.Langflow.APIKey}[app]
+	if key == "" {
+		return fmt.Errorf("kingo has no key for the agent in %s of %s yet. Start the apps: kingo up", app, courseName)
+	}
+	_, err = io.WriteString(a.Out, key)
+	return err
+}
+
+// agentApps is the way to the apps of p's course for the agent, once kingo
+// up has set them up; nil before, and for a project without apps.
+func (a *App) agentApps(p *project.Project) *agent.Apps {
+	c, err := a.projectApps(p)
+	if err != nil {
+		return nil
+	}
+	sec, err := apps.LoadSecrets(a.Places.AppsSecrets(c.Name))
+	if err != nil || sec.Postgres.Agent == "" {
+		return nil
+	}
+	out := &agent.Apps{Course: c.Name, PGPassword: sec.Postgres.Agent}
+	for _, app := range c.Apps() {
+		switch {
+		case app.Name == "postgres":
+			out.PGPort = c.HostPort(app)
+		case app.Name == "n8n" && sec.N8n.AgentKey != "":
+			out.N8nPort = c.HostPort(app)
+		case app.Name == "langflow" && sec.Langflow.APIKey != "":
+			out.LangflowPort = c.HostPort(app)
+		}
+	}
+	return out
 }
 
 // stateWords say an app's state as the student reads it.
@@ -226,6 +281,12 @@ func (a *App) appsCourse(want string) (apps.Course, error) {
 	} else if p, _ = a.pick(l, a.cwd()); p == nil {
 		return apps.Course{}, errors.New("the apps belong to a course's project. Go to its folder, or name it: kingo up <folder>")
 	}
+	return a.projectApps(p)
+}
+
+// projectApps is the course of the project p, with its apps and the
+// project's keys for them.
+func (a *App) projectApps(p *project.Project) (apps.Course, error) {
 	if p.Course == "" {
 		return apps.Course{}, fmt.Errorf("the project %s has no course, so it has no apps", p.Name)
 	}

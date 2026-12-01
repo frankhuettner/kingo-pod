@@ -99,6 +99,38 @@ type Env struct {
 	ToolsRead []string
 	DevPort   int
 	AppPorts  []int
+	// Apps: how the agent reaches the course's apps; nil for none.
+	Apps *Apps
+}
+
+// Apps is the way to the course's apps (plan of step 4, part 4c): n8n and
+// Langflow through nono's proxy, which puts the agent's key into each
+// request (nono sets N8N_BASE_URL and LANGFLOW_BASE_URL); PostgreSQL
+// directly, as the role agent, with its password in PGPASSWORD.
+type Apps struct {
+	Course       string // its name, for kingo app-key
+	N8nPort      int    // 0: the course has no n8n
+	LangflowPort int    // 0: no Langflow
+	PGPort       int
+	PGPassword   string // the role agent's
+}
+
+// routes are the profile's routes to the apps.
+func (a *Apps) routes(kingo string) []sandbox.AppRoute {
+	var out []sandbox.AppRoute
+	for _, r := range []struct {
+		name, header, env string
+		port              int
+	}{
+		{"n8n", "X-N8N-API-KEY", "N8N_API_KEY", a.N8nPort},
+		{"langflow", "x-api-key", "LANGFLOW_API_KEY", a.LangflowPort},
+	} {
+		if r.port > 0 {
+			out = append(out, sandbox.AppRoute{Name: r.name, Upstream: fmt.Sprintf("http://127.0.0.1:%d", r.port),
+				Header: r.header, EnvVar: r.env, KeyCommand: []string{kingo, "app-key", a.Course, r.name}})
+		}
+	}
+	return out
 }
 
 // Plan is everything kingo does to start the agent.
@@ -228,9 +260,17 @@ func Build(r Request, e Env) (Plan, error) {
 		// outside the sandbox with that process number asks for it, and that
 		// Chromium would then not start (kingo 1.4, nono-profile-core.json).
 		p.Profile.MachRegister = []string{"org.chromium.Chromium.MachPortRendezvousServer."}
-		p.Profile.DevPort = e.DevPort
+		p.Profile.Ports = append(p.Profile.Ports, e.DevPort)
 		// the student's (single: Chrome as one program)
 		p.Profile.Vars = append(p.Profile.Vars, "KINGO_BROWSER_MODE")
+	}
+	if e.Apps != nil {
+		p.Profile.Apps = e.Apps.routes(e.Kingo)
+		// psql finds PostgreSQL by these (kingo 1.4); the agent knows only
+		// its own role's password
+		set["PGHOST"], set["PGPORT"], set["PGUSER"], set["PGDATABASE"], set["PGPASSWORD"] =
+			"127.0.0.1", strconv.Itoa(e.Apps.PGPort), "agent", "classroom", e.Apps.PGPassword
+		p.Profile.Ports = append(p.Profile.Ports, e.Apps.PGPort)
 	}
 	// every variable kingo sets reaches the agent, but nono's own
 	p.Profile.Vars = append(p.Profile.Vars, slices.DeleteFunc(slices.Sorted(maps.Keys(set)), func(k string) bool { return k == "NONO_NO_SAVE_PROMPT" })...)

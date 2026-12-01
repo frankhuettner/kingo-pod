@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -300,5 +301,79 @@ func TestAppsList(t *testing.T) {
 	f.ps = "[]"
 	if r := l.run("", "apps"); !strings.Contains(r.out, "not started yet") || !strings.Contains(r.out, "To start them: kingo up") {
 		t.Errorf("%s", r.out)
+	}
+}
+
+// The agent reaches the apps once kingo up set them up: n8n through a
+// route of nono's proxy with the agent's key from kingo app-key, and
+// PostgreSQL through its port, as the role agent.
+func TestKcWithApps(t *testing.T) {
+	l := newLaptop(t)
+	l.goos = "linux"
+	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
+		t.Fatalf("keys add: %q", r.err)
+	}
+	_, port, serve := appsCoursePreview(t, l, "abp-fmba-2027")
+	l.env["KINGO_DRY_RUN"] = "1"
+	course := "abp-fmba-2027-preview"
+
+	// before kingo up: no way to the apps, which have no keys yet
+	if r := l.run("", "kc"); r.code != 0 {
+		t.Fatalf("kc: %d %s", r.code, r.err)
+	}
+	if net := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))["network"].(map[string]any); fmt.Sprint(net["credentials"]) != "[anthropic]" {
+		t.Errorf("routes before kingo up: %v", net["credentials"])
+	}
+	if r := l.run("", "kc"); strings.Contains(r.out, "PGPASSWORD") {
+		t.Errorf("PostgreSQL before kingo up: %s", r.out)
+	}
+
+	l.podman = &fakePodman{onRun: func(args []string) {
+		if slices.Contains(args, "kingo-"+course+"-n8n") {
+			serve()
+		}
+	}}
+	if r := l.run("", "up"); r.code != 0 {
+		t.Fatalf("up: %d %s", r.code, r.err)
+	}
+	r := l.run("", "kc")
+	if r.code != 0 {
+		t.Fatalf("kc: %d %s", r.code, r.err)
+	}
+	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
+	net := p["network"].(map[string]any)
+	n8n, _ := net["custom_credentials"].(map[string]any)["n8n"].(map[string]any)
+	if n8n["upstream"] != fmt.Sprintf("http://127.0.0.1:%d", port) || n8n["inject_header"] != "X-N8N-API-KEY" || fmt.Sprint(net["credentials"]) != "[anthropic n8n]" {
+		t.Errorf("network: %v", net)
+	}
+	capture := fmt.Sprint(p["credential_capture"].(map[string]any)["kingo_n8n"].(map[string]any)["command"])
+	if !strings.HasSuffix(capture, " app-key "+course+" n8n]") {
+		t.Errorf("capture: %s", capture)
+	}
+	pgPort := port - 5678 + 5432
+	if open := fmt.Sprint(p["platform_overrides"]); !strings.Contains(open, strconv.Itoa(pgPort)) {
+		t.Errorf("PostgreSQL's port not open: %s", open)
+	}
+	for _, v := range []string{"PGHOST", "PGPORT", "PGUSER", "PGDATABASE", "PGPASSWORD"} {
+		if !strings.Contains(r.out, v) {
+			t.Errorf("no %s in %s", v, r.out)
+		}
+	}
+	if data, _ := os.ReadFile(profileFile(t, l, "kingo-claude-course-key")); strings.Contains(string(data), "n8n-key-") {
+		t.Error("an app's key in the profile")
+	}
+
+	// what nono gets from kingo app-key: the agent's key, not kingo's
+	sec, _ := apps.LoadSecrets(l.places.AppsSecrets(course))
+	if r := l.run("", "app-key", course, "n8n"); r.code != 0 || r.out != sec.N8n.AgentKey || r.out == sec.N8n.KingoKey {
+		t.Errorf("app-key: %d %q %s", r.code, r.out, r.err)
+	}
+	if r := l.run("", "app-key", course, "langflow"); r.code != 1 || !strings.Contains(r.err, "kingo has no key for the agent in langflow") {
+		t.Errorf("app-key langflow: %d %q", r.code, r.err)
+	}
+	// a name that leads out of kingo's folder of secrets
+	os.WriteFile(filepath.Join(l.places.Config, "x.toml"), []byte("[n8n]\nagent-key = \"outside\"\n"), 0o600)
+	if r := l.run("", "app-key", "../x", "n8n"); r.code != 1 || r.out == "outside" {
+		t.Errorf("app-key ../x: %d %q", r.code, r.out)
 	}
 }
