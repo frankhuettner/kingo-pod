@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
 
 // Manager starts and stops the apps of a course.
@@ -113,7 +115,7 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(c.Dir, FilesForApps), 0o755); err != nil {
+	if err := m.filesForApps(c); err != nil {
 		return err
 	}
 	// rootless Podman, as every student's on Linux: kingo runs as no root
@@ -136,6 +138,23 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	return m.waitAll(ctx, c)
 }
 
+// filesForApps makes files-for-apps/ in the project a real folder. The
+// agent can write in the project: a link there would hand the apps
+// whatever it points to, such as the student's home folder, since Podman
+// follows it when it mounts the folder.
+func (m *Manager) filesForApps(c Course) error {
+	root, err := os.OpenRoot(c.Dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	links, err := fsx.RealDir(root, FilesForApps, 0o755)
+	for _, l := range links {
+		m.Say("! %s was a link. kingo made it a folder again; what the link pointed to is untouched.", l)
+	}
+	return err
+}
+
 // find is the container called name in list, or nil.
 func find(list []container, name string) *container {
 	if i := slices.IndexFunc(list, func(k container) bool { return k.Name == name }); i >= 0 {
@@ -155,6 +174,15 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 		_, err := output(ctx, m.Podman, nil, "start", name)
 		return err
 	}
+	// the image first: the old container stays while the download fails
+	if ok, err := exists(ctx, m.Podman, "image", img.Ref()); err != nil {
+		return err
+	} else if !ok {
+		m.Say("Getting %s %s …", a.Label, img.Tag)
+		if _, err := output(ctx, m.Podman, nil, "pull", "-q", img.Ref()); err != nil {
+			return err
+		}
+	}
 	if now != nil { // made another way: anew, with the same volume
 		if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", "10", name); err != nil {
 			return err
@@ -163,14 +191,6 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 			if err := freePort(a, c.HostPort(a)); err != nil {
 				return err
 			}
-		}
-	}
-	if ok, err := exists(ctx, m.Podman, "image", img.Ref()); err != nil {
-		return err
-	} else if !ok {
-		m.Say("Getting %s %s …", a.Label, img.Tag)
-		if _, err := output(ctx, m.Podman, nil, "pull", "-q", img.Ref()); err != nil {
-			return err
 		}
 	}
 	for _, made := range [][2]string{{"network", c.Network()}, {"volume", c.Volume(a.Name)}} {
@@ -302,7 +322,8 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 // initSQL makes the roles and databases (plan of step 4, probe 4):
 //   - n8n and langflow own their databases; nobody else connects there.
 //   - student: n8n's workflows read and write the course's data in
-//     classroom with it.
+//     classroom with it, and what the agent built; with the sequences, so
+//     that a new row gets its serial id.
 //   - agent: the coding agent reads classroom and builds only in its schema
 //     project (Skizze, "Agenten": "eigene Rolle").
 //
@@ -334,34 +355,67 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO student;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO agent;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO student;
 ALTER DEFAULT PRIVILEGES FOR ROLE agent IN SCHEMA project GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO student;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO student;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO student;
+ALTER DEFAULT PRIVILEGES FOR ROLE agent IN SCHEMA project GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO student;
 `, p.Kingo, p.N8n, p.Langflow, p.Student, p.Agent)
 }
 
-// waitAll waits until every app of c answers, and says so.
+// stoppedEvery is how often waitAll asks whether an app's container still
+// runs: one that stopped never answers.
+var stoppedEvery = 5 * time.Second
+
+// waitAll waits until every app of c answers, and says so. An app whose
+// container stopped it waits for no longer.
 func (m *Manager) waitAll(ctx context.Context, c Course) error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var late []string
+	var late, stopped []string
 	for _, a := range c.Apps() {
 		if a.Health == "" {
 			continue
 		}
 		wg.Go(func() {
-			if poll(ctx, m.Wait, func() bool { return m.answers(ctx, c, a) }) {
+			gone, asked := false, time.Now()
+			if poll(ctx, m.Wait, func() bool {
+				if m.answers(ctx, c, a) {
+					return true
+				}
+				if time.Since(asked) >= stoppedEvery {
+					asked = time.Now()
+					gone = !m.running(ctx, c.Container(a.Name))
+				}
+				return gone
+			}) && !gone {
 				m.Say("✓ %s: http://localhost:%d", a.Label, c.HostPort(a))
 				return
 			}
 			mu.Lock()
-			late = append(late, a.Label)
-			mu.Unlock()
+			defer mu.Unlock()
+			if gone {
+				stopped = append(stopped, a.Name)
+			} else {
+				late = append(late, a.Label)
+			}
 		})
 	}
 	wg.Wait()
+	if len(stopped) > 0 {
+		slices.Sort(stopped)
+		return fmt.Errorf("%s stopped right after the start. See why: kingo logs %s", strings.Join(stopped, " and "), stopped[0])
+	}
 	if len(late) > 0 {
 		slices.Sort(late)
 		return fmt.Errorf("%s did not answer in %s. It may still be starting; see: kingo logs", strings.Join(late, " and "), m.Wait)
 	}
 	return nil
+}
+
+// running reports whether the container name runs; when Podman cannot
+// say, it reports yes, so that waitAll goes on waiting.
+func (m *Manager) running(ctx context.Context, name string) bool {
+	out, err := output(ctx, m.Podman, nil, "container", "inspect", "--format", "{{.State.Running}}", name)
+	return err != nil || strings.TrimSpace(string(out)) != "false"
 }
 
 // answers reports whether a answers on its health address now.

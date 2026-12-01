@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -426,5 +427,18 @@ func TestDevPortNeverAnAppPort(t *testing.T) {
 	}
 	if !strings.Contains(r.out, "KINGO_APP_PORTS") {
 		t.Errorf("clickthrough is not told the apps' ports:\n%s", r.out)
+	}
+
+	// the port of an app of a course on this laptop, with its port-offset
+	_, n8nPort, _ := appsCoursePreview(t, l, "abp-fmba-2027")
+	l.cwd = ""
+	l.env["KINGO_DEV_PORT"] = strconv.Itoa(n8nPort)
+	r = l.run("", "kc", "~/projects/practice")
+	if r.code != 0 || !strings.Contains(r.err, "! KINGO_DEV_PORT="+strconv.Itoa(n8nPort)+" is a port of the course's apps") {
+		t.Fatalf("%d %q", r.code, r.err)
+	}
+	p = readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
+	if rules := fmt.Sprint(p["unsafe_macos_seatbelt_rules"]); strings.Contains(rules, strconv.Itoa(n8nPort)) {
+		t.Errorf("the sandbox opens n8n's port %d: %s", n8nPort, rules)
 	}
 }

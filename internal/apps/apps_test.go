@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -154,6 +156,7 @@ type fake struct {
 	failOn   string // the first argument of a call that fails
 	notReady int    // PostgreSQL answers pg_isready only after so many tries
 	tries    int
+	stopped  bool // container inspect says the container does not run
 }
 
 type exitErr int
@@ -174,6 +177,8 @@ func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args 
 	switch {
 	case args[0] == "ps":
 		io.WriteString(out, f.ps)
+	case args[0] == "container" && args[1] == "inspect":
+		fmt.Fprintln(out, !f.stopped)
 	case len(args) == 3 && args[1] == "exists":
 		if f.missing[args[0]+" "+args[2]] {
 			return exitErr(1)
@@ -207,16 +212,31 @@ func (f *fake) called(prefix ...string) [][]string {
 	return out
 }
 
-// postgresOnly is a course of which only PostgreSQL runs, so that Up waits
-// for no web page; on a port that is free here.
-func postgresOnly(t *testing.T) Course {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+// freeOffset is a port-offset at which every app's port is free here.
+func freeOffset(t *testing.T) int {
+	t.Helper()
+	for range 200 {
+		offset, free := 1000+rand.IntN(MaxOffset-1000), true
+		for _, port := range Ports(offset) {
+			l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+			if err != nil {
+				free = false
+				break
+			}
+			l.Close()
+		}
+		if free {
+			return offset
+		}
 	}
-	port := l.Addr().(*net.TCPAddr).Port
-	l.Close()
-	return Course{Name: "om-2027", Offset: port - 5432, From: "2.0.0", Dir: t.TempDir()}
+	t.Fatal("no free ports")
+	return 0
+}
+
+// postgresOnly is a course of which only PostgreSQL runs, so that Up waits
+// for no web page; on ports that are free here.
+func postgresOnly(t *testing.T) Course {
+	return Course{Name: "om-2027", Offset: freeOffset(t), From: "2.0.0", Dir: t.TempDir()}
 }
 
 func newManager(t *testing.T, f *fake) *Manager {
@@ -317,10 +337,16 @@ func TestUpAgain(t *testing.T) {
 		t.Errorf("a stopped container: %v", f.calls)
 	}
 
-	// made another way (here: another port): made anew, the volume stays
+	// made another way (here: another port): made anew, the volume stays;
+	// not before its image is here
+	c.Offset = freeOffset(t)
+	f = &fake{ps: psOf(first, "om-2027", "running"), missing: map[string]bool{"image " + sets["2.0.0"]["postgres"].Ref(): true}, failOn: "pull"}
+	m.Podman = f
+	if err := m.Up(context.Background(), c); err == nil || len(f.called("rm")) != 0 {
+		t.Errorf("the old container went before the new image came: %v %v", err, f.calls)
+	}
 	f = &fake{ps: psOf(first, "om-2027", "running")}
 	m.Podman = f
-	c.Offset++
 	if err := m.Up(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
@@ -349,6 +375,20 @@ func TestUpWaitsForPostgres(t *testing.T) {
 	}
 	if len(f.called("exec", "-i")) != 0 {
 		t.Error("psql ran before PostgreSQL was ready")
+	}
+}
+
+func TestUpNoticesAStoppedApp(t *testing.T) {
+	pollEvery, stoppedEvery = time.Millisecond, time.Millisecond
+	defer func() { pollEvery, stoppedEvery = 500*time.Millisecond, 5*time.Second }()
+	c := postgresOnly(t)
+	c.On = []string{"n8n"} // nothing answers on its port
+	m := newManager(t, &fake{ps: "[]", stopped: true})
+	m.HTTP, m.Wait = &http.Client{}, time.Minute
+	start := time.Now()
+	err := m.Up(context.Background(), c)
+	if err == nil || err.Error() != "n8n stopped right after the start. See why: kingo logs n8n" || time.Since(start) > 10*time.Second {
+		t.Errorf("after %s: %v", time.Since(start), err)
 	}
 }
 
@@ -398,6 +438,30 @@ func TestUpPortTaken(t *testing.T) {
 	err = newManager(t, f).Up(context.Background(), other)
 	if !errors.As(err, &pe) || len(f.called("rm", "-f")) != 1 || len(f.called("run")) != 0 {
 		t.Errorf("got %v, calls %v", err, f.calls)
+	}
+}
+
+func TestFilesForAppsNoLink(t *testing.T) {
+	c := postgresOnly(t)
+	elsewhere := t.TempDir()
+	os.WriteFile(filepath.Join(elsewhere, "keys.toml"), []byte("secret"), 0o600)
+	if err := os.Symlink(elsewhere, filepath.Join(c.Dir, "files-for-apps")); err != nil {
+		t.Fatal(err)
+	}
+	m := newManager(t, &fake{ps: "[]"})
+	var said []string
+	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(filepath.Join(c.Dir, "files-for-apps")); err != nil || !fi.IsDir() {
+		t.Errorf("files-for-apps: %v %v", fi.Mode(), err)
+	}
+	if _, err := os.Stat(filepath.Join(elsewhere, "keys.toml")); err != nil {
+		t.Errorf("what the link pointed to: %v", err)
+	}
+	if !slices.ContainsFunc(said, func(s string) bool { return strings.HasPrefix(s, "! files-for-apps was a link.") }) {
+		t.Errorf("said: %q", said)
 	}
 }
 

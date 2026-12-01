@@ -27,7 +27,6 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
 	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
-	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
 )
 
 // Model is the model of the course, through OpenRouter (Entscheidungen,
@@ -94,10 +93,12 @@ type Env struct {
 	ServerPort int
 	// Tools is the folder of look and clickthrough (internal/tools), ""
 	// for none; ToolsRead the fixed copies they use, which the sandbox
-	// reads; DevPort the port of the student's dev server.
+	// reads; DevPort the port of the student's dev server; AppPorts the
+	// ports where apps answer, which clickthrough --dev refuses.
 	Tools     string
 	ToolsRead []string
 	DevPort   int
+	AppPorts  []int
 }
 
 // Plan is everything kingo does to start the agent.
@@ -207,7 +208,7 @@ func Build(r Request, e Env) (Plan, error) {
 			set["PATH"] += string(os.PathListSeparator) + parent
 		}
 		set["KINGO_DEV_PORT"] = strconv.Itoa(e.DevPort)
-		set["KINGO_APP_PORTS"] = strings.Trim(fmt.Sprint(tools.AppPorts), "[]")
+		set["KINGO_APP_PORTS"] = strings.Trim(fmt.Sprint(e.AppPorts), "[]")
 		p.Profile.Readable = append(p.Profile.Readable, e.Tools)
 		p.Profile.Readable = append(p.Profile.Readable, e.ToolsRead...)
 		// the fonts the student installed: the system knows them by name,

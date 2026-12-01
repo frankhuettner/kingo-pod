@@ -205,7 +205,7 @@ func TestAppsInPodman(t *testing.T) {
 		if fi, _ := os.Stat(w.places.AppsSecrets(c)); fi.Mode().Perm() != 0o600 {
 			t.Errorf("secrets file: %v", fi.Mode())
 		}
-		if out, err := w.podman("CREATE TABLE IF NOT EXISTS public.sales (id int); INSERT INTO public.sales VALUES (1);",
+		if out, err := w.podman("CREATE TABLE IF NOT EXISTS public.sales (id int); INSERT INTO public.sales VALUES (1); CREATE TABLE IF NOT EXISTS public.orders (id serial PRIMARY KEY, x int);",
 			"exec", "-i", pg, "psql", "-U", "kingo", "-d", "classroom", "-v", "ON_ERROR_STOP=1", "-q"); err != nil {
 			t.Fatal(out)
 		}
@@ -218,13 +218,15 @@ func TestAppsInPodman(t *testing.T) {
 			ok                    bool
 		}{
 			{"agent reads classroom", "agent", a, "classroom", "SELECT count(*) FROM public.sales", true},
-			{"agent builds in project", "agent", a, "classroom", "CREATE TABLE project.mine (x int)", true},
+			{"agent builds in project", "agent", a, "classroom", "CREATE TABLE project.mine (id serial PRIMARY KEY, x int)", true},
 			{"agent builds in public", "agent", a, "classroom", "CREATE TABLE public.mine (x int)", false},
 			{"agent changes the course's data", "agent", a, "classroom", "DELETE FROM public.sales", false},
 			{"agent into n8n", "agent", a, "n8n", "SELECT 1", false},
 			{"agent into langflow", "agent", a, "langflow", "SELECT 1", false},
 			{"student writes classroom", "student", s, "classroom", "INSERT INTO public.sales VALUES (2)", true},
 			{"student reads what the agent built", "student", s, "classroom", "SELECT count(*) FROM project.mine", true},
+			{"student adds to what the agent built, with a serial id", "student", s, "classroom", "INSERT INTO project.mine (x) VALUES (1)", true},
+			{"student adds to the course's data, with a serial id", "student", s, "classroom", "INSERT INTO public.orders (x) VALUES (1)", true},
 			{"student into n8n", "student", s, "n8n", "SELECT 1", false},
 			{"a wrong password", "agent", "wrong", "classroom", "SELECT 1", false},
 			{"the superuser without its password", "kingo", "wrong", "postgres", "SELECT 1", false},

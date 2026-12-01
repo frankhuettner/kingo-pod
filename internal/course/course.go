@@ -35,8 +35,9 @@ var Targets = []string{"agents", "langflow", "n8n"}
 // later are the parts of kingo-course.toml that come with later parts of
 // step 4: this kingo cannot do them yet (Skizze, "Kurs machen").
 var later = map[string]string{
-	"reset":    "[reset]",
-	"commands": "[commands]",
+	"reset":     "[reset]",
+	"commands":  "[commands]",
+	"apps.more": "[apps] more", // with kingo apps (part 4b)
 }
 
 // Spec is what kingo-course.toml says.
@@ -55,12 +56,11 @@ type Spec struct {
 // along.
 type Apps struct {
 	On   []string `toml:"on"`   // start with the course
-	More []string `toml:"more"` // a student may add them in kingo apps
 	From string   `toml:"from"` // the app versions kingo <From> runs
 }
 
 // HasApps reports whether the course has apps.
-func (s Spec) HasApps() bool { return len(s.Apps.On)+len(s.Apps.More) > 0 }
+func (s Spec) HasApps() bool { return len(s.Apps.On) > 0 }
 
 // Use says who uses a key of the course.
 type Use struct {
@@ -136,7 +136,11 @@ func Parse(data []byte) (Spec, error) {
 			e := strict.Errors[0]
 			row, _ := e.Position()
 			field := positions(data).named(row, e.Key())
-			if name, ok := later[e.Key()[0]]; ok {
+			name, ok := later[strings.Join(e.Key(), ".")]
+			if !ok {
+				name, ok = later[e.Key()[0]]
+			}
+			if ok {
 				return s, &LaterError{Line: row, Field: name, Known: true}
 			}
 			return s, &LaterError{Line: row, Field: field}
@@ -238,21 +242,14 @@ func checkApps(s Spec, lines lineMap) error {
 				s.Apps.From, strings.Join(apps.Sets(), ", "))}
 	}
 	choosable := apps.Choosable(s.Apps.From)
-	var seen []string
-	for _, part := range []struct {
-		key  string
-		list []string
-	}{{"on", s.Apps.On}, {"more", s.Apps.More}} {
-		for _, a := range part.list {
-			switch {
-			case a == "postgres":
-				return fail(fmt.Sprintf("[apps] %s: PostgreSQL always comes along; take \"postgres\" out", part.key), "apps", part.key)
-			case !slices.Contains(choosable, a):
-				return fail(fmt.Sprintf("[apps] %s: the app versions of kingo %s have no app %q; they have %s", part.key, s.Apps.From, a, strings.Join(quoted(choosable), ", ")), "apps", part.key)
-			case slices.Contains(seen, a):
-				return fail(fmt.Sprintf("[apps] %s: %q twice", part.key, a), "apps", part.key)
-			}
-			seen = append(seen, a)
+	for i, a := range s.Apps.On {
+		switch {
+		case a == "postgres":
+			return fail(`[apps] on: PostgreSQL always comes along; take "postgres" out`, "apps", "on")
+		case !slices.Contains(choosable, a):
+			return fail(fmt.Sprintf("[apps] on: the app versions of kingo %s have no app %q; they have %s", s.Apps.From, a, strings.Join(quoted(choosable), ", ")), "apps", "on")
+		case slices.Contains(s.Apps.On[:i], a):
+			return fail(fmt.Sprintf("[apps] on: %q twice", a), "apps", "on")
 		}
 	}
 	if s.PortOffset <= 0 || s.PortOffset > apps.MaxOffset {

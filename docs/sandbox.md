@@ -39,9 +39,11 @@ the real nono, Claude Code and OpenCode.
   runs the probes with each (`TestClaudeCodeWithAnthropicKey`)
 - the student's dev server, on one port (`KINGO_DEV_PORT`, 5173 unless the
   student names another): on a Mac to connect, under Linux and WSL also to
-  listen, so that the agent can start it there. Never a port of the
-  course's apps (n8n 5678, Langflow 7860 and the others of kingo 1.4):
-  kingo takes 5173 then, and `clickthrough --dev` refuses them too
+  listen, so that the agent can start it there. Never a port of apps:
+  not the usual ones (n8n 5678, Langflow 7860 and the others of kingo
+  1.4), and not those of the apps of any course on this laptop, with its
+  `port-offset` (abp-fmba-2027: Langflow 9888). kingo takes 5173 then, and
+  `clickthrough --dev` refuses them too
 - look and clickthrough, which kingo puts first on the agent's PATH (see
   below)
 

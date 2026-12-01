@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 )
 
@@ -65,17 +66,24 @@ func (f *fakePodman) called(prefix ...string) int {
 // serve puts a page there that answers as n8n does when it is ready.
 func appsCoursePreview(t *testing.T, l *laptop, name string) (dir string, n8nPort int, serve func()) {
 	t.Helper()
-	// a port so that every app's port stays below 32768, as kingo wants
-	// them: Langflow's is n8n's + 2182
-	var ln net.Listener
-	for i := 0; ln == nil && i < 200; i++ {
-		n8nPort = 20000 + rand.IntN(10000)
-		ln, _ = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", n8nPort))
+	// an offset at which every app's port is free, below 32768 as kingo
+	// wants them
+	offset := 0
+	for i := 0; offset == 0 && i < 200; i++ {
+		offset = 1000 + rand.IntN(apps.MaxOffset-1000)
+		for _, port := range apps.Ports(offset) {
+			ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+			if err != nil {
+				offset = 0
+				break
+			}
+			ln.Close()
+		}
 	}
-	if ln == nil {
-		t.Fatal("no free port")
+	if offset == 0 {
+		t.Fatal("no free ports")
 	}
-	ln.Close()
+	n8nPort = 5678 + offset
 	serve = func() {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", n8nPort))
 		if err != nil {
@@ -98,7 +106,7 @@ func appsCoursePreview(t *testing.T, l *laptop, name string) (dir string, n8nPor
 	spec := filepath.Join(src, course.SpecFile)
 	text := read(t, spec)
 	for old, new := range map[string]string{
-		"# port-offset = ": fmt.Sprintf("port-offset = %d\n# was ", n8nPort-5678),
+		"# port-offset = ": fmt.Sprintf("port-offset = %d\n# was ", offset),
 		"# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n": "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n",
 	} {
 		if !strings.Contains(text, old) {

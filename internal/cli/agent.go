@@ -17,7 +17,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
+	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -157,6 +159,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if r, err := filepath.EvalSymlinks(self); err == nil {
 		self = r
 	}
+	appPorts := a.appPorts()
 	port := 0
 	if name == "opencode" {
 		// as late as can be: until the server takes it, another program could
@@ -167,7 +170,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	plan, err := agent.Build(req, agent.Env{
 		Places: a.Places, GOOS: a.GOOS, Kingo: self, Nono: nono, Program: prog,
 		NonoList: s.NonoList, Upstream: modelUpstream(a.Getenv), Parent: a.Environ(), WSL: a.WSL,
-		ServerPort: port, Tools: tdir, ToolsRead: read, DevPort: a.devPort(),
+		ServerPort: port, Tools: tdir, ToolsRead: read, DevPort: a.devPort(appPorts), AppPorts: appPorts,
 	})
 	if err != nil {
 		return err
@@ -302,9 +305,26 @@ func (a *App) writeTools(ctx context.Context) (string, []string) {
 	return dir, read
 }
 
+// appPorts are the ports no dev server may have, because apps answer
+// there: the usual ones (tools.AppPorts), and those of the apps of every
+// course on this laptop, with its port-offset. Another course's apps may
+// run while this project's agent works.
+func (a *App) appPorts() []int {
+	ports := slices.Clone(tools.AppPorts)
+	entries, _ := os.ReadDir(a.Places.Courses())
+	for _, e := range entries {
+		if in, err := course.Installed(a.Places.Courses(), e.Name()); err == nil && in != nil && in.Spec.HasApps() {
+			ports = append(ports, apps.Ports(in.Spec.PortOffset)...)
+		}
+	}
+	slices.Sort(ports)
+	return slices.Compact(ports)
+}
+
 // devPort is the port of the student's dev server for clickthrough --dev:
-// Vite's 5173, or the one in KINGO_DEV_PORT (kingo 1.4).
-func (a *App) devPort() int {
+// Vite's 5173, or the one in KINGO_DEV_PORT (kingo 1.4), unless apps
+// answer there.
+func (a *App) devPort(appPorts []int) int {
 	v := a.Getenv("KINGO_DEV_PORT")
 	if v == "" {
 		return 5173
@@ -313,7 +333,7 @@ func (a *App) devPort() int {
 	switch {
 	case err != nil || n < 1024 || n > 65535 || strconv.Itoa(n) != v:
 		fmt.Fprintf(a.Err, "! KINGO_DEV_PORT=%s is not a port from 1024 to 65535, so the dev server's port is 5173.\n", v)
-	case slices.Contains(tools.AppPorts, n):
+	case slices.Contains(appPorts, n):
 		// the sandbox would open it to every program in it (kingo 1.4)
 		fmt.Fprintf(a.Err, "! KINGO_DEV_PORT=%s is a port of the course's apps (n8n, Langflow and others), which the sandbox never opens, so the dev server's port is 5173.\n", v)
 	default:

@@ -91,7 +91,8 @@ func TestParseErrors(t *testing.T) {
 		{head + "port-offset = 30000\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "line 4: port-offset: a course with apps needs one from 1 to 24907"},
 		{head + "port-offset = 2028\n[apps]\non = [\"postgres\"]\nfrom = \"2.0.0\"\n", "line 6: [apps] on: PostgreSQL always comes along"},
 		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"2.0.0\"\n", `line 6: [apps] on: the app versions of kingo 2.0.0 have no app "jupyter"; they have "n8n", "langflow"`},
-		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nmore = [\"n8n\"]\nfrom = \"2.0.0\"\n", `line 7: [apps] more: "n8n" twice`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\", \"n8n\"]\nfrom = \"2.0.0\"\n", `line 6: [apps] on: "n8n" twice`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nmore = [\"langflow\"]\nfrom = \"2.0.0\"\n", "line 7: [apps] more comes with a later kingo"},
 		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0\"\n", `line 7: [apps] from: "2.0" is not a kingo version`},
 		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n", "line 7: [apps] from: this kingo does not know the app versions of kingo 9.0.0; it knows 2.0.0"},
 		// a later set may bring an app this kingo does not know: newer kingo

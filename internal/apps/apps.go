@@ -152,6 +152,16 @@ func (c Course) Network() string { return "kingo-" + c.Name }
 // "Ports").
 func (c Course) HostPort(a App) int { return a.Port + c.Offset }
 
+// Ports are the ports on the laptop of every app kingo can run, for a
+// course with offset.
+func Ports(offset int) []int {
+	var out []int
+	for _, a := range table {
+		out = append(out, a.Port+offset)
+	}
+	return out
+}
+
 // MaxOffset keeps every port under 32768, below the ports the system hands
 // out by itself.
 var MaxOffset = 32767 - slices.MaxFunc(table, func(a, b App) int { return a.Port - b.Port }).Port
