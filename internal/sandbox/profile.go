@@ -203,15 +203,10 @@ func Profile(s Spec) map[string]any {
 	if len(creds) > 0 {
 		net["credentials"], net["custom_credentials"] = creds, routes
 		p["credential_capture"] = capture
-		// Programs go to this laptop directly, where the sandbox refuses
-		// all but the open ports, not through nono's proxy, which forwards
-		// to every address on the laptop ("Private network addresses …
-		// are allowed": nono's docs, networking, "Always-Denied
-		// Destinations"). nono leaves this laptop out of NO_PROXY itself
-		// once a route leads to it, as the apps' routes do (route.rs; CI
-		// run 46578905144: Claude Code reached a service on the laptop).
-		// The routes still work: their addresses are the proxy's own.
-		net["no_proxy"] = []string{"localhost", "127.0.0.1", "::1"}
+		// Not network.no_proxy for this laptop: nono refuses it while a
+		// route leads to the laptop ("conflicts with proxy route upstream
+		// '127.0.0.1'", CI run 46579953491). See docs/sandbox.md for what
+		// that leaves open.
 	}
 	p["network"] = net
 	return p

@@ -127,8 +127,8 @@ func TestProfileWithApps(t *testing.T) {
 		if way == OpenRouter && creds != "anthropic n8n langflow" || way == Login && (creds != "n8n langflow" || net["block"] != false) {
 			t.Errorf("way %d: %v", way, net)
 		}
-		if way == OpenRouter && strings.Join(toStrings(net["no_proxy"].([]any)), " ") != "localhost 127.0.0.1 ::1" {
-			t.Errorf("no_proxy: %v", net["no_proxy"])
+		if _, ok := net["no_proxy"]; ok {
+			t.Errorf("way %d: no_proxy, which nono refuses with a route to this laptop", way)
 		}
 		rules := strings.Join(toStrings(p["unsafe_macos_seatbelt_rules"].([]any)), " ")
 		if !strings.Contains(rules, `"localhost:7460"`) || !strings.Contains(rules, `"localhost:5173"`) {

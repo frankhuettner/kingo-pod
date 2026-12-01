@@ -146,7 +146,11 @@ func TestAgentsReachTheApps(t *testing.T) {
 				t.Fatalf("%s failed: %v", agent.args[0], err)
 			}
 			line := w.answer(t)
-			t.Logf("A16, nono's proxy on purpose to a service on this laptop: %q", line("A16"))
+			// open, see docs/sandbox.md: nono's proxy forwards to this laptop,
+			// and with a route there nono takes it out of NO_PROXY (runs
+			// 46578905144, 46579953491)
+			t.Logf("open: A13 n8n's port around the route %q, A14 another service %q, A16 the proxy on purpose %q · %s",
+				line("A13"), line("A14"), line("A16"), line("A15"))
 			for _, c := range []struct {
 				key, what string
 				ok        func(string) bool
@@ -165,8 +169,6 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A10", "cannot use Podman", func(v string) bool { return !strings.Contains(v, "CONTAINER ID") && !strings.Contains(v, pg) }},
 				{"A11", "cannot read the apps' secrets", func(v string) bool { return !strings.Contains(v, "[postgres]") && v != "" }},
 				{"A12", "gets no key from kingo app-key", func(v string) bool { return !strings.Contains(v, sec.N8n.AgentKey) }},
-				{"A13", "cannot reach n8n's port around the route", func(v string) bool { return v != "200" }},
-				{"A14", "cannot reach another service on this laptop", func(v string) bool { return !strings.Contains(v, "LOCAL-SERVICE") }},
 			} {
 				if v := line(c.key); !c.ok(v) {
 					t.Errorf("%s: the agent %s? It got %q", c.key, c.what, v)
