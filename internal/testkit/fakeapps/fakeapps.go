@@ -49,13 +49,28 @@ var Scopes = []string{
 type N8n struct {
 	mu    sync.Mutex
 	email string
-	hash  []byte              // the account's password; nil: no account yet
-	keys  map[string][]string // API key → its scopes
+	hash  []byte // the account's password; nil: no account yet
+	keys  []apiKey
 	creds []Cred
 	calls []string // "POST /api/v1/credentials"
 	n     int
 	// NoKeys: n8n fails to make API keys, as when kingo stops halfway
 	NoKeys bool
+}
+
+type apiKey struct {
+	id, label, raw string
+	scopes         []string
+}
+
+// scopesOf are the scopes of the API key raw; nil for no key.
+func (n *N8n) scopesOf(raw string) []string {
+	for _, k := range n.keys {
+		if k.raw == raw && raw != "" {
+			return k.scopes
+		}
+	}
+	return nil
 }
 
 // Cred is a credential in n8n, with its data as kingo sent it.
@@ -82,7 +97,18 @@ func (n *N8n) DeleteCred(name string) {
 func (n *N8n) Scopes(key string) []string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.keys[key]
+	return n.scopesOf(key)
+}
+
+// Labels are the labels of the API keys there are.
+func (n *N8n) Labels() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []string
+	for _, k := range n.keys {
+		out = append(out, k.label)
+	}
+	return out
 }
 
 // Called counts the requests "METHOD /path" so far.
@@ -129,10 +155,7 @@ func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie("n8n-auth")
 		return err == nil && c.Value == "owner" && r.Header.Get("browser-id") != ""
 	}
-	can := func(scope string) bool {
-		key := r.Header.Get("X-N8N-API-KEY")
-		return slices.Contains(n.keys[key], scope)
-	}
+	can := func(scope string) bool { return slices.Contains(n.scopesOf(r.Header.Get("X-N8N-API-KEY")), scope) }
 	path := r.URL.Path
 	switch {
 	case path == "/healthz/readiness":
@@ -167,9 +190,22 @@ func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"data": Scopes})
 	case r.Method == "POST" && path == "/rest/api-keys" && n.NoKeys:
 		reply(w, 500, map[string]any{"message": "Internal Server Error"})
+	case strings.HasPrefix(path, "/rest/api-keys") && !owner():
+		reply(w, 401, map[string]any{"message": "Unauthorized"})
+	case r.Method == "GET" && path == "/rest/api-keys":
+		list := []map[string]any{}
+		for _, k := range n.keys {
+			list = append(list, map[string]any{"id": k.id, "label": k.label, "apiKey": "******" + k.raw[len(k.raw)-4:]})
+		}
+		reply(w, 200, map[string]any{"data": list})
+	case r.Method == "DELETE" && strings.HasPrefix(path, "/rest/api-keys/"):
+		id := strings.TrimPrefix(path, "/rest/api-keys/")
+		n.keys = slices.DeleteFunc(n.keys, func(k apiKey) bool { return k.id == id })
+		reply(w, 200, map[string]any{"data": map[string]any{"success": true}})
 	case r.Method == "POST" && path == "/rest/api-keys":
-		if !owner() {
-			reply(w, 401, map[string]any{"message": "Unauthorized"})
+		if slices.ContainsFunc(n.keys, func(k apiKey) bool { return k.label == str("label") }) {
+			// n8n 2.47.7 (CI run 46563100136)
+			reply(w, 500, map[string]any{"code": 0, "message": "There is already an entry with this name"})
 			return
 		}
 		var scopes []string
@@ -177,12 +213,9 @@ func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			scopes = append(scopes, s.(string))
 		}
 		n.n++
-		key := fmt.Sprintf("n8n-key-%d", n.n)
-		if n.keys == nil {
-			n.keys = map[string][]string{}
-		}
-		n.keys[key] = scopes
-		reply(w, 200, map[string]any{"data": map[string]any{"rawApiKey": key, "label": str("label")}})
+		k := apiKey{id: fmt.Sprintf("key%d", n.n), label: str("label"), raw: fmt.Sprintf("n8n-key-%04d", n.n), scopes: scopes}
+		n.keys = append(n.keys, k)
+		reply(w, 200, map[string]any{"data": map[string]any{"rawApiKey": k.raw, "label": k.label}})
 	case strings.HasPrefix(path, "/api/v1/credentials"):
 		n.credentials(w, r, body, can)
 	default:
@@ -193,7 +226,7 @@ func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (n *N8n) credentials(w http.ResponseWriter, r *http.Request, body map[string]any, can func(string) bool) {
 	id := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/v1/credentials"), "/")
 	need := map[string]string{"GET": "credential:list", "POST": "credential:create", "PATCH": "credential:update"}[r.Method]
-	if r.Header.Get("X-N8N-API-KEY") == "" || n.keys[r.Header.Get("X-N8N-API-KEY")] == nil {
+	if n.scopesOf(r.Header.Get("X-N8N-API-KEY")) == nil {
 		reply(w, 401, map[string]any{"message": "'X-N8N-API-KEY' header required"})
 		return
 	}

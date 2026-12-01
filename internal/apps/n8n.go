@@ -113,6 +113,25 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 	if err := rest.do(ctx, "GET", "/rest/api-keys/scopes", nil, &scopes); err != nil {
 		return err
 	}
+	// kingo's keys from before go: nobody has them any more, and n8n
+	// takes a label only once (CI run 46563100136: "There is already an
+	// entry with this name")
+	var old struct {
+		Data []struct {
+			ID    string `json:"id"`
+			Label string `json:"label"`
+		} `json:"data"`
+	}
+	if err := rest.do(ctx, "GET", "/rest/api-keys", nil, &old); err != nil {
+		return err
+	}
+	for _, k := range old.Data {
+		if k.Label == "kingo" || k.Label == "agent (kingo)" {
+			if err := rest.do(ctx, "DELETE", "/rest/api-keys/"+k.ID, nil, nil); err != nil {
+				return fmt.Errorf("the old API key %s: %w", k.Label, err)
+			}
+		}
+	}
 	for _, k := range []struct {
 		label string
 		into  *string

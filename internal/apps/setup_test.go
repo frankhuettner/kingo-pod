@@ -153,6 +153,10 @@ func TestSetUpLostSecrets(t *testing.T) {
 	if !slices.Contains(n8n.Scopes(after.N8n.KingoKey), "credential:create") {
 		t.Error("no new key for kingo")
 	}
+	// the old keys are gone, so nobody can use them
+	if n8n.Scopes(before.N8n.KingoKey) != nil || n8n.Scopes(before.N8n.AgentKey) != nil || len(n8n.Labels()) != 2 {
+		t.Errorf("keys: %v", n8n.Labels())
+	}
 	// the password went through stdin, never on the command line
 	for _, call := range f.calls {
 		if strings.Contains(strings.Join(call, " "), "UPDATE") {
