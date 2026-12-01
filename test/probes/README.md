@@ -3,9 +3,8 @@
 Plan of step 4, part 4-0: before kingo runs apps, these probes answer the
 questions that could change a decision. They are not tests. They print what
 they find, one line per finding (`R <probe> …`), and go on after a failure.
-They run only in the CI (`kingo2-probes.yml`), started by hand:
-
-    gh workflow run kingo2-probes.yml -R frankhuettner/kingo-pod --ref feature/kingo-2.0
+They run only in the CI (`kingo2-probes.yml`), whenever a push changes
+them; GitHub starts a workflow by hand only from the default branch.
 
 - `podman-setup.sh`: Podman as Ubuntu ships it (apt), rootless, without
   `podman.socket`.

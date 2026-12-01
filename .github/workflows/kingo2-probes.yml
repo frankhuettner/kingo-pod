@@ -1,10 +1,12 @@
 name: kingo 2.0 probes
 
 # Throwaway probes for step 4 (plan, part 4-0; test/probes/README.md).
-# Only by hand:
-#   gh workflow run kingo2-probes.yml -R frankhuettner/kingo-pod --ref feature/kingo-2.0
+# They run when they change: GitHub starts a workflow by hand only from the
+# default branch, and kingo 2.0 stays off main.
 on:
-  workflow_dispatch:
+  push:
+    branches: [feature/kingo-2.0]
+    paths: [test/probes/**, .github/workflows/kingo2-probes.yml]
 
 permissions:
   contents: read
