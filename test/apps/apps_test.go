@@ -502,14 +502,14 @@ func TestAppsInPodman(t *testing.T) {
 	// containers anew, n8n could not find PostgreSQL by name for some
 	// seconds (getaddrinfo EAI_AGAIN); in run 46565826455 it could. Is
 	// Podman's DNS (aardvark-dns) gone for a moment after a container is
-	// made anew?
+	// made anew? Run 46571673155: no gap in 5 rounds; two keep watching.
 	t.Run("PostgreSQL made anew: n8n's DNS finds it", func(t *testing.T) {
 		resolves := func() bool {
 			out, _ := w.podman("", "exec", n8n, "nslookup", "-type=a", pg)
 			return strings.Contains(out, "Address") && strings.Contains(out, "Name:")
 		}
 		failed := 0
-		for round := 1; round <= 5; round++ {
+		for round := 1; round <= 2; round++ {
 			w.podmanOut(t, "rm", "-f", "-t", "10", pg)
 			if code, _, errOut := w.kingo(dir, "up"); code != 0 {
 				t.Fatalf("round %d: %s", round, errOut)
@@ -528,7 +528,7 @@ func TestAppsInPodman(t *testing.T) {
 			}
 		}
 		if failed > 0 {
-			t.Errorf("n8n's DNS did not find PostgreSQL for a while in %d of 5 rounds", failed)
+			t.Errorf("n8n's DNS did not find PostgreSQL for a while in %d of 2 rounds", failed)
 		}
 	})
 
