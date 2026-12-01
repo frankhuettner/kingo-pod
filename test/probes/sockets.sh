@@ -47,8 +47,9 @@ r "5 $os without a sandbox: $(cd "$P" && python3 connect.py "${socks[@]}" | tr '
 
 for mode in kc kcl; do
 	out=$(cd "$P" && KINGO_DRY_RUN=1 "$K" $mode "$P" </dev/null 2>&1)
-	# the nono line, up to the agent's program
-	read -ra words <<<"$(printf '%s\n' "$out" | sed -n 2p)"
+	# the nono line, up to the agent's program (under Linux a note on the
+	# browser's packages can come first)
+	read -ra words <<<"$(printf '%s\n' "$out" | grep -m1 '/programs/nono/')"
 	pre=()
 	for w in "${words[@]}"; do
 		case $w in */programs/claude/* | */programs/opencode/*) break ;; esac

@@ -20,7 +20,9 @@ work=$(mktemp -d)
 ffa="$work/files-for-apps"
 mkdir -p "$ffa"
 PGPW=$(rnd) N8NPW=$(rnd) LFPW=$(rnd) STPW=$(rnd) AGPW=$(rnd)
-N8N_ENC=$(rnd) LF_SECRET=$(rnd)
+N8N_ENC=$(rnd)
+# Langflow wants a Fernet key: 32 bytes, url-safe base64 (round 1: "Fernet key must be 32 url-safe base64-encoded bytes")
+LF_SECRET=$(python3 -c 'import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')
 OWNERPW="K$(rnd)9"
 PG_IMG=docker.io/pgvector/pgvector:pg16-trixie
 N8N_IMG=docker.io/n8nio/n8n:2.47.7
@@ -173,11 +175,40 @@ JSON
 r "2 import:workflow: $(podman exec $c-n8n n8n import:workflow --input=/files-for-apps/wf.json 2>&1 | tail -1 | head -c 200)"
 r "2 the id stays: GET /workflows/kingoProbeWf0001 http $(code "${K[@]}" $N8N/api/v1/workflows/kingoProbeWf0001)"
 r "2 export:workflow --backup: $(podman exec $c-n8n n8n export:workflow --backup --output=/files-for-apps/n8n-export/ 2>&1 | tail -1 | head -c 200) · files $(ls "$ffa/n8n-export" 2>/dev/null | wc -l)"
+OWNERPW1="K$(rnd)7"
+r "2 change the password as the owner: http $(curl -s -o /dev/null -w '%{http_code}' -b "$jar" "${B[@]}" -X PATCH $N8N/rest/me/password -d "{\"currentPassword\":\"$OWNERPW\",\"newPassword\":\"$OWNERPW1\"}") · log in with the new one: http $(login "$OWNERPW1") · with the old one: http $(login "$OWNERPW")"
+r "2 agent key deletes a workflow (should be 403): http $(code "${A[@]}" -X DELETE $N8N/api/v1/workflows/kingoProbeWf0001)"
+
+# a credential that n8n sends only to one domain: does the HTTP node keep to it?
+domcred() { # domcred <name> <extra data fields>
+	curl -s "${K[@]}" -X POST $N8N/api/v1/credentials -d "{\"name\":\"$1\",\"type\":\"openRouterApi\",\"data\":{\"apiKey\":\"$OR_FAKE\"$2}}" | py 'import sys,json; d=json.load(sys.stdin); print(d.get("id") or d)'
+}
+r "2 schema openRouterApi allowedHttpRequestDomains: $(curl -s "${K[@]}" $N8N/api/v1/credentials/schema/openRouterApi | py 'import sys,json; d=json.load(sys.stdin); p=d.get("properties",{}); print({k:p.get(k) for k in ("allowedHttpRequestDomains","allowedDomains")}, "allOf" in d, json.dumps(d.get("allOf",""))[:300])' 2>&1 | head -c 700)"
+only=$(domcred or-only ',"allowedHttpRequestDomains":"domains","allowedDomains":"openrouter.ai"')
+any=$(domcred or-any '')
+r "2 credentials for the domain test: only=$only any=$any"
+hook() { # hook <credential id> <path>: a webhook workflow whose HTTP node uses the credential towards 127.0.0.1:9
+	local wf id
+	wf=$(cat <<JSON
+{"name":"probe $2","settings":{},"connections":{"Hook":{"main":[[{"node":"Call","type":"main","index":0}]]}},
+ "nodes":[{"parameters":{"path":"$2","responseMode":"lastNode","options":{}},"id":"0a1b2c3d-0000-4000-8000-00000000000$3","name":"Hook","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"webhookId":"0a1b2c3d-1111-4000-8000-00000000000$3"},
+          {"parameters":{"url":"http://127.0.0.1:9/","authentication":"predefinedCredentialType","nodeCredentialType":"openRouterApi","options":{}},"id":"0a1b2c3d-2222-4000-8000-00000000000$3","name":"Call","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[200,0],"credentials":{"openRouterApi":{"id":"$1","name":"x"}}}]}
+JSON
+)
+	id=$(curl -s "${K[@]}" -X POST $N8N/api/v1/workflows -d "$wf" | py 'import sys,json; d=json.load(sys.stdin); print(d.get("id") or d)')
+	echo "workflow $id · activate http $(code "${K[@]}" -X POST $N8N/api/v1/workflows/$id/activate) · webhook: $(sleep 1; curl -s -m 20 $N8N/webhook/$2 | head -c 300)"
+}
+r "2 HTTP node with the credential limited to openrouter.ai, towards 127.0.0.1: $(hook "$only" kingo-only 1)"
+r "2 HTTP node with the unlimited credential, towards 127.0.0.1: $(hook "$any" kingo-any 2)"
+
 r "2 user-management:reset: $(podman exec $c-n8n n8n user-management:reset 2>&1 | tail -1 | head -c 200)"
 podman restart $c-n8n >/dev/null
 r "2 after the reset: n8n ready after $(wait_for 120 n8n_up) · old key http $(code "${K[@]}" $N8N/api/v1/workflows) · showSetupOnFirstLoad=$(curl -s "${B[@]}" $N8N/rest/settings | py 'import sys,json; print(json.load(sys.stdin)["data"]["userManagement"].get("showSetupOnFirstLoad"))' 2>&1)"
 OWNERPW2="K$(rnd)8"
-r "2 owner setup again: http $(curl -s -o /dev/null -w '%{http_code}' -c "$jar" "${B[@]}" -X POST $N8N/rest/owner/setup -d "{\"email\":\"student@kingo.local\",\"firstName\":\"kingo\",\"lastName\":\"student\",\"password\":\"$OWNERPW2\"}") · workflow still there http $(code "${K[@]}" $N8N/api/v1/workflows/kingoProbeWf0001)"
+r "2 settings after the reset: $(curl -s "${B[@]}" $N8N/rest/settings | py 'import sys,json; print(json.load(sys.stdin)["data"]["userManagement"])' 2>&1 | head -c 400)"
+o=$(curl -s -w '\n%{http_code}' -c "$jar" "${B[@]}" -X POST $N8N/rest/owner/setup -d "{\"email\":\"student@kingo.local\",\"firstName\":\"kingo\",\"lastName\":\"student\",\"password\":\"$OWNERPW2\"}")
+r "2 owner setup again: http $(tail -1 <<<"$o") · $(head -1 <<<"$o" | head -c 300) · workflow still there http $(code "${K[@]}" $N8N/api/v1/workflows/kingoProbeWf0001)"
+r "2 log in after the reset: old password http $(login "$OWNERPW1") · new http $(login "$OWNERPW2")"
 
 ### Probe 3: Langflow, the official image
 
