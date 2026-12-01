@@ -130,3 +130,17 @@ jobs:
           go-version-file: go.mod
       - run: test/apps/podman-setup.sh
       - run: go test -tags apps -v -timeout 25m ./test/apps
+
+  # The agents and the course's apps (test/sandbox/apps_test.go): the real
+  # nono, Claude Code and OpenCode, with n8n, Langflow and PostgreSQL in
+  # Podman. Linux only, as the job apps.
+  sandbox-apps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/apps/podman-setup.sh
+      - run: go test -tags 'sandbox apps' -run TestAgentsReachTheApps -v -timeout 35m ./test/sandbox
