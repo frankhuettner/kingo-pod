@@ -489,24 +489,46 @@ func TestAppsInPodman(t *testing.T) {
 		if code, _ := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+made.ID, "", "X-N8N-API-KEY", again.N8n.KingoKey); code != 200 {
 			t.Errorf("the workflow: %d", code)
 		}
-		// evidence, for CI run 46565020212 (n8n: getaddrinfo EAI_AGAIN for
-		// PostgreSQL after it was made anew): what n8n's DNS says, and
-		// whether it passes
-		for i := 0; i < 12; i++ {
-			out, _ := w.podman("", "exec", n8n, "sh", "-c", "cat /etc/resolv.conf; getent hosts "+pg+" || nslookup "+pg+" 2>&1 | tail -3")
-			ps, _ := exec.Command("sh", "-c", "ps -eo pid,etimes,args | grep -E '[a]ardvark|[n]etavark'").CombinedOutput()
-			t.Logf("after %ds: n8n's DNS: %q · on the host: %q", i*5, out, ps)
-			if strings.Contains(out, pg) && !strings.Contains(out, "can't") {
-				break
-			}
-			time.Sleep(5 * time.Second)
-		}
 		testClassroom(t, again)
 		// kingo's old keys went: one of each label is left
 		code, out = call(n8nOwner(t, again), "GET", n8nURL+"/rest/api-keys", "", "browser-id", "test")
 		t.Logf("GET /rest/api-keys: %d %.400s", code, out)
 		if strings.Count(out, `"label":"kingo"`) != 1 || strings.Count(out, `"label":"agent (kingo)"`) != 1 {
 			t.Errorf("keys: %.400s", out)
+		}
+	})
+
+	// CI run 46565020212: right after a lost secrets file made all three
+	// containers anew, n8n could not find PostgreSQL by name for some
+	// seconds (getaddrinfo EAI_AGAIN); in run 46565826455 it could. Is
+	// Podman's DNS (aardvark-dns) gone for a moment after a container is
+	// made anew?
+	t.Run("PostgreSQL made anew: n8n's DNS finds it", func(t *testing.T) {
+		resolves := func() bool {
+			out, _ := w.podman("", "exec", n8n, "nslookup", "-type=a", pg)
+			return strings.Contains(out, "Address") && strings.Contains(out, "Name:")
+		}
+		failed := 0
+		for round := 1; round <= 5; round++ {
+			w.podmanOut(t, "rm", "-f", "-t", "10", pg)
+			if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+				t.Fatalf("round %d: %s", round, errOut)
+			}
+			var gaps []string
+			for i := 0; i < 40; i++ {
+				if !resolves() {
+					gaps = append(gaps, fmt.Sprintf("%.1fs", float64(i)/2))
+				}
+				time.Sleep(500 * time.Millisecond)
+			}
+			ps, _ := exec.Command("sh", "-c", "ps -eo pid,etimes,args | grep '[a]ardvark-dns'").CombinedOutput()
+			t.Logf("round %d: no answer at %v of 20s · aardvark-dns: %s", round, gaps, strings.TrimSpace(string(ps)))
+			if len(gaps) > 0 {
+				failed++
+			}
+		}
+		if failed > 0 {
+			t.Errorf("n8n's DNS did not find PostgreSQL for a while in %d of 5 rounds", failed)
 		}
 	})
 
