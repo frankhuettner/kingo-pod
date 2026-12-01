@@ -33,6 +33,9 @@ type Course struct {
 	// course, with each file's SHA-256 (places.Written): outside the
 	// project, so that no agent can make kingo delete a student's file.
 	Written string
+	// Apps are the course's apps besides PostgreSQL: "n8n", "langflow".
+	// AGENTS.md says how the agent reaches them.
+	Apps []string
 }
 
 // OutOfGit are the lines a commit keeps out of git for the course c,

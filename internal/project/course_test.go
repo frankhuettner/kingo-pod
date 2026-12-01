@@ -454,3 +454,37 @@ func TestCourseOutOfGit(t *testing.T) {
 		}
 	}
 }
+
+// A course with apps: AGENTS.md says how the agent reaches them, and the
+// skill use-the-apps has the recipes; without apps, neither.
+func TestCourseWithApps(t *testing.T) {
+	tc := newTestCourse(t)
+	dir := filepath.Join(home(t), "abp")
+	id, _ := newProject(t, dir)
+	c := tc.version("1.0.0", true, v1)
+	ensureCourse(t, dir, id, c)
+	skill := filepath.Join(dir, "ai-skills", "from-kingo", "use-the-apps", "SKILL.md")
+	if agents := read(t, filepath.Join(dir, "AGENTS.md")); strings.Contains(agents, "The apps of this course") {
+		t.Error("apps without apps")
+	}
+	if _, err := os.Stat(skill); err == nil {
+		t.Error("the skill without apps")
+	}
+	c.Apps = []string{"n8n"}
+	ensureCourse(t, dir, id, c)
+	agents := read(t, filepath.Join(dir, "AGENTS.md"))
+	for _, want := range []string{"## The apps of this course", "PostgreSQL, n8n.", "`$N8N_BASE_URL/api/v1/`", "`X-N8N-API-KEY: $N8N_API_KEY`", "the schema `project`", "/use-the-apps"} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("AGENTS.md lacks %q:\n%s", want, agents)
+		}
+	}
+	if strings.Contains(agents, "LANGFLOW") {
+		t.Error("Langflow, which the course does not have")
+	}
+	if !strings.HasPrefix(read(t, skill), "---\nname: use-the-apps\n") {
+		t.Error("the skill")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".claude", "skills", "use-the-apps")); err != nil {
+		t.Errorf("not linked for Claude Code: %v", err)
+	}
+}

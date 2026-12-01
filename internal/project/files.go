@@ -99,10 +99,19 @@ func Ensure(dir, id, lastSum string, now time.Time, c *Course) (res Result, err 
 			return res, err
 		}
 	}
-	for name, content := range map[string]string{
+	write := map[string]string{
 		filepath.Join(notesSkillDir, "SKILL.md"):                       notesSkill,
 		filepath.Join("ai-briefing", "from-kingo", "look-at-pages.md"): tools.Briefing,
-	} {
+	}
+	if c != nil && len(c.Apps) > 0 {
+		n, err := realDir(root, appsSkillDir)
+		note(n...)
+		if err != nil {
+			return res, err
+		}
+		write[filepath.Join(appsSkillDir, "SKILL.md")] = appsSkill
+	}
+	for name, content := range write {
 		if err := writeIfChanged(root, name, content); err != nil {
 			return res, err
 		}
@@ -140,6 +149,7 @@ func Ensure(dir, id, lastSum string, now time.Time, c *Course) (res Result, err 
 var (
 	skillsDir     = filepath.Join(".claude", "skills") // where kingo links the skills for Claude Code
 	notesSkillDir = filepath.Join("ai-skills", "from-kingo", "write-notes-for-next-session")
+	appsSkillDir  = filepath.Join("ai-skills", "from-kingo", "use-the-apps")
 )
 
 // realDir is fsx.RealDir, with a note for each link it replaced.
@@ -311,6 +321,9 @@ kingo commits the student's files before and after each session. What kingo or y
 	for _, f := range briefing {
 		b.WriteString(atLine(f))
 	}
+	if c != nil && len(c.Apps) > 0 {
+		b.WriteString(appsSection(c.Apps))
+	}
 	b.WriteString(`
 ## Where the last session stopped
 
@@ -468,3 +481,81 @@ func linkSkills(root *os.Root) error {
 	}
 	return nil
 }
+
+// appsSection tells the agent how it reaches the course's apps (plan of
+// step 4, part 4c): through nono's proxy and PostgreSQL's port, nothing
+// else; the skill use-the-apps has the recipes.
+func appsSection(apps []string) string {
+	var b strings.Builder
+	b.WriteString("\n## The apps of this course\n\nThe course brings apps that run on this laptop, each with its own data: PostgreSQL")
+	for _, a := range apps {
+		b.WriteString(", " + map[string]string{"n8n": "n8n", "langflow": "Langflow"}[a])
+	}
+	b.WriteString(". Reach them only this way; the sandbox opens nothing else.\n\n")
+	if slices.Contains(apps, "n8n") {
+		b.WriteString("- n8n: its API at `$N8N_BASE_URL/api/v1/`, with the header `X-N8N-API-KEY: $N8N_API_KEY`. Your key makes, reads, changes and activates workflows and reads their executions; it does not delete workflows or make credentials. Use the credentials n8n has, by their names: `classroom` for PostgreSQL, and one per key named like its kind, such as `openrouter`.\n")
+	}
+	if slices.Contains(apps, "langflow") {
+		b.WriteString("- Langflow: its API at `$LANGFLOW_BASE_URL/api/v1/`, with the header `x-api-key: $LANGFLOW_API_KEY`. The project's keys are global variables named like their kind, such as `openrouter`.\n")
+	}
+	b.WriteString("- PostgreSQL: run `psql`; you are the role `agent` in the database `classroom`. Read the course's data in the schema `public`; make your own tables only in the schema `project`.\n")
+	b.WriteString("- The apps' pages are for the student, in the browser; look and clickthrough do not open them.\n")
+	b.WriteString("- If a variable such as `$PGPORT` is empty, the apps were not set up when you started: ask the student to run `kingo up` and then to start you again. If an app does not answer, ask the student to run `kingo apps`.\n")
+	b.WriteString("- Recipes: the skill /use-the-apps.\n")
+	return b.String()
+}
+
+const appsSkill = `---
+name: use-the-apps
+description: Recipes for the course's apps on this laptop: n8n's API (workflows, executions, webhooks), Langflow's API (flows, running a flow), and PostgreSQL with psql. Use it when the student asks you to look into, build or change something in n8n, Langflow or the database.
+---
+
+# Use the apps of the course
+
+kingo started you with the ways to the apps in your environment. Send every request to n8n and Langflow through these addresses, with the stand-ins for the keys: nono's proxy puts the real keys in. Never write a key into a file.
+
+## n8n
+
+Its public API (n8n Docs, "n8n public REST API"):
+
+` + "```" + `sh
+H="X-N8N-API-KEY: $N8N_API_KEY"
+curl -s -H "$H" "$N8N_BASE_URL/api/v1/workflows"                    # list
+curl -s -H "$H" "$N8N_BASE_URL/api/v1/workflows/<id>"               # one, with its nodes
+curl -s -H "$H" -H 'Content-Type: application/json' -X POST "$N8N_BASE_URL/api/v1/workflows" -d @workflow.json   # make one: name, nodes, connections, settings
+curl -s -H "$H" -H 'Content-Type: application/json' -X PUT "$N8N_BASE_URL/api/v1/workflows/<id>" -d @workflow.json  # change one
+curl -s -H "$H" -X POST "$N8N_BASE_URL/api/v1/workflows/<id>/activate"
+curl -s -H "$H" "$N8N_BASE_URL/api/v1/executions?workflowId=<id>&includeData=true&limit=1"   # its last run
+curl -s -H "$H" "$N8N_BASE_URL/api/v1/credentials"                  # their names and kinds, never their secrets
+` + "```" + `
+
+- A workflow's node uses a credential by its ID and name: list the credentials and take the one named ` + "`classroom`" + ` or like the key's kind (` + "`openrouter`" + `). You cannot make credentials; if one is missing, ask the student.
+- A webhook of an active workflow answers at ` + "`$N8N_BASE_URL/webhook/<path>`" + `.
+- You cannot delete a workflow. To start over, change it, or make a new one and ask the student to delete the old one.
+- Keep a copy of each workflow you make in the project, as JSON, so that the student's git has it.
+
+## Langflow
+
+` + "```" + `sh
+H="x-api-key: $LANGFLOW_API_KEY"
+curl -s -H "$H" "$LANGFLOW_BASE_URL/api/v1/flows/"                  # list, with each flow's id
+curl -s -H "$H" "$LANGFLOW_BASE_URL/api/v1/variables/"              # the global variables, without their values
+curl -s -H "$H" -H 'Content-Type: application/json' -X POST "$LANGFLOW_BASE_URL/api/v1/run/<flow id>" \
+  -d '{"input_value": "Hello", "input_type": "chat", "output_type": "chat"}'   # run a flow (Langflow Docs, "Run flows")
+` + "```" + `
+
+- In a component, choose a key by its global variable, named like the key's kind (` + "`openrouter`" + `); never paste a key.
+
+## PostgreSQL
+
+` + "`psql`" + ` needs no arguments: the variables ` + "`PGHOST`" + `, ` + "`PGPORT`" + `, ` + "`PGUSER`" + `, ` + "`PGDATABASE`" + ` and ` + "`PGPASSWORD`" + ` hold the way in.
+
+` + "```" + `sh
+psql -c '\dt public.*'                                   # the course's tables
+psql -c 'SELECT * FROM public.<table> LIMIT 5'
+psql -c 'CREATE TABLE project.results (id serial PRIMARY KEY, note text)'
+` + "```" + `
+
+- You read the schema ` + "`public`" + ` and build in the schema ` + "`project`" + `; n8n's workflows (the role ` + "`student`" + `) may read and write both.
+- For a script, use the same variables, for example ` + "`psycopg.connect()`" + ` in Python without arguments.
+`

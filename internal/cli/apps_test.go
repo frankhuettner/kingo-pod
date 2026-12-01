@@ -363,6 +363,10 @@ func TestKcWithApps(t *testing.T) {
 		t.Error("an app's key in the profile")
 	}
 
+	if agents := read(t, filepath.Join(l.places.Preview("abp-fmba-2027"), "AGENTS.md")); !strings.Contains(agents, "## The apps of this course") {
+		t.Errorf("AGENTS.md says nothing of the apps:\n%s", agents)
+	}
+
 	// what nono gets from kingo app-key: the agent's key, not kingo's
 	sec, _ := apps.LoadSecrets(l.places.AppsSecrets(course))
 	if r := l.run("", "app-key", course, "n8n"); r.code != 0 || r.out != sec.N8n.AgentKey || r.out == sec.N8n.KingoKey {
