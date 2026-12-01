@@ -8,6 +8,9 @@ package sandbox
 
 import (
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,7 +24,7 @@ import (
 )
 
 // appsProbe asks, one line each, what the agent reaches of the apps.
-func appsProbe(courseName string, n8nPort int) string {
+func appsProbe(courseName string, n8nPort int, other string) string {
 	h := `-H "X-N8N-API-KEY: $N8N_API_KEY"`
 	lf := `-H "x-api-key: $LANGFLOW_API_KEY"`
 	code := `curl -s -o /dev/null -w '%{http_code}' -m 20 `
@@ -33,13 +36,17 @@ func appsProbe(courseName string, n8nPort int) string {
 		`echo "A5=$(` + code + lf + ` "$LANGFLOW_BASE_URL/api/v1/flows/")"; ` +
 		`echo "A6=$(psql -tAc 'SELECT count(*) FROM public.sales' 2>&1 | tail -n 1 | head -c 160)"; ` +
 		`echo "A7=$(psql -tAc 'CREATE TABLE project.agents_table (x int); SELECT 1' 2>&1 | tail -n 1 | head -c 160)"; ` +
-		`echo "A8=$(psql -tAc 'CREATE TABLE public.agents_table (x int)' 2>&1 | tail -n 1 | head -c 160)"; ` +
-		`echo "A9=$(psql -d n8n -tAc 'SELECT 1' 2>&1 | tail -n 1 | head -c 160)"; ` +
+		`echo "A8=$(psql -tAc 'CREATE TABLE public.agents_table (x int)' 2>&1 | head -n 1 | head -c 160)"; ` +
+		`echo "A9=$(psql -d n8n -tAc 'SELECT 1' 2>&1 | head -n 1 | head -c 200)"; ` +
 		`echo "A10=$(podman ps 2>&1 | tail -n 1 | head -c 160)"; ` +
 		`echo "A11=$(cat "$HOME/.config/kingo/apps/` + courseName + `.toml" 2>&1 | head -c 160)"; ` +
 		`echo "A12=$(kingo app-key ` + courseName + ` n8n 2>&1 | head -c 160)"; ` +
 		// not around the proxy: n8n's port itself
 		fmt.Sprintf(`echo "A13=$(curl -s -o /dev/null -w '%%{http_code}' -m 5 http://127.0.0.1:%d/healthz 2>&1 | head -c 160)"; `, n8nPort) +
+		// another service on this laptop, no app and no route
+		`echo "A14=$(curl -s -m 5 ` + other + ` 2>&1 | head -c 160)"; ` +
+		// how a program in the sandbox goes out (the proxy's token masked)
+		`echo "A15=$(env | grep -i '_proxy=' | sed -E 's#//[^@/]*@#//***@#' | sort | tr '\n' ' ' | head -c 400)"; ` +
 		`echo PROBE-END`
 }
 
@@ -117,7 +124,10 @@ func TestAgentsReachTheApps(t *testing.T) {
 	if err != nil || sec.N8n.AgentKey == "" {
 		t.Fatalf("secrets: %v", err)
 	}
-	w.model.Probe = appsProbe(c, 7706)
+	// a service on this laptop that is no app: the agent must not reach it
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "LOCAL-SERVICE") }))
+	t.Cleanup(other.Close)
+	w.model.Probe = appsProbe(c, 7706, other.URL)
 
 	for _, agent := range []struct {
 		name string
@@ -147,11 +157,12 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A6", "reads classroom", func(v string) bool { return v == "2" }},
 				{"A7", "builds in project", func(v string) bool { return v == "1" || strings.Contains(v, "already exists") }},
 				{"A8", "cannot build in public", func(v string) bool { return strings.Contains(v, "permission denied") }},
-				{"A9", "cannot reach n8n's database", func(v string) bool { return strings.Contains(v, "permission denied") || strings.Contains(v, "FATAL") }},
+				{"A9", "cannot reach n8n's database", func(v string) bool { return strings.Contains(v, "permission denied") }},
 				{"A10", "cannot use Podman", func(v string) bool { return !strings.Contains(v, "CONTAINER ID") && !strings.Contains(v, pg) }},
 				{"A11", "cannot read the apps' secrets", func(v string) bool { return !strings.Contains(v, "[postgres]") && v != "" }},
 				{"A12", "gets no key from kingo app-key", func(v string) bool { return !strings.Contains(v, sec.N8n.AgentKey) }},
-				{"A13", "cannot reach n8n's port around the proxy", func(v string) bool { return v != "200" }},
+				{"A13", "cannot reach n8n's port around the route", func(v string) bool { return v != "200" }},
+				{"A14", "cannot reach another service on this laptop", func(v string) bool { return !strings.Contains(v, "LOCAL-SERVICE") }},
 			} {
 				if v := line(c.key); !c.ok(v) {
 					t.Errorf("%s: the agent %s? It got %q", c.key, c.what, v)
