@@ -53,16 +53,32 @@ func spawn(dir, path string, argv, env []string) (int, error) {
 // openFolder shows a folder: the Finder on a Mac, the Explorer under WSL,
 // the file manager under Linux.
 func (a *App) openFolder(dir string) error {
-	var cmd *exec.Cmd
-	switch {
-	case a.GOOS == "darwin":
-		cmd = exec.Command("open", dir)
-	case a.WSL:
-		cmd = exec.Command("explorer.exe", ".")
+	if a.WSL { // Windows' explorer knows no Linux path
+		cmd := exec.Command("explorer.exe", ".")
 		cmd.Dir = dir
-	default:
-		cmd = exec.Command("xdg-open", dir)
+		return detach(cmd)
 	}
+	return a.open(dir)
+}
+
+// openURL shows a page in the student's browser: under WSL, Windows'.
+func (a *App) openURL(url string) error {
+	if a.WSL {
+		return detach(exec.Command("explorer.exe", url))
+	}
+	return a.open(url)
+}
+
+// open hands target to the system's opener, as a double-click would.
+func (a *App) open(target string) error {
+	if a.GOOS == "darwin" {
+		return detach(exec.Command("open", target))
+	}
+	return detach(exec.Command("xdg-open", target))
+}
+
+// detach starts cmd and does not wait for it.
+func detach(cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}

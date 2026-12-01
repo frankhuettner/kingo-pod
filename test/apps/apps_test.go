@@ -492,6 +492,15 @@ func TestAppsInPodman(t *testing.T) {
 		testClassroom(t, again)
 	})
 
+	t.Run("kingo apps", func(t *testing.T) {
+		code, out, _ := w.kingo(dir, "apps")
+		for _, want := range []string{"PostgreSQL  localhost:7460", "n8n         http://localhost:7706", "Langflow    http://localhost:9888"} {
+			if i := strings.Index(out, want); code != 0 || i < 0 || !strings.HasPrefix(strings.TrimSpace(strings.SplitN(out[i+len(want):], "\n", 2)[0]), "runs") {
+				t.Errorf("%d: no %q that runs in\n%s", code, want, out)
+			}
+		}
+	})
+
 	t.Run("one course's apps at a time", func(t *testing.T) {
 		other := w.course("other-2027", `["n8n"]`)
 		code, _, errOut := w.kingo(other, "up")

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -497,4 +498,77 @@ func (m *Manager) Logs(ctx context.Context, c Course, out io.Writer, follow bool
 		args = append(args, c.Container(a))
 	}
 	return m.Podman.Run(ctx, nil, out, out, args...)
+}
+
+// AppState is how an app of the course is now.
+type AppState struct {
+	App
+	Port  int
+	State string // "runs", "starting" (runs, does not answer yet), "stopped", "not made yet"
+}
+
+// States are the course's apps and how they are; it asks the apps that
+// run at the same time.
+func (m *Manager) States(ctx context.Context, c Course) ([]AppState, error) {
+	list, err := containers(ctx, m.Podman)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AppState, len(c.Apps()))
+	var wg sync.WaitGroup
+	for i, a := range c.Apps() {
+		out[i] = AppState{App: a, Port: c.HostPort(a), State: "not made yet"}
+		switch k := find(list, c.Container(a.Name)); {
+		case k == nil:
+		case k.State != "running":
+			out[i].State = "stopped"
+		case a.Health == "":
+			out[i].State = "runs"
+		default:
+			wg.Go(func() {
+				out[i].State = "starting"
+				if m.answers(ctx, c, a) {
+					out[i].State = "runs"
+				}
+			})
+		}
+	}
+	wg.Wait()
+	return out, nil
+}
+
+// Restart restarts the app called name and waits until it answers.
+func (m *Manager) Restart(ctx context.Context, c Course, name string) error {
+	a, _ := Lookup(name)
+	if _, err := output(ctx, m.Podman, nil, "restart", "-t", "10", c.Container(name)); err != nil {
+		return err
+	}
+	if a.Health == "" {
+		return nil
+	}
+	if !poll(ctx, m.Wait, func() bool { return m.answers(ctx, c, a) }) {
+		return fmt.Errorf("%s did not answer in %s. See: kingo logs %s", a.Label, m.Wait, name)
+	}
+	m.Say("✓ %s: http://localhost:%d", a.Label, c.HostPort(a))
+	return nil
+}
+
+// ResetLogin gives n8n's account a new password (Frank, 1 Dec: in n8n's
+// table) and returns the login. PostgreSQL must run.
+func (m *Manager) ResetLogin(ctx context.Context, c Course) (email, password string, err error) {
+	list, err := containers(ctx, m.Podman)
+	if err != nil {
+		return "", "", err
+	}
+	if k := find(list, c.Container("postgres")); k == nil || k.State != "running" {
+		return "", "", errors.New("the apps do not run. Start them first: kingo up")
+	}
+	sec, err := LoadSecrets(m.Secrets)
+	if err != nil {
+		return "", "", err
+	}
+	if err := m.ResetN8nLogin(ctx, c, &sec, func() error { return SaveSecrets(m.Secrets, sec) }); err != nil {
+		return "", "", err
+	}
+	return sec.N8n.Email, sec.N8n.Password, nil
 }

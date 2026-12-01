@@ -277,3 +277,28 @@ func TestAppKeys(t *testing.T) {
 		t.Errorf("not named: %+v", ks)
 	}
 }
+
+func TestAppsList(t *testing.T) {
+	l := newLaptop(t)
+	_, port, serve := appsCoursePreview(t, l, "abp-fmba-2027")
+	serve()
+	f := &fakePodman{ps: `[{"Names":["kingo-abp-fmba-2027-preview-postgres"],"State":"running","Labels":{"io.kingo.course":"abp-fmba-2027-preview"}},` +
+		`{"Names":["kingo-abp-fmba-2027-preview-n8n"],"State":"running","Labels":{"io.kingo.course":"abp-fmba-2027-preview"}}]`}
+	l.podman = f
+	r := l.run("", "apps")
+	if r.code != 0 {
+		t.Fatalf("%d %s", r.code, r.err)
+	}
+	for _, want := range []string{
+		"The apps of abp-fmba-2027-preview:\n",
+		fmt.Sprintf("  PostgreSQL  localhost:%d", port-5678+5432),
+		fmt.Sprintf("  n8n         %-23s runs\n", fmt.Sprintf("http://localhost:%d", port)),
+		"Your login for n8n: kingo apps in a terminal, then n8n, then Show the login.",
+	} {
+		contains(t, "out", r.out, want)
+	}
+	f.ps = "[]"
+	if r := l.run("", "apps"); !strings.Contains(r.out, "not started yet") || !strings.Contains(r.out, "To start them: kingo up") {
+		t.Errorf("%s", r.out)
+	}
+}

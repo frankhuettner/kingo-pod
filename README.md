@@ -86,6 +86,9 @@ from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
 - `kingo up` starts the apps of the course of the project you are in;
   `kingo down` stops them, and their data stays; `kingo logs [<app>]`
   shows what they wrote last.
+- `kingo apps` lists them with their addresses and states; in a terminal,
+  pick one to open it in the browser or restart it, and for n8n to see
+  your login or give it a new password (your workflows stay).
 - Only one course's apps run at a time.
 - `files-for-apps/` in the project is `/files-for-apps` in n8n and
   Langflow; what they write there belongs to you.

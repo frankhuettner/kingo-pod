@@ -53,7 +53,125 @@ func (a *App) appsCmds() []*cobra.Command {
 			return a.appsLogs(c.Context(), args)
 		},
 	}
-	return []*cobra.Command{up, down, logs}
+	menu := &cobra.Command{
+		Use:         "apps [<folder>]",
+		Short:       "the apps of your course: their addresses, your n8n login, restart",
+		Args:        cobra.MaximumNArgs(1),
+		Annotations: map[string]string{levelKey: Student},
+		RunE: func(c *cobra.Command, args []string) error {
+			want := ""
+			if len(args) == 1 {
+				want = args[0]
+			}
+			return a.appsMenu(c.Context(), want)
+		},
+	}
+	return []*cobra.Command{menu, up, down, logs}
+}
+
+// stateWords say an app's state as the student reads it.
+var stateWords = map[string]string{"runs": "runs", "starting": "starting …", "stopped": "stopped", "not made yet": "not started yet"}
+
+// appLine is an app with its address and its state.
+func appLine(s apps.AppState) string {
+	where := fmt.Sprintf("http://localhost:%d", s.Port)
+	if s.Health == "" {
+		where = fmt.Sprintf("localhost:%d", s.Port)
+	}
+	return fmt.Sprintf("%-11s %-23s %s", s.Label, where, stateWords[s.State])
+}
+
+// appsMenu shows the course's apps; in a terminal, what to do with one.
+func (a *App) appsMenu(ctx context.Context, want string) error {
+	c, err := a.appsCourse(want)
+	if err != nil {
+		return err
+	}
+	m, err := a.courseManager(c)
+	if err != nil {
+		return err
+	}
+	states, err := m.States(ctx, c)
+	if err != nil {
+		return err
+	}
+	running := slices.ContainsFunc(states, func(s apps.AppState) bool { return s.State == "runs" || s.State == "starting" })
+	if !a.interactive() {
+		fmt.Fprintf(a.Out, "The apps of %s:\n", c.Name)
+		for _, s := range states {
+			fmt.Fprintln(a.Out, "  "+appLine(s))
+		}
+		if !running {
+			fmt.Fprintln(a.Out, "To start them: kingo up")
+		} else if slices.Contains(c.On, "n8n") {
+			fmt.Fprintln(a.Out, "Your login for n8n: kingo apps in a terminal, then n8n, then Show the login.")
+		}
+		return nil
+	}
+	var list []choice
+	for _, s := range states {
+		list = append(list, choice{appLine(s), s.Name})
+	}
+	if running {
+		list = append(list, choice{"Stop all", "stop"})
+	} else {
+		list = append(list, choice{"Start them", "start"})
+	}
+	picked, err := a.choose("The apps of "+c.Name+"  (↑ ↓ Enter, Esc to leave)", list)
+	switch {
+	case err != nil:
+		return err
+	case picked == "stop":
+		return a.appsDown(ctx)
+	case picked == "start":
+		return a.appsUp(ctx, c.Dir)
+	}
+	app, _ := apps.Lookup(picked)
+	var what []choice
+	if app.Health != "" {
+		what = append(what, choice{"Open in the browser", "open"})
+	}
+	what = append(what, choice{"Restart", "restart"})
+	if app.Name == "n8n" {
+		what = append(what, choice{"Show the login", "login"}, choice{"Reset the login", "reset"})
+	}
+	do, err := a.choose(app.Label+": what now?", what)
+	if err != nil {
+		return err
+	}
+	url := fmt.Sprintf("http://localhost:%d", c.HostPort(app))
+	switch do {
+	case "open":
+		return a.openURL(url)
+	case "restart":
+		return m.Restart(ctx, c, app.Name)
+	case "login":
+		sec, err := apps.LoadSecrets(a.Places.AppsSecrets(c.Name))
+		if err != nil {
+			return err
+		}
+		if sec.N8n.Password == "" {
+			return errors.New("kingo has no login for n8n yet. Start the apps first: kingo up")
+		}
+		a.writeLogin(url, sec.N8n.Email, sec.N8n.Password)
+		return nil
+	case "reset":
+		yes, err := a.confirmWith("Give n8n a new password?", "Your workflows and credentials stay. Use the new password from then on.")
+		if err != nil || !yes {
+			return err
+		}
+		email, pw, err := m.ResetLogin(ctx, c)
+		if err != nil {
+			return err
+		}
+		a.writeLogin(url, email, pw)
+	}
+	return nil
+}
+
+// writeLogin shows n8n's login.
+func (a *App) writeLogin(url, email, password string) {
+	fmt.Fprintf(a.Out, "n8n: %s\n  Email:    %s\n  Password: %s\n", url, email, password)
 }
 
 // manager is the manager of the apps of the course name, with this
@@ -195,6 +313,9 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 		return err
 	}
 	fmt.Fprintf(a.Out, "✓ The apps of %s run. To stop them: kingo down\n", c.Name)
+	if slices.Contains(c.On, "n8n") {
+		fmt.Fprintln(a.Out, "  Your login for n8n: kingo apps, then n8n, then Show the login.")
+	}
 	return nil
 }
 

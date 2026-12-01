@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -200,5 +201,70 @@ func TestSetUpHalfway(t *testing.T) {
 	}
 	if again, _ := LoadSecrets(m.Secrets); again.N8n.Password != sec.N8n.Password || again.N8n.KingoKey == "" {
 		t.Errorf("not logged in with it: %+v", again.N8n)
+	}
+}
+
+func TestStates(t *testing.T) {
+	c, _, n8n, _ := withApps(t)
+	n, _ := Lookup("n8n")
+	fakeapps.Serve(t, c.HostPort(n), n8n)
+	ps := func(name, state string) string {
+		return `{"Names":["` + c.Container(name) + `"],"State":"` + state + `","Labels":{"io.kingo.course":"om-2027"}}`
+	}
+	// PostgreSQL runs, n8n runs and answers, Langflow runs but does not answer yet
+	m := newManager(t, &fake{ps: "[" + ps("postgres", "running") + "," + ps("n8n", "running") + "," + ps("langflow", "running") + "]"})
+	got, err := m.States(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var states []string
+	for _, s := range got {
+		states = append(states, s.Name+" "+s.State)
+	}
+	if want := []string{"postgres runs", "n8n runs", "langflow starting"}; !slices.Equal(states, want) {
+		t.Errorf("%v, want %v", states, want)
+	}
+	m = newManager(t, &fake{ps: "[" + ps("postgres", "exited") + "]"})
+	got, _ = m.States(context.Background(), c)
+	if got[0].State != "stopped" || got[1].State != "not made yet" || got[1].Port != c.HostPort(n) {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestResetLogin(t *testing.T) {
+	c, f, n8n, _ := withApps(t)
+	m := newManager(t, f)
+	ctx := context.Background()
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := LoadSecrets(m.Secrets)
+	email, pw, err := m.ResetLogin(ctx, c)
+	if err != nil || email != N8nEmail || pw == before.N8n.Password || !n8n.LogsIn(email, pw) {
+		t.Errorf("%q %q %v", email, pw, err)
+	}
+	if after, _ := LoadSecrets(m.Secrets); after.N8n.Password != pw || after.N8n.KingoKey != before.N8n.KingoKey {
+		t.Errorf("the file: %+v", after.N8n)
+	}
+	// without PostgreSQL running
+	m.Podman = &fake{ps: "[]"}
+	if _, _, err := m.ResetLogin(ctx, c); err == nil || err.Error() != "the apps do not run. Start them first: kingo up" {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestRestart(t *testing.T) {
+	c, f, _, _ := withApps(t)
+	m := newManager(t, f)
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	if err := m.Restart(context.Background(), c, "n8n"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.called("restart", "-t", "10", c.Container("n8n"))) != 1 || len(said) != 1 || !strings.HasPrefix(said[0], "✓ n8n: http://localhost:") {
+		t.Errorf("%v %v", f.calls, said)
 	}
 }
