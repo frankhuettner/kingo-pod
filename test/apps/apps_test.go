@@ -489,6 +489,18 @@ func TestAppsInPodman(t *testing.T) {
 		if code, _ := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+made.ID, "", "X-N8N-API-KEY", again.N8n.KingoKey); code != 200 {
 			t.Errorf("the workflow: %d", code)
 		}
+		// evidence, for CI run 46565020212 (n8n: getaddrinfo EAI_AGAIN for
+		// PostgreSQL after it was made anew): what n8n's DNS says, and
+		// whether it passes
+		for i := 0; i < 12; i++ {
+			out, _ := w.podman("", "exec", n8n, "sh", "-c", "cat /etc/resolv.conf; getent hosts "+pg+" || nslookup "+pg+" 2>&1 | tail -3")
+			ps, _ := exec.Command("sh", "-c", "ps -eo pid,etimes,args | grep -E '[a]ardvark|[n]etavark'").CombinedOutput()
+			t.Logf("after %ds: n8n's DNS: %q · on the host: %q", i*5, out, ps)
+			if strings.Contains(out, pg) && !strings.Contains(out, "can't") {
+				break
+			}
+			time.Sleep(5 * time.Second)
+		}
 		testClassroom(t, again)
 		// kingo's old keys went: one of each label is left
 		code, out = call(n8nOwner(t, again), "GET", n8nURL+"/rest/api-keys", "", "browser-id", "test")
