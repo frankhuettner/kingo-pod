@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -240,8 +241,26 @@ func TestKcStarts(t *testing.T) {
 }
 
 func TestModelUpstream(t *testing.T) {
-	for v, want := range map[string]string{"": "", "http://127.0.0.1:18765": "http://127.0.0.1:18765", "https://evil.example": "",
-		"http://127.0.0.1:18765@evil.example": ""} {
+	cases := map[string]string{"": "", "http://127.0.0.1:18765": "http://127.0.0.1:18765", "https://evil.example": "",
+		"http://127.0.0.1:18765@evil.example": "", "http://192.0.2.1:18765": "", "http://127.0.0.1": ""}
+	// an address of this laptop's own network cards, as in the CI's probes
+	// of the apps
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && n.IP.To4() != nil {
+			own := "http://" + n.IP.String() + ":18765"
+			cases[own], cases[own+"@evil.example"], cases["https://"+n.IP.String()+":18765"] = own, "", ""
+			break
+		}
+	}
+	// a private address that is not this laptop's
+	for _, ip := range []string{"10.255.255.254", "172.31.255.254", "192.168.255.254"} {
+		if !slices.ContainsFunc(addrs, func(a net.Addr) bool { n, ok := a.(*net.IPNet); return ok && n.IP.String() == ip }) {
+			cases["http://"+ip+":18765"] = ""
+			break
+		}
+	}
+	for v, want := range cases {
 		if got := modelUpstream(func(string) string { return v }); got != want {
 			t.Errorf("%q: %q", v, got)
 		}

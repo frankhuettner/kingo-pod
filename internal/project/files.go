@@ -483,8 +483,8 @@ func linkSkills(root *os.Root) error {
 }
 
 // appsSection tells the agent how it reaches the course's apps (plan of
-// step 4, part 4c): through nono's proxy and PostgreSQL's port, nothing
-// else; the skill use-the-apps has the recipes.
+// step 4, part 4c): each on its port, nothing else; the skill
+// use-the-apps has the recipes.
 func appsSection(apps []string) string {
 	var b strings.Builder
 	b.WriteString("\n## The apps of this course\n\nThe course brings apps that run on this laptop, each with its own data: PostgreSQL")
@@ -512,7 +512,7 @@ description: Recipes for the course's apps on this laptop: n8n's API (workflows,
 
 # Use the apps of the course
 
-kingo started you with the ways to the apps in your environment. Send every request to n8n and Langflow through these addresses, with the stand-ins for the keys: nono's proxy puts the real keys in. Never write a key into a file.
+kingo started you with the apps' addresses and your keys in your environment. Use them from there, as ` + "`$N8N_API_KEY`" + ` and the others: never write a key itself into a file, a workflow or a flow, where it would land in git and in what the student hands in.
 
 ## n8n
 

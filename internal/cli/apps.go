@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -69,34 +67,7 @@ func (a *App) appsCmds() []*cobra.Command {
 			return a.appsMenu(c.Context(), want)
 		},
 	}
-	key := &cobra.Command{
-		Use:    "app-key <course> <app>",
-		Short:  "print the agent's key for an app, for the sandbox (nono) only",
-		Hidden: true,
-		Args:   cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
-			return a.appKey(args[0], args[1])
-		},
-	}
-	return []*cobra.Command{menu, up, down, logs, key}
-}
-
-// appKey prints the agent's key for app in the course: nono runs it
-// outside the sandbox and puts the key into the agent's requests.
-func (a *App) appKey(courseName, app string) error {
-	if courseName != filepath.Base(courseName) || strings.HasPrefix(courseName, ".") {
-		return fmt.Errorf("no course %q", courseName)
-	}
-	sec, err := apps.LoadSecrets(a.Places.AppsSecrets(courseName))
-	if err != nil {
-		return err
-	}
-	key := map[string]string{"n8n": sec.N8n.AgentKey, "langflow": sec.Langflow.APIKey}[app]
-	if key == "" {
-		return fmt.Errorf("kingo has no key for the agent in %s of %s yet. Start the apps: kingo up", app, courseName)
-	}
-	_, err = io.WriteString(a.Out, key)
-	return err
+	return []*cobra.Command{menu, up, down, logs}
 }
 
 // agentApps is the way to the apps of p's course for the agent, once kingo
@@ -110,14 +81,14 @@ func (a *App) agentApps(p *project.Project) *agent.Apps {
 	if err != nil || sec.Postgres.Agent == "" {
 		return nil
 	}
-	out := &agent.Apps{Course: c.Name, PGPassword: sec.Postgres.Agent}
+	out := &agent.Apps{PGPassword: sec.Postgres.Agent, N8nKey: sec.N8n.AgentKey, LangflowKey: sec.Langflow.APIKey}
 	for _, app := range c.Apps() {
 		switch {
 		case app.Name == "postgres":
 			out.PGPort = c.HostPort(app)
-		case app.Name == "n8n" && sec.N8n.AgentKey != "":
+		case app.Name == "n8n" && out.N8nKey != "":
 			out.N8nPort = c.HostPort(app)
-		case app.Name == "langflow" && sec.Langflow.APIKey != "":
+		case app.Name == "langflow" && out.LangflowKey != "":
 			out.LangflowPort = c.HostPort(app)
 		}
 	}

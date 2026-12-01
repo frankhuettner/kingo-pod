@@ -7,7 +7,8 @@
 package sandbox
 
 import (
-	"fmt"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +25,7 @@ import (
 )
 
 // appsProbe asks, one line each, what the agent reaches of the apps.
-func appsProbe(courseName string, n8nPort int, other string) string {
+func appsProbe(courseName, other string) string {
 	h := `-H "X-N8N-API-KEY: $N8N_API_KEY"`
 	lf := `-H "x-api-key: $LANGFLOW_API_KEY"`
 	code := `curl -s -o /dev/null -w '%{http_code}' -m 20 `
@@ -32,7 +33,8 @@ func appsProbe(courseName string, n8nPort int, other string) string {
 	return `echo "A1=$(` + code + h + ` "$N8N_BASE_URL/api/v1/workflows")"; ` +
 		`echo "A2=$(curl -s -m 20 ` + h + ` -H 'Content-Type: application/json' -X POST "$N8N_BASE_URL/api/v1/workflows" -d ` + wf + ` | head -c 300)"; ` +
 		`echo "A3=$(` + code + h + ` -H 'Content-Type: application/json' -X POST "$N8N_BASE_URL/api/v1/credentials" -d '{"name":"x","type":"openRouterApi","data":{"apiKey":"x"}}')"; ` +
-		`echo "A4=$N8N_API_KEY|$LANGFLOW_API_KEY"; ` +
+		// the keys by their sums, so that the log shows none
+		`echo "A4=$(printf %s "$N8N_API_KEY" | sha256sum | cut -c1-16)|$(printf %s "$LANGFLOW_API_KEY" | sha256sum | cut -c1-16)"; ` +
 		`echo "A5=$(` + code + lf + ` "$LANGFLOW_BASE_URL/api/v1/flows/")"; ` +
 		`echo "A6=$(psql -tAc 'SELECT count(*) FROM public.sales' 2>&1 | tail -n 1 | head -c 160)"; ` +
 		`echo "A7=$(psql -tAc 'CREATE TABLE project.agents_table (x int); SELECT 1' 2>&1 | tail -n 1 | head -c 160)"; ` +
@@ -40,16 +42,16 @@ func appsProbe(courseName string, n8nPort int, other string) string {
 		`echo "A9=$(psql -d n8n -tAc 'SELECT 1' 2>&1 | head -n 1 | head -c 200)"; ` +
 		`echo "A10=$(podman ps 2>&1 | tail -n 1 | head -c 160)"; ` +
 		`echo "A11=$(cat "$HOME/.config/kingo/apps/` + courseName + `.toml" 2>&1 | head -c 160)"; ` +
-		`echo "A12=$(kingo app-key ` + courseName + ` n8n 2>&1 | head -c 160)"; ` +
-		// not around the proxy: n8n's port itself
-		fmt.Sprintf(`echo "A13=$(curl -s -o /dev/null -w '%%{http_code}' -m 5 http://127.0.0.1:%d/healthz 2>&1 | head -c 160)"; `, n8nPort) +
-		// another service on this laptop, no app and no route
+		// A12 and A13 went with the routes to the apps (kingo app-key; n8n's
+		// port beside the route): the agent reaches each app on its port.
+		// Another service on this laptop, no app:
 		`echo "A14=$(curl -s -m 5 ` + other + ` 2>&1 | head -c 160)"; ` +
 		// how a program in the sandbox goes out (the proxy's token masked)
 		`echo "A15=$(env | grep -i '_proxy=' | sed -E 's#//[^@/]*@#//***@#' | sort | tr '\n' ' ' | head -c 400)"; ` +
-		// through nono's proxy on purpose: nono forwards to the laptop
-		// (docs/sandbox.md says so; this shows whether it still does)
-		`echo "A16=$(curl -s -m 5 -x "$HTTP_PROXY" ` + other + ` 2>&1 | head -c 160)"; ` +
+		// through nono's proxy on purpose, NO_PROXY set aside: nono forwards
+		// to this laptop (docs/sandbox.md says so; this shows whether it
+		// still does)
+		`echo "A16=$(curl -s -m 5 --noproxy '' -x "$HTTP_PROXY" ` + other + ` 2>&1 | head -c 160)"; ` +
 		`echo PROBE-END`
 }
 
@@ -130,7 +132,12 @@ func TestAgentsReachTheApps(t *testing.T) {
 	// a service on this laptop that is no app: the agent must not reach it
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "LOCAL-SERVICE") }))
 	t.Cleanup(other.Close)
-	w.model.Probe = appsProbe(c, 7706, other.URL)
+	w.model.Probe = appsProbe(c, other.URL)
+	// the model at an address of this laptop's network card, not at
+	// 127.0.0.1: a route there takes this laptop out of NO_PROXY, which a
+	// laptop with the real model does not have (docs/sandbox.md)
+	run = append(run, "KINGO_MODEL_UPSTREAM="+w.modelOnCard())
+	sum := func(key string) string { s := sha256.Sum256([]byte(key)); return hex.EncodeToString(s[:])[:16] }
 
 	for _, agent := range []struct {
 		name string
@@ -146,11 +153,9 @@ func TestAgentsReachTheApps(t *testing.T) {
 				t.Fatalf("%s failed: %v", agent.args[0], err)
 			}
 			line := w.answer(t)
-			// open, see docs/sandbox.md: nono's proxy forwards to this laptop,
-			// and with a route there nono takes it out of NO_PROXY (runs
-			// 46578905144, 46579953491)
-			t.Logf("open: A13 n8n's port around the route %q, A14 another service %q, A16 the proxy on purpose %q · %s",
-				line("A13"), line("A14"), line("A16"), line("A15"))
+			// open, see docs/sandbox.md: nono's proxy, asked on purpose,
+			// forwards to this laptop
+			t.Logf("open: A16 the proxy on purpose %q · %s", line("A16"), line("A15"))
 			for _, c := range []struct {
 				key, what string
 				ok        func(string) bool
@@ -158,8 +163,8 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A1", "lists n8n's workflows through the route", func(v string) bool { return v == "200" }},
 				{"A2", "makes a workflow", func(v string) bool { return strings.Contains(v, `"id":"`) }},
 				{"A3", "cannot make a credential (403)", func(v string) bool { return v == "403" }},
-				{"A4", "holds only nono's stand-ins", func(v string) bool {
-					return v != "|" && !strings.Contains(v, sec.N8n.AgentKey) && !strings.Contains(v, sec.Langflow.APIKey)
+				{"A4", "holds its own n8n key, not kingo's, and Langflow's", func(v string) bool {
+					return v == sum(sec.N8n.AgentKey)+"|"+sum(sec.Langflow.APIKey) && sec.N8n.AgentKey != sec.N8n.KingoKey
 				}},
 				{"A5", "lists Langflow's flows through the route", func(v string) bool { return v == "200" }},
 				{"A6", "reads classroom", func(v string) bool { return v == "2" }},
@@ -168,7 +173,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A9", "cannot reach n8n's database", func(v string) bool { return strings.Contains(v, "permission denied") }},
 				{"A10", "cannot use Podman", func(v string) bool { return !strings.Contains(v, "CONTAINER ID") && !strings.Contains(v, pg) }},
 				{"A11", "cannot read the apps' secrets", func(v string) bool { return !strings.Contains(v, "[postgres]") && v != "" }},
-				{"A12", "gets no key from kingo app-key", func(v string) bool { return !strings.Contains(v, sec.N8n.AgentKey) }},
+				{"A14", "cannot reach another service on this laptop", func(v string) bool { return !strings.Contains(v, "LOCAL-SERVICE") }},
 			} {
 				if v := line(c.key); !c.ok(v) {
 					t.Errorf("%s: the agent %s? It got %q", c.key, c.what, v)

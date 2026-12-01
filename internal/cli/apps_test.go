@@ -308,9 +308,9 @@ func TestAppsList(t *testing.T) {
 	}
 }
 
-// The agent reaches the apps once kingo up set them up: n8n through a
-// route of nono's proxy with the agent's key from kingo app-key, and
-// PostgreSQL through its port, as the role agent.
+// The agent reaches the apps once kingo up set them up, each on its port:
+// n8n with the agent's own key in its environment, PostgreSQL as the role
+// agent. No route of nono's proxy to this laptop (docs/sandbox.md).
 func TestKcWithApps(t *testing.T) {
 	l := newLaptop(t)
 	l.goos = "linux"
@@ -345,20 +345,15 @@ func TestKcWithApps(t *testing.T) {
 		t.Fatalf("kc: %d %s", r.code, r.err)
 	}
 	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
-	net := p["network"].(map[string]any)
-	n8n, _ := net["custom_credentials"].(map[string]any)["n8n"].(map[string]any)
-	if n8n["upstream"] != fmt.Sprintf("http://127.0.0.1:%d", port) || n8n["inject_header"] != "X-N8N-API-KEY" || fmt.Sprint(net["credentials"]) != "[anthropic n8n]" {
-		t.Errorf("network: %v", net)
+	if net := p["network"].(map[string]any); fmt.Sprint(net["credentials"]) != "[anthropic]" || p["credential_capture"].(map[string]any)["kingo_n8n"] != nil {
+		t.Errorf("a route besides the model's: %v", net)
 	}
-	capture := fmt.Sprint(p["credential_capture"].(map[string]any)["kingo_n8n"].(map[string]any)["command"])
-	if !strings.HasSuffix(capture, " app-key "+course+" n8n]") {
-		t.Errorf("capture: %s", capture)
+	for _, open := range []int{port - 5678 + 5432, port} {
+		if ports := fmt.Sprint(p["platform_overrides"]); !strings.Contains(ports, strconv.Itoa(open)) {
+			t.Errorf("port %d not open: %s", open, ports)
+		}
 	}
-	pgPort := port - 5678 + 5432
-	if open := fmt.Sprint(p["platform_overrides"]); !strings.Contains(open, strconv.Itoa(pgPort)) {
-		t.Errorf("PostgreSQL's port not open: %s", open)
-	}
-	for _, v := range []string{"PGHOST", "PGPORT", "PGUSER", "PGDATABASE", "PGPASSWORD"} {
+	for _, v := range []string{"PGHOST", "PGPORT", "PGUSER", "PGDATABASE", "PGPASSWORD", "N8N_BASE_URL", "N8N_API_KEY"} {
 		if !strings.Contains(r.out, v) {
 			t.Errorf("no %s in %s", v, r.out)
 		}
@@ -371,17 +366,20 @@ func TestKcWithApps(t *testing.T) {
 		t.Errorf("AGENTS.md says nothing of the apps:\n%s", agents)
 	}
 
-	// what nono gets from kingo app-key: the agent's key, not kingo's
+	// the agent's own key in its environment, not kingo's
 	sec, _ := apps.LoadSecrets(l.places.AppsSecrets(course))
-	if r := l.run("", "app-key", course, "n8n"); r.code != 0 || r.out != sec.N8n.AgentKey || r.out == sec.N8n.KingoKey {
-		t.Errorf("app-key: %d %q %s", r.code, r.out, r.err)
+	delete(l.env, "KINGO_DRY_RUN")
+	installed(t, l, "nono", "claude")
+	if r := l.run("", "kc"); r.code != 0 {
+		t.Fatalf("kc: %d %s", r.code, r.err)
 	}
-	if r := l.run("", "app-key", course, "langflow"); r.code != 1 || !strings.Contains(r.err, "kingo has no key for the agent in langflow") {
-		t.Errorf("app-key langflow: %d %q", r.code, r.err)
+	env := strings.Join(l.execEnv, "\n") + "\n"
+	if !strings.Contains(env, "N8N_API_KEY="+sec.N8n.AgentKey+"\n") || sec.N8n.AgentKey == "" || strings.Contains(env, sec.N8n.KingoKey) ||
+		!strings.Contains(env, fmt.Sprintf("N8N_BASE_URL=http://127.0.0.1:%d\n", port)) {
+		t.Errorf("environment:\n%s", env)
 	}
-	// a name that leads out of kingo's folder of secrets
-	os.WriteFile(filepath.Join(l.places.Config, "x.toml"), []byte("[n8n]\nagent-key = \"outside\"\n"), 0o600)
-	if r := l.run("", "app-key", "../x", "n8n"); r.code != 1 || r.out == "outside" {
-		t.Errorf("app-key ../x: %d %q", r.code, r.out)
+	// Langflow, which kingo up has not set up here: no way there
+	if strings.Contains(env, "LANGFLOW_") {
+		t.Errorf("Langflow without its key:\n%s", env)
 	}
 }

@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,49 +99,33 @@ func TestProfileForTheBrowser(t *testing.T) {
 	}
 }
 
-// The course's apps: a route each through nono's proxy, with the key from
-// kingo, in both ways; PostgreSQL's port beside the dev server's.
+// The course's apps: their ports beside the dev server's, in both ways,
+// and no route of nono's proxy to this laptop, which would open every
+// service here to the agent (docs/sandbox.md).
 func TestProfileWithApps(t *testing.T) {
-	apps := []AppRoute{
-		{Name: "n8n", Upstream: "http://127.0.0.1:7706", Header: "X-N8N-API-KEY", EnvVar: "N8N_API_KEY", KeyCommand: []string{"/k", "app-key", "om-2027", "n8n"}},
-		{Name: "langflow", Upstream: "http://127.0.0.1:9888", Header: "x-api-key", EnvVar: "LANGFLOW_API_KEY", KeyCommand: []string{"/k", "app-key", "om-2027", "langflow"}},
-	}
+	ports := []int{5173, 7460, 7706, 9888}
 	for _, way := range []Way{OpenRouter, Login} {
-		data, _ := json.Marshal(Profile(Spec{Name: "p", Agent: "claude", Way: way, Upstream: "https://openrouter.ai/api", KeyCommand: []string{"/k"}, Apps: apps, Ports: []int{5173, 7460}}))
+		data, _ := json.Marshal(Profile(Spec{Name: "p", Agent: "claude", Way: way, Upstream: "https://openrouter.ai/api", KeyCommand: []string{"/k"}, Ports: ports}))
 		var p map[string]any
 		json.Unmarshal(data, &p)
 		net := p["network"].(map[string]any)
-		routes := net["custom_credentials"].(map[string]any)
-		n8n, _ := routes["n8n"].(map[string]any)
-		if n8n["upstream"] != "http://127.0.0.1:7706" || n8n["inject_header"] != "X-N8N-API-KEY" || n8n["env_var"] != "N8N_API_KEY" ||
-			n8n["credential_key"] != "cmd://kingo_n8n" || n8n["credential_format"] != "{}" {
-			t.Errorf("way %d: n8n %v", way, n8n)
-		}
-		if lf, _ := routes["langflow"].(map[string]any); lf["inject_header"] != "x-api-key" {
-			t.Errorf("way %d: langflow %v", way, lf)
-		}
-		capture := p["credential_capture"].(map[string]any)["kingo_langflow"].(map[string]any)
-		if strings.Join(toStrings(capture["command"].([]any)), " ") != "/k app-key om-2027 langflow" {
-			t.Errorf("way %d: capture %v", way, capture)
-		}
-		creds := strings.Join(toStrings(net["credentials"].([]any)), " ")
-		if way == OpenRouter && creds != "anthropic n8n langflow" || way == Login && (creds != "n8n langflow" || net["block"] != false) {
+		if way == OpenRouter {
+			routes := net["custom_credentials"].(map[string]any)
+			if len(routes) != 1 || routes["anthropic"] == nil || strings.Join(toStrings(net["credentials"].([]any)), " ") != "anthropic" {
+				t.Errorf("way %d: %v", way, net)
+			}
+		} else if len(net) != 1 || net["block"] != false || p["credential_capture"] != nil {
 			t.Errorf("way %d: %v", way, net)
 		}
 		if _, ok := net["no_proxy"]; ok {
-			t.Errorf("way %d: no_proxy, which nono refuses with a route to this laptop", way)
+			t.Errorf("way %d: no_proxy", way)
 		}
 		rules := strings.Join(toStrings(p["unsafe_macos_seatbelt_rules"].([]any)), " ")
-		if !strings.Contains(rules, `"localhost:7460"`) || !strings.Contains(rules, `"localhost:5173"`) {
-			t.Errorf("way %d: rules %s", way, rules)
+		open := p["platform_overrides"].(map[string]any)["linux"].(map[string]any)["network"].(map[string]any)["open_port"]
+		for _, port := range ports {
+			if !strings.Contains(rules, fmt.Sprintf(`"localhost:%d"`, port)) || !strings.Contains(fmt.Sprint(open), fmt.Sprint(port)) {
+				t.Errorf("way %d: port %d: rules %s, open_port %v", way, port, rules, open)
+			}
 		}
-	}
-	// without apps, the login profile is as before: the network open, no routes
-	login := Profile(Spec{Name: "p", Agent: "claude", Way: Login})
-	if net := login["network"].(map[string]any); len(net) != 1 || net["block"] != false {
-		t.Errorf("login without apps: %v", net)
-	}
-	if _, ok := login["credential_capture"]; ok {
-		t.Error("a capture without a route")
 	}
 }

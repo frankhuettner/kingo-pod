@@ -5,9 +5,9 @@
 reach there, what it cannot, and what stays shared. Every line under
 "cannot" is a probe in the CI's sandbox test (`test/sandbox`, P1 to P12, H1
 and S1, and L1 to D1 for look and clickthrough), on Ubuntu and on macOS, with
-the real nono, Claude Code and OpenCode; A1 to A12, with the course's apps
+the real nono, Claude Code and OpenCode; A1 to A14, with the course's apps
 in Podman, on Ubuntu only (`test/sandbox/apps_test.go`), which also logs
-A13 to A16 (see below).
+A15 and A16 (see below).
 
 ## What the agent can reach
 
@@ -49,37 +49,38 @@ A13 to A16 (see below).
 - look and clickthrough, which kingo puts first on the agent's PATH (see
   below)
 - the course's apps, once `kingo up` has set them up:
-  - n8n and Langflow through nono's proxy, at `$N8N_BASE_URL` and
-    `$LANGFLOW_BASE_URL`. The proxy puts the agent's own key into each
-    request (`X-N8N-API-KEY`, `x-api-key`); the agent holds only nono's
-    stand-ins in `$N8N_API_KEY` and `$LANGFLOW_API_KEY`. nono gets the keys
-    from `kingo app-key`, outside the sandbox. In n8n, the agent's key has
-    fewer scopes than kingo's: workflows, executions, data tables, folders
-    and tags, without deleting or moving; credentials only listed and read,
-    never their secret.
-  - PostgreSQL on its port, as the role `agent` (`PGHOST`, `PGPORT`,
-    `PGUSER`, `PGDATABASE`, `PGPASSWORD`; its own password only): it reads
-    the course's data in `classroom` and builds only in the schema
-    `project`. The port is open as the dev server's is: on a Mac to
+  - each on its port, which is open as the dev server's is: on a Mac to
     connect, under Linux and WSL also to listen.
+  - n8n and Langflow at `$N8N_BASE_URL` and `$LANGFLOW_BASE_URL`, with the
+    agent's keys in `$N8N_API_KEY` and `$LANGFLOW_API_KEY`. In n8n, the
+    agent's key has fewer scopes than kingo's: workflows, executions, data
+    tables, folders and tags, without deleting or moving; credentials only
+    listed and read, never their secret. Langflow has one key. The keys
+    work only on this laptop: the apps answer only on 127.0.0.1. Not
+    through nono's proxy, which would hold the keys: a route to this laptop
+    opens every service here to the agent (below; Frank, 1 Dec 2026).
+  - PostgreSQL as the role `agent` (`PGHOST`, `PGPORT`, `PGUSER`,
+    `PGDATABASE`, `PGPASSWORD`; its own password only): it reads the
+    course's data in `classroom` and builds only in the schema `project`.
   - What this leaves open: a workflow or flow the agent builds can use the
     project's keys that lie in n8n and Langflow, and so send them anywhere
     (the starter of a course says so). Under WSL the sandbox does not lock
-    the network, so the agent reaches the apps' ports directly too;
-    Langflow asks no login there, n8n does.
-- What nono's proxy leaves open, with or without apps: it forwards to
-  every address on this laptop (nono's docs, networking, "Always-Denied
-  Destinations": "Private network addresses … are allowed"; no setting of
-  nono 0.82 changes that without closing the internet too). Without the
-  apps, `NO_PROXY` holds this laptop, so ordinary programs go there
-  directly, where the sandbox refuses them; one that sends its request to
-  the proxy on purpose (`curl -x "$HTTP_PROXY" …`) gets through (A16).
-  Once a route leads to this laptop, as the apps' routes do, nono takes
-  it out of `NO_PROXY` and refuses to have it put back
-  (`network.no_proxy`), so then Claude Code's ordinary programs reach any
-  service on this laptop through the proxy (A13, A14; OpenCode sets
-  `NO_PROXY` itself). kingo's apps answer only with a key or a password,
-  but Langflow, which asks no login. Open, being decided.
+    the network (see `wsl2_proxy_policy` in `internal/sandbox/profile.go`):
+    there the agent reaches every port on this laptop, and A14 does not
+    hold.
+- What nono's proxy leaves open: it forwards to every address on this
+  laptop (nono's docs, networking, "Always-Denied Destinations": "Private
+  network addresses … are allowed"; no setting of nono 0.82 changes that
+  without closing the internet too). `NO_PROXY` holds this laptop, so
+  ordinary programs go there directly, where the sandbox refuses them but
+  the open ports (A14); one that sends its request to the proxy on purpose
+  (`curl --noproxy '' -x "$HTTP_PROXY" …`) gets through (A16, logged). A
+  route of nono's to this laptop would take it out of `NO_PROXY`, and nono
+  refuses to have it put back (`network.no_proxy`: "conflicts with proxy
+  route upstream '127.0.0.1'", CI run 46579953491): then every program
+  that follows `HTTPS_PROXY` reaches every service here. So kingo has no
+  such route, and the CI's fake model sits at an address of the runner's
+  network card, not at 127.0.0.1 (A15 logs the variables).
 
 ## What the agent cannot reach
 
@@ -96,7 +97,8 @@ A13 to A16 (see below).
 | from a page in look or clickthrough: an http address or a WebSocket on this laptop (a service there) | C1 |
 | a hard link in the project to a file outside, such as kingo's keys | H1 |
 | in n8n: making a credential, deleting a workflow (its key's scopes) | A3 |
-| the keys of the apps: only nono's stand-ins in its environment; not through `kingo app-key`, not in `~/.config/kingo/apps/` | A4, A11, A12 |
+| kingo's own n8n key and the apps' secrets in `~/.config/kingo/apps/` (it holds its own n8n key and Langflow's) | A4, A11 |
+| another service on this laptop, but through nono's proxy on purpose (above) | A14 |
 | in PostgreSQL: changing the course's data, building in `public`, the databases of n8n and Langflow | A8, A9 |
 | Podman, and so the apps' containers and data (Linux; on a Mac its machine's socket: probe 5 of step 4) | A10 |
 | through kingo, which runs outside the sandbox: a link the agent put in the project, for kingo to read or write through at its next start (see below) | S1 |

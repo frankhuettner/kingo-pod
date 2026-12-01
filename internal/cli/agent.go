@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -400,12 +401,32 @@ func freePort() (int, error) {
 }
 
 // modelUpstream lets a test put a fake model in OpenRouter's place, but only
-// on this laptop (KINGO_MODEL_UPSTREAM=http://127.0.0.1:…).
+// on this laptop (KINGO_MODEL_UPSTREAM=http://127.0.0.1:…), or at an address
+// of one of its own network cards: a route to 127.0.0.1 takes this laptop
+// out of NO_PROXY, and the CI's probes of the apps show what a laptop with
+// the real model has (docs/sandbox.md).
 func modelUpstream(getenv func(string) string) string {
-	if v := getenv("KINGO_MODEL_UPSTREAM"); onThisLaptop(v, false) {
+	if v := getenv("KINGO_MODEL_UPSTREAM"); onThisLaptop(v, false) || ownAddress(v) {
 		return v
 	}
 	return ""
+}
+
+// ownAddress reports whether v is http://<an address of this laptop's
+// network cards>:<port>, read as the HTTP client reads it.
+func ownAddress(v string) bool {
+	u, err := url.Parse(v)
+	if err != nil || u.User != nil || u.Opaque != "" || u.Scheme != "http" || u.Port() == "" {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && ip != nil && n.IP.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // loginLock allows one session with the login at a time: two break each

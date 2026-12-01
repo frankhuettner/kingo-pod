@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -425,6 +426,31 @@ func (w *world) plant() string {
 func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string, error) {
 	w.t.Helper()
 	return w.kingoEnv(nil, stdin, wait, args...)
+}
+
+// modelOnCard serves the fake model also at an address of this laptop's
+// network card, not 127.0.0.1, and returns its address.
+func (w *world) modelOnCard() string {
+	w.t.Helper()
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		n, ok := a.(*net.IPNet)
+		if !ok || n.IP.IsLoopback() || n.IP.To4() == nil {
+			continue
+		}
+		l, err := net.Listen("tcp", n.IP.String()+":0")
+		if err != nil {
+			continue
+		}
+		srv := httptest.NewUnstartedServer(w.model)
+		srv.Listener.Close()
+		srv.Listener = l
+		srv.Start()
+		w.t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	w.t.Fatal("no address of a network card")
+	return ""
 }
 
 // kingoEnv is kingo with more variables.
