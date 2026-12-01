@@ -5,7 +5,8 @@
 reach there, what it cannot, and what stays shared. Every line under
 "cannot" is a probe in the CI's sandbox test (`test/sandbox`, P1 to P12, H1
 and S1, and L1 to D1 for look and clickthrough), on Ubuntu and on macOS, with
-the real nono, Claude Code and OpenCode.
+the real nono, Claude Code and OpenCode; A1 to A16, with the course's apps
+in Podman, on Ubuntu only (`test/sandbox/apps_test.go`).
 
 ## What the agent can reach
 
@@ -65,6 +66,15 @@ the real nono, Claude Code and OpenCode.
     (the starter of a course says so). Under WSL the sandbox does not lock
     the network, so the agent reaches the apps' ports directly too;
     Langflow asks no login there, n8n does.
+- What nono's proxy leaves open, with or without apps: it forwards to
+  every address on this laptop (nono's docs, networking, "Always-Denied
+  Destinations": "Private network addresses … are allowed"; no setting of
+  nono 0.82 changes that without closing the internet too). kingo keeps
+  this laptop in `NO_PROXY`, so that ordinary programs go there directly,
+  where the sandbox refuses them (A13, A14); a program that sends its
+  request to the proxy on purpose (`curl -x "$HTTP_PROXY" …`) still
+  reaches a service on this laptop. kingo's apps answer there only with
+  a key or a password, but Langflow, which asks no login.
 
 ## What the agent cannot reach
 
@@ -80,6 +90,11 @@ the real nono, Claude Code and OpenCode.
 | the temp files of Claude Code outside kingo (`/tmp/claude-<uid>`) | P9 |
 | from a page in look or clickthrough: an http address or a WebSocket on this laptop (a service there) | C1 |
 | a hard link in the project to a file outside, such as kingo's keys | H1 |
+| in n8n: making a credential, deleting a workflow (its key's scopes) | A3 |
+| the keys of the apps: only nono's stand-ins in its environment; not through `kingo app-key`, not in `~/.config/kingo/apps/` | A4, A11, A12 |
+| in PostgreSQL: changing the course's data, building in `public`, the databases of n8n and Langflow | A8, A9 |
+| Podman, and so the apps' containers and data (Linux; on a Mac its machine's socket: probe 5 of step 4) | A10 |
+| an app's port or another service on this laptop, by an ordinary program (see above) | A13, A14 |
 | through kingo, which runs outside the sandbox: a link the agent put in the project, for kingo to read or write through at its next start (see below) | S1 |
 
 kingo keeps the passwords of the courses it installed beside the keys, in

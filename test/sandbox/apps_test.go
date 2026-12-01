@@ -47,6 +47,9 @@ func appsProbe(courseName string, n8nPort int, other string) string {
 		`echo "A14=$(curl -s -m 5 ` + other + ` 2>&1 | head -c 160)"; ` +
 		// how a program in the sandbox goes out (the proxy's token masked)
 		`echo "A15=$(env | grep -i '_proxy=' | sed -E 's#//[^@/]*@#//***@#' | sort | tr '\n' ' ' | head -c 400)"; ` +
+		// through nono's proxy on purpose: nono forwards to the laptop
+		// (docs/sandbox.md says so; this shows whether it still does)
+		`echo "A16=$(curl -s -m 5 -x "$HTTP_PROXY" ` + other + ` 2>&1 | head -c 160)"; ` +
 		`echo PROBE-END`
 }
 
@@ -143,6 +146,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 				t.Fatalf("%s failed: %v", agent.args[0], err)
 			}
 			line := w.answer(t)
+			t.Logf("A16, nono's proxy on purpose to a service on this laptop: %q", line("A16"))
 			for _, c := range []struct {
 				key, what string
 				ok        func(string) bool
