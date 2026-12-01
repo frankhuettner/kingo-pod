@@ -152,7 +152,7 @@ students get the release only then.
 | `~/.local/bin/kingo` | the program |
 | `~/.config/kingo/` | `settings.toml`, `keys.toml` (readable by you only); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
 | `~/.local/share/kingo/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo wrote them; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data |
-| `~/.local/state/kingo/` | `kingo.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles; `apps/`: a lock per course |
+| `~/.local/state/kingo/` | `kingo.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles; `apps/lock`: one kingo at a time starts or stops apps |
 | `~/.cache/kingo/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
 
 Outside these, with their reason: kingo's lines in `~/.zshrc`, `~/.bashrc`

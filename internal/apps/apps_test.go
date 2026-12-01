@@ -51,6 +51,19 @@ func TestSets(t *testing.T) {
 	if _, err := (Course{Name: "x", From: "9.9.9"}).Image("n8n"); err == nil || !strings.Contains(err.Error(), "kingo update") {
 		t.Errorf("unknown set: %v", err)
 	}
+	if got := Choosable("2.0.0"); !slices.Equal(got, []string{"n8n", "langflow"}) {
+		t.Errorf("Choosable: %v", got)
+	}
+	if Choosable("9.9.9") != nil {
+		t.Error("apps of a set kingo does not know")
+	}
+	// as versions, not as text: 2.10.0 is newer than 2.9.0
+	sets["2.10.0"], sets["2.9.0"] = sets["2.0.0"], sets["2.0.0"]
+	defer delete(sets, "2.10.0")
+	defer delete(sets, "2.9.0")
+	if got := Sets(); !slices.Equal(got, []string{"2.0.0", "2.9.0", "2.10.0"}) || Latest() != "2.10.0" {
+		t.Errorf("Sets: %v, Latest: %s", got, Latest())
+	}
 }
 
 func testCourse(t *testing.T) Course {
@@ -64,10 +77,7 @@ func TestRunArgs(t *testing.T) {
 	sec.Postgres.N8n = "n8npassword"
 	sec.N8n.EncryptionKey = "encryptionkey"
 	n8n, _ := Lookup("n8n")
-	args, env, err := m.runArgs(c, n8n, sec, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	args, env := m.runArgs(c, n8n, sec, true)
 	line := strings.Join(args, " ")
 	for _, want := range []string{
 		"run -d --name kingo-abp-fmba-2027-n8n",
@@ -81,9 +91,6 @@ func TestRunArgs(t *testing.T) {
 		if !strings.Contains(line, want) {
 			t.Errorf("no %q in %s", want, line)
 		}
-	}
-	if !strings.HasPrefix(args[len(args)-1], "docker.io/n8nio/n8n@sha256:") {
-		t.Errorf("the image comes last: %s", args[len(args)-1])
 	}
 	if strings.Contains(line, "n8npassword") || strings.Contains(line, "encryptionkey") || strings.Contains(line, "-e ") {
 		t.Errorf("a secret on the command line: %s", line)
@@ -99,13 +106,13 @@ func TestRunArgs(t *testing.T) {
 	}
 
 	// without rootless Podman under Linux: no keep-id
-	args, _, _ = m.runArgs(c, n8n, sec, false)
+	args, _ = m.runArgs(c, n8n, sec, false)
 	if slices.Contains(args, "--userns") {
 		t.Errorf("keep-id without rootless Linux: %v", args)
 	}
 	// PostgreSQL: no files-for-apps/, no keep-id
 	pg, _ := Lookup("postgres")
-	args, env, _ = m.runArgs(c, pg, sec, true)
+	args, env = m.runArgs(c, pg, sec, true)
 	if line := strings.Join(args, " "); strings.Contains(line, "files-for-apps") || strings.Contains(line, "--userns") || !strings.Contains(line, "-p 127.0.0.1:7460:5432") {
 		t.Errorf("postgres: %s", line)
 	}
@@ -113,7 +120,7 @@ func TestRunArgs(t *testing.T) {
 		t.Errorf("postgres env: %v", env)
 	}
 	// no empty variable: no TZ known
-	_, env, _ = (&Manager{}).runArgs(c, pg, sec, true)
+	_, env = (&Manager{}).runArgs(c, pg, sec, true)
 	if slices.ContainsFunc(env, func(e string) bool { return strings.HasSuffix(e, "=") }) {
 		t.Errorf("empty variable: %v", env)
 	}
@@ -125,7 +132,7 @@ func TestLangflowArgs(t *testing.T) {
 	sec.Postgres.Langflow = "lfpw"
 	sec.Langflow.SecretKey = "fernet"
 	lf, _ := Lookup("langflow")
-	args, env, _ := (&Manager{}).runArgs(c, lf, sec, true)
+	args, env := (&Manager{}).runArgs(c, lf, sec, true)
 	if line := strings.Join(args, " "); !strings.Contains(line, "-p 127.0.0.1:9888:7860") || !strings.Contains(line, "kingo-abp-fmba-2027-langflow:/app/data") {
 		t.Errorf("langflow: %s", line)
 	}
@@ -165,8 +172,6 @@ func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args 
 		return exitErr(125)
 	}
 	switch {
-	case args[0] == "info":
-		io.WriteString(out, `{"host":{"security":{"rootless":true}},"version":{"Version":"4.9.3"}}`)
 	case args[0] == "ps":
 		io.WriteString(out, f.ps)
 	case len(args) == 3 && args[1] == "exists":
@@ -222,18 +227,15 @@ func newManager(t *testing.T, f *fake) *Manager {
 
 func TestUpMakesWhatIsMissing(t *testing.T) {
 	c := postgresOnly(t)
-	f := &fake{ps: "[]", missing: map[string]bool{
-		"network kingo-om-2027": true, "volume kingo-om-2027-postgres": true,
-		"image docker.io/pgvector/pgvector@" + sets["2.0.0"]["postgres"].Digest: true,
-	}}
+	f := &fake{ps: "[]", missing: map[string]bool{"image " + sets["2.0.0"]["postgres"].Ref(): true}}
 	m := newManager(t, f)
 	if err := m.Up(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range [][]string{
-		{"network", "create", "--label", "io.kingo.course=om-2027", "kingo-om-2027"},
+		{"network", "create", "--ignore", "--label", "io.kingo.course=om-2027", "kingo-om-2027"},
 		{"pull", "-q", sets["2.0.0"]["postgres"].Ref()},
-		{"volume", "create", "--label", "io.kingo.course=om-2027", "kingo-om-2027-postgres"},
+		{"volume", "create", "--ignore", "--label", "io.kingo.course=om-2027", "kingo-om-2027-postgres"},
 		{"run", "-d", "--name", "kingo-om-2027-postgres"},
 		{"exec", "kingo-om-2027-postgres", "pg_isready"},
 		{"exec", "-i", "kingo-om-2027-postgres", "psql", "-U", "kingo"},
@@ -260,9 +262,11 @@ func TestUpMakesWhatIsMissing(t *testing.T) {
 			t.Errorf("a password on the command line: %v", call)
 		}
 	}
-	if len(f.stdin) != 2 || f.stdin[0] != HBA || !strings.HasPrefix(f.stdin[1], "SELECT pg_reload_conf();\n") ||
-		!strings.Contains(f.stdin[1], "ALTER ROLE agent PASSWORD '"+sec.Postgres.Agent+"'") {
+	if len(f.stdin) != 1 || !strings.Contains(f.stdin[0], "ALTER ROLE agent PASSWORD '"+sec.Postgres.Agent+"'") {
 		t.Errorf("podman exec got: %q", f.stdin)
+	}
+	if run := f.called("run")[0]; run[len(run)-1] != sets["2.0.0"]["postgres"].Ref() {
+		t.Errorf("the image does not come last: %v", run)
 	}
 	if !strings.Contains(f.envFiles[0], "POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256\n") {
 		t.Errorf("env file: %q", f.envFiles[0])
@@ -326,6 +330,8 @@ func TestUpAgain(t *testing.T) {
 }
 
 func TestUpWaitsForPostgres(t *testing.T) {
+	pollEvery = time.Millisecond
+	defer func() { pollEvery = 500 * time.Millisecond }()
 	c := postgresOnly(t)
 	f := &fake{ps: "[]", notReady: 2}
 	if err := newManager(t, f).Up(context.Background(), c); err != nil {
@@ -337,8 +343,8 @@ func TestUpWaitsForPostgres(t *testing.T) {
 
 	f = &fake{ps: "[]", notReady: 1000}
 	m := newManager(t, f)
-	m.PostgresWait = 2 * time.Second
-	if err := m.Up(context.Background(), c); err == nil || err.Error() != "PostgreSQL did not get ready in 2s. See: kingo logs postgres" {
+	m.PostgresWait = 50 * time.Millisecond
+	if err := m.Up(context.Background(), c); err == nil || err.Error() != "PostgreSQL did not get ready in 50ms. See: kingo logs postgres" {
 		t.Errorf("got %v", err)
 	}
 	if len(f.called("exec", "-i")) != 0 {
@@ -352,7 +358,7 @@ func TestUpWithAnotherCourse(t *testing.T) {
 	if err := newManager(t, first).Up(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	f := &fake{ps: strings.ReplaceAll(psOf(first, "abp-fmba-2027", "running"), "om-2027", "abp-fmba-2027")}
+	f := &fake{ps: psOf(first, "abp-fmba-2027", "running")}
 	err := newManager(t, f).Up(context.Background(), c)
 	var other *OtherCourseError
 	if !errors.As(err, &other) || !slices.Equal(other.Courses, []string{"abp-fmba-2027"}) || !strings.Contains(err.Error(), "only one course's apps run at a time") {
@@ -378,6 +384,20 @@ func TestUpPortTaken(t *testing.T) {
 	}
 	if len(f.called("run")) != 0 {
 		t.Errorf("ran anyway: %v", f.calls)
+	}
+
+	// running, but made for another port, which is taken: it goes, and then
+	// kingo finds the port taken
+	other := postgresOnly(t)
+	first := &fake{ps: "[]"}
+	if err := newManager(t, first).Up(context.Background(), other); err != nil {
+		t.Fatal(err)
+	}
+	other.Offset = c.Offset
+	f = &fake{ps: psOf(first, "om-2027", "running")}
+	err = newManager(t, f).Up(context.Background(), other)
+	if !errors.As(err, &pe) || len(f.called("rm", "-f")) != 1 || len(f.called("run")) != 0 {
+		t.Errorf("got %v, calls %v", err, f.calls)
 	}
 }
 

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 )
 
 // fakePodman records what kingo asks of Podman and answers as one where
@@ -32,8 +34,6 @@ func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args
 		io.Copy(io.Discard, in)
 	}
 	switch args[0] {
-	case "info":
-		io.WriteString(out, `{"host":{"security":{"rootless":true}},"version":{"Version":"4.9.3"}}`)
 	case "ps":
 		ps := f.ps
 		if ps == "" {
@@ -95,9 +95,8 @@ func appsCoursePreview(t *testing.T, l *laptop, name string) (dir string, n8nPor
 	if r := l.run("", "course", "new", src); r.code != 0 {
 		t.Fatal(r.err)
 	}
-	spec := filepath.Join(src, "kingo-course.toml")
-	data, _ := os.ReadFile(spec)
-	text := string(data)
+	spec := filepath.Join(src, course.SpecFile)
+	text := read(t, spec)
 	for old, new := range map[string]string{
 		"# port-offset = ": fmt.Sprintf("port-offset = %d\n# was ", n8nPort-5678),
 		"# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n": "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n",
@@ -111,7 +110,7 @@ func appsCoursePreview(t *testing.T, l *laptop, name string) (dir string, n8nPor
 	if r := l.run("", "course", "preview", src); r.code != 0 {
 		t.Fatalf("preview: %s %s", r.out, r.err)
 	}
-	dir = filepath.Join(l.places.Home, "kingo-preview", name)
+	dir = l.places.Preview(name)
 	l.cwd = dir
 	return dir, n8nPort, serve
 }
@@ -182,7 +181,7 @@ func TestAppsUpWithAnotherCourse(t *testing.T) {
 func TestAppsWithoutPodman(t *testing.T) {
 	l := newLaptop(t)
 	appsCoursePreview(t, l, "abp-fmba-2027")
-	for goos, how := range map[string]string{"linux": "sudo apt-get install podman", "darwin": "the installer from podman.io (once, with your admin password)"} {
+	for goos, how := range map[string]string{"linux": "sudo apt-get install -y podman", "darwin": "the installer from podman.io (once, with your admin password)"} {
 		l.goos = goos
 		r := l.run("", "up")
 		if r.code != 1 || !strings.Contains(r.err, "the apps of abp-fmba-2027-preview need Podman, which is not on this laptop. Get it with "+how+", then: kingo up") {
@@ -197,11 +196,7 @@ func TestAppsWithoutPodman(t *testing.T) {
 func TestAppsNeedACourseWithApps(t *testing.T) {
 	l := newLaptop(t)
 	l.podman = &fakePodman{}
-	practice := filepath.Join(l.places.Home, "projects", "practice")
-	if r := l.run("", "projects", "new", practice); r.code != 0 {
-		t.Fatal(r.err)
-	}
-	l.cwd = practice
+	l.cwd = newProject(t, l, "practice")
 	if r := l.run("", "up"); r.code != 1 || !strings.Contains(r.err, "the project practice has no course, so it has no apps") {
 		t.Errorf("no course: %d %s", r.code, r.err)
 	}

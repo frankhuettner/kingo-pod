@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
+	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -74,18 +73,23 @@ func (a *App) manager(name string) (*apps.Manager, error) {
 		Secrets: a.Places.AppsSecrets(name), Temp: a.Places.AppsTemp(),
 		TZ:   timeZone(a.Getenv),
 		Say:  func(format string, args ...any) { fmt.Fprintf(a.Err, format+"\n", args...) },
-		HTTP: &http.Client{Timeout: 3 * time.Second},
+		HTTP: a.HTTP,
 		Wait: 5 * time.Minute,
 	}, nil
 }
 
-// noPodman says how to get Podman (Skizze, "Weg der Studierenden", step 0).
-func (a *App) noPodman(courseName string) error {
-	how := "sudo apt-get install podman"
+// courseManager is the manager of the apps of c; without Podman, its error
+// says how to get it (Skizze, "Weg der Studierenden", step 0).
+func (a *App) courseManager(c apps.Course) (*apps.Manager, error) {
+	m, err := a.manager(c.Name)
+	if !errors.Is(err, apps.ErrNoPodman) {
+		return m, err
+	}
+	how := browser.InstallLine([]string{"podman"})
 	if a.GOOS == "darwin" {
 		how = "the installer from podman.io (once, with your admin password)"
 	}
-	return fmt.Errorf("the apps of %s need Podman, which is not on this laptop. Get it with %s, then: kingo up", courseName, how)
+	return nil, fmt.Errorf("the apps of %s need Podman, which is not on this laptop. Get it with %s, then: kingo up", c.Name, how)
 }
 
 // appsCourse is the course of the project want (see pick), with its apps.
@@ -124,17 +128,11 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 	if err != nil {
 		return err
 	}
-	m, err := a.manager(c.Name)
-	if errors.Is(err, apps.ErrNoPodman) {
-		return a.noPodman(c.Name)
-	}
+	m, err := a.courseManager(c)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(a.Places.AppsLock(c.Name)), 0o700); err != nil {
-		return err
-	}
-	unlock, err := fsx.Lock(a.Places.AppsLock(c.Name))
+	unlock, err := fsx.Lock(a.Places.AppsLock())
 	if err != nil {
 		return err
 	}
@@ -176,6 +174,11 @@ func (a *App) appsDown(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := fsx.Lock(a.Places.AppsLock())
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := m.StopAll(ctx); err != nil {
 		return err
 	}
@@ -194,17 +197,17 @@ func (a *App) appsLogs(ctx context.Context, args []string) error {
 	for _, app := range c.Apps() {
 		names = append(names, app.Name)
 	}
-	if len(args) == 1 && !slices.Contains(names, args[0]) {
-		return usageError{fmt.Sprintf("the course %s has no app %q; it has %s", c.Name, args[0], strings.Join(names, ", "))}
+	if len(args) == 1 {
+		if !slices.Contains(names, args[0]) {
+			return usageError{fmt.Sprintf("the course %s has no app %q; it has %s", c.Name, args[0], strings.Join(names, ", "))}
+		}
+		names = args
 	}
-	m, err := a.manager(c.Name)
-	if errors.Is(err, apps.ErrNoPodman) {
-		return a.noPodman(c.Name)
-	}
+	m, err := a.courseManager(c)
 	if err != nil {
 		return err
 	}
-	return m.Logs(ctx, c, a.Out, a.interactive(), args...)
+	return m.Logs(ctx, c, a.Out, a.interactive(), names...)
 }
 
 // timeZone is the laptop's time zone, for the apps: TZ, else where

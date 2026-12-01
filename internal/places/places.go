@@ -132,10 +132,9 @@ func (p Places) AppsSecrets(name string) string {
 	return filepath.Join(p.Config, "apps", name+".toml")
 }
 
-// AppsLock lets one kingo at a time start or stop the apps of the course name.
-func (p Places) AppsLock(name string) string {
-	return filepath.Join(p.State, "apps", name+".lock")
-}
+// AppsLock lets one kingo at a time start or stop apps: one for all
+// courses, because only one course's apps run at a time.
+func (p Places) AppsLock() string { return filepath.Join(p.State, "apps", "lock") }
 
 // AppsTemp holds the apps' environment for the moment Podman reads it.
 func (p Places) AppsTemp() string { return filepath.Join(p.State, "apps", "tmp") }

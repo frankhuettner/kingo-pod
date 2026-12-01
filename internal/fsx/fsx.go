@@ -172,8 +172,9 @@ func write(root *os.Root, name string, r io.Reader, perm os.FileMode, replace, s
 	return nil
 }
 
-// Lock takes the lock in file, which it makes if it is missing, and waits
-// while another kingo holds it. unlock lets go of it.
+// Lock takes the lock in file, which it makes if it is missing (with its
+// folder, readable by the student alone), and waits while another kingo
+// holds it. unlock lets go of it.
 func Lock(file string) (unlock func(), err error) {
 	return lock(file, syscall.LOCK_EX)
 }
@@ -186,6 +187,9 @@ func TryLock(file string) (unlock func(), ok bool) {
 }
 
 func lock(file string, how int) (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err

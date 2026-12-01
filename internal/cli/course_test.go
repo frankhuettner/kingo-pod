@@ -234,7 +234,7 @@ func TestCourseBuildKeepsTheKey(t *testing.T) {
 	l := newLaptop(t)
 	dir := filepath.Join(l.places.Home, "courses", "om-2027")
 	os.MkdirAll(dir, 0o755)
-	for name, text := range course.Starter("om-2027") {
+	for name, text := range course.Starter("om-2027", 2026) {
 		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
 		os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644)
 	}
@@ -309,7 +309,7 @@ func TestCourseBuildLongList(t *testing.T) {
 func installCourse(t *testing.T, l *laptop, projectDir, name, v, changes string, files map[string]string) {
 	t.Helper()
 	dir := filepath.Join(l.places.Courses(), name, v)
-	for f, text := range course.Starter(name) {
+	for f, text := range course.Starter(name, 2026) {
 		os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
 		os.WriteFile(filepath.Join(dir, f), []byte(text), 0o644)
 	}

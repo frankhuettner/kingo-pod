@@ -13,7 +13,7 @@ import (
 func newCourse(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "abp-fmba-2027")
-	if err := New(dir); err != nil {
+	if err := New(dir, 2026); err != nil {
 		t.Fatal(err)
 	}
 	return dir

@@ -153,7 +153,7 @@ func Parse(data []byte) (Spec, error) {
 		return s, errors.New(at(0, err.Error()))
 	}
 	lines := positions(data)
-	fail := func(msg string, key ...string) error { return errors.New(at(lines.of(key...), msg)) }
+	fail := lines.fail
 
 	if err := CheckText(s.Title, 80); err != nil {
 		return s, fail("title: "+err.Error(), "title")
@@ -219,13 +219,25 @@ func Parse(data []byte) (Spec, error) {
 // kingo does not know is a LaterError: a student's kingo says "needs a
 // newer kingo".
 func checkApps(s Spec, lines lineMap) error {
-	fail := func(msg string, key ...string) error { return errors.New(at(lines.of(key...), msg)) }
+	fail := lines.fail
 	if !s.HasApps() {
 		if s.Apps.From != "" {
 			return fail(`[apps]: from without apps. Name them, for example on = ["n8n", "langflow"]`, "apps", "from")
 		}
 		return nil
 	}
+	// the set first: it says which apps there are
+	switch {
+	case s.Apps.From == "":
+		return fail(fmt.Sprintf(`[apps]: from is missing: the app versions the course runs, for example from = %q`, apps.Latest()), "apps")
+	case !validVersion(s.Apps.From):
+		return fail(fmt.Sprintf("[apps] from: %q is not a kingo version like 2.0.0", s.Apps.From), "apps", "from")
+	case !apps.HasSet(s.Apps.From):
+		return &LaterError{Line: lines.of("apps", "from"), Known: true,
+			What: fmt.Sprintf("[apps] from: this kingo does not know the app versions of kingo %s; it knows %s. If you meant a newer kingo: kingo update",
+				s.Apps.From, strings.Join(apps.Sets(), ", "))}
+	}
+	choosable := apps.Choosable(s.Apps.From)
 	var seen []string
 	for _, part := range []struct {
 		key  string
@@ -235,24 +247,15 @@ func checkApps(s Spec, lines lineMap) error {
 			switch {
 			case a == "postgres":
 				return fail(fmt.Sprintf("[apps] %s: PostgreSQL always comes along; take \"postgres\" out", part.key), "apps", part.key)
-			case !slices.Contains(apps.Choosable, a):
-				return fail(fmt.Sprintf("[apps] %s: kingo has no app %q; it has %s", part.key, a, strings.Join(quoted(apps.Choosable), ", ")), "apps", part.key)
+			case !slices.Contains(choosable, a):
+				return fail(fmt.Sprintf("[apps] %s: the app versions of kingo %s have no app %q; they have %s", part.key, s.Apps.From, a, strings.Join(quoted(choosable), ", ")), "apps", part.key)
 			case slices.Contains(seen, a):
 				return fail(fmt.Sprintf("[apps] %s: %q twice", part.key, a), "apps", part.key)
 			}
 			seen = append(seen, a)
 		}
 	}
-	switch {
-	case s.Apps.From == "":
-		return fail(fmt.Sprintf(`[apps]: from is missing: the app versions the course runs, for example from = %q`, apps.Sets()[len(apps.Sets())-1]), "apps")
-	case !validVersion(s.Apps.From):
-		return fail(fmt.Sprintf("[apps] from: %q is not a kingo version like 2.0.0", s.Apps.From), "apps", "from")
-	case !apps.HasSet(s.Apps.From):
-		return &LaterError{Line: lines.of("apps", "from"), Known: true,
-			What: fmt.Sprintf("[apps] from: this kingo does not know the app versions of kingo %s; it knows %s. If you meant a newer kingo: kingo update",
-				s.Apps.From, strings.Join(apps.Sets(), ", "))}
-	case s.PortOffset <= 0 || s.PortOffset > apps.MaxOffset:
+	if s.PortOffset <= 0 || s.PortOffset > apps.MaxOffset {
 		where := []string{"port-offset"}
 		if s.PortOffset == 0 { // missing: the line of [apps]
 			where = []string{"apps"}
@@ -333,6 +336,9 @@ func (m lineMap) of(key ...string) int {
 	}
 	return 0
 }
+
+// fail is the error msg at the line of the key.
+func (m lineMap) fail(msg string, key ...string) error { return errors.New(at(m.of(key...), msg)) }
 
 // named is the full name of the key on line row whose name ends like key.
 // go-toml leaves out the key in a table of tables ("keys.name" for

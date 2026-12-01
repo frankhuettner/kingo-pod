@@ -11,6 +11,8 @@ import (
 	"slices"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
 // App is one app kingo can run.
@@ -26,15 +28,13 @@ type App struct {
 	KeepID bool
 }
 
-// table holds every app, PostgreSQL first: the others need it.
+// table holds every app a set may name, PostgreSQL first: the others need
+// it.
 var table = []App{
 	{Name: "postgres", Label: "PostgreSQL", Port: 5432, Data: "/var/lib/postgresql/data"},
 	{Name: "n8n", Label: "n8n", Port: 5678, Health: "/healthz/readiness", Data: "/home/node/.n8n", KeepID: true},
 	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", KeepID: true},
 }
-
-// Choosable are the apps a course may choose; PostgreSQL always comes along.
-var Choosable = []string{"n8n", "langflow"}
 
 // Lookup is the app called name.
 func Lookup(name string) (App, bool) {
@@ -66,16 +66,43 @@ func init() {
 		panic("apps.toml: " + err.Error())
 	}
 	for v, set := range sets {
-		for _, a := range table {
-			if _, ok := set[a.Name]; !ok {
-				panic(fmt.Sprintf("apps.toml: set %s has no %s", v, a.Name))
+		if _, err := version.Compare(v, v); err != nil {
+			panic("apps.toml: " + err.Error())
+		}
+		if _, ok := set["postgres"]; !ok {
+			panic(fmt.Sprintf("apps.toml: set %s has no postgres", v))
+		}
+		for name := range set {
+			if _, ok := Lookup(name); !ok {
+				panic(fmt.Sprintf("apps.toml: set %s has %s, which kingo cannot run", v, name))
 			}
 		}
 	}
 }
 
 // Sets are the sets of app versions this kingo knows, oldest first.
-func Sets() []string { return slices.Sorted(maps.Keys(sets)) }
+func Sets() []string {
+	return slices.SortedFunc(maps.Keys(sets), func(a, b string) int {
+		c, _ := version.Compare(a, b) // init checked them
+		return c
+	})
+}
+
+// Latest is the newest set this kingo knows.
+func Latest() string { s := Sets(); return s[len(s)-1] }
+
+// Choosable are the apps a course may choose with the set from, in the
+// order they start; PostgreSQL always comes along. A later set may bring
+// more apps, so the set decides, not this kingo.
+func Choosable(from string) []string {
+	var out []string
+	for _, a := range table {
+		if _, ok := sets[from][a.Name]; ok && a.Name != "postgres" {
+			out = append(out, a.Name)
+		}
+	}
+	return out
+}
 
 // HasSet reports whether this kingo knows the set from.
 func HasSet(from string) bool { _, ok := sets[from]; return ok }

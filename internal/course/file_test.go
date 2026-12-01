@@ -25,7 +25,7 @@ import (
 func testCourse(t testing.TB) (*Contents, *Key) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "abp-fmba-2027")
-	if err := New(dir); err != nil {
+	if err := New(dir, 2026); err != nil {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{

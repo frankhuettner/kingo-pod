@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
 )
 
 // Runner runs Podman's command line. kingo never talks to Podman's socket.
@@ -18,15 +18,12 @@ type Runner interface {
 	Run(ctx context.Context, in io.Reader, out, errOut io.Writer, args ...string) error
 }
 
-// Podman is the real one.
-type Podman struct {
-	Path string
-	Env  []string // nil: kingo's own
-}
+// Podman is the real one: the program at Path.
+type Podman struct{ Path string }
 
 func (p Podman) Run(ctx context.Context, in io.Reader, out, errOut io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, p.Path, args...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env = in, out, errOut, p.Env
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errOut
 	return cmd.Run()
 }
 
@@ -36,15 +33,8 @@ var ErrNoPodman = errors.New("Podman is not on this laptop")
 // FindPodman finds the podman program: on the PATH, and where its
 // installers put it. A right-click starts kingo with a short PATH.
 func FindPodman(path string) (string, error) {
-	dirs := append(filepath.SplitList(path), "/opt/podman/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin")
-	for _, d := range dirs {
-		if d == "" || !filepath.IsAbs(d) {
-			continue
-		}
-		p := filepath.Join(d, "podman")
-		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
-			return p, nil
-		}
+	if p := shell.LookPath("podman", path+":/opt/podman/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin"); p != "" {
+		return p, nil
 	}
 	return "", ErrNoPodman
 }
@@ -76,12 +66,9 @@ func (e *PodmanError) Error() string {
 
 func (e *PodmanError) Unwrap() error { return e.Err }
 
-// exitCode is the exit code of a podman that ran and failed, or -1.
+// exitCode is the exit code of a podman that ran and failed, or -1
+// (*exec.ExitError has ExitCode).
 func exitCode(err error) int {
-	var x *exec.ExitError
-	if errors.As(err, &x) {
-		return x.ExitCode()
-	}
 	var f interface{ ExitCode() int }
 	if errors.As(err, &f) {
 		return f.ExitCode()
@@ -100,42 +87,11 @@ func lastWords(s string) string {
 	return last
 }
 
-// Info is what kingo needs to know of this Podman.
-type Info struct {
-	Version  string
-	Rootless bool
-}
-
-// ReadInfo asks Podman about itself. It fails when Podman cannot run
-// containers now, such as when the Mac's Podman machine is stopped.
-func ReadInfo(ctx context.Context, r Runner) (Info, error) {
-	out, err := output(ctx, r, nil, "info", "--format", "json")
-	if err != nil {
-		return Info{}, err
-	}
-	var raw struct {
-		Host struct {
-			Security struct {
-				Rootless bool `json:"rootless"`
-			} `json:"security"`
-		} `json:"host"`
-		Version struct {
-			Version string `json:"Version"`
-		} `json:"version"`
-	}
-	if err := json.Unmarshal(out, &raw); err != nil {
-		return Info{}, fmt.Errorf("podman info: %w", err)
-	}
-	return Info{Version: raw.Version.Version, Rootless: raw.Host.Security.Rootless}, nil
-}
-
 // container is a container kingo made, as podman ps shows it.
 type container struct {
 	Name   string
-	ID     string
 	State  string // running, exited, created …
 	Course string
-	App    string
 	Config string // the label with the sum of how kingo made it
 }
 
@@ -154,7 +110,6 @@ func containers(ctx context.Context, r Runner) ([]container, error) {
 	}
 	var raw []struct {
 		Names  []string          `json:"Names"`
-		ID     string            `json:"Id"`
 		State  string            `json:"State"`
 		Labels map[string]string `json:"Labels"`
 	}
@@ -168,8 +123,8 @@ func containers(ctx context.Context, r Runner) ([]container, error) {
 		if len(c.Names) == 0 {
 			continue
 		}
-		list = append(list, container{Name: c.Names[0], ID: c.ID, State: c.State,
-			Course: c.Labels[labelCourse], App: c.Labels[labelApp], Config: c.Labels[labelConfig]})
+		list = append(list, container{Name: c.Names[0], State: c.State,
+			Course: c.Labels[labelCourse], Config: c.Labels[labelConfig]})
 	}
 	return list, nil
 }

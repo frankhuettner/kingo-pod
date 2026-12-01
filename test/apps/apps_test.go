@@ -20,12 +20,15 @@ import (
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
+	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 )
 
 type world struct {
-	t    *testing.T
-	home string
-	bin  string
+	t      *testing.T
+	home   string
+	bin    string
+	places places.Places // kingo's, in home
 }
 
 func newWorld(t *testing.T) *world {
@@ -39,7 +42,11 @@ func newWorld(t *testing.T) *world {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	return &world{t: t, home: home, bin: bin}
+	at, err := places.From(home, func(string) string { return "" }) // env has no XDG_*_HOME
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &world{t: t, home: home, bin: bin, places: at}
 }
 
 func (w *world) env() []string {
@@ -83,7 +90,7 @@ func (w *world) course(name string, on string) string {
 	if code, _, e := w.kingo(w.home, "course", "new", src); code != 0 {
 		w.t.Fatal(e)
 	}
-	spec := filepath.Join(src, "kingo-course.toml")
+	spec := filepath.Join(src, course.SpecFile)
 	data, _ := os.ReadFile(spec)
 	text := strings.Replace(string(data), "# port-offset = ", "port-offset = ", 1)
 	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\non = "+on+"\nfrom = \"2.0.0\"\n", 1)
@@ -91,7 +98,7 @@ func (w *world) course(name string, on string) string {
 	if code, _, e := w.kingo(w.home, "course", "preview", src); code != 0 {
 		w.t.Fatal(e)
 	}
-	return filepath.Join(w.home, "kingo-preview", name)
+	return w.places.Preview(name)
 }
 
 // ids are the IDs of the containers of course, by name.
@@ -191,11 +198,11 @@ func TestAppsInPodman(t *testing.T) {
 	})
 
 	t.Run("the roles in PostgreSQL", func(t *testing.T) {
-		sec, err := apps.LoadSecrets(filepath.Join(w.home, ".config", "kingo", "apps", c+".toml"))
+		sec, err := apps.LoadSecrets(w.places.AppsSecrets(c))
 		if err != nil || sec.Postgres.Agent == "" {
 			t.Fatalf("secrets: %v", err)
 		}
-		if fi, _ := os.Stat(filepath.Join(w.home, ".config", "kingo", "apps", c+".toml")); fi.Mode().Perm() != 0o600 {
+		if fi, _ := os.Stat(w.places.AppsSecrets(c)); fi.Mode().Perm() != 0o600 {
 			t.Errorf("secrets file: %v", fi.Mode())
 		}
 		if out, err := w.podman("CREATE TABLE IF NOT EXISTS public.sales (id int); INSERT INTO public.sales VALUES (1);",

@@ -312,7 +312,7 @@ func (p Probe) Taken(ctx context.Context, names []string) (taken map[string]stri
 		if seen[n] {
 			continue
 		}
-		if path := lookPath(n, Getenv(p.Env, "PATH")); path != "" && !p.same(path) {
+		if path := LookPath(n, Getenv(p.Env, "PATH")); path != "" && !p.same(path) {
 			taken[n] = n + " is " + path
 		}
 	}
@@ -445,8 +445,9 @@ func withHome(env []string, home string) []string {
 	return append(out, "HOME="+home)
 }
 
-// lookPath finds a program on a PATH that is not kingo's own.
-func lookPath(name, path string) string {
+// LookPath finds the program name on path, a PATH: the first regular file
+// there that may run.
+func LookPath(name, path string) string {
 	for _, dir := range filepath.SplitList(path) {
 		if dir == "" || !filepath.IsAbs(dir) {
 			continue

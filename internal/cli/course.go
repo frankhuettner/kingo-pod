@@ -73,7 +73,7 @@ func (a *App) courseNew(want string) error {
 			return err
 		}
 	}
-	if err := course.New(dir); err != nil {
+	if err := course.New(dir, a.Now().Year()); err != nil {
 		return err
 	}
 	key, made, err := course.NewKey(keyPath, name, a.Now())

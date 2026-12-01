@@ -292,11 +292,7 @@ func (a *App) haveCourse(name, v string) (string, *course.Spec, error) {
 // lockCourse waits while another kingo changes the course name (kc holds
 // the lock while it asks for a new version and puts it in).
 func (a *App) lockCourse(name string) (unlock func(), err error) {
-	file := a.Places.CourseLock(name)
-	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		return nil, err
-	}
-	return fsx.Lock(file)
+	return fsx.Lock(a.Places.CourseLock(name))
 }
 
 // unpackCourse unpacks cf into dir, with the password kingo has for it,

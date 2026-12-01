@@ -37,7 +37,7 @@ func TestParseGood(t *testing.T) {
 }
 
 func TestStarterIsGood(t *testing.T) {
-	files := Starter("abp-fmba-2027")
+	files := Starter("abp-fmba-2027", 2026)
 	s, err := Parse([]byte(files[SpecFile]))
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +57,10 @@ func TestStarterIsGood(t *testing.T) {
 		!strings.Contains(files[SpecFile], "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n") ||
 		!strings.Contains(files[SpecFile], "Coming with a later kingo: [reset], [commands].") {
 		t.Errorf("kingo-course.toml does not say what comes later")
+	}
+	// no year in the name: the year kingo course new runs in
+	if text := Starter("om", 2030)[SpecFile]; !strings.Contains(text, "# port-offset = 2045\n") {
+		t.Errorf("om in 2030: %s", text)
 	}
 }
 
@@ -86,10 +90,12 @@ func TestParseErrors(t *testing.T) {
 		{head + "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "line 4: port-offset: a course with apps needs one"},
 		{head + "port-offset = 30000\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "line 4: port-offset: a course with apps needs one from 1 to 24907"},
 		{head + "port-offset = 2028\n[apps]\non = [\"postgres\"]\nfrom = \"2.0.0\"\n", "line 6: [apps] on: PostgreSQL always comes along"},
-		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"2.0.0\"\n", `line 6: [apps] on: kingo has no app "jupyter"; it has "n8n", "langflow"`},
+		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"2.0.0\"\n", `line 6: [apps] on: the app versions of kingo 2.0.0 have no app "jupyter"; they have "n8n", "langflow"`},
 		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nmore = [\"n8n\"]\nfrom = \"2.0.0\"\n", `line 7: [apps] more: "n8n" twice`},
 		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0\"\n", `line 7: [apps] from: "2.0" is not a kingo version`},
 		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n", "line 7: [apps] from: this kingo does not know the app versions of kingo 9.0.0; it knows 2.0.0"},
+		// a later set may bring an app this kingo does not know: newer kingo
+		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"9.0.0\"\n", "line 7: [apps] from: this kingo does not know the app versions of kingo 9.0.0"},
 		{head + "[apps]\nfrom = \"2.0.0\"\n", "line 5: [apps]: from without apps"},
 		{head + "[commands]\nreset-db = \"x\"\n", "line 4: [commands] comes with a later kingo"},
 		{head + "[reset]\nparts = []\n", "line 4: [reset] comes with a later kingo"},
@@ -173,7 +179,7 @@ func TestLoad(t *testing.T) {
 func TestNew(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "courses", "abp-fmba-2027")
-	if err := New(dir); err != nil {
+	if err := New(dir, 2026); err != nil {
 		t.Fatal(err)
 	}
 	c, err := Load(dir)
@@ -183,7 +189,7 @@ func TestNew(t *testing.T) {
 	if c.Name != "abp-fmba-2027" {
 		t.Errorf("name %q", c.Name)
 	}
-	for name := range Starter(c.Name) {
+	for name := range Starter(c.Name, 2026) {
 		fi, err := os.Lstat(filepath.Join(dir, name))
 		if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o644 {
 			t.Errorf("%s: %v %v", name, fi, err)
@@ -192,7 +198,7 @@ func TestNew(t *testing.T) {
 
 	// never over a teacher's work
 	os.WriteFile(filepath.Join(dir, SpecFile), []byte("mine"), 0o644)
-	if err := New(dir); err == nil || !strings.Contains(err.Error(), "is not empty") {
+	if err := New(dir, 2026); err == nil || !strings.Contains(err.Error(), "is not empty") {
 		t.Errorf("again: %v", err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, SpecFile)); string(data) != "mine" {
@@ -200,15 +206,15 @@ func TestNew(t *testing.T) {
 	}
 	file := filepath.Join(root, "om-2027")
 	os.WriteFile(file, []byte("x"), 0o644)
-	if err := New(file); err == nil || !strings.Contains(err.Error(), "is a file") {
+	if err := New(file, 2026); err == nil || !strings.Contains(err.Error(), "is a file") {
 		t.Errorf("file: %v", err)
 	}
 	empty := filepath.Join(root, "om-2028")
 	os.Mkdir(empty, 0o755)
-	if err := New(empty); err != nil {
+	if err := New(empty, 2026); err != nil {
 		t.Errorf("empty folder: %v", err)
 	}
-	if err := New(filepath.Join(root, "OM")); err == nil {
+	if err := New(filepath.Join(root, "OM"), 2026); err == nil {
 		t.Error("New took a bad name")
 	}
 	if _, err := os.Stat(filepath.Join(root, "OM")); err == nil {

@@ -136,11 +136,7 @@ func (a *App) lookAtCourse(ctx context.Context, p *project.Project) *look {
 	if in == nil || in.Address == "" {
 		return nil
 	}
-	lockFile := a.Places.CourseLock(in.Name)
-	if os.MkdirAll(filepath.Dir(lockFile), 0o700) != nil {
-		return nil
-	}
-	unlock, ok := fsx.TryLock(lockFile)
+	unlock, ok := fsx.TryLock(a.Places.CourseLock(in.Name))
 	if !ok {
 		return nil
 	}

@@ -8,7 +8,7 @@ sudo rm -f /usr/local/bin/podman
 sudo rm -rf /usr/local/lib/podman /usr/local/lib/systemd/user/podman.* /usr/local/lib/systemd/system/podman*
 sudo systemctl daemon-reload
 sudo apt-get update -q
-sudo apt-get install -y -q podman uidmap skopeo
+sudo apt-get install -y -q podman uidmap
 # a user manager, as WSL with systemd has; the socket stays off
 sudo loginctl enable-linger "$(id -un)"
 echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >>"$GITHUB_ENV"

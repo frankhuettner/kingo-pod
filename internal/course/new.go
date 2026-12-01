@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
@@ -104,12 +103,13 @@ ai-skills/ into each student's project as ai-skills/from-kingo/. -->
 `,
 }
 
-// Starter is what kingo course new writes for the course name: file → text.
-func Starter(name string) map[string]string {
-	offset := apps.OffsetFor(name, time.Now().Year())
-	sets := apps.Sets()
-	fill := strings.NewReplacer("NAME", name, "LANGFLOWPORT", strconv.Itoa(7860+offset),
-		"OFFSET", strconv.Itoa(offset), "SET", sets[len(sets)-1])
+// Starter is what kingo course new writes for the course name in the
+// year: file → text.
+func Starter(name string, year int) map[string]string {
+	offset := apps.OffsetFor(name, year)
+	langflow, _ := apps.Lookup("langflow")
+	fill := strings.NewReplacer("NAME", name, "LANGFLOWPORT", strconv.Itoa(langflow.Port+offset),
+		"OFFSET", strconv.Itoa(offset), "SET", apps.Latest())
 	out := make(map[string]string, len(starter))
 	for file, text := range starter {
 		out[file] = fill.Replace(text)
@@ -117,9 +117,10 @@ func Starter(name string) map[string]string {
 	return out
 }
 
-// New makes the course folder dir and writes the starter into it. dir must
-// be missing or empty, so that New never writes over a teacher's work.
-func New(dir string) error {
+// New makes the course folder dir and writes the starter into it; year is
+// this year. dir must be missing or empty, so that New never writes over a
+// teacher's work.
+func New(dir string, year int) error {
 	if err := CheckName(filepath.Base(dir)); err != nil {
 		return err
 	}
@@ -142,7 +143,7 @@ func New(dir string) error {
 		return err
 	}
 	defer root.Close()
-	files := Starter(filepath.Base(dir))
+	files := Starter(filepath.Base(dir), year)
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if err := fsx.WriteFileIn(root, name, []byte(files[name]), 0o644, 0o755); err != nil {
 			return err
