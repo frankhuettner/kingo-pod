@@ -1,0 +1,318 @@
+// Package fakeapps answers as n8n 2.47.7 and Langflow 1.13.2 do to what
+// kingo asks of them (probes 2 and 3 of step 4), for tests without Podman.
+package fakeapps
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+// Serve answers on 127.0.0.1:port with h until stop, or until the test
+// ends.
+func Serve(t testing.TB, port int, h http.Handler) (stop func()) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: h}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	return func() { srv.Close() }
+}
+
+func reply(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+// Scopes are some of n8n's 117 scopes, of each sort kingo decides on.
+var Scopes = []string{
+	"credential:create", "credential:delete", "credential:list", "credential:move", "credential:read", "credential:update",
+	"workflow:create", "workflow:delete", "workflow:list", "workflow:move", "workflow:read", "workflow:update", "workflow:activate",
+	"execution:delete", "execution:list", "execution:read", "execution:retry",
+	"dataTable:create", "folder:create", "tag:create", "user:list", "variable:create", "sourceControl:pull", "communityPackage:install",
+}
+
+// N8n is n8n: an account, API keys with scopes, credentials.
+type N8n struct {
+	mu    sync.Mutex
+	email string
+	hash  []byte              // the account's password; nil: no account yet
+	keys  map[string][]string // API key → its scopes
+	creds []Cred
+	calls []string // "POST /api/v1/credentials"
+	n     int
+	// NoKeys: n8n fails to make API keys, as when kingo stops halfway
+	NoKeys bool
+}
+
+// Cred is a credential in n8n, with its data as kingo sent it.
+type Cred struct {
+	ID, Name, Type string
+	Data           map[string]any
+}
+
+// Creds are the credentials now.
+func (n *N8n) Creds() []Cred {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.creds)
+}
+
+// DeleteCred takes the credential called name away, as a student may.
+func (n *N8n) DeleteCred(name string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.creds = slices.DeleteFunc(n.creds, func(c Cred) bool { return c.Name == name })
+}
+
+// Scopes are the scopes of the API key.
+func (n *N8n) Scopes(key string) []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.keys[key]
+}
+
+// Called counts the requests "METHOD /path" so far.
+func (n *N8n) Called(call string) int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(slices.DeleteFunc(slices.Clone(n.calls), func(c string) bool { return c != call }))
+}
+
+// LogsIn reports whether the account takes email and password.
+func (n *N8n) LogsIn(email, password string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.hash != nil && email == n.email && bcrypt.CompareHashAndPassword(n.hash, []byte(password)) == nil
+}
+
+var setPassword = regexp.MustCompile(`UPDATE "user" SET password = '([^']+)'.*WHERE "roleSlug" = 'global:owner' RETURNING email`)
+
+// SQL runs what kingo sends to psql in the database n8n, as far as it
+// touches n8n: a new password for the account. It returns what psql
+// prints.
+func (n *N8n) SQL(sql string) string {
+	m := setPassword.FindStringSubmatch(sql)
+	if m == nil {
+		return ""
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.hash == nil {
+		return ""
+	}
+	n.hash = []byte(m[1])
+	return n.email + "\n"
+}
+
+func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.calls = append(n.calls, r.Method+" "+r.URL.Path)
+	var body map[string]any
+	json.NewDecoder(r.Body).Decode(&body)
+	str := func(k string) string { s, _ := body[k].(string); return s }
+	owner := func() bool {
+		c, err := r.Cookie("n8n-auth")
+		return err == nil && c.Value == "owner" && r.Header.Get("browser-id") != ""
+	}
+	can := func(scope string) bool {
+		key := r.Header.Get("X-N8N-API-KEY")
+		return slices.Contains(n.keys[key], scope)
+	}
+	path := r.URL.Path
+	switch {
+	case path == "/healthz/readiness":
+		reply(w, 200, map[string]any{"status": "ok"})
+	case path == "/rest/settings":
+		reply(w, 200, map[string]any{"data": map[string]any{"userManagement": map[string]any{"showSetupOnFirstLoad": n.hash == nil}}})
+	case r.Method == "POST" && path == "/rest/owner/setup":
+		if n.hash != nil {
+			reply(w, 400, map[string]any{"code": 400, "message": "Instance owner already setup"})
+			return
+		}
+		pw := str("password")
+		if len(pw) < 8 || !strings.ContainsAny(pw, "0123456789") || strings.ToLower(pw) == pw {
+			reply(w, 400, map[string]any{"message": "Password must be 8 to 64 characters, with a number and a capital letter"})
+			return
+		}
+		n.email = str("email")
+		n.hash, _ = bcrypt.GenerateFromPassword([]byte(pw), bcrypt.MinCost)
+		reply(w, 200, map[string]any{"data": map[string]any{"email": n.email}})
+	case r.Method == "POST" && path == "/rest/login":
+		if n.hash == nil || str("emailOrLdapLoginId") != n.email || bcrypt.CompareHashAndPassword(n.hash, []byte(str("password"))) != nil {
+			reply(w, 401, map[string]any{"code": 401, "message": "Wrong username or password. Do you have caps lock on?"})
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "n8n-auth", Value: "owner", Path: "/"})
+		reply(w, 200, map[string]any{"data": map[string]any{"email": n.email}})
+	case path == "/rest/api-keys/scopes":
+		if !owner() {
+			reply(w, 401, map[string]any{"message": "Unauthorized"})
+			return
+		}
+		reply(w, 200, map[string]any{"data": Scopes})
+	case r.Method == "POST" && path == "/rest/api-keys" && n.NoKeys:
+		reply(w, 500, map[string]any{"message": "Internal Server Error"})
+	case r.Method == "POST" && path == "/rest/api-keys":
+		if !owner() {
+			reply(w, 401, map[string]any{"message": "Unauthorized"})
+			return
+		}
+		var scopes []string
+		for _, s := range body["scopes"].([]any) {
+			scopes = append(scopes, s.(string))
+		}
+		n.n++
+		key := fmt.Sprintf("n8n-key-%d", n.n)
+		if n.keys == nil {
+			n.keys = map[string][]string{}
+		}
+		n.keys[key] = scopes
+		reply(w, 200, map[string]any{"data": map[string]any{"rawApiKey": key, "label": str("label")}})
+	case strings.HasPrefix(path, "/api/v1/credentials"):
+		n.credentials(w, r, body, can)
+	default:
+		reply(w, 404, map[string]any{"message": "not found"})
+	}
+}
+
+func (n *N8n) credentials(w http.ResponseWriter, r *http.Request, body map[string]any, can func(string) bool) {
+	id := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/v1/credentials"), "/")
+	need := map[string]string{"GET": "credential:list", "POST": "credential:create", "PATCH": "credential:update"}[r.Method]
+	if r.Header.Get("X-N8N-API-KEY") == "" || n.keys[r.Header.Get("X-N8N-API-KEY")] == nil {
+		reply(w, 401, map[string]any{"message": "'X-N8N-API-KEY' header required"})
+		return
+	}
+	if need == "" || !can(need) {
+		reply(w, 403, map[string]any{"message": "Forbidden"})
+		return
+	}
+	data, _ := body["data"].(map[string]any)
+	switch r.Method {
+	case "GET":
+		var list []map[string]any
+		for _, c := range n.creds {
+			list = append(list, map[string]any{"id": c.ID, "name": c.Name, "type": c.Type})
+		}
+		reply(w, 200, map[string]any{"data": list})
+	case "POST":
+		n.n++
+		c := Cred{ID: fmt.Sprintf("cred%d", n.n), Name: body["name"].(string), Type: body["type"].(string), Data: data}
+		n.creds = append(n.creds, c)
+		reply(w, 200, map[string]any{"id": c.ID, "name": c.Name, "type": c.Type})
+	case "PATCH":
+		i := slices.IndexFunc(n.creds, func(c Cred) bool { return c.ID == id })
+		if i < 0 {
+			reply(w, 404, map[string]any{"message": "Credential not found"})
+			return
+		}
+		n.creds[i].Data = data
+		reply(w, 200, map[string]any{"id": id})
+	}
+}
+
+// Langflow is Langflow without a login (LANGFLOW_AUTO_LOGIN): API keys
+// and global variables.
+type Langflow struct {
+	mu    sync.Mutex
+	keys  []string
+	vars  []Var
+	calls []string
+	n     int
+}
+
+// Var is a global variable.
+type Var struct{ ID, Name, Type, Value string }
+
+// Vars are the global variables now.
+func (l *Langflow) Vars() []Var {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.vars)
+}
+
+// Called counts the requests "METHOD /path" so far.
+func (l *Langflow) Called(call string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(slices.DeleteFunc(slices.Clone(l.calls), func(c string) bool { return c != call }))
+}
+
+// HasKey reports whether Langflow takes the API key.
+func (l *Langflow) HasKey(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Contains(l.keys, key)
+}
+
+func (l *Langflow) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.calls = append(l.calls, r.Method+" "+r.URL.Path)
+	var body map[string]any
+	json.NewDecoder(r.Body).Decode(&body)
+	str := func(k string) string { s, _ := body[k].(string); return s }
+	path := r.URL.Path
+	switch {
+	case path == "/health":
+		reply(w, 200, map[string]any{"status": "ok"})
+	case path == "/api/v1/auto_login":
+		reply(w, 200, map[string]any{"access_token": "auto-token", "token_type": "bearer"})
+	case r.Method == "POST" && path == "/api/v1/api_key/":
+		if r.Header.Get("Authorization") != "Bearer auto-token" {
+			reply(w, 401, map[string]any{"detail": "Could not validate credentials"})
+			return
+		}
+		l.n++
+		key := fmt.Sprintf("sk-lf-%d", l.n)
+		l.keys = append(l.keys, key)
+		reply(w, 200, map[string]any{"api_key": key, "name": str("name")})
+	case strings.HasPrefix(path, "/api/v1/variables/"):
+		if !slices.Contains(l.keys, r.Header.Get("x-api-key")) {
+			reply(w, 403, map[string]any{"detail": "An API key must be passed as query or header"})
+			return
+		}
+		id := strings.TrimPrefix(path, "/api/v1/variables/")
+		switch r.Method {
+		case "GET":
+			list := []map[string]any{}
+			for _, v := range l.vars {
+				list = append(list, map[string]any{"id": v.ID, "name": v.Name, "type": v.Type}) // no value
+			}
+			reply(w, 200, list)
+		case "POST":
+			if slices.ContainsFunc(l.vars, func(v Var) bool { return v.Name == str("name") }) {
+				reply(w, 400, map[string]any{"detail": "Variable name already exists"})
+				return
+			}
+			l.n++
+			v := Var{ID: fmt.Sprintf("var%d", l.n), Name: str("name"), Type: str("type"), Value: str("value")}
+			l.vars = append(l.vars, v)
+			reply(w, 201, map[string]any{"id": v.ID, "name": v.Name})
+		case "PATCH":
+			i := slices.IndexFunc(l.vars, func(v Var) bool { return v.ID == id })
+			if i < 0 || str("id") != id {
+				reply(w, 404, map[string]any{"detail": "Variable not found"})
+				return
+			}
+			l.vars[i].Value = str("value")
+			reply(w, 200, map[string]any{"id": id})
+		}
+	default:
+		reply(w, 404, map[string]any{"detail": "Not Found"})
+	}
+}

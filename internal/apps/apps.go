@@ -114,6 +114,16 @@ type Course struct {
 	On     []string // the chosen apps, without PostgreSQL
 	From   string   // the set of versions
 	Dir    string   // the course's project: files-for-apps/ is in it
+	Keys   []Key    // the project's keys for the apps
+}
+
+// Key is a key of the project that apps get: in n8n a credential, in
+// Langflow a global variable, each named by its kind (Skizze, "Keys für
+// Langflow und n8n").
+type Key struct {
+	Kind  string   // "openrouter", "anthropic"
+	Value string   //
+	Apps  []string // which apps get it: "n8n", "langflow"
 }
 
 // Apps are PostgreSQL and the chosen apps, in the order they start.

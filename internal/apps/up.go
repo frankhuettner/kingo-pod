@@ -135,7 +135,31 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 			}
 		}
 	}
-	return m.waitAll(ctx, c)
+	if err := m.waitAll(ctx, c); err != nil {
+		return err
+	}
+	return m.setUp(ctx, c, sec)
+}
+
+// setUp makes what the apps need to work for the student: n8n's account,
+// the API keys, the credentials and Langflow's variables. What it makes
+// it notes in the secrets file at once, so that a failure halfway costs
+// nothing the next time.
+func (m *Manager) setUp(ctx context.Context, c Course, sec Secrets) error {
+	save := func() error { return SaveSecrets(m.Secrets, sec) }
+	for _, a := range c.Apps() {
+		var err error
+		switch a.Name {
+		case "n8n":
+			err = m.setUpN8n(ctx, c, &sec, save)
+		case "langflow":
+			err = m.setUpLangflow(ctx, c, &sec, save)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", a.Label, err)
+		}
+	}
+	return nil
 }
 
 // filesForApps makes files-for-apps/ in the project a real folder. The
@@ -261,7 +285,8 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool) (args, env 
 		maps.Copy(vars, map[string]string{
 			"DB_TYPE": "postgresdb", "DB_POSTGRESDB_HOST": pg, "DB_POSTGRESDB_PORT": "5432",
 			"DB_POSTGRESDB_DATABASE": "n8n", "DB_POSTGRESDB_USER": "n8n", "DB_POSTGRESDB_PASSWORD": sec.Postgres.N8n,
-			"N8N_ENCRYPTION_KEY":      sec.N8n.EncryptionKey,
+			// no N8N_ENCRYPTION_KEY: n8n makes one and keeps it in its
+			// volume (n8n Docs, "Set a custom encryption key")
 			"N8N_SECURE_COOKIE":       "false", // http on this laptop
 			"N8N_DIAGNOSTICS_ENABLED": "false", "N8N_VERSION_NOTIFICATIONS_ENABLED": "false",
 			"N8N_PERSONALIZATION_ENABLED": "false",
@@ -274,7 +299,9 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool) (args, env 
 	case "langflow":
 		maps.Copy(vars, map[string]string{
 			"LANGFLOW_DATABASE_URL": fmt.Sprintf("postgresql://langflow:%s@%s:5432/langflow", sec.Postgres.Langflow, pg),
-			"LANGFLOW_AUTO_LOGIN":   "true", "LANGFLOW_SECRET_KEY": sec.Langflow.SecretKey,
+			// no LANGFLOW_SECRET_KEY: Langflow makes one and keeps it in
+			// its config folder, the volume
+			"LANGFLOW_AUTO_LOGIN": "true",
 			"LANGFLOW_CONFIG_DIR": "/app/data", "LANGFLOW_HOST": "0.0.0.0", "LANGFLOW_PORT": "7860",
 			"DO_NOT_TRACK": "true",
 			// flows may call the course's other apps, and files-for-apps/

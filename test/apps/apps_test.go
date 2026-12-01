@@ -9,8 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,7 +23,9 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
 
 type world struct {
@@ -82,6 +86,16 @@ func (w *world) podman(stdin string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// podmanOut runs podman and fails the test if it fails.
+func (w *world) podmanOut(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := w.podman("", args...)
+	if err != nil {
+		t.Fatalf("podman %s: %v %s", strings.Join(args, " "), err, out)
+	}
+	return out
+}
+
 // course makes the course name with the apps on, and its preview project;
 // it returns the project's folder.
 func (w *world) course(name string, on string) string {
@@ -94,12 +108,118 @@ func (w *world) course(name string, on string) string {
 	data, _ := os.ReadFile(spec)
 	text := strings.Replace(string(data), "# port-offset = ", "port-offset = ", 1)
 	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\non = "+on+"\nfrom = \"2.0.0\"\n", 1)
+	text = strings.Replace(text, `openrouter = { for = ["agents"] }`, `openrouter = { for = ["agents", "n8n", "langflow"] }`, 1)
 	os.WriteFile(spec, []byte(text), 0o644)
 	if code, _, e := w.kingo(w.home, "course", "preview", src); code != 0 {
 		w.t.Fatal(e)
 	}
 	return w.places.Preview(name)
 }
+
+// fakeKey looks like an OpenRouter key to kingo (the shape of goodKey in
+// internal/cli, which GitHub's scan of secrets lets through); nothing in
+// the test sends it to OpenRouter.
+const fakeKey = "sk-or-v1-0123456789abcdef0123456789abcdef7e1b"
+
+// giveKey puts fakeKey into keys.toml and gives it to the project in dir,
+// as kc does.
+func (w *world) giveKey(dir string) {
+	f, err := keys.Load(w.places.KeysFile())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if err := f.Put(keys.Key{Name: "course key", Kind: "openrouter", Value: fakeKey, Added: time.Now()}); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := f.Save(w.places.KeysFile()); err != nil {
+		w.t.Fatal(err)
+	}
+	l, err := project.Load(w.places.ProjectsFile())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	p, _ := l.Find(dir, w.home)
+	if p == nil {
+		w.t.Fatalf("no project in %s", dir)
+	}
+	p.Keys = map[string]string{"openrouter": "course-key"}
+	if err := l.Save(w.places.ProjectsFile()); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// call sends body (JSON; "" for none) to url with the header lines, and
+// returns the status and the answer.
+func call(c *http.Client, method, url, body string, header ...string) (int, string) {
+	var r io.Reader
+	if body != "" {
+		r = strings.NewReader(body)
+	}
+	req, _ := http.NewRequest(method, url, r)
+	req.Header.Set("Content-Type", "application/json")
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(data)
+}
+
+// n8nOwner logs in to n8n as the student would, with what kingo noted.
+func n8nOwner(t *testing.T, sec apps.Secrets) *http.Client {
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	login := fmt.Sprintf(`{"emailOrLdapLoginId":%q,"password":%q}`, sec.N8n.Email, sec.N8n.Password)
+	if code, out := call(c, "POST", n8nURL+"/rest/login", login, "browser-id", "test"); code != 200 {
+		t.Fatalf("login: %d %.300s", code, out)
+	}
+	return c
+}
+
+// credentials are n8n's credentials by name: their IDs.
+func credentials(t *testing.T, sec apps.Secrets) map[string]string {
+	code, out := call(http.DefaultClient, "GET", n8nURL+"/api/v1/credentials", "", "X-N8N-API-KEY", sec.N8n.KingoKey)
+	if code != 200 {
+		t.Fatalf("credentials: %d %.300s", code, out)
+	}
+	var list struct {
+		Data []struct{ ID, Name, Type string } `json:"data"`
+	}
+	json.Unmarshal([]byte(out), &list)
+	ids := map[string]string{}
+	for _, c := range list.Data {
+		ids[c.Name+" "+c.Type] = c.ID
+	}
+	return ids
+}
+
+// testClassroom lets n8n test its credential classroom, with the data n8n
+// keeps: n8n must decrypt it, and PostgreSQL take the password.
+func testClassroom(t *testing.T, sec apps.Secrets) {
+	t.Helper()
+	owner := n8nOwner(t, sec)
+	id := credentials(t, sec)["classroom postgres"]
+	code, out := call(owner, "GET", n8nURL+"/rest/credentials/"+id+"?includeData=true", "", "browser-id", "test")
+	if code != 200 {
+		t.Fatalf("classroom: %d %.300s", code, out)
+	}
+	var cred struct {
+		Data struct {
+			Data map[string]any `json:"data"`
+		} `json:"data"`
+	}
+	json.Unmarshal([]byte(out), &cred)
+	body, _ := json.Marshal(map[string]any{"credentials": map[string]any{"id": id, "name": "classroom", "type": "postgres", "data": cred.Data.Data}})
+	if code, out := call(owner, "POST", n8nURL+"/rest/credentials/test", string(body), "browser-id", "test"); code != 200 || !strings.Contains(out, `"status":"OK"`) {
+		t.Errorf("test of classroom: %d %.300s", code, out)
+	}
+}
+
+const n8nURL, langflowURL = "http://127.0.0.1:7706", "http://127.0.0.1:9888"
 
 // ids are the IDs of the containers of course, by name.
 func (w *world) ids(course string) map[string]string {
@@ -143,11 +263,12 @@ func TestAppsInPodman(t *testing.T) {
 	dir := w.course("apps-2027", `["n8n", "langflow"]`) // ports +2028
 	c := "apps-2027-preview"
 	pg, n8n, lf := "kingo-"+c+"-postgres", "kingo-"+c+"-n8n", "kingo-"+c+"-langflow"
+	w.giveKey(dir)
 
 	start := time.Now()
 	code, out, errOut := w.kingo(dir, "up")
 	if code != 0 {
-		t.Fatalf("up: %d", code)
+		t.Fatalf("up: %d %s", code, errOut)
 	}
 	t.Logf("the first up took %s", time.Since(start).Round(time.Second))
 	for _, want := range []string{"Getting PostgreSQL pg16-trixie …", "Getting n8n 2.47.7 …", "Getting Langflow 1.13.2 …",
@@ -290,6 +411,85 @@ func TestAppsInPodman(t *testing.T) {
 		if code, _, _ := w.kingo(dir, "up"); code != 0 {
 			t.Fatal("up after the port is free")
 		}
+	})
+
+	t.Run("n8n and Langflow are set up", func(t *testing.T) {
+		sec, err := apps.LoadSecrets(w.places.AppsSecrets(c))
+		if err != nil || sec.N8n.Email != apps.N8nEmail || sec.N8n.Password == "" || sec.N8n.KingoKey == "" || sec.N8n.AgentKey == "" || sec.Langflow.APIKey == "" {
+			t.Fatalf("secrets: %v %v", err, sec.N8n.Email)
+		}
+		ids := credentials(t, sec)
+		if ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" || len(ids) != 2 {
+			t.Errorf("credentials: %v", ids)
+		}
+		testClassroom(t, sec)
+		// OpenRouter's key only for openrouter.ai (probe 2: n8n refuses other hosts then)
+		owner := n8nOwner(t, sec)
+		if code, out := call(owner, "GET", n8nURL+"/rest/credentials/"+ids["openrouter openRouterApi"]+"?includeData=true", "", "browser-id", "test"); code != 200 ||
+			!strings.Contains(out, `"allowedHttpRequestDomains":"domains"`) || !strings.Contains(out, `"allowedDomains":"openrouter.ai"`) {
+			t.Errorf("openrouter: %d %.500s", code, out)
+		}
+		// the agent's key: workflows yes, credentials only to look at
+		if code, _ := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows", "", "X-N8N-API-KEY", sec.N8n.AgentKey); code != 200 {
+			t.Errorf("the agent lists workflows: %d", code)
+		}
+		if code, _ := call(http.DefaultClient, "POST", n8nURL+"/api/v1/credentials", `{"name":"x","type":"openRouterApi","data":{"apiKey":"x"}}`, "X-N8N-API-KEY", sec.N8n.AgentKey); code != 403 {
+			t.Errorf("the agent makes a credential: %d", code)
+		}
+		// Langflow: the key as a variable of the kind Credential, whose value its API keeps to itself
+		code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/variables/", "", "x-api-key", sec.Langflow.APIKey)
+		if code != 200 || !strings.Contains(out, `"name":"openrouter"`) || !strings.Contains(out, "Credential") || strings.Contains(out, fakeKey) {
+			t.Errorf("Langflow's variables: %d %.500s", code, out)
+		}
+		// a second up puts nothing in again
+		before := w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "n8n", "-qAtc", `SELECT max("updatedAt") FROM credentials_entity`)
+		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+			t.Fatal(errOut)
+		}
+		if after := w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "n8n", "-qAtc", `SELECT max("updatedAt") FROM credentials_entity`); after != before {
+			t.Errorf("a credential changed: %s, then %s", before, after)
+		}
+	})
+
+	t.Run("n8n and Langflow keep their keys in their volumes", func(t *testing.T) {
+		n8nKey := w.podmanOut(t, "exec", n8n, "cat", "/home/node/.n8n/config")
+		lfKey := w.podmanOut(t, "exec", lf, "cat", "/app/data/secret_key")
+		if !strings.Contains(n8nKey, "encryptionKey") || lfKey == "" {
+			t.Fatalf("n8n: %.100s, Langflow: %d bytes", n8nKey, len(lfKey))
+		}
+		w.podmanOut(t, "rm", "-f", "-t", "10", n8n, lf)
+		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+			t.Fatal(errOut)
+		}
+		if w.podmanOut(t, "exec", n8n, "cat", "/home/node/.n8n/config") != n8nKey || w.podmanOut(t, "exec", lf, "cat", "/app/data/secret_key") != lfKey {
+			t.Error("a new key")
+		}
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		testClassroom(t, sec)
+	})
+
+	t.Run("a lost secrets file costs no data", func(t *testing.T) {
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		wf := `{"name":"kept","nodes":[{"parameters":{},"id":"0f6c1d2e-0000-4000-8000-000000000001","name":"Start","type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]}],"connections":{},"settings":{}}`
+		code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", wf, "X-N8N-API-KEY", sec.N8n.KingoKey)
+		var made struct{ ID string }
+		if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
+			t.Fatalf("a workflow: %d %.300s", code, out)
+		}
+		if err := os.Remove(w.places.AppsSecrets(c)); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+			t.Fatal(errOut)
+		}
+		again, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		if again.N8n.Password == sec.N8n.Password || again.Postgres.Student == sec.Postgres.Student {
+			t.Error("the same passwords")
+		}
+		if code, _ := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+made.ID, "", "X-N8N-API-KEY", again.N8n.KingoKey); code != 200 {
+			t.Errorf("the workflow: %d", code)
+		}
+		testClassroom(t, again)
 	})
 
 	t.Run("one course's apps at a time", func(t *testing.T) {

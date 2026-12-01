@@ -2,7 +2,6 @@ package apps
 
 import (
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -16,7 +15,9 @@ import (
 // Secrets are the passwords and keys of a course's apps, made on this
 // laptop, so that no two laptops share one (Skizze, "Keys"; kingo 1.x had
 // one class password for all). They live in ~/.config/kingo/apps/, where
-// the sandbox grants nothing.
+// the sandbox grants nothing. Only what kingo can make anew: n8n and
+// Langflow keep the keys that lock their data in their own volumes, so a
+// lost file costs no data (Frank, 1 Dec: "ok zu allem").
 type Secrets struct {
 	Postgres struct {
 		Kingo    string `toml:"kingo"` // the superuser, for kingo alone
@@ -26,11 +27,17 @@ type Secrets struct {
 		Agent    string `toml:"agent"`   // reads classroom, builds in schema project
 	} `toml:"postgres"`
 	N8n struct {
-		EncryptionKey string `toml:"encryption-key"`
+		Email    string `toml:"email"`     // the login in n8n's page
+		Password string `toml:"password"`  //
+		KingoKey string `toml:"kingo-key"` // kingo's API key, with every scope
+		AgentKey string `toml:"agent-key"` // the agent's, with fewer (part 4c)
 	} `toml:"n8n"`
 	Langflow struct {
-		SecretKey string `toml:"secret-key"`
+		APIKey string `toml:"api-key"`
 	} `toml:"langflow"`
+	// Sums of what kingo put into the apps last: "n8n openrouter" → the
+	// sum of the credential. kingo puts it again only when it changed.
+	Sums map[string]string `toml:"sums,omitempty"`
 }
 
 const secretsNote = "# The passwords and keys of this course's apps. kingo made them on this\n" +
@@ -62,28 +69,51 @@ func EnsureSecrets(path string) (Secrets, error) {
 			*v, changed = make(), true
 		}
 	}
-	for _, v := range []*string{&s.Postgres.Kingo, &s.Postgres.N8n, &s.Postgres.Langflow, &s.Postgres.Student, &s.Postgres.Agent, &s.N8n.EncryptionKey} {
+	for _, v := range []*string{&s.Postgres.Kingo, &s.Postgres.N8n, &s.Postgres.Langflow, &s.Postgres.Student, &s.Postgres.Agent} {
 		fill(v, password)
 	}
-	fill(&s.Langflow.SecretKey, fernetKey)
 	if !changed {
 		return s, nil
 	}
+	return s, SaveSecrets(path, s)
+}
+
+// put makes or changes one thing kingo keeps in an app, slot ("n8n
+// openrouter"): made when it is not there, changed when kingo's sum of it
+// changed since, else left as it is, so that a change the student made in
+// the app stays. It notes the sum and saves.
+func (s *Secrets) put(slot, sum string, there bool, make, change, save func() error) error {
+	var err error
+	switch {
+	case !there:
+		err = make()
+	case s.Sums[slot] != sum:
+		err = change()
+	default:
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if s.Sums == nil {
+		s.Sums = map[string]string{}
+	}
+	s.Sums[slot] = sum
+	return save()
+}
+
+// SaveSecrets writes s to path, readable by the student alone.
+func SaveSecrets(path string, s Secrets) error {
 	data, err := toml.Marshal(s)
 	if err != nil {
-		return s, err
+		return err
 	}
-	return s, fsx.WriteFile(path, append([]byte(secretsNote), data...), 0o600, 0o700)
+	return fsx.WriteFile(path, append([]byte(secretsNote), data...), 0o600, 0o700)
 }
 
 // password is 32 hex characters: 128 bits, and nothing a shell or SQL would
 // read as more than letters.
 func password() string { return hex.EncodeToString(random(16)) }
-
-// fernetKey is what Langflow takes as its secret key: 32 bytes in url-safe
-// base64 (probe 3 of step 4: "Fernet key must be 32 url-safe base64-encoded
-// bytes").
-func fernetKey() string { return base64.URLEncoding.EncodeToString(random(32)) }
 
 func random(n int) []byte {
 	b := make([]byte, n)

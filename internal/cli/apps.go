@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
 
@@ -119,7 +121,39 @@ func (a *App) appsCourse(want string) (apps.Course, error) {
 	if !cur.Spec.HasApps() {
 		return apps.Course{}, fmt.Errorf("the course %s has no apps", p.Course)
 	}
-	return apps.Course{Name: p.Course, Offset: cur.Spec.PortOffset, On: cur.Spec.Apps.On, From: cur.Spec.Apps.From, Dir: p.Dir}, nil
+	ks, err := a.appKeys(p, &cur.Spec)
+	if err != nil {
+		return apps.Course{}, err
+	}
+	return apps.Course{Name: p.Course, Offset: cur.Spec.PortOffset, On: cur.Spec.Apps.On, From: cur.Spec.Apps.From, Dir: p.Dir, Keys: ks}, nil
+}
+
+// appKeys are the project's keys for the apps, by kind. A key goes to
+// every app, unless the course names its kind and says who uses it: then
+// only to the apps it names (for = ["agents", "n8n"]).
+func (a *App) appKeys(p *project.Project, spec *course.Spec) ([]apps.Key, error) {
+	if len(p.Keys) == 0 {
+		return nil, nil
+	}
+	f, err := keys.Load(a.Places.KeysFile())
+	if err != nil {
+		return nil, err
+	}
+	var out []apps.Key
+	for _, kind := range slices.Sorted(maps.Keys(p.Keys)) {
+		k, ok := f.Find(p.Keys[kind])
+		if !ok {
+			continue
+		}
+		to := slices.Clone(apps.Choosable(spec.Apps.From))
+		if use, ok := spec.Keys[kind]; ok {
+			to = slices.DeleteFunc(to, func(app string) bool { return !slices.Contains(use.For, app) })
+		}
+		if len(to) > 0 {
+			out = append(out, apps.Key{Kind: kind, Value: k.Value, Apps: to})
+		}
+	}
+	return out, nil
 }
 
 // appsUp starts the apps of the course of the project want.

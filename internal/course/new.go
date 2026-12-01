@@ -40,9 +40,11 @@ changes = "First version."
 # port-offset = OFFSET
 
 # The keys the course needs. kingo asks each student once, checks the key,
-# and keeps it on the laptop, outside the project; the AI never sees it.
+# and keeps it on the laptop, outside the project.
 # for: who uses the key: "agents" (Claude Code, OpenCode), "langflow", "n8n".
-# Langflow and n8n come with a later kingo.
+# The agents never see the key itself. Langflow gets it as a global
+# variable, n8n as a credential, each named like the kind ("openrouter");
+# there, a flow or a workflow can read it.
 [keys]
 openrouter = { for = ["agents"] }
 

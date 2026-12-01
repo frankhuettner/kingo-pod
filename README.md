@@ -92,6 +92,13 @@ from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
 - kingo makes a password for each app on this laptop. The agent's own role
   in PostgreSQL reads the course's data in `classroom` and builds only in
   the schema `project`.
+- kingo sets the apps up: your account in n8n, and the project's keys,
+  named by their kind (`openrouter`): in n8n as credentials, each only for
+  its provider's address, and in Langflow as global variables. n8n also
+  gets `classroom`, the course's database. A key goes to the apps the
+  course names in `for`; a kind the course does not name goes to all.
+- n8n and Langflow keep the keys that lock their data in their own data,
+  so nothing is lost if kingo's file with the passwords goes.
 
 ## Status, doctor, update
 

@@ -1,0 +1,224 @@
+package apps
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/cookiejar"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+// N8nEmail is the login kingo makes in n8n.
+const N8nEmail = "student@kingo.local"
+
+// n8nKinds are the credential types of the kinds of keys, with the one
+// address n8n may send each to (Frank, 1 Dec: a credential only for its
+// provider; probe 2 of step 4: n8n then refuses "Domain not allowed").
+var n8nKinds = map[string]struct{ Type, Domain string }{
+	"openrouter": {"openRouterApi", "openrouter.ai"},
+	"anthropic":  {"anthropicApi", "api.anthropic.com"},
+}
+
+// agentScope reports whether the agent's n8n key gets the scope s (plan of
+// step 4, decided 29 Nov): workflows, executions, data tables, folders and
+// tags, but no deleting or moving; credentials only listed and read, never
+// their secret (probe 2).
+func agentScope(s string) bool {
+	what, act, _ := strings.Cut(s, ":")
+	switch what {
+	case "workflow", "execution", "dataTable", "folder", "tag":
+		return act != "delete" && act != "move" && act != "transfer"
+	case "credential":
+		return act == "list" || act == "read"
+	}
+	return false
+}
+
+// n8nPassword is a password n8n takes: 8 to 64 characters, with a capital
+// letter and a digit.
+func n8nPassword() string { return "Kingo2-" + password()[:16] }
+
+func (m *Manager) n8nAPI(c Course, header http.Header) api {
+	a, _ := Lookup("n8n")
+	return api{client: m.HTTP, base: "http://127.0.0.1:" + strconv.Itoa(c.HostPort(a)), header: header}
+}
+
+// setUpN8n makes n8n's account and the API keys, unless kingo's key still
+// works, and then the credentials.
+func (m *Manager) setUpN8n(ctx context.Context, c Course, sec *Secrets, save func() error) error {
+	key := m.n8nAPI(c, headers("X-N8N-API-KEY", sec.N8n.KingoKey))
+	if sec.N8n.KingoKey == "" || key.do(ctx, "GET", "/api/v1/credentials?limit=1", nil, nil) != nil {
+		if err := m.n8nKeys(ctx, c, sec, save); err != nil {
+			return err
+		}
+		key.header.Set("X-N8N-API-KEY", sec.N8n.KingoKey)
+	}
+	return m.n8nCredentials(ctx, key, c, sec, save)
+}
+
+// n8nKeys logs in to n8n, making the account first if there is none, and
+// makes kingo's and the agent's API keys. A login that fails (the secrets
+// file was lost, or the student changed the password) kingo resets.
+func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func() error) error {
+	jar, _ := cookiejar.New(nil)
+	rest := m.n8nAPI(c, headers("Browser-Id", "kingo"))
+	rest.client = &http.Client{Transport: m.HTTP.Transport, Jar: jar}
+
+	var settings struct {
+		Data struct {
+			UserManagement struct {
+				ShowSetupOnFirstLoad bool `json:"showSetupOnFirstLoad"`
+			} `json:"userManagement"`
+		} `json:"data"`
+	}
+	if err := rest.do(ctx, "GET", "/rest/settings", nil, &settings); err != nil {
+		return err
+	}
+	if settings.Data.UserManagement.ShowSetupOnFirstLoad {
+		// the password first into the file: once n8n has it, kingo must too
+		sec.N8n.Email, sec.N8n.Password = N8nEmail, n8nPassword()
+		if err := save(); err != nil {
+			return err
+		}
+		owner := map[string]string{"email": sec.N8n.Email, "firstName": "kingo", "lastName": "student", "password": sec.N8n.Password}
+		if err := rest.do(ctx, "POST", "/rest/owner/setup", owner, nil); err != nil {
+			return fmt.Errorf("the account: %w", err)
+		}
+	}
+	login := func() error {
+		if sec.N8n.Password == "" {
+			return &APIError{Method: "POST", Path: "/rest/login", Status: http.StatusUnauthorized}
+		}
+		return rest.do(ctx, "POST", "/rest/login", map[string]string{"emailOrLdapLoginId": sec.N8n.Email, "password": sec.N8n.Password}, nil)
+	}
+	err := login()
+	if status(err) == http.StatusUnauthorized {
+		if err := m.ResetN8nLogin(ctx, c, sec, save); err != nil {
+			return err
+		}
+		err = login()
+	}
+	if err != nil {
+		return fmt.Errorf("the login: %w", err)
+	}
+
+	var scopes struct {
+		Data []string `json:"data"`
+	}
+	if err := rest.do(ctx, "GET", "/rest/api-keys/scopes", nil, &scopes); err != nil {
+		return err
+	}
+	for _, k := range []struct {
+		label string
+		into  *string
+		scope func(string) bool
+	}{
+		{"kingo", &sec.N8n.KingoKey, func(string) bool { return true }},
+		{"agent (kingo)", &sec.N8n.AgentKey, agentScope},
+	} {
+		var made struct {
+			Data struct {
+				RawAPIKey string `json:"rawApiKey"`
+			} `json:"data"`
+		}
+		body := map[string]any{"label": k.label, "expiresAt": nil, "scopes": slices.DeleteFunc(slices.Clone(scopes.Data), func(s string) bool { return !k.scope(s) })}
+		if err := rest.do(ctx, "POST", "/rest/api-keys", body, &made); err != nil {
+			return fmt.Errorf("the API key %s: %w", k.label, err)
+		}
+		if made.Data.RawAPIKey == "" {
+			return fmt.Errorf("the API key %s: n8n gave none", k.label)
+		}
+		*k.into = made.Data.RawAPIKey
+		if err := save(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ResetN8nLogin gives n8n's account a new password, and turns off its
+// second factor, straight in n8n's database: n8n's own reset leaves no
+// account to log in with (probe 2 of step 4). Workflows and credentials
+// stay. The email stays as it is; kingo notes it.
+func (m *Manager) ResetN8nLogin(ctx context.Context, c Course, sec *Secrets, save func() error) error {
+	pw := n8nPassword()
+	hash, err := bcrypt.GenerateFromPassword([]byte(pw), 10)
+	if err != nil {
+		return err
+	}
+	// bcrypt's alphabet has no quote; through stdin, so that ps shows nothing
+	sql := fmt.Sprintf(`UPDATE "user" SET password = '%s', "mfaEnabled" = false WHERE "roleSlug" = 'global:owner' RETURNING email;`, hash)
+	out, err := output(ctx, m.Podman, strings.NewReader(sql),
+		"exec", "-i", c.Container("postgres"), "psql", "-U", "kingo", "-d", "n8n", "-v", "ON_ERROR_STOP=1", "-qAt")
+	if err != nil {
+		return fmt.Errorf("a new password: %w", err)
+	}
+	email, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	if email == "" {
+		return errors.New("a new password: n8n has no account")
+	}
+	sec.N8n.Email, sec.N8n.Password = email, pw
+	return save()
+}
+
+// n8nCredential is a credential kingo keeps in n8n.
+type n8nCredential struct {
+	Name string         `json:"name"`
+	Type string         `json:"type"`
+	Data map[string]any `json:"data"`
+}
+
+// n8nCredentials are the credentials n8n gets: classroom, PostgreSQL as
+// the role student, and one for each key of the project, named by its kind.
+func wantedCredentials(c Course, sec Secrets) []n8nCredential {
+	out := []n8nCredential{{Name: "classroom", Type: "postgres", Data: map[string]any{
+		"host": c.Container("postgres"), "port": 5432, "database": "classroom",
+		"user": "student", "password": sec.Postgres.Student,
+		"ssl": "disable", "allowUnauthorizedCerts": false, "sshTunnel": false,
+	}}}
+	for _, k := range c.Keys {
+		t, ok := n8nKinds[k.Kind]
+		if !ok || !slices.Contains(k.Apps, "n8n") {
+			continue
+		}
+		out = append(out, n8nCredential{Name: k.Kind, Type: t.Type, Data: map[string]any{
+			"apiKey": k.Value, "allowedHttpRequestDomains": "domains", "allowedDomains": t.Domain,
+		}})
+	}
+	return out
+}
+
+// n8nListed is a credential as n8n lists it, without its data.
+type n8nListed struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// n8nCredentials puts each credential into n8n: anew if it is missing,
+// changed in place (workflows find it by its ID) if kingo's part of it
+// changed, else not at all, so that a change the student made stays.
+func (m *Manager) n8nCredentials(ctx context.Context, key api, c Course, sec *Secrets, save func() error) error {
+	var have struct {
+		Data []n8nListed `json:"data"`
+	}
+	if err := key.do(ctx, "GET", "/api/v1/credentials?limit=250", nil, &have); err != nil {
+		return err
+	}
+	for _, want := range wantedCredentials(c, *sec) {
+		i := slices.IndexFunc(have.Data, func(h n8nListed) bool { return h.Name == want.Name && h.Type == want.Type })
+		err := sec.put("n8n "+want.Name, sumOf(want), i >= 0,
+			func() error { return key.do(ctx, "POST", "/api/v1/credentials", want, nil) },
+			func() error { return key.do(ctx, "PATCH", "/api/v1/credentials/"+have.Data[i].ID, want, nil) },
+			save)
+		if err != nil {
+			return fmt.Errorf("the credential %s: %w", want.Name, err)
+		}
+	}
+	return nil
+}

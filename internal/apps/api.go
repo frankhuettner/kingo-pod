@@ -1,0 +1,111 @@
+package apps
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// api talks to an app's API on this laptop, in JSON.
+type api struct {
+	client *http.Client
+	base   string      // "http://127.0.0.1:7706"
+	header http.Header // sent with every request: the key
+}
+
+// APIError is an answer of an app that kingo did not want.
+type APIError struct {
+	Method, Path string
+	Status       int
+	Said         string // the start of the answer
+}
+
+func (e *APIError) Error() string {
+	msg := fmt.Sprintf("%s %s: %d %s", e.Method, e.Path, e.Status, http.StatusText(e.Status))
+	if e.Said != "" {
+		msg += ": " + e.Said
+	}
+	return msg
+}
+
+// do sends body as JSON (nil: nothing) and reads the answer into out (nil:
+// skipped). Any answer but 2xx is an *APIError. path holds no secret, so
+// errors may show it.
+func (p api) do(ctx context.Context, method, path string, body, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var r io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		r = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, p.base+path, r)
+	if err != nil {
+		return err
+	}
+	for k, v := range p.header {
+		req.Header[k] = v
+	}
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode/100 != 2 {
+		said := strings.Join(strings.Fields(string(data)), " ")
+		if len(said) > 200 {
+			said = said[:200] + " …"
+		}
+		return &APIError{Method: method, Path: path, Status: resp.StatusCode, Said: said}
+	}
+	if out == nil || len(data) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	return nil
+}
+
+// headers are the header lines name, value, name, value …
+func headers(kv ...string) http.Header {
+	h := http.Header{}
+	for i := 0; i+1 < len(kv); i += 2 {
+		h.Set(kv[i], kv[i+1])
+	}
+	return h
+}
+
+// status is the status of err: that of an *APIError, else 0.
+func status(err error) int {
+	if e, ok := err.(*APIError); ok {
+		return e.Status
+	}
+	return 0
+}
+
+// sumOf is the sum of what kingo puts into an app, to see whether it
+// changed since.
+func sumOf(v ...any) string {
+	data, _ := json.Marshal(v) // maps marshal in key order
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:8])
+}

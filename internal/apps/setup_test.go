@@ -1,0 +1,200 @@
+package apps
+
+import (
+	"context"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
+)
+
+// withApps is a course with n8n and Langflow, both answering as the real
+// ones do once Podman runs them, with a key of each kind: OpenRouter's for
+// both apps, Anthropic's for n8n only. f is the Podman.
+func withApps(t *testing.T) (c Course, f *fake, n8n *fakeapps.N8n, lf *fakeapps.Langflow) {
+	c = postgresOnly(t)
+	c.On = []string{"n8n", "langflow"}
+	c.Keys = []Key{
+		{Kind: "openrouter", Value: "sk-or-v1-first", Apps: []string{"n8n", "langflow"}},
+		{Kind: "anthropic", Value: "sk-ant-api03-first", Apps: []string{"n8n"}},
+	}
+	n8n, lf = &fakeapps.N8n{}, &fakeapps.Langflow{}
+	n, _ := Lookup("n8n")
+	l, _ := Lookup("langflow")
+	f = &fake{live: true, n8nSQL: n8n.SQL, apps: map[string]func() func(){
+		c.Container("n8n"):      func() func() { return fakeapps.Serve(t, c.HostPort(n), n8n) },
+		c.Container("langflow"): func() func() { return fakeapps.Serve(t, c.HostPort(l), lf) },
+	}}
+	return c, f, n8n, lf
+}
+
+func TestSetUp(t *testing.T) {
+	c, f, n8n, lf := withApps(t)
+	m := newManager(t, f)
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	sec, err := LoadSecrets(m.Secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// n8n: the account and two keys; the agent's cannot touch credentials
+	if sec.N8n.Email != N8nEmail || !n8n.LogsIn(N8nEmail, sec.N8n.Password) {
+		t.Errorf("login %q %q", sec.N8n.Email, sec.N8n.Password)
+	}
+	if !slices.Contains(n8n.Scopes(sec.N8n.KingoKey), "credential:create") {
+		t.Errorf("kingo's key: %v", n8n.Scopes(sec.N8n.KingoKey))
+	}
+	agent := n8n.Scopes(sec.N8n.AgentKey)
+	for _, s := range fakeapps.Scopes {
+		want := slices.Contains([]string{"credential:list", "credential:read", "workflow:create", "workflow:list", "workflow:read",
+			"workflow:update", "workflow:activate", "execution:list", "execution:read", "execution:retry", "dataTable:create", "folder:create", "tag:create"}, s)
+		if slices.Contains(agent, s) != want {
+			t.Errorf("the agent's key: %s %v", s, want)
+		}
+	}
+
+	// n8n: the credentials, each key only for its provider
+	creds := map[string]fakeapps.Cred{}
+	for _, cr := range n8n.Creds() {
+		creds[cr.Name] = cr
+	}
+	if pg := creds["classroom"]; pg.Type != "postgres" || pg.Data["host"] != "kingo-om-2027-postgres" || pg.Data["user"] != "student" ||
+		pg.Data["password"] != sec.Postgres.Student || pg.Data["database"] != "classroom" {
+		t.Errorf("classroom: %+v", pg)
+	}
+	for name, want := range map[string][3]string{
+		"openrouter": {"openRouterApi", "sk-or-v1-first", "openrouter.ai"},
+		"anthropic":  {"anthropicApi", "sk-ant-api03-first", "api.anthropic.com"},
+	} {
+		cr := creds[name]
+		if cr.Type != want[0] || cr.Data["apiKey"] != want[1] || cr.Data["allowedHttpRequestDomains"] != "domains" || cr.Data["allowedDomains"] != want[2] {
+			t.Errorf("%s: %+v", name, cr)
+		}
+	}
+	if len(creds) != 3 {
+		t.Errorf("credentials: %v", creds)
+	}
+
+	// Langflow: a key, and OpenRouter's key as a variable of the kind Credential
+	if !lf.HasKey(sec.Langflow.APIKey) {
+		t.Errorf("Langflow's key %q", sec.Langflow.APIKey)
+	}
+	if vars := lf.Vars(); len(vars) != 1 || vars[0] != (fakeapps.Var{ID: vars[0].ID, Name: "openrouter", Type: "Credential", Value: "sk-or-v1-first"}) {
+		t.Errorf("variables: %+v", vars)
+	}
+	if data, _ := os.ReadFile(m.Secrets); strings.Contains(string(data), "sk-or-v1-first") {
+		t.Error("the project's key in the secrets file")
+	}
+}
+
+func TestSetUpAgain(t *testing.T) {
+	c, f, n8n, lf := withApps(t)
+	m := newManager(t, f)
+	ctx := context.Background()
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+
+	// nothing changed: nothing made, nothing changed
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []string{"POST /rest/login", "POST /rest/api-keys", "PATCH /api/v1/credentials/cred3"} {
+		if got, want := n8n.Called(call), map[string]int{"POST /rest/login": 1, "POST /rest/api-keys": 2}[call]; got != want {
+			t.Errorf("%s: %d times, want %d", call, got, want)
+		}
+	}
+	if lf.Called("POST /api/v1/api_key/") != 1 || lf.Called("POST /api/v1/variables/") != 1 {
+		t.Error("Langflow got something twice")
+	}
+
+	// a new key in the project: changed in place, where workflows find it
+	c.Keys[0].Value = "sk-or-v1-second"
+	// a credential the student deleted: made anew
+	n8n.DeleteCred("anthropic")
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	creds := n8n.Creds()
+	i := slices.IndexFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == "openrouter" })
+	if i < 0 || creds[i].Data["apiKey"] != "sk-or-v1-second" || n8n.Called("PATCH /api/v1/credentials/"+creds[i].ID) != 1 {
+		t.Errorf("openrouter: %+v", creds)
+	}
+	if !slices.ContainsFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == "anthropic" }) {
+		t.Error("anthropic not made anew")
+	}
+	if vars := lf.Vars(); vars[0].Value != "sk-or-v1-second" || lf.Called("PATCH /api/v1/variables/"+vars[0].ID) != 1 {
+		t.Errorf("Langflow's variable: %+v", vars)
+	}
+}
+
+// The secrets file is lost: kingo gives n8n's account a new password in
+// n8n's database and makes new keys; n8n and Langflow keep their data.
+func TestSetUpLostSecrets(t *testing.T) {
+	c, f, n8n, _ := withApps(t)
+	m := newManager(t, f)
+	ctx := context.Background()
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := LoadSecrets(m.Secrets)
+	os.Remove(m.Secrets)
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := LoadSecrets(m.Secrets)
+	if after.N8n.Password == before.N8n.Password || !n8n.LogsIn(N8nEmail, after.N8n.Password) || n8n.LogsIn(N8nEmail, before.N8n.Password) {
+		t.Errorf("n8n's login: %+v", after.N8n)
+	}
+	if !slices.Contains(n8n.Scopes(after.N8n.KingoKey), "credential:create") {
+		t.Error("no new key for kingo")
+	}
+	// the password went through stdin, never on the command line
+	for _, call := range f.calls {
+		if strings.Contains(strings.Join(call, " "), "UPDATE") {
+			t.Errorf("SQL on the command line: %v", call)
+		}
+	}
+	// the credentials stayed, and got the new database password
+	creds := n8n.Creds()
+	if len(creds) != 3 || creds[0].Data["password"] != after.Postgres.Student {
+		t.Errorf("credentials: %+v", creds)
+	}
+}
+
+func TestWantedCredentials(t *testing.T) {
+	c := Course{Name: "om-2027", Keys: []Key{
+		{Kind: "openrouter", Value: "sk-or-v1-x", Apps: []string{"langflow"}}, // not for n8n
+		{Kind: "groq", Value: "gsk_x", Apps: []string{"n8n"}},                 // a kind n8n has no type for here
+	}}
+	got := wantedCredentials(c, Secrets{})
+	if len(got) != 1 || got[0].Name != "classroom" {
+		t.Errorf("%+v", got)
+	}
+}
+
+// kingo stops after n8n made the account: the password is in the file
+// already, so the next start logs in with it.
+func TestSetUpHalfway(t *testing.T) {
+	c, f, n8n, _ := withApps(t)
+	m := newManager(t, f)
+	n8n.NoKeys = true
+	if err := m.Up(context.Background(), c); err == nil {
+		t.Fatal("no error")
+	}
+	sec, _ := LoadSecrets(m.Secrets)
+	if !n8n.LogsIn(N8nEmail, sec.N8n.Password) {
+		t.Fatalf("the password n8n has is not in the file: %+v", sec.N8n)
+	}
+	n8n.NoKeys = false
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := LoadSecrets(m.Secrets); again.N8n.Password != sec.N8n.Password || again.N8n.KingoKey == "" {
+		t.Errorf("not logged in with it: %+v", again.N8n)
+	}
+}

@@ -6,7 +6,6 @@ import (
 	"io"
 	"math/rand/v2"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +15,8 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
 )
 
 // fakePodman records what kingo asks of Podman and answers as one where
@@ -61,10 +62,11 @@ func (f *fakePodman) called(prefix ...string) int {
 	return n
 }
 
-// appsCoursePreview makes the course name with apps (only n8n) and its
-// preview project, and goes into it. n8n's port is one that is free here;
-// serve puts a page there that answers as n8n does when it is ready.
-func appsCoursePreview(t *testing.T, l *laptop, name string) (dir string, n8nPort int, serve func()) {
+// appsCoursePreview makes the course name with apps (only n8n; OpenRouter's
+// key for the agents and n8n) and its preview project, and goes into it.
+// n8n's port is one that is free here; serve puts n8n there, as Podman
+// would.
+func appsCoursePreview(t *testing.T, l *laptop, name string) (dir string, n8nPort int, serve func() *fakeapps.N8n) {
 	t.Helper()
 	// an offset at which every app's port is free, below 32768 as kingo
 	// wants them
@@ -84,19 +86,10 @@ func appsCoursePreview(t *testing.T, l *laptop, name string) (dir string, n8nPor
 		t.Fatal("no free ports")
 	}
 	n8nPort = 5678 + offset
-	serve = func() {
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", n8nPort))
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/healthz/readiness" {
-				http.NotFound(w, r)
-			}
-		})}
-		go srv.Serve(ln)
-		t.Cleanup(func() { srv.Close() })
+	serve = func() *fakeapps.N8n {
+		n8n := &fakeapps.N8n{}
+		fakeapps.Serve(t, n8nPort, n8n)
+		return n8n
 	}
 
 	src := filepath.Join(l.places.Home, "courses", name)
@@ -108,6 +101,7 @@ func appsCoursePreview(t *testing.T, l *laptop, name string) (dir string, n8nPor
 	for old, new := range map[string]string{
 		"# port-offset = ": fmt.Sprintf("port-offset = %d\n# was ", offset),
 		"# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n": "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n",
+		`openrouter = { for = ["agents"] }`:                              `openrouter = { for = ["agents", "n8n"] }`,
 	} {
 		if !strings.Contains(text, old) {
 			t.Fatalf("the starter has no %q", old)
@@ -126,10 +120,19 @@ func appsCoursePreview(t *testing.T, l *laptop, name string) (dir string, n8nPor
 func TestAppsUp(t *testing.T) {
 	l := newLaptop(t)
 	l.goos = "linux"
+	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
+		t.Fatalf("keys add: %q", r.err)
+	}
 	dir, port, serve := appsCoursePreview(t, l, "abp-fmba-2027")
+	// the project took the course's key, as kc does
+	list, _ := project.Load(l.places.ProjectsFile())
+	p, _ := list.Find(dir, l.places.Home)
+	p.Keys = map[string]string{"openrouter": "course-key"}
+	list.Save(l.places.ProjectsFile())
+	var n8n *fakeapps.N8n
 	f := &fakePodman{onRun: func(args []string) {
 		if slices.Contains(args, "kingo-abp-fmba-2027-preview-n8n") {
-			serve()
+			n8n = serve()
 		}
 	}}
 	l.podman = f
@@ -156,6 +159,17 @@ func TestAppsUp(t *testing.T) {
 	}
 	if fi, err := os.Stat(filepath.Join(dir, "files-for-apps")); err != nil || !fi.IsDir() {
 		t.Errorf("files-for-apps: %v", err)
+	}
+	// n8n got the project's key, as the course says, and classroom
+	var names []string
+	for _, c := range n8n.Creds() {
+		names = append(names, c.Name)
+		if c.Name == "openrouter" && c.Data["apiKey"] != goodKey {
+			t.Errorf("openrouter: %+v", c)
+		}
+	}
+	if !slices.Equal(names, []string{"classroom", "openrouter"}) {
+		t.Errorf("credentials: %v", names)
 	}
 	// keep-id: under rootless Podman on Linux
 	f.mu.Lock()
@@ -229,5 +243,37 @@ func TestAppsLogs(t *testing.T) {
 	}
 	if r := l.run("", "logs"); r.code != 0 || f.called("logs", "--tail", "100", "--names", "kingo-abp-fmba-2027-preview-postgres", "kingo-abp-fmba-2027-preview-n8n") != 1 {
 		t.Errorf("%d %s %v", r.code, r.err, f.calls)
+	}
+}
+
+func TestAppKeys(t *testing.T) {
+	l := newLaptop(t)
+	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
+		t.Fatalf("keys add: %q", r.err)
+	}
+	a, _ := l.app()
+	p := &project.Project{Keys: map[string]string{"openrouter": "course-key", "anthropic": "gone"}}
+	for for_, want := range map[string][]string{
+		`["agents"]`:             nil,
+		`["agents", "langflow"]`: {"langflow"},
+		`["n8n", "langflow"]`:    {"n8n", "langflow"},
+	} {
+		spec, err := course.Parse([]byte("title = \"x\"\nversion = \"1.0.0\"\nchanges = \"New.\"\nport-offset = 2028\n[keys]\nopenrouter = { for = " + for_ + " }\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ks, err := a.appKeys(p, &spec)
+		var got []string
+		for _, k := range ks {
+			got = k.Apps
+		}
+		if err != nil || !slices.Equal(got, want) || len(ks) > 1 {
+			t.Errorf("for = %s: %+v %v", for_, ks, err)
+		}
+	}
+	// a kind the course does not name: every app
+	spec, _ := course.Parse([]byte("title = \"x\"\nversion = \"1.0.0\"\nchanges = \"New.\"\nport-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n"))
+	if ks, _ := a.appKeys(p, &spec); len(ks) != 1 || !slices.Equal(ks[0].Apps, []string{"n8n", "langflow"}) || ks[0].Value != goodKey {
+		t.Errorf("not named: %+v", ks)
 	}
 }

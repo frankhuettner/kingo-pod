@@ -2,7 +2,7 @@ package apps
 
 import (
 	"context"
-	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -77,7 +77,6 @@ func TestRunArgs(t *testing.T) {
 	m := &Manager{TZ: "Asia/Seoul"}
 	var sec Secrets
 	sec.Postgres.N8n = "n8npassword"
-	sec.N8n.EncryptionKey = "encryptionkey"
 	n8n, _ := Lookup("n8n")
 	args, env := m.runArgs(c, n8n, sec, true)
 	line := strings.Join(args, " ")
@@ -94,14 +93,18 @@ func TestRunArgs(t *testing.T) {
 			t.Errorf("no %q in %s", want, line)
 		}
 	}
-	if strings.Contains(line, "n8npassword") || strings.Contains(line, "encryptionkey") || strings.Contains(line, "-e ") {
+	if strings.Contains(line, "n8npassword") || strings.Contains(line, "-e ") {
 		t.Errorf("a secret on the command line: %s", line)
 	}
 	for _, want := range []string{"DB_POSTGRESDB_HOST=kingo-abp-fmba-2027-postgres", "DB_POSTGRESDB_PASSWORD=n8npassword",
-		"N8N_ENCRYPTION_KEY=encryptionkey", "WEBHOOK_URL=http://localhost:7706/", "TZ=Asia/Seoul", "N8N_RESTRICT_FILE_ACCESS_TO=/files-for-apps"} {
+		"WEBHOOK_URL=http://localhost:7706/", "TZ=Asia/Seoul", "N8N_RESTRICT_FILE_ACCESS_TO=/files-for-apps"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("no %q in %v", want, env)
 		}
+	}
+	// n8n makes its key and keeps it in its volume (Frank, 1 Dec)
+	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "N8N_ENCRYPTION_KEY=") }) {
+		t.Errorf("n8n's key from kingo: %v", env)
 	}
 	if !slices.IsSorted(env) {
 		t.Errorf("env not sorted: %v", env)
@@ -132,17 +135,19 @@ func TestLangflowArgs(t *testing.T) {
 	c := testCourse(t)
 	var sec Secrets
 	sec.Postgres.Langflow = "lfpw"
-	sec.Langflow.SecretKey = "fernet"
 	lf, _ := Lookup("langflow")
 	args, env := (&Manager{}).runArgs(c, lf, sec, true)
 	if line := strings.Join(args, " "); !strings.Contains(line, "-p 127.0.0.1:9888:7860") || !strings.Contains(line, "kingo-abp-fmba-2027-langflow:/app/data") {
 		t.Errorf("langflow: %s", line)
 	}
 	for _, want := range []string{"LANGFLOW_DATABASE_URL=postgresql://langflow:lfpw@kingo-abp-fmba-2027-postgres:5432/langflow",
-		"LANGFLOW_SECRET_KEY=fernet", "LANGFLOW_AUTO_LOGIN=true"} {
+		"LANGFLOW_AUTO_LOGIN=true"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("no %q in %v", want, env)
 		}
+	}
+	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "LANGFLOW_SECRET_KEY=") }) {
+		t.Errorf("Langflow's key from kingo: %v", env)
 	}
 }
 
@@ -156,7 +161,33 @@ type fake struct {
 	failOn   string // the first argument of a call that fails
 	notReady int    // PostgreSQL answers pg_isready only after so many tries
 	tries    int
-	stopped  bool // container inspect says the container does not run
+	stopped  bool                    // container inspect says the container does not run
+	n8nSQL   func(sql string) string // psql in the database n8n
+	// live: ps answers with the containers run made and rm did not take;
+	// apps answers for them on their ports, as a container would
+	live bool
+	made [][]string // their run commands
+	apps map[string]func() (stop func())
+	stop map[string]func()
+}
+
+// container's name in a run command.
+func runName(args []string) string { return args[slices.Index(args, "--name")+1] }
+
+func (f *fake) livePS() string {
+	var list []string
+	for _, run := range f.made {
+		labels := map[string]string{}
+		for i, a := range run {
+			if a == "--label" {
+				k, v, _ := strings.Cut(run[i+1], "=")
+				labels[k] = v
+			}
+		}
+		data, _ := json.Marshal(map[string]any{"Names": []string{runName(run)}, "State": "running", "Labels": labels})
+		list = append(list, string(data))
+	}
+	return "[" + strings.Join(list, ",") + "]"
 }
 
 type exitErr int
@@ -175,8 +206,16 @@ func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args 
 		return exitErr(125)
 	}
 	switch {
+	case args[0] == "ps" && f.live:
+		io.WriteString(out, f.livePS())
 	case args[0] == "ps":
 		io.WriteString(out, f.ps)
+	case args[0] == "rm" && f.live:
+		name := args[len(args)-1]
+		f.made = slices.DeleteFunc(f.made, func(run []string) bool { return runName(run) == name })
+		if stop := f.stop[name]; stop != nil {
+			stop()
+		}
 	case args[0] == "container" && args[1] == "inspect":
 		fmt.Fprintln(out, !f.stopped)
 	case len(args) == 3 && args[1] == "exists":
@@ -191,6 +230,8 @@ func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args 
 	case slices.Contains(args, "psql") && f.tries <= f.notReady:
 		fmt.Fprintln(errOut, "psql: error: the database system is starting up")
 		return exitErr(2)
+	case slices.Contains(args, "psql") && slices.Contains(args, "n8n") && f.n8nSQL != nil:
+		io.WriteString(out, f.n8nSQL(f.stdin[len(f.stdin)-1]))
 	case args[0] == "run":
 		i := slices.Index(args, "--env-file")
 		data, err := os.ReadFile(args[i+1])
@@ -198,6 +239,15 @@ func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args 
 			return err
 		}
 		f.envFiles = append(f.envFiles, string(data))
+		if f.live {
+			f.made = append(f.made, args)
+			if serve := f.apps[runName(args)]; serve != nil {
+				if f.stop == nil {
+					f.stop = map[string]func(){}
+				}
+				f.stop[runName(args)] = serve()
+			}
+		}
 	}
 	return nil
 }
@@ -242,7 +292,7 @@ func postgresOnly(t *testing.T) Course {
 func newManager(t *testing.T, f *fake) *Manager {
 	dir := t.TempDir()
 	return &Manager{Podman: f, GOOS: "linux", Secrets: filepath.Join(dir, "apps", "om-2027.toml"), Temp: filepath.Join(dir, "tmp"),
-		Say: func(string, ...any) {}}
+		Say: func(string, ...any) {}, HTTP: &http.Client{}, Wait: 10 * time.Second}
 }
 
 func TestUpMakesWhatIsMissing(t *testing.T) {
@@ -483,11 +533,8 @@ func TestSecrets(t *testing.T) {
 	if len(a.Postgres.Kingo) != 32 || a.Postgres.Kingo == a.Postgres.Agent {
 		t.Errorf("passwords: %+v", a.Postgres)
 	}
-	if key, err := base64.URLEncoding.DecodeString(a.Langflow.SecretKey); err != nil || len(key) != 32 {
-		t.Errorf("Langflow's key is no Fernet key: %q %v", a.Langflow.SecretKey, err)
-	}
 	b, err := EnsureSecrets(path)
-	if err != nil || b != a {
+	if err != nil || b.Postgres != a.Postgres {
 		t.Errorf("a second time changed them: %+v %v", b, err)
 	}
 	if fi, _ := os.Stat(filepath.Dir(path)); fi.Mode().Perm() != 0o700 {
