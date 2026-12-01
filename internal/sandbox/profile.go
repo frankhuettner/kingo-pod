@@ -33,6 +33,7 @@ type Spec struct {
 	Deny       []string // paths the agent may not touch, though a group opens them (macOS only)
 	Vars       []string // environment variables that reach the agent
 	Upstream   string   // the model's address behind nono's proxy
+	UpstreamCA string   // a test's CA for Upstream (nono's tls_ca), "" for the system's
 	KeyCommand []string // the command nono runs outside the sandbox to get the key; OpenRouter only
 	// MachRegister: the beginnings of names of Mach services the agent's
 	// programs may register (macOS only; Chrome for look and clickthrough).
@@ -126,6 +127,9 @@ func Profile(s Spec) map[string]any {
 			"credential_key":    "cmd://" + keyCapture,
 			"inject_header":     "Authorization",
 			"credential_format": "Bearer {}",
+		}
+		if s.UpstreamCA != "" {
+			route["tls_ca"] = s.UpstreamCA
 		}
 		// nono names the address of its proxy after the route:
 		// <ROUTE>_BASE_URL (nono-proxy, server.rs). It also puts its own

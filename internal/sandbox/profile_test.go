@@ -56,8 +56,13 @@ func TestProfileLoginAndOpenCode(t *testing.T) {
 	}
 	oc := Profile(Spec{Name: "kingo-opencode-x", Agent: "opencode", Way: OpenRouter, ConfigDir: "/o", Upstream: "https://openrouter.ai/api/v1", KeyCommand: []string{"k"}})
 	creds := oc["network"].(map[string]any)["custom_credentials"].(map[string]any)
-	if _, ok := creds["openrouter"]; !ok {
+	if r, ok := creds["openrouter"].(map[string]string); !ok || r["tls_ca"] != "" {
 		t.Errorf("opencode routes %v", creds)
+	}
+	// a test's CA for its fake model
+	oc = Profile(Spec{Name: "kingo-opencode-x", Agent: "opencode", Way: OpenRouter, ConfigDir: "/o", Upstream: "https://10.1.0.4:4433", UpstreamCA: "/t/ca.pem", KeyCommand: []string{"k"}})
+	if r := oc["network"].(map[string]any)["custom_credentials"].(map[string]any)["openrouter"].(map[string]string); r["tls_ca"] != "/t/ca.pem" {
+		t.Errorf("tls_ca: %v", r)
 	}
 }
 

@@ -80,7 +80,9 @@ A15 and A16 (see below).
   route upstream '127.0.0.1'", CI run 46579953491): then every program
   that follows `HTTPS_PROXY` reaches every service here. So kingo has no
   such route, and the CI's fake model sits at an address of the runner's
-  network card, not at 127.0.0.1 (A15 logs the variables).
+  network card, not at 127.0.0.1, with https and a CA made for the test
+  (nono takes http only for this laptop; `tls_ca`). A15 logs the
+  variables.
 
 ## What the agent cannot reach
 

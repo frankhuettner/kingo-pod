@@ -168,9 +168,10 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 			return fmt.Errorf("no free port for OpenCode's server: %w", err)
 		}
 	}
+	up, upCA := modelUpstream(a.Getenv)
 	plan, err := agent.Build(req, agent.Env{
 		Places: a.Places, GOOS: a.GOOS, Kingo: self, Nono: nono, Program: prog,
-		NonoList: s.NonoList, Upstream: modelUpstream(a.Getenv), Parent: a.Environ(), WSL: a.WSL,
+		NonoList: s.NonoList, Upstream: up, UpstreamCA: upCA, Parent: a.Environ(), WSL: a.WSL,
 		ServerPort: port, Tools: tdir, ToolsRead: read, DevPort: a.devPort(appPorts), AppPorts: appPorts, Apps: a.agentApps(p),
 	})
 	if err != nil {
@@ -401,22 +402,31 @@ func freePort() (int, error) {
 }
 
 // modelUpstream lets a test put a fake model in OpenRouter's place, but only
-// on this laptop (KINGO_MODEL_UPSTREAM=http://127.0.0.1:…), or at an address
-// of one of its own network cards: a route to 127.0.0.1 takes this laptop
-// out of NO_PROXY, and the CI's probes of the apps show what a laptop with
-// the real model has (docs/sandbox.md).
-func modelUpstream(getenv func(string) string) string {
-	if v := getenv("KINGO_MODEL_UPSTREAM"); onThisLaptop(v, false) || ownAddress(v) {
-		return v
+// on this laptop: KINGO_MODEL_UPSTREAM=http://127.0.0.1:…, or https at an
+// address of one of its own network cards, with the test's CA in
+// KINGO_MODEL_CA, which it returns too. A route to 127.0.0.1 takes this
+// laptop out of NO_PROXY (nono-proxy, server.rs), and nono takes http only
+// for 127.0.0.1; so the CI's probes of the apps see what a laptop with the
+// real model sees (docs/sandbox.md).
+func modelUpstream(getenv func(string) string) (upstream, ca string) {
+	v := getenv("KINGO_MODEL_UPSTREAM")
+	switch {
+	case onThisLaptop(v, false):
+		return v, ""
+	case ownAddress(v):
+		if ca = getenv("KINGO_MODEL_CA"); !filepath.IsAbs(ca) {
+			ca = ""
+		}
+		return v, ca
 	}
-	return ""
+	return "", ""
 }
 
-// ownAddress reports whether v is http://<an address of this laptop's
+// ownAddress reports whether v is https://<an address of this laptop's
 // network cards>:<port>, read as the HTTP client reads it.
 func ownAddress(v string) bool {
 	u, err := url.Parse(v)
-	if err != nil || u.User != nil || u.Opaque != "" || u.Scheme != "http" || u.Port() == "" {
+	if err != nil || u.User != nil || u.Opaque != "" || u.Scheme != "https" || u.Port() == "" {
 		return false
 	}
 	ip := net.ParseIP(u.Hostname())

@@ -136,7 +136,8 @@ func TestAgentsReachTheApps(t *testing.T) {
 	// the model at an address of this laptop's network card, not at
 	// 127.0.0.1: a route there takes this laptop out of NO_PROXY, which a
 	// laptop with the real model does not have (docs/sandbox.md)
-	run = append(run, "KINGO_MODEL_UPSTREAM="+w.modelOnCard())
+	model, ca := w.modelOnCard()
+	run = append(run, "KINGO_MODEL_UPSTREAM="+model, "KINGO_MODEL_CA="+ca)
 	sum := func(key string) string { s := sha256.Sum256([]byte(key)); return hex.EncodeToString(s[:])[:16] }
 
 	for _, agent := range []struct {

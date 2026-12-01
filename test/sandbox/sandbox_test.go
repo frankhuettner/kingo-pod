@@ -10,7 +10,15 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -429,8 +437,9 @@ func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string,
 }
 
 // modelOnCard serves the fake model also at an address of this laptop's
-// network card, not 127.0.0.1, and returns its address.
-func (w *world) modelOnCard() string {
+// network card, not 127.0.0.1, with https, as nono wants it there; it
+// returns the address and the file of the test's CA, for nono's tls_ca.
+func (w *world) modelOnCard() (string, string) {
 	w.t.Helper()
 	addrs, _ := net.InterfaceAddrs()
 	for _, a := range addrs {
@@ -442,15 +451,50 @@ func (w *world) modelOnCard() string {
 		if err != nil {
 			continue
 		}
+		cert, caPEM := testCert(w.t, n.IP)
+		ca := filepath.Join(w.home, "model-ca.pem")
+		if err := os.WriteFile(ca, caPEM, 0o644); err != nil {
+			w.t.Fatal(err)
+		}
 		srv := httptest.NewUnstartedServer(w.model)
 		srv.Listener.Close()
 		srv.Listener = l
-		srv.Start()
+		srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+		srv.StartTLS()
 		w.t.Cleanup(srv.Close)
-		return srv.URL
+		return srv.URL, ca
 	}
 	w.t.Fatal("no address of a network card")
-	return ""
+	return "", ""
+}
+
+// testCert is a server certificate for ip, signed by a CA made for this
+// test; it returns the CA in PEM.
+func testCert(t *testing.T, ip net.IP) (tls.Certificate, []byte) {
+	t.Helper()
+	now := time.Now()
+	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	caTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "kingo test CA"},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, _ := x509.ParseCertificate(caDER)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	leaf := &x509.Certificate{
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "kingo test model"}, IPAddresses: []net.IP{ip},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, leaf, ca, &key.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
 }
 
 // kingoEnv is kingo with more variables.

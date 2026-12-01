@@ -242,28 +242,37 @@ func TestKcStarts(t *testing.T) {
 
 func TestModelUpstream(t *testing.T) {
 	cases := map[string]string{"": "", "http://127.0.0.1:18765": "http://127.0.0.1:18765", "https://evil.example": "",
-		"http://127.0.0.1:18765@evil.example": "", "http://192.0.2.1:18765": "", "http://127.0.0.1": ""}
+		"http://127.0.0.1:18765@evil.example": "", "https://192.0.2.1:18765": "", "http://127.0.0.1": ""}
 	// an address of this laptop's own network cards, as in the CI's probes
-	// of the apps
+	// of the apps: https only, which nono asks for there
 	addrs, _ := net.InterfaceAddrs()
+	own := ""
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && n.IP.To4() != nil {
-			own := "http://" + n.IP.String() + ":18765"
-			cases[own], cases[own+"@evil.example"], cases["https://"+n.IP.String()+":18765"] = own, "", ""
+			own = "https://" + n.IP.String() + ":18765"
+			cases[own], cases[own+"@evil.example"], cases["http://"+n.IP.String()+":18765"] = own, "", ""
 			break
 		}
 	}
 	// a private address that is not this laptop's
 	for _, ip := range []string{"10.255.255.254", "172.31.255.254", "192.168.255.254"} {
 		if !slices.ContainsFunc(addrs, func(a net.Addr) bool { n, ok := a.(*net.IPNet); return ok && n.IP.String() == ip }) {
-			cases["http://"+ip+":18765"] = ""
+			cases["https://"+ip+":18765"] = ""
 			break
 		}
 	}
 	for v, want := range cases {
-		if got := modelUpstream(func(string) string { return v }); got != want {
-			t.Errorf("%q: %q", v, got)
+		env := map[string]string{"KINGO_MODEL_UPSTREAM": v, "KINGO_MODEL_CA": "/ca.pem"}
+		got, ca := modelUpstream(func(k string) string { return env[k] })
+		if got != want || ca != map[bool]string{true: "/ca.pem"}[want != "" && want == own] {
+			t.Errorf("%q: %q %q", v, got, ca)
 		}
+	}
+	// the CA as a path only
+	if _, ca := modelUpstream(func(k string) string {
+		return map[string]string{"KINGO_MODEL_UPSTREAM": own, "KINGO_MODEL_CA": "ca.pem"}[k]
+	}); ca != "" {
+		t.Errorf("a relative CA: %q", ca)
 	}
 }
 

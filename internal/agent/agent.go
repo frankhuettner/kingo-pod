@@ -82,13 +82,15 @@ func (r Request) anthropic() bool { return !r.Login && r.KeyKind == "anthropic" 
 type Env struct {
 	Places   places.Places
 	GOOS     string
-	Kingo    string   // the kingo program: nono runs it for the key; on Linux it locks the Unix sockets
-	Nono     string   // the fixed copy of nono
-	Program  string   // the fixed copy of the agent
-	NonoList bool     // show nono's list after a session that failed
-	Upstream string   // the model's address; "" means OpenRouter
-	Parent   []string // the environment kingo was started with
-	WSL      bool
+	Kingo    string // the kingo program: nono runs it for the key; on Linux it locks the Unix sockets
+	Nono     string // the fixed copy of nono
+	Program  string // the fixed copy of the agent
+	NonoList bool   // show nono's list after a session that failed
+	Upstream string // the model's address; "" means OpenRouter
+	// UpstreamCA: a test's CA for Upstream (a file), "" for the system's
+	UpstreamCA string
+	Parent     []string // the environment kingo was started with
+	WSL        bool
 	// ServerPort is the free port for OpenCode's server (sandbox.Server).
 	ServerPort int
 	// Tools is the folder of look and clickthrough (internal/tools), ""
@@ -432,7 +434,7 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	}
 	p.Profile = sandbox.Spec{
 		Name: name, Agent: "claude", Way: sandbox.Login, Writable: writable,
-		Upstream: upstream(e, up),
+		Upstream: upstream(e, up), UpstreamCA: e.UpstreamCA,
 	}
 
 	argv := []string{"--settings", settingsFile}
@@ -572,7 +574,7 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 	p.Files[config] = append(data, '\n')
 	p.Profile = sandbox.Spec{
 		Name: "kingo-opencode-" + r.KeyID, Agent: "opencode", Writable: []string{f.cache},
-		Upstream: upstream(e, "https://openrouter.ai/api/v1"),
+		Upstream: upstream(e, "https://openrouter.ai/api/v1"), UpstreamCA: e.UpstreamCA,
 	}
 	// The server kingo starts inside the sandbox (OpenCodeServer), not the
 	// shared one that may run outside it, nor --standalone's: that one
