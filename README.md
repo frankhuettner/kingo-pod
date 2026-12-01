@@ -9,11 +9,12 @@ The design is decided in the instructor's notes ("Kingo 2.0 — Skizze").
 The build goes step by step:
 
 1. decide (done)
-2. **a project without a course** (now): installer, shortcuts `kc`/`ko`,
+2. a project without a course (done): installer, shortcuts `kc`/`ko`,
    Claude Code and OpenCode in the nono sandbox, keys, `kingo projects`,
    `kingo status`, `kingo doctor`, `kingo update`, right-click on the Mac
-3. a course without apps
-4. a course with apps (n8n, Langflow, PostgreSQL in Podman)
+3. a course without apps (done): `kingo course new`, `preview`, `build`,
+   the signed course file, `kingo install`, new versions at `kc`
+4. **a course with apps** (now): n8n, Langflow and PostgreSQL in Podman
 5. releases
 
 ## Install
@@ -67,6 +68,30 @@ this laptop over http or a WebSocket; `clickthrough --dev <port>` opens the
 student's dev server (`KINGO_DEV_PORT`, 5173). Each project's
 `ai-briefing/from-kingo/look-at-pages.md` tells the agent. The details, and
 what the sandbox allows for it: `docs/sandbox.md`.
+
+## Apps
+
+A course can bring apps: n8n and Langflow, with PostgreSQL. kingo runs
+them in Podman, each course in its own network and with its own data, and
+without Podman's socket. In `kingo-course.toml`:
+
+```toml
+port-offset = 2028   # the apps' ports: standard + offset (Langflow 9888)
+
+[apps]
+on = ["n8n", "langflow"]
+from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
+```
+
+- `kingo up` starts the apps of the course of the project you are in;
+  `kingo down` stops them, and their data stays; `kingo logs [<app>]`
+  shows what they wrote last.
+- Only one course's apps run at a time.
+- `files-for-apps/` in the project is `/files-for-apps` in n8n and
+  Langflow; what they write there belongs to you.
+- kingo makes a password for each app on this laptop. The agent's own role
+  in PostgreSQL reads the course's data in `classroom` and builds only in
+  the schema `project`.
 
 ## Status, doctor, update
 
@@ -125,9 +150,9 @@ students get the release only then.
 | Place | What |
 |---|---|
 | `~/.local/bin/kingo` | the program |
-| `~/.config/kingo/` | `settings.toml`, `keys.toml` (readable by you only) |
+| `~/.config/kingo/` | `settings.toml`, `keys.toml` (readable by you only); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
 | `~/.local/share/kingo/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo wrote them; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data |
-| `~/.local/state/kingo/` | `kingo.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles |
+| `~/.local/state/kingo/` | `kingo.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles; `apps/`: a lock per course |
 | `~/.cache/kingo/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
 
 Outside these, with their reason: kingo's lines in `~/.zshrc`, `~/.bashrc`

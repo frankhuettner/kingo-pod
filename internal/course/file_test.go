@@ -182,7 +182,9 @@ func TestCheckRefuses(t *testing.T) {
 		{"another course", data, Want{Course: "om-2027"}, "it is the course abp-fmba-2027, not om-2027"},
 		{"older", data, Want{After: "1.1.0"}, "it holds abp-fmba-2027 1.0.0, older than your 1.1.0. kingo never goes back"},
 		{"same version, other content", data, Want{After: "1.0.0", AfterSHA256: strings.Repeat("0", 64)}, "again, but not the same"},
-		{"cut short in the payload", data[:len(data)-1500], Want{}, "it is cut short"},
+		// the tar ends in two empty blocks of 512; the last block before
+		// them holds at least one byte of the payload
+		{"cut short in the payload", data[:len(data)-1024-512], Want{}, "it is cut short"},
 		{"cut short in the head", data[:600], Want{}, "it is cut short"},
 		{"empty", nil, Want{}, "it is cut short"},
 		{"no tar", []byte(strings.Repeat("x", 2048)), Want{}, "kingo does not take this course file"},
@@ -306,7 +308,8 @@ func TestUnpackRefuses(t *testing.T) {
 		{"case of a folder", payload(t, false, reg("course-material/Data/a.csv"), reg("course-material/data/b.csv")), "would be one file on a Mac"},
 		{"unicode form", payload(t, false, reg("course-material/caf\u00e9.md"), reg("course-material/cafe\u0301.md")), "would be one file on a Mac"},
 		{"no kingo-course.toml", payload(t, true, reg("course-material/a.md")), "it has no kingo-course.toml"},
-		{"a later field", payload(t, true, entry{SpecFile, tar.TypeReg, spec + "[apps]\non = [\"n8n\"]\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo"},
+		{"a later field", payload(t, true, entry{SpecFile, tar.TypeReg, spec + "[reset]\nparts = [\"n8n\"]\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo"},
+		{"app versions of a later kingo", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo"},
 		{"another version", payload(t, true, entry{SpecFile, tar.TypeReg, strings.Replace(spec, "1.0.0", "1.0.1", 1)}), "says version 1.0.1, its head 1.0.0"},
 		{"not gzip", []byte("plain text"), "its content is damaged"},
 		{"a bomb", bomb(t), "larger than 1024 MB unpacked"},

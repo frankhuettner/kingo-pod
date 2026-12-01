@@ -1,0 +1,20 @@
+# The apps kingo runs, one set per kingo version. A course names its set in
+# kingo-course.toml ([apps] from), so its apps change only when the teacher
+# says so (Skizze, "Kurs machen"; plan of step 4). Each image by the digest
+# of its index, which covers every platform; probe 1 of step 4 read them
+# (CI run 46548790574, 1 Dec 2026). Only add sets; never change one.
+
+["2.0.0".postgres]
+repo = "docker.io/pgvector/pgvector"
+tag = "pg16-trixie"
+digest = "sha256:c28c0b700f3f1b5eec14082b31ad6e7c8a566d14386323609c615315e7c0ffc8"
+
+["2.0.0".n8n]
+repo = "docker.io/n8nio/n8n"
+tag = "2.47.7"
+digest = "sha256:b4b90747b81fcda7e76550c0d3aa7f0f64917a1e9573cff40d6834eaf2e0f8ea"
+
+["2.0.0".langflow]
+repo = "docker.io/langflowai/langflow"
+tag = "1.13.2"
+digest = "sha256:4cfba8c49c4dba081964f9096bc8b9169f99f7c720000a9563a2fd1296a35e9f"

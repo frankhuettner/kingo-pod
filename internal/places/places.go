@@ -124,3 +124,18 @@ func (p Places) CourseKey(name string) string {
 
 // CourseKeys holds the teachers' signing keys.
 func (p Places) CourseKeys() string { return filepath.Join(p.Config, "course-keys") }
+
+// AppsSecrets holds the passwords and keys of the apps of the course name,
+// made on this laptop: beside the keys, where the sandbox grants nothing
+// (plan of step 4, "Geheimnisse").
+func (p Places) AppsSecrets(name string) string {
+	return filepath.Join(p.Config, "apps", name+".toml")
+}
+
+// AppsLock lets one kingo at a time start or stop the apps of the course name.
+func (p Places) AppsLock(name string) string {
+	return filepath.Join(p.State, "apps", name+".lock")
+}
+
+// AppsTemp holds the apps' environment for the moment Podman reads it.
+func (p Places) AppsTemp() string { return filepath.Join(p.State, "apps", "tmp") }

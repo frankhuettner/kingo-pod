@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/machine"
@@ -48,9 +49,10 @@ type laptop struct {
 	commands  [][]string
 	root      bool
 	machine   machine.Info
-	restarts  [][]string // kingo update started another kingo
-	terminal  [][]string // programs run in the terminal (sudo apt-get)
-	needs     []string   // packages the browser lacks (Linux)
+	restarts  [][]string  // kingo update started another kingo
+	terminal  [][]string  // programs run in the terminal (sudo apt-get)
+	needs     []string    // packages the browser lacks (Linux)
+	podman    apps.Runner // nil: no Podman on this laptop
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -162,6 +164,8 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 			return nil
 		},
 		BrowserNeeds: func(context.Context, string) []string { return l.needs },
+		Podman:       l.podman,
+		FindPodman:   func() (string, error) { return "", apps.ErrNoPodman },
 	}
 }
 

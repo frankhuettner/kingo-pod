@@ -18,6 +18,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 )
 
@@ -31,13 +32,11 @@ var Folders = []string{"course-material", "ai-briefing", "ai-skills"}
 // and n8n, which come with the apps (step 4 of the build).
 var Targets = []string{"agents", "langflow", "n8n"}
 
-// later are the parts of kingo-course.toml that come with the apps (step
-// 4): this kingo cannot do them yet (Skizze, "Kurs machen").
+// later are the parts of kingo-course.toml that come with later parts of
+// step 4: this kingo cannot do them yet (Skizze, "Kurs machen").
 var later = map[string]string{
-	"port-offset": "port-offset",
-	"apps":        "[apps]",
-	"reset":       "[reset]",
-	"commands":    "[commands]",
+	"reset":    "[reset]",
+	"commands": "[commands]",
 }
 
 // Spec is what kingo-course.toml says.
@@ -47,7 +46,21 @@ type Spec struct {
 	Changes string         `toml:"changes"` // one sentence, shown when the version arrives
 	Keys    map[string]Use `toml:"keys"`    // by kind: "openrouter"
 	Ignore  Ignore         `toml:"gitignore"`
+	// PortOffset moves the apps' ports: standard + offset (Skizze, "Ports").
+	PortOffset int  `toml:"port-offset"`
+	Apps       Apps `toml:"apps"`
 }
+
+// Apps are the course's apps (plan of step 4). PostgreSQL always comes
+// along.
+type Apps struct {
+	On   []string `toml:"on"`   // start with the course
+	More []string `toml:"more"` // a student may add them in kingo apps
+	From string   `toml:"from"` // the app versions kingo <From> runs
+}
+
+// HasApps reports whether the course has apps.
+func (s Spec) HasApps() bool { return len(s.Apps.On)+len(s.Apps.More) > 0 }
 
 // Use says who uses a key of the course.
 type Use struct {
@@ -92,10 +105,14 @@ func Load(dir string) (*Course, error) {
 type LaterError struct {
 	Line  int
 	Field string
-	Known bool // a part of a later kingo, not a typing slip
+	Known bool   // a part of a later kingo, not a typing slip
+	What  string // all of the message after the line, if not the usual one
 }
 
 func (e *LaterError) Error() string {
+	if e.What != "" {
+		return at(e.Line, e.What)
+	}
 	if e.Known {
 		return at(e.Line, fmt.Sprintf("%s comes with a later kingo; this one cannot do it yet. Put # in front of its lines for now", e.Field))
 	}
@@ -174,6 +191,10 @@ func Parse(data []byte) (Spec, error) {
 		}
 	}
 
+	if err := checkApps(s, lines); err != nil {
+		return s, err
+	}
+
 	if len(s.Ignore.Lines) > 200 {
 		return s, fail("[gitignore] lines: at most 200 lines", "gitignore", "lines")
 	}
@@ -192,6 +213,53 @@ func Parse(data []byte) (Spec, error) {
 		}
 	}
 	return s, nil
+}
+
+// checkApps checks [apps] and port-offset. A set of app versions this
+// kingo does not know is a LaterError: a student's kingo says "needs a
+// newer kingo".
+func checkApps(s Spec, lines lineMap) error {
+	fail := func(msg string, key ...string) error { return errors.New(at(lines.of(key...), msg)) }
+	if !s.HasApps() {
+		if s.Apps.From != "" {
+			return fail(`[apps]: from without apps. Name them, for example on = ["n8n", "langflow"]`, "apps", "from")
+		}
+		return nil
+	}
+	var seen []string
+	for _, part := range []struct {
+		key  string
+		list []string
+	}{{"on", s.Apps.On}, {"more", s.Apps.More}} {
+		for _, a := range part.list {
+			switch {
+			case a == "postgres":
+				return fail(fmt.Sprintf("[apps] %s: PostgreSQL always comes along; take \"postgres\" out", part.key), "apps", part.key)
+			case !slices.Contains(apps.Choosable, a):
+				return fail(fmt.Sprintf("[apps] %s: kingo has no app %q; it has %s", part.key, a, strings.Join(quoted(apps.Choosable), ", ")), "apps", part.key)
+			case slices.Contains(seen, a):
+				return fail(fmt.Sprintf("[apps] %s: %q twice", part.key, a), "apps", part.key)
+			}
+			seen = append(seen, a)
+		}
+	}
+	switch {
+	case s.Apps.From == "":
+		return fail(fmt.Sprintf(`[apps]: from is missing: the app versions the course runs, for example from = %q`, apps.Sets()[len(apps.Sets())-1]), "apps")
+	case !validVersion(s.Apps.From):
+		return fail(fmt.Sprintf("[apps] from: %q is not a kingo version like 2.0.0", s.Apps.From), "apps", "from")
+	case !apps.HasSet(s.Apps.From):
+		return &LaterError{Line: lines.of("apps", "from"), Known: true,
+			What: fmt.Sprintf("[apps] from: this kingo does not know the app versions of kingo %s; it knows %s. If you meant a newer kingo: kingo update",
+				s.Apps.From, strings.Join(apps.Sets(), ", "))}
+	case s.PortOffset <= 0 || s.PortOffset > apps.MaxOffset:
+		where := []string{"port-offset"}
+		if s.PortOffset == 0 { // missing: the line of [apps]
+			where = []string{"apps"}
+		}
+		return fail(fmt.Sprintf("port-offset: a course with apps needs one from 1 to %d, so that its ports do not meet other courses'. kingo course new writes one", apps.MaxOffset), where...)
+	}
+	return nil
 }
 
 // PreviewSuffix names the copy of a course that kingo course preview puts

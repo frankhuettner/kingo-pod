@@ -8,8 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
 
@@ -31,6 +34,12 @@ version = "1.0.0"
 # students when the version arrives.
 changes = "First version."
 
+# Only for a course with apps ([apps] at the end): moves the apps' ports,
+# so that two courses never take the same ones. kingo took the year in the
+# name, else this year, plus the place of the first letter in the alphabet.
+# Langflow then answers on 7860 + OFFSET = LANGFLOWPORT.
+# port-offset = OFFSET
+
 # The keys the course needs. kingo asks each student once, checks the key,
 # and keeps it on the laptop, outside the project; the AI never sees it.
 # for: who uses the key: "agents" (Claude Code, OpenCode), "langflow", "n8n".
@@ -44,7 +53,17 @@ openrouter = { for = ["agents"] }
 [gitignore]
 lines = []
 
-# Coming with a later kingo: port-offset, [apps], [reset], [commands].
+# The apps kingo runs for the course, in Podman on each laptop, with their
+# own data: "n8n" and "langflow"; PostgreSQL always comes along. Students
+# need Podman for them. To give the course apps, take out the # in front of
+# the three lines, and in front of port-offset above.
+# from: the app versions as kingo SET runs them. A newer kingo keeps them
+# until you change from.
+# [apps]
+# on = ["n8n", "langflow"]
+# from = "SET"
+
+# Coming with a later kingo: [reset], [commands].
 `,
 
 	"course-material/welcome.md": `# Welcome to NAME
@@ -87,9 +106,13 @@ ai-skills/ into each student's project as ai-skills/from-kingo/. -->
 
 // Starter is what kingo course new writes for the course name: file → text.
 func Starter(name string) map[string]string {
+	offset := apps.OffsetFor(name, time.Now().Year())
+	sets := apps.Sets()
+	fill := strings.NewReplacer("NAME", name, "LANGFLOWPORT", strconv.Itoa(7860+offset),
+		"OFFSET", strconv.Itoa(offset), "SET", sets[len(sets)-1])
 	out := make(map[string]string, len(starter))
 	for file, text := range starter {
-		out[file] = strings.ReplaceAll(text, "NAME", name)
+		out[file] = fill.Replace(text)
 	}
 	return out
 }

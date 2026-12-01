@@ -1,0 +1,146 @@
+// Package apps runs a course's apps in Podman: PostgreSQL, n8n and Langflow
+// (plan of step 4; Frank, 1 Dec 2026: "n8n, Langflow, Postgres"). kingo
+// starts each container itself, without Compose and without Podman's
+// socket, which the sandbox would reach under WSL (Skizze, Runde 34, D).
+package apps
+
+import (
+	_ "embed"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+// App is one app kingo can run.
+type App struct {
+	Name   string // as a course names it: "n8n"
+	Label  string // as kingo shows it: "Langflow"
+	Port   int    // inside the container, and the standard port on the laptop
+	Health string // the address that answers 200 when the app is ready; "" for PostgreSQL
+	Data   string // where its volume sits inside the container
+	// KeepID: the app runs as user 1000, and under rootless Podman that
+	// user must be the student, so that what it writes in files-for-apps/
+	// belongs to the student (kingo 1.6; probe 1 of step 4).
+	KeepID bool
+}
+
+// table holds every app, PostgreSQL first: the others need it.
+var table = []App{
+	{Name: "postgres", Label: "PostgreSQL", Port: 5432, Data: "/var/lib/postgresql/data"},
+	{Name: "n8n", Label: "n8n", Port: 5678, Health: "/healthz/readiness", Data: "/home/node/.n8n", KeepID: true},
+	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", KeepID: true},
+}
+
+// Choosable are the apps a course may choose; PostgreSQL always comes along.
+var Choosable = []string{"n8n", "langflow"}
+
+// Lookup is the app called name.
+func Lookup(name string) (App, bool) {
+	i := slices.IndexFunc(table, func(a App) bool { return a.Name == name })
+	if i < 0 {
+		return App{}, false
+	}
+	return table[i], true
+}
+
+// Image is an app's image: by digest, so that every laptop runs the same.
+type Image struct {
+	Repo   string `toml:"repo"`
+	Tag    string `toml:"tag"` // only to show; the digest decides
+	Digest string `toml:"digest"`
+}
+
+// Ref names the image for Podman. Tag and digest together are not taken
+// by every Podman ("both a tag and digest"), so only the digest.
+func (i Image) Ref() string { return i.Repo + "@" + i.Digest }
+
+//go:embed apps.toml
+var setsTOML []byte
+
+var sets map[string]map[string]Image
+
+func init() {
+	if err := toml.Unmarshal(setsTOML, &sets); err != nil {
+		panic("apps.toml: " + err.Error())
+	}
+	for v, set := range sets {
+		for _, a := range table {
+			if _, ok := set[a.Name]; !ok {
+				panic(fmt.Sprintf("apps.toml: set %s has no %s", v, a.Name))
+			}
+		}
+	}
+}
+
+// Sets are the sets of app versions this kingo knows, oldest first.
+func Sets() []string { return slices.Sorted(maps.Keys(sets)) }
+
+// HasSet reports whether this kingo knows the set from.
+func HasSet(from string) bool { _, ok := sets[from]; return ok }
+
+// Course is what kingo needs of a course to run its apps.
+type Course struct {
+	Name   string   // as kingo keeps it: "abp-fmba-2027", or "abp-fmba-2027-preview"
+	Offset int      // port-offset
+	On     []string // the chosen apps, without PostgreSQL
+	From   string   // the set of versions
+	Dir    string   // the course's project: files-for-apps/ is in it
+}
+
+// Apps are PostgreSQL and the chosen apps, in the order they start.
+func (c Course) Apps() []App {
+	var out []App
+	for _, a := range table {
+		if a.Name == "postgres" || slices.Contains(c.On, a.Name) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Image is the image of app in the course's set.
+func (c Course) Image(app string) (Image, error) {
+	set, ok := sets[c.From]
+	if !ok {
+		return Image{}, fmt.Errorf("the course %s wants the app versions of kingo %s, which this kingo does not know. Get a newer one: kingo update", c.Name, c.From)
+	}
+	return set[app], nil
+}
+
+// Container is the name of the container of app: "kingo-abp-fmba-2027-n8n".
+// A course's preview gets its own containers and data this way.
+func (c Course) Container(app string) string { return "kingo-" + c.Name + "-" + app }
+
+// Volume is the name of app's data: the same as its container's.
+func (c Course) Volume(app string) string { return c.Container(app) }
+
+// Network is the course's own network, in which the apps find PostgreSQL
+// by the name of its container.
+func (c Course) Network() string { return "kingo-" + c.Name }
+
+// HostPort is where app answers on the laptop: its standard port plus the
+// course's offset, so that two courses do not take the same ports (Skizze,
+// "Ports").
+func (c Course) HostPort(a App) int { return a.Port + c.Offset }
+
+// MaxOffset keeps every port under 32768, below the ports the system hands
+// out by itself.
+var MaxOffset = 32767 - slices.MaxFunc(table, func(a, b App) int { return a.Port - b.Port }).Port
+
+// OffsetFor is the port-offset kingo course new proposes: the year in the
+// course's name, else year, plus the place of its first letter in the
+// alphabet (Skizze, "Ports": abp-fmba-2027 gets 2028, its Langflow 9888).
+func OffsetFor(name string, year int) int {
+	for i := 0; i+4 <= len(name); i++ {
+		if name[i] == '2' && name[i+1] == '0' && isDigit(name[i+2]) && isDigit(name[i+3]) &&
+			(i+4 == len(name) || !isDigit(name[i+4])) && (i == 0 || !isDigit(name[i-1])) {
+			year = 2000 + int(name[i+2]-'0')*10 + int(name[i+3]-'0')
+			break
+		}
+	}
+	return year + int(name[0]-'a') + 1
+}
+
+func isDigit(b byte) bool { return b >= '0' && b <= '9' }

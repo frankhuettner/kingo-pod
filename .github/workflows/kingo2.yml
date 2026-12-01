@@ -116,3 +116,17 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -tags sandbox -v -timeout 25m ./test/sandbox
+
+  # A course's apps in a real Podman, started by kingo (test/apps): Ubuntu
+  # 24.04's Podman 4.9.3, as WSL's Ubuntu has. No Mac: GitHub's Mac runners
+  # cannot run Podman's machine (no nested virtualization).
+  apps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/apps/podman-setup.sh
+      - run: go test -tags apps -v -timeout 25m ./test/apps

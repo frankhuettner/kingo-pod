@@ -21,6 +21,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
@@ -66,6 +67,9 @@ type App struct {
 	// lacks (Linux; browser.Missing).
 	BrowserNeeds func(ctx context.Context, path string) []string
 	Laptop       func(context.Context) machine.Info // what kingo status says about the laptop
+	// Podman runs Podman for the apps; nil: the podman FindPodman finds.
+	Podman     apps.Runner
+	FindPodman func() (string, error)
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -101,6 +105,7 @@ func Main() int {
 	}
 	a.BrowserNeeds = browser.Missing
 	a.Laptop = func(ctx context.Context) machine.Info { return machine.Read(ctx, a.GOOS, a.WSL, a.Places.Home) }
+	a.FindPodman = func() (string, error) { return apps.FindPodman(os.Getenv("PATH")) }
 	return a.Run(os.Args[1:])
 }
 
@@ -173,6 +178,7 @@ func (a *App) commands() []*cobra.Command {
 	return slices.Concat(a.agentCmds(),
 		[]*cobra.Command{a.statusCmd(), a.projectsCmd(), a.keysCmd(), a.updateCmd(), a.doctorCmd(), a.installCmd()},
 		a.setupCmds(),
+		a.appsCmds(),
 		[]*cobra.Command{a.courseCmd()})
 }
 

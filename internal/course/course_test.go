@@ -53,7 +53,9 @@ func TestStarterIsGood(t *testing.T) {
 			t.Errorf("%s is not in a course folder", name)
 		}
 	}
-	if !strings.Contains(files[SpecFile], "port-offset, [apps], [reset], [commands]") {
+	if !strings.Contains(files[SpecFile], "# port-offset = 2028\n") || !strings.Contains(files[SpecFile], "Langflow then answers on 7860 + 2028 = 9888") ||
+		!strings.Contains(files[SpecFile], "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n") ||
+		!strings.Contains(files[SpecFile], "Coming with a later kingo: [reset], [commands].") {
 		t.Errorf("kingo-course.toml does not say what comes later")
 	}
 }
@@ -77,8 +79,18 @@ func TestParseErrors(t *testing.T) {
 		{"title = \"\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title: missing"},
 		{"version = \"1.0.0\"\nchanges = \"New.\"\n", "kingo-course.toml: title: missing"},
 		{head + "titel = \"x\"\n", `line 4: kingo does not know "titel"`},
-		{"title = \"ABP\" \nversion = \"1.0.0\"\nchanges = \"New.\"\n\n[apps]\non = [\"n8n\"]\n", "line 5: [apps] comes with a later kingo"},
-		{head + "port-offset = 2032\n", "line 4: port-offset comes with a later kingo"},
+		{"title = \"ABP\" \nversion = \"1.0.0\"\nchanges = \"New.\"\n\n[reset]\nparts = [\"n8n\"]\n", "line 5: [reset] comes with a later kingo"},
+		{head + "[commands]\n", "line 4: [commands] comes with a later kingo"},
+		// the apps (plan of step 4)
+		{head + "[apps]\non = [\"n8n\"]\n", "line 4: [apps]: from is missing"},
+		{head + "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "line 4: port-offset: a course with apps needs one"},
+		{head + "port-offset = 30000\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "line 4: port-offset: a course with apps needs one from 1 to 24907"},
+		{head + "port-offset = 2028\n[apps]\non = [\"postgres\"]\nfrom = \"2.0.0\"\n", "line 6: [apps] on: PostgreSQL always comes along"},
+		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"2.0.0\"\n", `line 6: [apps] on: kingo has no app "jupyter"; it has "n8n", "langflow"`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nmore = [\"n8n\"]\nfrom = \"2.0.0\"\n", `line 7: [apps] more: "n8n" twice`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0\"\n", `line 7: [apps] from: "2.0" is not a kingo version`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n", "line 7: [apps] from: this kingo does not know the app versions of kingo 9.0.0; it knows 2.0.0"},
+		{head + "[apps]\nfrom = \"2.0.0\"\n", "line 5: [apps]: from without apps"},
 		{head + "[commands]\nreset-db = \"x\"\n", "line 4: [commands] comes with a later kingo"},
 		{head + "[reset]\nparts = []\n", "line 4: [reset] comes with a later kingo"},
 		{"title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n[keys]\nopenrouter = { for = [\"agents\"], name = \"x\" }\n", `line 5: kingo does not know "keys.openrouter.name"`},
@@ -113,9 +125,9 @@ func TestParseErrors(t *testing.T) {
 // A field this kingo does not know is a LaterError, so that a student's
 // kingo can say "needs a newer kingo".
 func TestLaterError(t *testing.T) {
-	_, err := Parse([]byte("title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n[apps]\non = [\"n8n\"]\n"))
+	_, err := Parse([]byte("title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n[reset]\nparts = [\"n8n\"]\n"))
 	var later *LaterError
-	if !errors.As(err, &later) || !later.Known || later.Field != "[apps]" || later.Line != 4 {
+	if !errors.As(err, &later) || !later.Known || later.Field != "[reset]" || later.Line != 4 {
 		t.Errorf("%#v", err)
 	}
 	_, err = Parse([]byte("title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\nquiz = true\n"))
