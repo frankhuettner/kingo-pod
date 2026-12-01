@@ -1,0 +1,45 @@
+name: kingo 2.0 probes
+
+# Throwaway probes for step 4 (plan, part 4-0; test/probes/README.md).
+# Only by hand:
+#   gh workflow run kingo2-probes.yml -R frankhuettner/kingo-pod --ref feature/kingo-2.0
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Probes 1 to 5 under Linux. ubuntu-24.04 has Podman 4.9.3, as WSL's
+  # Ubuntu; ubuntu-latest a newer one, nearer to the Mac's machine.
+  linux:
+    name: linux (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/probes/podman-setup.sh
+      - name: probes 1 to 4
+        run: test/probes/apps.sh
+      - name: probe 5
+        run: test/probes/sockets.sh
+
+  # Probe 5 on a Mac: no Podman machine here (no nested virtualization on
+  # GitHub's Mac runners), but a socket where it would be.
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: probe 5
+        run: test/probes/sockets.sh
