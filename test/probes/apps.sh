@@ -200,6 +200,24 @@ JSON
 }
 r "2 HTTP node with the credential limited to openrouter.ai, towards 127.0.0.1: $(hook "$only" kingo-only 1)"
 r "2 HTTP node with the unlimited credential, towards 127.0.0.1: $(hook "$any" kingo-any 2)"
+sleep 2
+# what each run said (round 2 saw only "Error in workflow" for both)
+for wfn in "probe kingo-only" "probe kingo-any"; do
+	wid=$(curl -s "${K[@]}" "$N8N/api/v1/workflows?limit=50" | py "import sys,json; print(next((w['id'] for w in json.load(sys.stdin)['data'] if w['name']=='$wfn'),''))")
+	r "2 run of '$wfn': $(curl -s "${K[@]}" "$N8N/api/v1/executions?workflowId=$wid&includeData=true&limit=1" | py 'import sys,json
+d=json.load(sys.stdin)["data"]
+e=d[0] if d else {}
+rd=(e.get("data") or {}).get("resultData") or {}
+err=rd.get("error") or {}
+print(e.get("status"), "·", err.get("message"), "·", str(err.get("description"))[:200])' 2>&1 | head -c 500)"
+done
+
+# another way to reset the login: a new bcrypt hash straight into n8n's table
+python3 -m pip install --quiet --user bcrypt >/dev/null 2>&1
+OWNERPW3="K$(rnd)6"
+hash=$(python3 -c "import bcrypt,sys; print(bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt(10, prefix=b'2a')).decode())" "$OWNERPW3")
+r "2 n8n's user table: $(podman exec $c-postgres psql -U kingo -d n8n -qAtc "SELECT column_name FROM information_schema.columns WHERE table_name='user' ORDER BY 1" 2>&1 | tr '\n' ' ' | head -c 400)"
+r "2 new password by the database: $(podman exec $c-postgres psql -U kingo -d n8n -qAtc "UPDATE \"user\" SET password='$hash' WHERE email='student@kingo.local'" 2>&1) · log in with it: http $(login "$OWNERPW3") · the old one: http $(login "$OWNERPW1")"
 
 r "2 user-management:reset: $(podman exec $c-n8n n8n user-management:reset 2>&1 | tail -1 | head -c 200)"
 podman restart $c-n8n >/dev/null
