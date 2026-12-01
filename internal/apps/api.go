@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -83,6 +85,32 @@ func (p api) do(ctx context.Context, method, path string, body, out any) error {
 		return fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	return nil
+}
+
+// objects are the JSON objects anywhere in v that have each of the fields
+// as text, with just those fields: an answer's list, however wrapped.
+func objects(v any, fields ...string) []map[string]string {
+	var out []map[string]string
+	switch v := v.(type) {
+	case []any:
+		for _, e := range v {
+			out = append(out, objects(e, fields...)...)
+		}
+	case map[string]any:
+		o := map[string]string{}
+		for _, f := range fields {
+			if s, ok := v[f].(string); ok {
+				o[f] = s
+			}
+		}
+		if len(o) == len(fields) {
+			return append(out, o)
+		}
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			out = append(out, objects(v[k], fields...)...)
+		}
+	}
+	return out
 }
 
 // headers are the header lines name, value, name, value …

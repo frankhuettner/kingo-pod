@@ -490,6 +490,12 @@ func TestAppsInPodman(t *testing.T) {
 			t.Errorf("the workflow: %d", code)
 		}
 		testClassroom(t, again)
+		// kingo's old keys went: one of each label is left
+		code, out = call(n8nOwner(t, again), "GET", n8nURL+"/rest/api-keys", "", "browser-id", "test")
+		t.Logf("GET /rest/api-keys: %d %.400s", code, out)
+		if strings.Count(out, `"label":"kingo"`) != 1 || strings.Count(out, `"label":"agent (kingo)"`) != 1 {
+			t.Errorf("keys: %.400s", out)
+		}
 	})
 
 	t.Run("kingo apps", func(t *testing.T) {

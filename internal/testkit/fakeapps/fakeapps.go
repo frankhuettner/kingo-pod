@@ -197,7 +197,9 @@ func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, k := range n.keys {
 			list = append(list, map[string]any{"id": k.id, "label": k.label, "apiKey": "******" + k.raw[len(k.raw)-4:]})
 		}
-		reply(w, 200, map[string]any{"data": list})
+		// an object, not a list (n8n 2.47.7, CI run 46564206092); its
+		// fields are a guess
+		reply(w, 200, map[string]any{"data": map[string]any{"count": len(list), "items": list}})
 	case r.Method == "DELETE" && strings.HasPrefix(path, "/rest/api-keys/"):
 		id := strings.TrimPrefix(path, "/rest/api-keys/")
 		n.keys = slices.DeleteFunc(n.keys, func(k apiKey) bool { return k.id == id })

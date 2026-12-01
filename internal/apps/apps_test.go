@@ -553,3 +553,16 @@ func TestFindPodman(t *testing.T) {
 		t.Errorf("got %q %v", got, err)
 	}
 }
+
+func TestObjects(t *testing.T) {
+	var v any
+	json.Unmarshal([]byte(`{"data":{"count":2,"items":[{"id":"a","label":"kingo","scopes":["x"]},{"id":"b","label":"agent (kingo)"},{"id":"c"}]}}`), &v)
+	got := objects(v, "id", "label")
+	if len(got) != 2 || got[0]["id"] != "a" || got[1]["label"] != "agent (kingo)" {
+		t.Errorf("%v", got)
+	}
+	json.Unmarshal([]byte(`{"data":[{"id":"a","label":"kingo"}]}`), &v)
+	if got := objects(v, "id", "label"); len(got) != 1 {
+		t.Errorf("a list: %v", got)
+	}
+}
