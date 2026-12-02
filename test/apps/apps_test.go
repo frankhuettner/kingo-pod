@@ -262,51 +262,71 @@ func answers(url string) bool {
 	return resp.StatusCode == 200
 }
 
-// dumpDiff says where the dump part of two backups differs: per table, the
-// rows that are in one only; and the other lines.
+// dumpDiff says where the dump part of two backups differs: for a row
+// whose first column is in both, the columns that differ; else the rows in
+// one only; and the other lines.
 func dumpDiff(t *testing.T, a, b backup.About, part string) string {
-	lines := func(x backup.About) map[string]bool {
+	type row struct{ table, key, line string }
+	cols := map[string][]string{}
+	read := func(x backup.About) map[string]row {
 		raw, err := os.ReadFile(filepath.Join(x.Dir, filepath.FromSlash(part)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		zr, err := gzip.NewReader(bytes.NewReader(raw))
 		if err != nil {
-			return map[string]bool{"(no gzip)": true}
+			return nil
 		}
 		data, _ := io.ReadAll(zr)
-		out, table := map[string]bool{}, ""
+		out, table := map[string]row{}, ""
 		for _, l := range strings.Split(string(data), "\n") {
 			switch {
 			case strings.HasPrefix(l, "COPY "):
 				table = strings.Fields(l)[1]
+				if i, j := strings.IndexByte(l, '('), strings.LastIndexByte(l, ')'); i > 0 && j > i {
+					cols[table] = strings.Split(l[i+1:j], ", ")
+				}
 			case l == `\.`:
 				table = ""
 			case strings.HasPrefix(l, `\restrict`), strings.HasPrefix(l, `\unrestrict`):
 			default:
-				out[table+" | "+l] = true
+				key, _, _ := strings.Cut(l, "\t")
+				out[table+" | "+l] = row{table, key, l}
 			}
 		}
 		return out
 	}
-	la, lb := lines(a), lines(b)
+	ra, rb := read(a), read(b)
 	var diff []string
-	for l := range la {
-		if !lb[l] {
-			diff = append(diff, "- "+l)
+	only := map[string]row{} // table+key -> a row of a not in b
+	for k, r := range ra {
+		if _, ok := rb[k]; !ok {
+			only[r.table+"\x00"+r.key] = r
 		}
 	}
-	for l := range lb {
-		if !la[l] {
-			diff = append(diff, "+ "+l)
+	for k, r := range rb {
+		if _, ok := ra[k]; ok {
+			continue
 		}
+		old, ok := only[r.table+"\x00"+r.key]
+		if !ok || r.table == "" {
+			diff = append(diff, "+ "+k[:min(len(k), 200)])
+			continue
+		}
+		delete(only, r.table+"\x00"+r.key)
+		fa, fb := strings.Split(old.line, "\t"), strings.Split(r.line, "\t")
+		var which []string
+		for i := range min(len(fa), len(fb)) {
+			if fa[i] != fb[i] && i < len(cols[r.table]) {
+				which = append(which, cols[r.table][i])
+			}
+		}
+		diff = append(diff, fmt.Sprintf("~ %s %q: %s", r.table, r.key[:min(len(r.key), 40)], strings.Join(which, ", ")))
+	}
+	for _, r := range only {
+		diff = append(diff, "- "+(r.table + " | " + r.line)[:min(len(r.table)+3+len(r.line), 200)])
 	}
 	slices.Sort(diff)
-	for i, d := range diff {
-		if len(d) > 300 {
-			diff[i] = d[:300] + " …"
-		}
-	}
 	return strings.Join(diff[:min(len(diff), 40)], "\n")
 }
 

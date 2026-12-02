@@ -35,12 +35,18 @@ func (c Course) Databases() []Database {
 		switch a.Name {
 		case "n8n":
 			out = append(out, Database{Name: "n8n",
-				Logs:  []string{ExecutionTables, "insights_raw", "insights_by_period"},
-				Noise: []string{"workflow_statistics", "processed_data", "invalid_auth_token"}})
+				Logs: []string{ExecutionTables, "insights_raw", "insights_by_period"},
+				// what n8n 2.47.7 wrote by itself between two backups (CI
+				// run 46858599710): the account's updatedAt, its own trusted
+				// source's timestamp
+				Noise: []string{"workflow_statistics", "processed_data", "invalid_auth_token", "user", "trusted_source"}})
 		case "langflow":
 			out = append(out, Database{Name: "langflow",
-				Logs:  []string{"vertex_build", "transaction"},
-				Noise: []string{"apikey", "user"}})
+				Logs: []string{"vertex_build", "transaction"},
+				// Langflow 1.13.2 (CI run 46858599710): its key's last use,
+				// its scheduler's leases, and the time of its examples,
+				// which it writes anew at each start
+				Noise: []string{"apikey", "user", "trigger_lease", "flow.updated_at"}})
 		}
 	}
 	return out
