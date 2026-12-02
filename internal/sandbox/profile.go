@@ -164,9 +164,14 @@ func Profile(s Spec) map[string]any {
 			route["env_var"] = "OPENROUTER_API_KEY"
 		}
 		// No allow_domain: the proxy lets every host through; the route only
-		// injects the key. With a key route, the agent may connect only to
-		// nono's proxy; on a Mac this is also what keeps it from Unix
-		// sockets (Docker, Podman). Do not drop the route.
+		// injects the key. With a route nono runs its proxy, and on a Mac it
+		// then writes (deny network*), which keeps the agent from Unix
+		// sockets too (Docker, Podman): connect(2) to one is network-outbound
+		// there (nono 0.82, sandbox/macos.rs). Without a route or a proxy
+		// nono allows all network on a Mac, those sockets too. Both ways
+		// have one (Login: claude_code_oauth); probe 5 of step 4 found the
+		// sockets closed with kc and kcl, and O6 and O7 show it in every
+		// mode. Do not drop the route.
 		p["network"] = map[string]any{
 			"credentials":        []string{name},
 			"custom_credentials": map[string]any{name: route},

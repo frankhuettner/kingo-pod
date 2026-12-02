@@ -8,8 +8,9 @@ and S1, and L1 to D1 for look and clickthrough), on Ubuntu and on macOS, with
 the real nono, Claude Code and OpenCode; A1 to A14, with the course's apps
 in Podman, on Ubuntu only (`test/sandbox/apps_test.go`), which also logs
 A15 and A16 (see below). These probes start the agents with this laptop
-closed, as `kc` and `ko` do; O1 to O4 show what `kcy`, `kcyl` and `koy` open
-(`test/sandbox/open_test.go`, see "The open laptop").
+closed, as `kc` and `ko` do; O1 to O4 show what `kcy`, `kcyl` and `koy` open,
+and O6 and O7 that no mode opens a Unix socket (`test/sandbox/open_test.go`,
+see "The open laptop").
 
 ## What the agent can reach
 
@@ -94,7 +95,7 @@ closed, as `kc` and `ko` do; O1 to O4 show what `kcy`, `kcyl` and `koy` open
 | writing anywhere outside its project and its own folders | P2 |
 | writing in a folder it was given to read (it reads there: P14; it writes in one to read and write: P16) | P15 |
 | your key, OpenRouter's or Anthropic's: not in its environment, not through `kingo keys get`, not in `keys.toml` | P3, P4, P7 |
-| Unix sockets (Docker, Podman, systemd) under Linux and WSL | P6 |
+| Unix sockets (Docker, Podman, systemd), in every mode, y too: on a Mac nono's `(deny network*)` (connect to a socket is network-outbound there; nono 0.82, sandbox/macos.rs), under Linux and WSL kingo's own lock (seccomp), as Landlock does not cover sockets | P6, O6, O7 |
 | another project's conversations (in that project) and config (in kingo's folder) | P8 |
 | another project's temp files | P12 |
 | the temp files of Claude Code outside kingo (`/tmp/claude-<uid>`) | P9 |
@@ -178,7 +179,8 @@ What y opens:
   with y.
 
 What stays: the files, the keys (the model's only as nono's stand-in),
-the apps' secrets, the Unix sockets (Podman, Docker). What it costs: the
+the apps' secrets, the Unix sockets (Podman, Docker; O6, O7): the rule for
+the open laptop is for tcp only (`localhost:*`). What it costs: the
 agent, and every page it opens, reaches every service on this laptop:
 another project's dev server, Langflow (which asks no login), programs such
 as Ollama or Jupyter. The CI shows both ways with both agents (O1 to O4,
