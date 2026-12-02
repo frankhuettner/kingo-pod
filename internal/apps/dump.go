@@ -23,6 +23,16 @@ type Database struct {
 	Noise []string
 }
 
+// database is the database name of the course, as a backup takes it.
+func (c Course) database(name string) Database {
+	for _, d := range c.Databases() {
+		if d.Name == name {
+			return d
+		}
+	}
+	return Database{Name: name}
+}
+
 // ExecutionTables are n8n's executions, which a backup takes only when the
 // student asks (Skizze: "Executions nur mit --executions").
 const ExecutionTables = "execution*"
@@ -165,7 +175,7 @@ func byID(out map[string][]byte, list []json.RawMessage) error {
 		if err := json.Unmarshal(raw, &o); err != nil {
 			return err
 		}
-		if o.ID == "" || !safeID(o.ID) {
+		if !safeID(o.ID) {
 			return fmt.Errorf("an object with the ID %q", o.ID)
 		}
 		out[o.ID] = raw
@@ -180,5 +190,5 @@ func safeID(id string) bool {
 			return false
 		}
 	}
-	return len(id) <= 64
+	return id != "" && len(id) <= 64
 }

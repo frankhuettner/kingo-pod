@@ -432,7 +432,12 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 	if had {
 		return nil
 	}
-	return m.loadCourseData(ctx, c)
+	// the apps start all the same: one wrong file of the course must not
+	// keep them down at each start (code review of 4g)
+	if err := m.loadCourseData(ctx, c, "classroom"); err != nil {
+		m.Say("! The course data did not load: %v. kingo tries again at the next start; if it fails again, tell your teacher.", err)
+	}
+	return nil
 }
 
 // roles makes PostgreSQL's roles and databases and sets the passwords.

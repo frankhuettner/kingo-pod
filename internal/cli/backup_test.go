@@ -169,11 +169,11 @@ func TestKcWithoutCourseBacksUpNothing(t *testing.T) {
 // terminal; the Manager it came from stays as it is.
 func TestBackupRunsAlone(t *testing.T) {
 	m := &apps.Manager{Podman: apps.Podman{Path: "/opt/podman/bin/podman"}}
-	if p := alone(m).Podman.(apps.Podman); !p.Alone || p.Path != "/opt/podman/bin/podman" || m.Podman.(apps.Podman).Alone {
+	if p := m.Alone().Podman.(apps.Podman); !p.Alone || p.Path != "/opt/podman/bin/podman" || m.Podman.(apps.Podman).Alone {
 		t.Errorf("alone: %+v, the old: %+v", p, m.Podman)
 	}
 	f := &fakePodman{}
-	if alone(&apps.Manager{Podman: f}).Podman != f {
+	if (&apps.Manager{Podman: f}).Alone().Podman != f {
 		t.Error("a fake changed")
 	}
 }

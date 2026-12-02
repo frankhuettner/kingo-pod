@@ -206,13 +206,16 @@ func Keep(list []About, now time.Time) (drop, dropExecutions []About) {
 	return drop, dropExecutions
 }
 
-// Prune applies Keep to the backups in dir.
-func Prune(dir string, now time.Time) error {
+// Prune applies Keep to the backups in dir, but for the backups in spare:
+// kingo undo is about to read one of them (code review of 4g).
+func Prune(dir string, now time.Time, spare ...string) error {
 	list, err := List(dir)
 	if err != nil {
 		return err
 	}
 	drop, dropExecutions := Keep(list, now)
+	spared := func(b About) bool { return slices.Contains(spare, b.Dir) }
+	drop, dropExecutions = slices.DeleteFunc(drop, spared), slices.DeleteFunc(dropExecutions, spared)
 	var errs []error
 	for _, b := range drop {
 		errs = append(errs, os.RemoveAll(b.Dir))
@@ -353,9 +356,10 @@ func (m *Making) Abort() {
 }
 
 // Finish puts the backup in place and applies the rule of what stays, at
-// now. A backup the same as the newest is not kept, unless the student
-// asked for it: then kept is false, and the newest is returned.
-func (m *Making) Finish(now time.Time) (b About, kept bool, err error) {
+// now, but for the backups in spare (Prune). A backup the same as the
+// newest is not kept, unless the student asked for it: then kept is false,
+// and the newest is returned.
+func (m *Making) Finish(now time.Time, spare ...string) (b About, kept bool, err error) {
 	defer m.Abort() // the folder is gone or renamed by then
 	m.mu.Lock()
 	b = m.about
@@ -381,7 +385,7 @@ func (m *Making) Finish(now time.Time) (b About, kept bool, err error) {
 	if err := os.Rename(m.tmp, b.Dir); err != nil {
 		return b, false, err
 	}
-	return b, true, Prune(m.dir, now)
+	return b, true, Prune(m.dir, now, spare...)
 }
 
 // same is the sum of a backup's files and databases, without the

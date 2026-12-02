@@ -31,6 +31,7 @@ type toBackUp struct {
 	m               *apps.Manager
 	why             string
 	executions      bool
+	spare           string // a backup that stays: kingo undo is about to read it
 }
 
 // backingUp is a backup under way.
@@ -64,7 +65,7 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 	b := &backingUp{done: make(chan struct{}), cancel: cancel}
 	var dumps sync.WaitGroup
 	if t.apps != nil {
-		b.dbErr = a.backUpApps(ctx, mk, *t.apps, alone(t.m), t.executions, &dumps)
+		b.dbErr = a.backUpApps(ctx, mk, *t.apps, t.m.Alone(), t.executions, &dumps)
 	}
 	if t.dir != "" {
 		snap, err := project.Snap(t.dir, t.outOfGit...)
@@ -84,21 +85,9 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 			b.err = err
 			return
 		}
-		b.about, b.kept, b.err = mk.Finish(a.Now())
+		b.about, b.kept, b.err = mk.Finish(a.Now(), t.spare)
 	}()
 	return b, nil
-}
-
-// alone is m with a Podman that Ctrl-C in the terminal does not reach.
-func alone(m *apps.Manager) *apps.Manager {
-	p, ok := m.Podman.(apps.Podman)
-	if !ok {
-		return m
-	}
-	c := *m
-	p.Alone = true
-	c.Podman = p
-	return &c
 }
 
 // backUpApps starts the dumps of the course's databases (each in dumps)

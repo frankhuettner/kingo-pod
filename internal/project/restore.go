@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
@@ -81,12 +82,14 @@ func Differ(dir string, r io.Reader) ([]string, error) {
 	return out, nil
 }
 
-// Back puts the files of a packed copy into dir as they were; open gives
-// the copy, twice. A file that is the same stays as it is. The files git
-// would hold now that the copy lacks go, because they came after it; files
-// git does not hold (.env, big files, outOfGit) stay as they are. Back
-// returns the files it changed.
-func Back(dir string, open func() (io.ReadCloser, error), outOfGit ...string) ([]string, error) {
+// Back puts the files of a packed copy into dir as they were at since;
+// open gives the copy, twice. A file that is the same stays as it is. The
+// files git would hold now that the copy lacks go, if they changed after
+// since: they came after it (Frank, 2 Dec: "ja"). One older stays: git did
+// not hold it then, as with a line of [gitignore] that went since (code
+// review of 4g). Files git does not hold (.env, big files, outOfGit) stay
+// as they are. Back returns the files it changed.
+func Back(dir string, open func() (io.ReadCloser, error), since time.Time, outOfGit ...string) ([]string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -109,7 +112,7 @@ func Back(dir string, open func() (io.ReadCloser, error), outOfGit ...string) ([
 	var changed []string
 	// first what came after: a file may stand where the copy has a folder
 	for _, f := range now.Files {
-		if had[f.Path] {
+		if fi, err := root.Lstat(f.Path); had[f.Path] || err != nil || !fi.ModTime().After(since) {
 			continue
 		}
 		if err := root.Remove(f.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {

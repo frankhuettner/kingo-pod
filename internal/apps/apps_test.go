@@ -227,7 +227,11 @@ func (f *fake) psql(args []string, stdin string, out, errOut io.Writer) error {
 	if strings.HasPrefix(stdin, "DO $$") { // initSQL
 		f.dbs["n8n"], f.dbs["langflow"], f.dbs["classroom"] = true, true, true
 	}
+	var stmts []string // the statements of each -c, in one transaction
 	for _, c := range cmds {
+		stmts = append(stmts, strings.Split(c, "; ")...)
+	}
+	for _, c := range stmts {
 		if m := dropDB.FindStringSubmatch(c); m != nil {
 			delete(f.dbs, m[1])
 		} else if m := createDB.FindStringSubmatch(c); m != nil {

@@ -2,11 +2,15 @@ package apps
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
 )
@@ -19,7 +23,7 @@ func withData(t *testing.T, c *Course) {
 	for name, text := range map[string]string{
 		"02-views.sql":   "CREATE VIEW recent AS SELECT 1;",
 		"01-tables.sql":  "CREATE TABLE mails (id int, subject text);",
-		"notes.csv":      " id , text \n1,x\n",
+		"notes.csv":      " ID , Text \n1,x\n", // Excel's header: in lower case
 		"mail.inbox.csv": "\xef\xbb\xbfid,subject\n1,Hi\n",
 		"README.md":      "for the teacher",
 	} {
@@ -46,7 +50,7 @@ func TestCourseData(t *testing.T) {
 		"classroom:  < CREATE TABLE mails (id int, subject text);",
 		"classroom:  < CREATE VIEW recent AS SELECT 1;",
 		`classroom: COPY "mail"."inbox" ("id", "subject") FROM STDIN WITH (FORMAT csv, HEADER true, ENCODING 'UTF8') < ` + "\xef\xbb\xbfid,subject\n1,Hi\n",
-		`classroom: COPY "public"."notes" ("id", "text") FROM STDIN WITH (FORMAT csv, HEADER true, ENCODING 'UTF8') <  id , text ` + "\n1,x\n",
+		`classroom: COPY "public"."notes" ("id", "text") FROM STDIN WITH (FORMAT csv, HEADER true, ENCODING 'UTF8') <  ID , Text ` + "\n1,x\n",
 	}
 	if got := classroomSQL(f); !slices.Equal(got, want) {
 		t.Errorf("classroom:\n%q\nwant\n%q", got, want)
@@ -71,15 +75,20 @@ func TestCourseData(t *testing.T) {
 }
 
 // A file that fails leaves no classroom with half the data: the next start
-// loads it again.
+// loads it again. The apps start all the same.
 func TestCourseDataFails(t *testing.T) {
 	c := postgresOnly(t)
 	withData(t, &c)
 	f := &fake{ps: "[]", failSQL: "CREATE VIEW"}
 	m := newManager(t, f)
-	err := m.Up(context.Background(), c)
-	if err == nil || !strings.Contains(err.Error(), `the course data did not load: course-data/02-views.sql: psql:<stdin>:1: ERROR:  syntax error at or near "x". kingo tries again at the next start`) {
-		t.Fatalf("%v", err)
+	var said []string
+	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(said, `! The course data did not load: course-data/02-views.sql: psql:<stdin>:1: ERROR:  syntax error at or near "x". `+
+		`kingo tries again at the next start; if it fails again, tell your teacher.`) {
+		t.Errorf("said: %q", said)
 	}
 	if f.dbs["classroom"] {
 		t.Error("classroom stayed, with half the data")
@@ -126,22 +135,32 @@ func TestRestore(t *testing.T) {
 	if err := m.Up(ctx, c); err != nil {
 		t.Fatal(err)
 	}
+	var atSwap Secrets // as kingo stops there, it must put the credentials in again
 	f.onSQL = func(db, sql string) {
 		if strings.Contains(sql, `RENAME TO "n8n"`) {
 			n8n.SetState(backup)
+			atSwap, _ = LoadSecrets(m.Secrets)
 		}
 	}
 	f.sql, f.calls = nil, nil
 	if err := m.Restore(ctx, c, "n8n", strings.NewReader("the dump"), strings.NewReader("the executions")); err != nil {
 		t.Fatal(err)
 	}
+	for slot := range atSwap.Sums {
+		if strings.HasPrefix(slot, "n8n ") {
+			t.Errorf("at the swap, the secrets file still says %s is in n8n", slot)
+		}
+	}
 	if want := []string{
-		`postgres: DROP DATABASE IF EXISTS "n8n_kingo_back" WITH (FORCE)`,
-		`postgres: CREATE DATABASE "n8n_kingo_back" OWNER "n8n"`,
+		`postgres: DROP DATABASE IF EXISTS "n8n_kingo_back" WITH (FORCE); DROP DATABASE IF EXISTS "n8n_kingo_old" WITH (FORCE); CREATE DATABASE "n8n_kingo_back" OWNER "n8n"`,
 		"n8n_kingo_back:  < the dump",
 		"n8n_kingo_back:  < the executions",
-		`postgres: DROP DATABASE IF EXISTS "n8n" WITH (FORCE); ALTER DATABASE "n8n_kingo_back" RENAME TO "n8n"`,
-	}; !slices.Equal(f.sql[:5], want) || !strings.HasPrefix(f.sql[5], "postgres:  < DO $$") {
+		`postgres: SELECT 1 FROM pg_database WHERE datname = 'n8n'`,
+		// in one transaction: n8n is always there
+		`postgres: SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = 'n8n' AND pid <> pg_backend_pid(); ` +
+			`ALTER DATABASE "n8n" RENAME TO "n8n_kingo_old"; ALTER DATABASE "n8n_kingo_back" RENAME TO "n8n"`,
+		`postgres: DROP DATABASE IF EXISTS "n8n_kingo_old" WITH (FORCE)`,
+	}; !slices.Equal(f.sql[:6], want) || !strings.HasPrefix(f.sql[6], "postgres:  < DO $$") {
 		t.Errorf("sql:\n%q", f.sql)
 	}
 	var stop, start int
@@ -163,7 +182,7 @@ func TestRestore(t *testing.T) {
 			t.Errorf("openrouter: %v", cr.Data)
 		}
 	}
-	if !f.dbs["n8n"] || f.dbs["n8n_kingo_back"] {
+	if !f.dbs["n8n"] || f.dbs["n8n_kingo_back"] || f.dbs["n8n_kingo_old"] {
 		t.Errorf("databases: %v", f.dbs)
 	}
 }
@@ -178,6 +197,83 @@ func TestRestoreFails(t *testing.T) {
 	}
 	if len(f.called("stop")) != 0 || !f.dbs["n8n"] || f.dbs["n8n_kingo_back"] {
 		t.Errorf("calls %v, databases %v", f.calls, f.dbs)
+	}
+}
+
+// A swap that fails changes nothing, and n8n runs again.
+func TestRestoreSwapFails(t *testing.T) {
+	c, f, m, _, _ := upWithApps(t)
+	f.failSQL, f.calls = `RENAME TO "n8n_kingo_old"`, nil
+	err := m.Restore(context.Background(), c, "n8n", strings.NewReader("the dump"))
+	if err == nil || !strings.Contains(err.Error(), "it did not go back into PostgreSQL, so it stays as it was") {
+		t.Fatalf("%v", err)
+	}
+	if len(f.called("stop")) != 1 || len(f.called("start", "kingo-om-2027-n8n")) != 1 || !f.dbs["n8n"] || f.dbs["n8n_kingo_back"] {
+		t.Errorf("calls %v, databases %v", f.calls, f.dbs)
+	}
+}
+
+// Ctrl-C in the middle of the swap waits until the database is back and
+// n8n runs again.
+func TestRestoreCtrlC(t *testing.T) {
+	c, f, m, _, _ := upWithApps(t)
+	f.onSQL = func(db, sql string) {
+		if strings.Contains(sql, `RENAME TO "n8n_kingo_old"`) {
+			syscall.Kill(os.Getpid(), syscall.SIGINT)
+			time.Sleep(100 * time.Millisecond) // until the signal is there
+		}
+	}
+	f.calls = nil
+	err := m.Restore(context.Background(), c, "n8n", strings.NewReader("the dump"))
+	if err == nil || err.Error() != "Ctrl-C stopped kingo once the database was back; to set n8n up again: kingo up" {
+		t.Fatalf("%v", err)
+	}
+	if len(f.called("start", "kingo-om-2027-n8n")) != 1 || !f.dbs["n8n"] || f.dbs["n8n_kingo_back"] {
+		t.Errorf("calls %v, databases %v", f.calls, f.dbs)
+	}
+}
+
+// A foreign key into a table whose rows the backup left out goes back NOT
+// VALID; others, and lines of data, stay as they are.
+func TestNotValid(t *testing.T) {
+	dump := "CREATE TABLE public.test_case_execution (id int, \"executionId\" int);\n" +
+		"COPY public.notes (text) FROM stdin;\n    ADD CONSTRAINT x FOREIGN KEY (a) REFERENCES public.execution_entity(id);\n\\.\n" +
+		"ALTER TABLE ONLY public.test_case_execution\n" +
+		"    ADD CONSTRAINT \"FK_1\" FOREIGN KEY (\"executionId\") REFERENCES public.execution_entity(id) ON DELETE SET NULL;\n" +
+		"ALTER TABLE ONLY public.shared_workflow\n" +
+		"    ADD CONSTRAINT \"FK_2\" FOREIGN KEY (\"workflowId\") REFERENCES public.workflow_entity(id) ON DELETE CASCADE;\n" +
+		"    ADD CONSTRAINT \"FK_3\" FOREIGN KEY (a) REFERENCES public.\"insights_raw\"(id);\n"
+	got, err := io.ReadAll(notValid(strings.NewReader(dump), Course{On: []string{"n8n"}}.database("n8n").Logs))
+	want := strings.Replace(dump, "ON DELETE SET NULL;", "ON DELETE SET NULL NOT VALID;", 1)
+	want = strings.Replace(want, `"insights_raw"(id);`, `"insights_raw"(id) NOT VALID;`, 1)
+	if err != nil || string(got) != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	if r := strings.NewReader("x"); notValid(r, nil) != io.Reader(r) {
+		t.Error("classroom's dump went through the filter")
+	}
+}
+
+func TestPsqlCommand(t *testing.T) {
+	for sql, want := range map[string]int{"SELECT 1;\n": 0, "SELECT 1;\n  \\c n8n\nSELECT 2;": 2, "\\! rm -rf /\n": 1, "SELECT 'a\\b';": 0} {
+		if n, err := PsqlCommand(strings.NewReader(sql)); n != want || err != nil {
+			t.Errorf("%q: %d %v, want %d", sql, n, err, want)
+		}
+	}
+	c := postgresOnly(t)
+	withData(t, &c)
+	os.WriteFile(filepath.Join(c.Data, "03-more.sql"), []byte("SELECT 1;\n\\c n8n\nDROP TABLE x;\n"), 0o644)
+	f := &fake{ps: "[]"}
+	m := newManager(t, f)
+	var said []string
+	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(said, func(s string) bool {
+		return strings.HasPrefix(s, `! The course data did not load: course-data/03-more.sql: line 2 starts with \, a command of psql; course data runs SQL only.`)
+	}) || slices.ContainsFunc(f.sql, func(l string) bool { return strings.Contains(l, "DROP TABLE x") }) {
+		t.Errorf("said %q, sql %q", said, f.sql)
 	}
 }
 
@@ -217,15 +313,31 @@ func TestRestoreClassroomAnew(t *testing.T) {
 	if err := m.Restore(context.Background(), c, "classroom"); err != nil {
 		t.Fatal(err)
 	}
-	if f.sql[1] != `postgres: CREATE DATABASE "classroom_kingo_back"` || len(classroomSQL(f)) != 4 || len(f.called("stop")) != 0 {
+	loaded := slices.DeleteFunc(slices.Clone(f.sql), func(l string) bool { return !strings.HasPrefix(l, "classroom_kingo_back: ") })
+	if !strings.HasSuffix(f.sql[0], `CREATE DATABASE "classroom_kingo_back"`) || len(loaded) != 4 || len(f.called("stop")) != 0 || !f.dbs["classroom"] {
 		t.Errorf("sql %q, calls %v", f.sql, f.calls)
 	}
 }
 
 func TestPutWorkflow(t *testing.T) {
 	c, f, m, n8n, _ := upWithApps(t)
-	f.imported = func(raw string) { n8n.Import(raw) }
+	f.imported = func(raw string) {
+		if id, _, _ := strings.Cut(strings.TrimPrefix(raw, `{"id":"`), `"`); n8n.Workflow(id)["active"] == true {
+			t.Errorf("%s was active at the import: the running n8n keeps its triggers", id)
+		}
+		n8n.Import(raw)
+	}
 	ctx := context.Background()
+	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"wf1","name":"Triage","active":true,"nodes":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	// active now, inactive in the backup
+	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"wf1","name":"Triage v0","active":false,"nodes":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if w := n8n.Workflow("wf1"); w["name"] != "Triage v0" || w["active"] != false {
+		t.Errorf("wf1 back: %v", w)
+	}
 	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"wf1","name":"Triage","active":true,"nodes":[]}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -238,8 +350,13 @@ func TestPutWorkflow(t *testing.T) {
 	if n8n.Called("POST /api/v1/workflows/wf2/activate") != 0 || n8n.Workflow("wf2") == nil {
 		t.Error("an inactive workflow came back active, or not at all")
 	}
-	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"../x"}`)); err == nil {
-		t.Error("an ID that is no file name")
+	for _, raw := range []string{`{"id":"../x"}`, `{"name":"no ID"}`} {
+		if err := m.PutWorkflow(ctx, c, strings.NewReader(raw)); err == nil || err.Error() != "the backup's file of the workflow is damaged" {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+	if err := m.PutFlow(ctx, c, strings.NewReader(`{"name":"no ID"}`)); err == nil {
+		t.Error("a flow without an ID")
 	}
 }
 

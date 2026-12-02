@@ -130,10 +130,13 @@ from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
 - `course-data/` in the course holds its tables for `classroom`: `.sql`
   files kingo runs, by name, then `.csv` files it loads into the table of
   their name (`mails.csv` into `mails`, `mail.inbox.csv` into
-  `mail.inbox`; the first line names the columns). kingo loads them when
-  the apps start the first time. A version with other course data waits
-  for `kingo update`, which asks before it loads it (and saves the old
-  first).
+  `mail.inbox`; the first line names the columns, in any case: `Name` is
+  the column `name`). The `.sql` files hold SQL only: a line that starts
+  with `\` would be a command of psql, and `kingo course build` refuses
+  it. kingo loads them when the apps start the first time; if a file
+  fails, the apps start all the same, without `classroom`, and the next
+  start tries again. A version with other course data waits for `kingo
+  update`, which asks before it loads it (and saves the old first).
 
 ## Backups
 
@@ -166,21 +169,24 @@ now). Before it brings anything back, kingo saves how it is now, so an
 undo can be undone too; if it cannot save it, it changes nothing.
 
 - Your files come from the copy in the backup, as git held them: changed
-  files go back, files you made since go too (the moment before the undo
-  holds them), and what git does not hold (`.env`, big files) stays.
+  files go back, files you made or changed since that the copy lacks go
+  (the moment before the undo holds them), and what git does not hold
+  (`.env`, big files) stays, as does a file older than the moment that git
+  did not hold then.
 - A database goes back whole: kingo fills a new one from the backup and
-  puts it in place of the old only when that worked. n8n and Langflow keep
+  puts it in place of the old in one step, only when that worked; Ctrl-C
+  waits until it is there and the app runs again. n8n and Langflow keep
   the keys that lock their credentials in their own data, so the
   credentials of the moment still open; kingo then sets the app up as at
   each start.
 - One workflow or flow goes back with its ID, in place of the one there is
-  or anew.
+  or anew; a workflow that runs now stops first.
 - A moment from newer versions of the apps (after an update) can bring
   back only your files.
 - "the beginning" starts n8n, Langflow or the course data anew, as at the
   course's start, after you type the part's name; your files stay. The
   course chooses the parts in `[reset] parts`; "everything" is always
-  there.
+  there and names what it takes, also a part `[reset]` leaves out.
 - "+ Save this moment" saves how it is now; `kingo undo --executions` takes
   n8n's executions too (the newest 3 such moments keep them).
 

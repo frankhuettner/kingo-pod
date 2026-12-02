@@ -241,6 +241,32 @@ func TestPrune(t *testing.T) {
 	if n != 3 {
 		t.Errorf("%d with executions", n)
 	}
+
+	// a backup kingo undo reads stays, with its executions: the third with
+	// executions, when a fourth comes, and one before an undo, too old
+	third := list[2]
+	m, _ := Begin(dir, About{When: now.Add(time.Hour), Why: Saved})
+	m.Part(Executions, Plain(), func(w io.Writer) error { _, err := io.WriteString(w, "more runs"); return err })
+	if _, _, err := m.Finish(now, third.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(third.Dir, Executions)); err != nil {
+		t.Errorf("the spared lost its executions: %v", err)
+	}
+	undo, _ := making(t, dir, Undo, now.Add(-20*24*time.Hour), map[string]string{Files: "u"})
+	if err := Prune(dir, now, undo.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(undo.Dir); err != nil {
+		t.Errorf("the spared went: %v", err)
+	}
+	Prune(dir, now)
+	if _, err := os.Stat(undo.Dir); !os.IsNotExist(err) {
+		t.Errorf("not spared, it stayed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(third.Dir, Executions)); !os.IsNotExist(err) {
+		t.Errorf("not spared, its executions stayed: %v", err)
+	}
 }
 
 func TestSQL(t *testing.T) {

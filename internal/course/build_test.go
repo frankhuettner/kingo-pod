@@ -336,6 +336,13 @@ func TestCollectCourseData(t *testing.T) {
 			t.Errorf("%s: %v", bad.name, err)
 		}
 	}
+	// SQL only: psql would take \c as a command of its own
+	dir = newCourse(t)
+	withApps(t, dir, "")
+	write(t, dir, "course-data/a.sql", "CREATE TABLE a (id int);\n\\c n8n\n")
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), `course-data/a.sql: line 2 starts with \, a command of psql; course data runs SQL only`) {
+		t.Errorf("psql command: %v", err)
+	}
 	// without apps no classroom
 	dir = newCourse(t)
 	write(t, dir, "course-data/a.sql", "x")

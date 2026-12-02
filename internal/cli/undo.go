@@ -220,7 +220,7 @@ func (a *App) saveMoment(ctx context.Context, u *undoing, executions bool) error
 			fmt.Fprintf(a.Err, "! %v. kingo saves your files without them.\n", upper(err.Error()))
 		}
 	}
-	b, err := a.save(ctx, u, backup.Saved, executions)
+	b, err := a.save(ctx, u.backUp(backup.Saved, executions))
 	if err != nil {
 		return err
 	}
@@ -231,16 +231,17 @@ func (a *App) saveMoment(ctx context.Context, u *undoing, executions bool) error
 	return nil
 }
 
-// save makes a backup of the project, with the apps' data if they run, and
-// waits for it. It returns the backup that holds the project now: the
-// newest, if nothing changed since (and why is not Saved).
-func (a *App) save(ctx context.Context, u *undoing, why string, executions bool) (backup.About, error) {
-	b, err := a.startBackup(ctx, u.backUp(why, executions))
+// save makes the backup t and waits for it. It returns the backup that
+// holds the project now: the newest, if nothing changed since (and why is
+// not Saved). What it lacks, its Missing says: whether that matters, the
+// caller decides (code review of 4g).
+func (a *App) save(ctx context.Context, t toBackUp) (backup.About, error) {
+	b, err := a.startBackup(ctx, t)
 	if err != nil {
 		return backup.About{}, err
 	}
 	<-b.done
-	return b.about, errors.Join(b.dbErr, b.err)
+	return b.about, b.err
 }
 
 // appsReady starts the course's apps, if they do not run.
@@ -478,17 +479,19 @@ func andList(words []string) string {
 }
 
 // saveFirst saves how it is now, before kingo undo changes sel (why: the
-// occasion of that backup). If sel needs the apps, it starts them first
-// and then holds the apps' lock until unlock. before says how to go back
-// to now.
-func (a *App) saveFirst(ctx context.Context, u *undoing, sel undoSel, why string) (before string, unlock func(), err error) {
+// occasion of that backup), and keeps the backup spare, which the undo
+// reads. If sel needs the apps, it starts them first and then holds the
+// apps' lock until unlock. before says how to go back to now.
+func (a *App) saveFirst(ctx context.Context, u *undoing, sel undoSel, why, spare string) (before string, unlock func(), err error) {
 	if sel.apps() {
 		if err := a.appsReady(ctx, u); err != nil {
 			return "", nil, fmt.Errorf("%w. Nothing changed", err)
 		}
 	}
 	fmt.Fprintln(a.Err, "  Saving how it is now …")
-	now, err := a.save(ctx, u, why, false)
+	t := u.backUp(why, false)
+	t.spare = spare
+	now, err := a.save(ctx, t)
 	if err == nil {
 		err = covers(now, sel)
 	}
@@ -530,7 +533,7 @@ func halfway(err error, already string, done []string, before string) error {
 
 // bringBack brings sel of the moment b back, after it saved how it is now.
 func (a *App) bringBack(ctx context.Context, u *undoing, b backup.About, sel undoSel) error {
-	before, unlock, err := a.saveFirst(ctx, u, sel, backup.Undo)
+	before, unlock, err := a.saveFirst(ctx, u, sel, backup.Undo, b.Dir)
 	if err != nil {
 		return err
 	}
@@ -538,7 +541,7 @@ func (a *App) bringBack(ctx context.Context, u *undoing, b backup.About, sel und
 	var done []string
 	for _, p := range sel.parts {
 		if p == partFiles {
-			_, err = project.Back(u.p.Dir, func() (io.ReadCloser, error) { return b.Open(backup.Files) }, u.outOfGit...)
+			_, err = project.Back(u.p.Dir, func() (io.ReadCloser, error) { return b.Open(backup.Files) }, b.When, u.outOfGit...)
 		} else {
 			err = a.restoreDatabase(ctx, u, b, p)
 		}
@@ -604,7 +607,17 @@ var anewWords = map[string]struct{ label, goes, db string }{
 	partN8n:           {"n8n", "an empty n8n: your workflows and credentials go", partN8n},
 	partLangflow:      {"Langflow", "an empty Langflow: your flows go", partLangflow},
 	course.DataFolder: {"course data", "classroom as the course brings it: what workflows wrote there goes", partClassroom},
-	"everything":      {"everything", "all of these; your files stay", ""},
+	"everything":      {"everything", "", ""}, // what goes: everythingGoes
+}
+
+// everythingGoes says what "everything" starts anew, of all the parts: also
+// those [reset] leaves out, so the menu names them (code review of 4g).
+func everythingGoes(all []string) string {
+	var labels []string
+	for _, p := range all {
+		labels = append(labels, anewWords[p].label)
+	}
+	return andList(labels) + "; your files stay"
 }
 
 // beginAgain starts parts of the apps anew, as at the course's start:
@@ -622,12 +635,13 @@ func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool)
 		return err
 	}
 	// kingo course build let only parts the course has into [reset]
-	parts := u.spec.ResetParts(len(files) > 0)
+	parts, all := u.spec.ResetParts(len(files) > 0), u.spec.AnewParts(len(files) > 0)
 	if ask {
 		var menu []choice
-		for _, p := range append(slices.Clone(parts), "everything") {
+		for _, p := range parts {
 			menu = append(menu, choice{fmt.Sprintf("%-12s %s", anewWords[p].label, anewWords[p].goes), p})
 		}
+		menu = append(menu, choice{fmt.Sprintf("%-12s %s", "everything", everythingGoes(all)), "everything"})
 		if part, err = a.choose("Start what anew?  (↑ ↓ Enter, Esc to leave)", menu); err != nil {
 			return err
 		}
@@ -647,7 +661,7 @@ func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool)
 	todo := []string{part}
 	switch {
 	case part == "everything": // every part, also one [reset] leaves out
-		todo = u.spec.AnewParts(len(files) > 0)
+		todo = all
 	case !slices.Contains(parts, part):
 		return fmt.Errorf("what starts anew: %s or everything", strings.Join(parts, ", "))
 	}
@@ -661,7 +675,7 @@ func (a *App) startAnew(ctx context.Context, u *undoing, todo []string, why stri
 	for _, p := range todo {
 		dbs = append(dbs, anewWords[p].db)
 	}
-	before, unlock, err := a.saveFirst(ctx, u, undoSel{parts: dbs}, why)
+	before, unlock, err := a.saveFirst(ctx, u, undoSel{parts: dbs}, why, "")
 	if err != nil {
 		return err
 	}

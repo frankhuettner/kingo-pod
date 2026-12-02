@@ -700,6 +700,31 @@ func TestAppsInPodman(t *testing.T) {
 		}
 	})
 
+	// a dump without the executions goes back, though rows point to them
+	// (code review of 4g): n8n's own such keys, for the record, and one of
+	// ours, as n8n's evaluations point to their executions
+	t.Run("rows that point to executions", func(t *testing.T) {
+		fks := w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "n8n", "-qAtc",
+			`SELECT conrelid::regclass || ' -> ' || confrelid::regclass FROM pg_constraint WHERE contype = 'f' `+
+				`AND confrelid::regclass::text LIKE 'execution%' AND conrelid::regclass::text NOT LIKE 'execution%' ORDER BY 1`)
+		t.Logf("n8n's foreign keys from other tables into its executions:\n%s", fks)
+		w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "n8n", "-qc",
+			"CREATE TABLE execution_kingo_probe (id int PRIMARY KEY); CREATE TABLE kingo_probe_ref (eid int REFERENCES execution_kingo_probe (id)); "+
+				"INSERT INTO execution_kingo_probe VALUES (1); INSERT INTO kingo_probe_ref VALUES (1)")
+		if code, _, errOut := w.kingo(dir, "undo", "--to", "now"); code != 0 {
+			t.Fatal(errOut)
+		}
+		list, _ := backup.List(w.places.Backups(c))
+		code, out, errOut := w.kingo(dir, "undo", "--to", filepath.Base(list[0].Dir), "--what", "n8n")
+		if code != 0 {
+			t.Fatalf("n8n back: %d %s %s", code, out, errOut)
+		}
+		if got := w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "n8n", "-qAtc", "SELECT count(*) FROM kingo_probe_ref"); got != "1" {
+			t.Errorf("rows that point to executions: %s", got)
+		}
+		w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "n8n", "-qc", "DROP TABLE kingo_probe_ref, execution_kingo_probe")
+	})
+
 	// the beginning: n8n, Langflow and classroom anew, with the course's
 	// data; n8n keeps the key that locks its credentials
 	t.Run("the beginning", func(t *testing.T) {

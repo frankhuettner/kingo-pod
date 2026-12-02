@@ -303,6 +303,15 @@ func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"data": map[string]any{"rawApiKey": k.raw, "label": k.label}})
 	case strings.HasPrefix(path, "/api/v1/credentials"):
 		n.credentials(w, r, body, can)
+	case r.Method == "POST" && strings.HasPrefix(path, "/api/v1/workflows/") && strings.HasSuffix(path, "/deactivate"):
+		id := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/workflows/"), "/deactivate")
+		i := slices.IndexFunc(n.flows, func(f map[string]any) bool { return f["id"] == id })
+		if i < 0 {
+			reply(w, 404, map[string]any{"message": "Not Found"})
+			return
+		}
+		n.flows[i]["active"] = false
+		reply(w, 200, n.flows[i])
 	case r.Method == "POST" && strings.HasPrefix(path, "/api/v1/workflows/") && strings.HasSuffix(path, "/activate"):
 		if !can("workflow:activate") {
 			reply(w, 403, map[string]any{"message": "Forbidden"})

@@ -21,6 +21,7 @@ import (
 	"filippo.io/age"
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
@@ -140,8 +141,14 @@ func Collect(dir string) (*Contents, error) {
 	slices.Sort(out.Dirs)
 	slices.Sort(out.Left)
 	hasData := false
-	for f := range out.Files {
-		hasData = hasData || strings.HasPrefix(f, DataFolder+"/")
+	for _, f := range slices.Sorted(maps.Keys(out.Files)) {
+		if !strings.HasPrefix(f, DataFolder+"/") {
+			continue
+		}
+		hasData = true
+		if err := sqlOnly(root, f); err != nil {
+			return nil, err
+		}
 	}
 	switch {
 	case hasData && !c.HasApps():
@@ -512,4 +519,23 @@ func CheckPassword(p string) error {
 		return errors.New("the password holds a character that does not show")
 	}
 	return nil
+}
+
+// sqlOnly says whether the course data file f, if it is a .sql file, runs
+// SQL only: psql takes a line that starts with a backslash as a command of
+// its own (Frank, 2 Dec, on the code review of 4g).
+func sqlOnly(root *os.Root, f string) error {
+	if !strings.HasSuffix(f, ".sql") {
+		return nil
+	}
+	r, err := root.Open(f)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	n, err := apps.PsqlCommand(r)
+	if err == nil && n > 0 {
+		err = fmt.Errorf("%s: line %d starts with \\, a command of psql; course data runs SQL only. Write it as SQL", f, n)
+	}
+	return err
 }

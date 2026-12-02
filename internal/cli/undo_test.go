@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
@@ -69,6 +72,11 @@ func TestUndo(t *testing.T) {
 	// before the undo holds them
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("second"), 0o644)
 	os.WriteFile(filepath.Join(dir, "extra.md"), []byte("new"), 0o644)
+	// made after the moment (the laptop's clock says 11:40); one that was
+	// there before and not in git then, as in an older [gitignore], stays
+	later := time.Date(2027, 3, 2, 11, 41, 0, 0, time.Local)
+	os.Chtimes(filepath.Join(dir, "extra.md"), later, later)
+	os.WriteFile(filepath.Join(dir, "older.md"), []byte("outside git then"), 0o644)
 	f.calls = nil
 	r = l.run("", "undo", "--to", saved, "--what", "files")
 	if r.code != 0 {
@@ -81,6 +89,10 @@ func TestUndo(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "extra.md")); err == nil {
 		t.Error("extra.md stayed")
 	}
+	if text := read(t, filepath.Join(dir, "older.md")); text != "outside git then" {
+		t.Errorf("older.md: %q", text)
+	}
+	os.Remove(filepath.Join(dir, "older.md"))
 	if f.called("stop") != 0 {
 		t.Errorf("your files alone stopped an app: %v", f.calls)
 	}
@@ -215,7 +227,8 @@ func TestUndoBeginningWithCourseData(t *testing.T) {
 		t.Fatalf("everything: %d %s %s", r.code, r.out, r.err)
 	}
 	if !slices.ContainsFunc(f.inputs, func(in string) bool {
-		return strings.Contains(in, `-d classroom -v ON_ERROR_STOP=1 -q -c COPY "public"."mails" ("id")`) && strings.HasSuffix(in, " < id\n1\n")
+		// into the database that then takes classroom's place
+		return strings.Contains(in, `-d classroom_kingo_back -v ON_ERROR_STOP=1 -q -c COPY "public"."mails" ("id")`) && strings.HasSuffix(in, " < id\n1\n")
 	}) {
 		t.Errorf("the course data did not load: %q", f.inputs)
 	}
@@ -345,5 +358,56 @@ func TestCanGoBackWithoutApps(t *testing.T) {
 	parts, why := (&App{}).canGoBack(&undoing{spec: &course.Spec{}}, b)
 	if !slices.Equal(parts, []string{partFiles}) || why != "" {
 		t.Errorf("%v %q", parts, why)
+	}
+}
+
+// "everything" names its parts, also one that [reset] leaves out.
+func TestEverythingGoes(t *testing.T) {
+	if got := everythingGoes([]string{"n8n", "langflow", "course-data"}); got != "n8n, Langflow and course data; your files stay" {
+		t.Errorf("%q", got)
+	}
+}
+
+// A database that cannot be saved stops only an undo that changes it: the
+// moment is saved without it, and the files go back.
+func TestUndoWhileADumpFails(t *testing.T) {
+	l, dir, course, f := undoCourse(t)
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("first"), 0o644)
+	f.dumpFails = true
+	r := l.run("", "undo", "--to", "now")
+	if r.code != 0 || !strings.Contains(r.out, "✓ Saved: ") || !strings.Contains(r.err, "! Not in it: the database ") {
+		t.Fatalf("save: %d %s %s", r.code, r.out, r.err)
+	}
+	list, _ := backup.List(l.places.Backups(course))
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("second"), 0o644)
+	r = l.run("", "undo", "--to", filepath.Base(list[0].Dir), "--what", "files")
+	if r.code != 0 || read(t, filepath.Join(dir, "notes.md")) != "first" {
+		t.Errorf("files: %d %s %s", r.code, r.out, r.err)
+	}
+}
+
+// The moment an undo brings back stays, though the backup before the undo
+// would drop it by the rule of what stays: one before an undo, 20 days old.
+func TestUndoKeepsItsMoment(t *testing.T) {
+	l, dir, course, _ := undoCourse(t)
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("then"), 0o644)
+	if r := l.run("", "undo", "--to", "now"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	list, _ := backup.List(l.places.Backups(course))
+	about := filepath.Join(list[0].Dir, "about.toml")
+	var b backup.About
+	data, _ := os.ReadFile(about)
+	if err := toml.Unmarshal(data, &b); err != nil {
+		t.Fatal(err)
+	}
+	b.Why, b.When = backup.Undo, b.When.Add(-20*24*time.Hour)
+	data, _ = toml.Marshal(b)
+	os.WriteFile(about, data, 0o600)
+
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("now"), 0o644)
+	r := l.run("", "undo", "--to", filepath.Base(list[0].Dir), "--what", "files")
+	if r.code != 0 || read(t, filepath.Join(dir, "notes.md")) != "then" {
+		t.Errorf("%d %s %s", r.code, r.out, r.err)
 	}
 }

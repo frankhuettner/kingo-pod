@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 // packed packs the project in dir as a backup does, and gives an opener
@@ -48,33 +49,36 @@ func text(t *testing.T, dir, name string) string {
 
 func TestBack(t *testing.T) {
 	dir := t.TempDir()
-	put(t, dir, map[string]string{"a.md": "a", "sub/b.md": "b", "run.sh": "echo", "x": "a file", ".gitignore": ".env\n", ".env": "KEY=1"})
+	put(t, dir, map[string]string{"a.md": "a", "sub/b.md": "b", "run.sh": "echo", "x": "a file", ".gitignore": ".env\nold/\n", ".env": "KEY=1",
+		"old/data.csv": "outside git then", "keep.md": "the same"})
 	os.Chmod(filepath.Join(dir, "run.sh"), 0o755)
 	open := packed(t, dir)
+	since := time.Now()
+	time.Sleep(10 * time.Millisecond)
 
 	// then: one changed, one gone, one new, one no longer runs, a folder
 	// where a file was, and .env, which git does not hold
-	put(t, dir, map[string]string{"a.md": "a, changed", "new.md": "new", ".env": "KEY=2"})
+	put(t, dir, map[string]string{"a.md": "a, changed", "new.md": "new", ".env": "KEY=2", ".gitignore": ".env\n"}) // old/ in git now
 	os.Remove(filepath.Join(dir, "sub/b.md"))
 	os.Chmod(filepath.Join(dir, "run.sh"), 0o644)
 	os.Remove(filepath.Join(dir, "x"))
 	put(t, dir, map[string]string{"x/y.md": "in a folder"})
-	before, _ := os.Stat(filepath.Join(dir, ".gitignore"))
+	before, _ := os.Stat(filepath.Join(dir, "keep.md"))
 
 	r, _ := open()
 	differ, err := Differ(dir, r)
-	if want := []string{"a.md", "sub/b.md", "x"}; err != nil || !slices.Equal(differ, want) {
+	if want := []string{".gitignore", "a.md", "sub/b.md", "x"}; err != nil || !slices.Equal(differ, want) {
 		t.Errorf("differ: %v %v, want %v", differ, err, want)
 	}
 
-	changed, err := Back(dir, open)
+	changed, err := Back(dir, open, since)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"a.md", "new.md", "run.sh", "sub/b.md", "x", "x/y.md"}; !slices.Equal(changed, want) {
+	if want := []string{".gitignore", "a.md", "new.md", "run.sh", "sub/b.md", "x", "x/y.md"}; !slices.Equal(changed, want) {
 		t.Errorf("changed %v, want %v", changed, want)
 	}
-	for name, want := range map[string]string{"a.md": "a", "sub/b.md": "b", "x": "a file", ".env": "KEY=2"} {
+	for name, want := range map[string]string{"a.md": "a", "sub/b.md": "b", "x": "a file", ".env": "KEY=2", "old/data.csv": "outside git then"} {
 		if got := text(t, dir, name); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
 		}
@@ -85,7 +89,7 @@ func TestBack(t *testing.T) {
 	if fi, _ := os.Stat(filepath.Join(dir, "run.sh")); fi.Mode().Perm()&0o111 == 0 {
 		t.Errorf("run.sh does not run: %v", fi.Mode())
 	}
-	if after, _ := os.Stat(filepath.Join(dir, ".gitignore")); !after.ModTime().Equal(before.ModTime()) || !os.SameFile(before, after) {
+	if after, _ := os.Stat(filepath.Join(dir, "keep.md")); !after.ModTime().Equal(before.ModTime()) || !os.SameFile(before, after) {
 		t.Error("a file that was the same was written anew")
 	}
 
@@ -113,7 +117,7 @@ func TestBackThroughALink(t *testing.T) {
 	open := packed(t, dir)
 	os.RemoveAll(filepath.Join(dir, "sub"))
 	os.Symlink(outside, filepath.Join(dir, "sub"))
-	if _, err := Back(dir, open); err != nil {
+	if _, err := Back(dir, open, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Lstat(filepath.Join(dir, "sub")); err != nil || !fi.IsDir() {

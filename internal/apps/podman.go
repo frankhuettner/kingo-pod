@@ -37,6 +37,19 @@ func (p Podman) Run(ctx context.Context, in io.Reader, out, errOut io.Writer, ar
 	return cmd.Run()
 }
 
+// Alone is m with its Podman in a process group of its own (Podman.Alone),
+// if it is the real one.
+func (m *Manager) Alone() *Manager {
+	p, ok := m.Podman.(Podman)
+	if !ok {
+		return m
+	}
+	c := *m
+	p.Alone = true
+	c.Podman = p
+	return &c
+}
+
 // ErrNoPodman: Podman is not on this laptop.
 var ErrNoPodman = errors.New("Podman is not on this laptop")
 

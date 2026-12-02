@@ -113,37 +113,65 @@ func (m *Manager) psql(ctx context.Context, c Course, db string, in io.Reader, a
 
 // hasDatabase reports whether PostgreSQL has the database db.
 func (m *Manager) hasDatabase(ctx context.Context, c Course, db string) (bool, error) {
-	out, err := m.psql(ctx, c, "postgres", nil, "-At", "-c", "SELECT 1 FROM pg_database WHERE datname = '"+db+"'")
+	out, err := m.psql(ctx, c, "postgres", nil, "-At", "-c", "SELECT 1 FROM pg_database WHERE datname = "+quoteLiteral(db))
 	return strings.TrimSpace(string(out)) == "1", err
 }
 
-// loadCourseData loads the course data into classroom, which is new. If a
-// file fails, classroom goes again, so that the next start loads it anew
-// rather than into half of it.
-func (m *Manager) loadCourseData(ctx context.Context, c Course) error {
+// loadCourseData loads the course data into the database db, which is
+// new: classroom, or the one that takes its place. If a file fails, db
+// goes again: a new start loads it anew rather than into half of it.
+func (m *Manager) loadCourseData(ctx context.Context, c Course, db string) error {
 	files, err := DataFiles(c.Data)
 	if err != nil || len(files) == 0 {
 		return err
 	}
 	m.Say("Loading the course data into classroom …")
 	for _, f := range files {
-		if err := m.loadOne(ctx, c, f); err != nil {
-			m.dropDatabase(ctx, c, "classroom")
-			return fmt.Errorf("the course data did not load: %s/%s: %w. kingo tries again at the next start; if it fails again, tell your teacher", filepath.Base(c.Data), f, err)
+		if err := m.loadOne(ctx, c, db, f); err != nil {
+			m.dropDatabase(ctx, c, db)
+			return fmt.Errorf("%s/%s: %w", filepath.Base(c.Data), f, err)
 		}
 	}
 	return nil
 }
 
-// loadOne runs the .sql file name of the course data, or loads the .csv
-// file into its table, with the columns its first line names.
-func (m *Manager) loadOne(ctx context.Context, c Course, name string) error {
+// PsqlCommand is the first line of the SQL in r that starts with a
+// backslash: psql runs it as a command of its own (\c n8n, \! …), not as
+// SQL; 0 for none. Course data runs SQL only (Frank, 2 Dec, on the code
+// review of 4g); a backslash later in a line is not checked.
+func PsqlCommand(r io.Reader) (int, error) {
+	s := bufio.NewScanner(r)
+	s.Buffer(nil, 64<<20)
+	for n := 1; s.Scan(); n++ {
+		if strings.HasPrefix(strings.TrimLeft(s.Text(), " \t"), `\`) {
+			return n, nil
+		}
+	}
+	return 0, s.Err()
+}
+
+// loadOne runs the .sql file name of the course data in the database db,
+// or loads the .csv file into its table, with the columns its first line
+// names.
+func (m *Manager) loadOne(ctx context.Context, c Course, db, name string) error {
 	f, err := os.Open(filepath.Join(c.Data, name))
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	var args []string
+	if strings.HasSuffix(name, ".sql") {
+		n, err := PsqlCommand(f)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return fmt.Errorf("line %d starts with \\, a command of psql; course data runs SQL only", n)
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+	}
 	if strings.HasSuffix(name, ".csv") {
 		schema, table, ok := CSVTable(name)
 		if !ok {
@@ -162,7 +190,9 @@ func (m *Manager) loadOne(ctx context.Context, c Course, name string) error {
 			if h = strings.TrimSpace(h); h == "" {
 				return fmt.Errorf("column %d of its first line has no name", i+1)
 			}
-			cols[i] = quoteIdent(h)
+			// in lower case, as PostgreSQL takes names without quotes: a
+			// header of Excel's ("Name") fits CREATE TABLE … (name …)
+			cols[i] = quoteIdent(strings.ToLower(h))
 		}
 		args = []string{"-c", fmt.Sprintf("COPY %s.%s (%s) FROM STDIN WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')",
 			quoteIdent(schema), quoteIdent(table), strings.Join(cols, ", "))}
@@ -170,7 +200,7 @@ func (m *Manager) loadOne(ctx context.Context, c Course, name string) error {
 			return err
 		}
 	}
-	_, err = m.psql(ctx, c, "classroom", f, args...)
+	_, err = m.psql(ctx, c, db, f, args...)
 	var perr *PodmanError
 	if errors.As(err, &perr) && perr.Said != "" {
 		return errors.New(perr.Said)
@@ -180,6 +210,9 @@ func (m *Manager) loadOne(ctx context.Context, c Course, name string) error {
 
 // quoteIdent puts a name in double quotes for SQL.
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+
+// quoteLiteral puts a string in single quotes for SQL.
+func quoteLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 // dropSQL deletes the database db, also while something is connected.
 func dropSQL(db string) string { return "DROP DATABASE IF EXISTS " + quoteIdent(db) + " WITH (FORCE)" }

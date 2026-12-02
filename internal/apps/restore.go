@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -8,6 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/signal"
+	"path"
+	"strings"
+	"syscall"
 )
 
 // What kingo undo brings back into the apps (plan of step 4, part 4g): a
@@ -17,64 +23,184 @@ import (
 // Restore puts the database db ("n8n", "langflow", "classroom") back as the
 // dump in parts holds it: the dump, then more of it (n8n's executions).
 // Without parts, db starts anew, as at the course's start: n8n and
-// Langflow empty, classroom with the course's data. A new database is filled first, so
-// that a dump that does not go back leaves the one there is; then the app
-// of db stops, the new database takes the old one's place, and the app
-// starts again, and kingo sets it up as at each start. The app's volume
-// stays: n8n and Langflow keep there the keys that lock their credentials
-// and variables (Skizze, Runde 9: "N8N_ENCRYPTION_KEY … bleibt").
+// Langflow empty, classroom with the course's data. A new database is
+// filled first, so that a dump that does not go back leaves the one there
+// is; then the app of db stops, the new database takes the old one's
+// place in one step, which Ctrl-C does not cut, and the app starts again,
+// and kingo sets it up as at each start. The app's volume stays: n8n and
+// Langflow keep there the keys that lock their credentials and variables
+// (Skizze, Runde 9: "N8N_ENCRYPTION_KEY … bleibt").
 func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.Reader) error {
 	sec, err := LoadSecrets(m.Secrets)
 	if err != nil {
 		return err
 	}
 	app, isApp := Lookup(db)
-	tmp := db + "_kingo_back"
-	if err := m.dropDatabase(ctx, c, tmp); err != nil {
-		return err
-	}
+	tmp, old := db+"_kingo_back", db+"_kingo_old"
 	create := "CREATE DATABASE " + quoteIdent(tmp)
 	if isApp {
 		create += " OWNER " + quoteIdent(db) // as initSQL makes it
 	}
-	if _, err := m.psql(ctx, c, "postgres", nil, "-c", create); err != nil {
+	// each -c in a transaction of its own: DROP DATABASE runs in none with others
+	if _, err := m.psql(ctx, c, "postgres", nil, "-c", dropSQL(tmp), "-c", dropSQL(old), "-c", create); err != nil {
 		return err
 	}
+	if !isApp && len(parts) == 0 { // classroom anew: with the course's data
+		if err := m.loadCourseData(ctx, c, tmp); err != nil {
+			return fmt.Errorf("the course data did not load, so classroom stays as it was: %w", err)
+		}
+	}
+	logs := c.database(db).Logs
 	for _, part := range parts {
-		if _, err := m.psql(ctx, c, tmp, part); err != nil {
+		if _, err := m.psql(ctx, c, tmp, notValid(part, logs)); err != nil {
 			m.dropDatabase(ctx, c, tmp)
 			return fmt.Errorf("it did not go back into PostgreSQL, so it stays as it was: %w", err)
 		}
 	}
 	if isApp {
-		if _, err := output(ctx, m.Podman, nil, "stop", "-t", "10", c.Container(db)); err != nil {
+		// what kingo put into the app is as the backup had it: all again,
+		// also if kingo stops before it set the app up (code review of 4g)
+		sec.forget(app.Name)
+		if err := SaveSecrets(m.Secrets, sec); err != nil {
 			m.dropDatabase(ctx, c, tmp)
 			return err
 		}
 	}
-	// each -c in a transaction of its own: DROP DATABASE runs in none with others
-	if _, err := m.psql(ctx, c, "postgres", nil, "-c", dropSQL(db), "-c", "ALTER DATABASE "+quoteIdent(tmp)+" RENAME TO "+quoteIdent(db)); err != nil {
-		return err
-	}
-	// the rights on the database and in it, as at each start
-	if err := m.roles(ctx, c, sec); err != nil {
-		return err
-	}
-	if !isApp {
-		if len(parts) == 0 { // classroom anew
-			return m.loadCourseData(ctx, c)
+	stopped, err := m.shield(ctx, func(ctx context.Context, m *Manager) error {
+		if isApp {
+			if _, err := output(ctx, m.Podman, nil, "stop", "-t", "10", c.Container(db)); err != nil {
+				m.dropDatabase(ctx, c, tmp)
+				return err
+			}
 		}
-		return nil
-	}
-	if _, err := output(ctx, m.Podman, nil, "start", c.Container(db)); err != nil {
+		err := m.swap(ctx, c, db, tmp, old)
+		if err != nil {
+			m.dropDatabase(ctx, c, tmp)
+			err = fmt.Errorf("it did not go back into PostgreSQL, so it stays as it was: %w", err)
+		} else {
+			m.dropDatabase(ctx, c, old) // a failure leaves it to the next Restore
+			// the rights on the database and in it, as at each start
+			err = m.roles(ctx, c, sec)
+		}
+		if isApp { // also when the database stayed as it was
+			if _, serr := output(ctx, m.Podman, nil, "start", c.Container(db)); serr != nil {
+				err = errors.Join(err, serr)
+			}
+		}
 		return err
+	})
+	switch {
+	case err != nil:
+		return err
+	case stopped && isApp:
+		return fmt.Errorf("Ctrl-C stopped kingo once the database was back; to set %s up again: kingo up", app.Label)
+	case stopped:
+		return errors.New("Ctrl-C stopped kingo once the database was back")
+	case !isApp:
+		return nil
 	}
 	if err := m.waitFor(ctx, c, []App{app}, false); err != nil {
 		return err
 	}
-	// what kingo put into the app is as the backup had it: all again
-	sec.forget(app.Name)
 	return m.setUpApp(ctx, c, app, &sec)
+}
+
+// swap puts the database tmp in the place of db in one transaction, so
+// that db is always there; db is old then. classroom stays open to n8n and
+// the agent while it runs: their sessions go first, and RENAME waits up to
+// 5 seconds until they are gone.
+func (m *Manager) swap(ctx context.Context, c Course, db, tmp, old string) error {
+	had, err := m.hasDatabase(ctx, c, db)
+	if err != nil {
+		return err
+	}
+	sql := ""
+	if had {
+		sql = "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = " + quoteLiteral(db) + " AND pid <> pg_backend_pid(); " +
+			"ALTER DATABASE " + quoteIdent(db) + " RENAME TO " + quoteIdent(old) + "; "
+	}
+	sql += "ALTER DATABASE " + quoteIdent(tmp) + " RENAME TO " + quoteIdent(db)
+	_, err = m.psql(ctx, c, "postgres", nil, "-c", sql)
+	return err
+}
+
+// shield runs fn to its end also when the student presses Ctrl-C, with a
+// Podman that Ctrl-C does not reach; stopped says whether they pressed it.
+func (m *Manager) shield(ctx context.Context, fn func(context.Context, *Manager) error) (stopped bool, err error) {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sigs)
+	err = fn(context.WithoutCancel(ctx), m.Alone())
+	select {
+	case <-sigs:
+		return true, err
+	default:
+		return false, err
+	}
+}
+
+// notValid passes the dump r on, with each foreign key into a table whose
+// rows the backup left out (logs: patterns of tables) made NOT VALID: rows
+// of other tables may point to rows that are not in it, as n8n's
+// evaluations point to their executions (code review of 4g). New rows are
+// checked all the same.
+func notValid(r io.Reader, logs []string) io.Reader {
+	if len(logs) == 0 {
+		return r
+	}
+	return &fkReader{r: bufio.NewReader(r), logs: logs}
+}
+
+type fkReader struct {
+	r      *bufio.Reader
+	logs   []string
+	inCopy bool // between COPY … FROM stdin; and \.
+	buf    []byte
+	err    error
+}
+
+func (f *fkReader) Read(p []byte) (int, error) {
+	for len(f.buf) == 0 {
+		if f.err != nil {
+			return 0, f.err
+		}
+		var line string
+		line, f.err = f.r.ReadString('\n')
+		f.buf = []byte(f.line(line))
+	}
+	n := copy(p, f.buf)
+	f.buf = f.buf[n:]
+	return n, nil
+}
+
+// line is the line of pg_dump's SQL as it goes on: "    ADD CONSTRAINT x
+// FOREIGN KEY (y) REFERENCES public.execution_entity(id) …;" ends in NOT
+// VALID.
+func (f *fkReader) line(line string) string {
+	switch {
+	case f.inCopy:
+		f.inCopy = line != "\\.\n"
+		return line
+	case strings.HasPrefix(line, "COPY ") && strings.HasSuffix(line, " FROM stdin;\n"):
+		f.inCopy = true
+		return line
+	}
+	rest, ok := strings.CutPrefix(line, "    ADD CONSTRAINT ")
+	if !ok || !strings.Contains(rest, " FOREIGN KEY ") || !strings.HasSuffix(line, ";\n") {
+		return line
+	}
+	_, ref, _ := strings.Cut(rest, " REFERENCES ")
+	table, _, _ := strings.Cut(ref, "(")
+	if i := strings.LastIndex(table, "."); i >= 0 {
+		table = table[i+1:]
+	}
+	table = strings.Trim(table, `"`)
+	for _, pattern := range f.logs {
+		if ok, _ := path.Match(pattern, table); ok {
+			return strings.TrimSuffix(line, ";\n") + " NOT VALID;\n"
+		}
+	}
+	return line
 }
 
 // readItem reads a workflow or flow of a backup, as the app's API gave it.
@@ -96,16 +222,22 @@ func (m *Manager) PutWorkflow(ctx context.Context, c Course, r io.Reader) error 
 	if err := json.Unmarshal(raw, &w); err != nil || !safeID(w.ID) {
 		return errors.New("the backup's file of the workflow is damaged")
 	}
+	sec, err := LoadSecrets(m.Secrets)
+	if err != nil {
+		return err
+	}
+	key := m.n8nKingo(c, sec)
+	// the running n8n does not see the import: the triggers of the
+	// workflow there now go first (code review of 4g)
+	if err := key.do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/deactivate", nil, nil); err != nil && status(err) != http.StatusNotFound {
+		return err
+	}
 	_, err = output(ctx, m.Podman, bytes.NewReader(raw), "exec", "-i", c.Container("n8n"), "sh", "-c",
 		`f=$(mktemp) && cat >"$f" && n8n import:workflow --input="$f"; r=$?; rm -f "$f"; exit $r`)
 	if err != nil || !w.Active {
 		return err
 	}
-	sec, err := LoadSecrets(m.Secrets)
-	if err != nil {
-		return err
-	}
-	return m.n8nKingo(c, sec).do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/activate", nil, nil)
+	return key.do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/activate", nil, nil)
 }
 
 // flowFields are what kingo puts back of a flow that is there: what the
