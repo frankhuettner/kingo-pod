@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -58,6 +61,15 @@ func (a *App) agentCmds() []*cobra.Command {
 			},
 		})
 	}
+	out = append(out, &cobra.Command{
+		Use:    "listen-check",
+		Short:  "refuse a command that would listen on every network card (the agents' hook and plugin run this)",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return a.listenCheck()
+		},
+	})
 	out = append(out, &cobra.Command{
 		Use:                "sandbox-exec [--opencode-server <port>] -- <program> …",
 		Short:              "start the agent inside the sandbox (nono runs this)",
@@ -402,6 +414,27 @@ func freePort() (int, error) {
 	}
 	defer l.Close()
 	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
+// listenCheck reads a command the agent is about to run, as JSON on stdin:
+// Claude Code's hook input ({"tool_input": {"command": …}}) or kingo's
+// OpenCode plugin's ({"command": …}). A command that would start a server on
+// every network card ends in exit code 2 with sandbox.ListenFix, which both
+// agents show the model (Claude Code Docs, Hooks: exit code 2 "Blocks the
+// tool call"; the plugin throws it). Anything it cannot read passes.
+func (a *App) listenCheck() error {
+	var in struct {
+		Command   string `json:"command"`
+		ToolInput struct {
+			Command string `json:"command"`
+		} `json:"tool_input"`
+	}
+	json.NewDecoder(io.LimitReader(a.In, 1<<20)).Decode(&in)
+	if sandbox.ListensEverywhere(cmp.Or(in.ToolInput.Command, in.Command)) {
+		fmt.Fprintln(a.Err, sandbox.ListenFix)
+		return exitCode(2)
+	}
+	return nil
 }
 
 // modelUpstream lets a test put a fake model in OpenRouter's place, but only

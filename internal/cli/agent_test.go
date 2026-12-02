@@ -85,7 +85,8 @@ func TestKcDryRun(t *testing.T) {
 	}
 	for _, want := range []string{
 		"dry run: kingo would start claude, in " + dir,
-		"nono -s run --profile " + profileFile(t, l, "kingo-claude-course-key") + " --allow-cwd --no-diagnostics -- ",
+		"nono -s run --profile " + profileFile(t, l, "kingo-claude-course-key") + " --allow-cwd --read-file ",
+		" --no-diagnostics -- ",
 		"claude/" + versions.Version("claude") + "/claude --settings ",
 		"--permission-mode default -p hello",
 		"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PROJECT_DIR_NAME", "DISABLE_UPDATES",
@@ -104,6 +105,10 @@ func TestKcDryRun(t *testing.T) {
 	}
 	if env := s["env"].(map[string]any); env["ANTHROPIC_MODEL"] != "z-ai/glm-5.3-flash" || env["ANTHROPIC_API_KEY"] != "" {
 		t.Errorf("model settings %v", env)
+	}
+	// kingo checks each command first: no server on every network card
+	if hook := fmt.Sprint(s["hooks"]); !strings.Contains(hook, "PreToolUse") || !strings.Contains(hook, "matcher:Bash") || !strings.Contains(hook, " listen-check") {
+		t.Errorf("hooks %s", hook)
 	}
 	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
 	capture := p["credential_capture"].(map[string]any)["kingo_key"].(map[string]any)["command"].([]any)
@@ -199,6 +204,11 @@ func TestKoAndKoy(t *testing.T) {
 	if conf["model"] != "openrouter/z-ai/glm-5.3-flash" || conf["permissions"] == nil {
 		t.Errorf("ko config %v", conf)
 	}
+	// kingo's plugin asks kingo before each command (listen-check)
+	plugin, _ := os.ReadFile(filepath.Join(agentDir(t, l, "opencode"), "config", "opencode", "plugins", "kingo-listen.js"))
+	if !strings.Contains(string(plugin), `"execute.before"`) || !strings.Contains(string(plugin), `["listen-check"]`) || strings.Contains(string(plugin), "KINGO") {
+		t.Errorf("plugin:\n%s", plugin)
+	}
 	if title := conf["agents"].(map[string]any)["title"].(map[string]any)["model"]; title != "openrouter/z-ai/glm-5.3-flash" {
 		t.Errorf("the titles go to %v", title)
 	}
@@ -286,6 +296,26 @@ func TestKcStarts(t *testing.T) {
 	}
 	if checks, _ := os.ReadFile(filepath.Join(l.places.State, "checks.toml")); !strings.Contains(string(checks), "course-key") {
 		t.Errorf("the key was not checked at the start:\n%s", checks)
+	}
+}
+
+// listen-check, as the agents' hook and plugin run it: a server on every
+// network card ends in exit code 2 and the words for the model; anything
+// else passes.
+func TestListenCheck(t *testing.T) {
+	l := newLaptop(t)
+	for in, code := range map[string]int{
+		`{"tool_name":"Bash","tool_input":{"command":"python3 -m http.server 8000"}}`:                  2,
+		`{"command":"npx vite --host"}`:                                                                2,
+		`{"tool_name":"Bash","tool_input":{"command":"python3 -m http.server --bind 127.0.0.1 8000"}}`: 0,
+		`{"command":"ls"}`: 0,
+		`not json`:         0,
+		``:                 0,
+	} {
+		r := l.run(in, "listen-check")
+		if r.code != code || (code == 2) != strings.Contains(r.err, "every network card") {
+			t.Errorf("%s: %d %q", in, r.code, r.err)
+		}
 	}
 }
 

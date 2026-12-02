@@ -79,6 +79,25 @@ func (r Request) startNote() string {
 	return b.String()
 }
 
+// listenPlugin is OpenCode's side of kingo listen-check; KINGO is kingo's
+// path, as JSON.
+const listenPlugin = `// kingo writes this file at each start: no server on every network card, where the whole Wi-Fi reaches it.
+// The check is kingo's own (kingo listen-check), as for Claude Code's hook.
+import { spawnSync } from "node:child_process"
+
+export default {
+  id: "kingo.listen",
+  async setup(ctx) {
+    await ctx.tool.hook("execute.before", (event) => {
+      const command = typeof event.input?.command === "string" ? event.input.command : ""
+      if (!command) return
+      const r = spawnSync(KINGO, ["listen-check"], { input: JSON.stringify({ command }), encoding: "utf8" })
+      if (r.status === 2) throw new Error(String(r.stderr).trim())
+    })
+  },
+}
+`
+
 // openNote: the student started the agent without questions, and kingo
 // opened this laptop to it (Frank, 2 Dec 2026).
 const openNote = "The student started you without questions, and this laptop is open to you for this start: you may start servers on any port (a frontend and its backend), reach every port here with curl, and test your pages with Playwright scripts through clickthrough, whose browser opens pages on this laptop too, by http and WebSocket, without --dev; a page of the internet gets https only there and cannot reach this laptop. Start every server on 127.0.0.1, never on all network cards (0.0.0.0), where everyone in the same Wi-Fi reaches it: python3 -m http.server --bind 127.0.0.1, vite --host 127.0.0.1, uvicorn --host 127.0.0.1. Other programs of the student may run here as well: leave alone what is not part of this project."
@@ -302,13 +321,12 @@ func Build(r Request, e Env) (Plan, error) {
 	// $XDG_CONFIG_HOME/nono/profiles, and a student may have set that variable.
 	argv := []string{e.Nono, "-s", "run", "--profile", p.ProfilePath(), "--allow-cwd"}
 	// kingo runs inside the sandbox too: on Linux for the seccomp lock
-	// (sandbox.ExecLocked), for OpenCode to start its server (OpenCodeServer)
+	// (sandbox.ExecLocked), for OpenCode to start its server (OpenCodeServer),
+	// and for both agents to check a command (listen-check)
 	server := r.Agent == "opencode"
 	port := strconv.Itoa(e.ServerPort)
 	inner := e.GOOS == "linux" || server
-	if inner {
-		argv = append(argv, "--read-file", e.Kingo)
-	}
+	argv = append(argv, "--read-file", e.Kingo)
 	if server {
 		argv = append(argv, "--open-port", port) // that one port, nothing more
 	}
@@ -410,6 +428,13 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 			"Read(**/.env)", "Read(**/.env.*)", "Read(~/.ssh/**)", "Read(~/.aws/**)",
 		}, readOnly(r.Read)...)},
 		"sandbox": map[string]any{"enabled": false}, // nono is the sandbox
+		// no server on every network card: kingo checks each command first
+		// and refuses one with exit code 2, which "Blocks the tool call"
+		// (Claude Code Docs, Hooks; Frank, 2 Dec 2026)
+		"hooks": map[string]any{"PreToolUse": []any{map[string]any{
+			"matcher": "Bash",
+			"hooks":   []any{map[string]string{"type": "command", "command": quote(e.Kingo) + " listen-check"}},
+		}}},
 	}
 	if mem := filepath.Join(r.Dir, "ai-memory"); isDir(mem) {
 		settings["autoMemoryDirectory"] = mem
@@ -535,6 +560,15 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 	for _, b := range append(project.Briefing(r.Dir), project.NotesFile) {
 		instructions = append(instructions, filepath.Join(r.Dir, filepath.FromSlash(b)))
 	}
+	// no server on every network card: kingo's plugin asks kingo before each
+	// command, as Claude Code's hook does. OpenCode loads the .js files in
+	// plugins/ of its config folder (OpenCode Docs, Plugins, "Discover"); a
+	// plugin is an object with id and setup (Plugin.define returns it as it
+	// is), and a hook that throws stops the tool (Migrate V1 plugins).
+	plugins := filepath.Join(inside["XDG_CONFIG_HOME"], "opencode", "plugins")
+	p.Dirs = append(p.Dirs, filepath.Dir(plugins), plugins)
+	kingo, _ := json.Marshal(e.Kingo)
+	p.Files[filepath.Join(plugins, "kingo-listen.js")] = []byte(strings.ReplaceAll(listenPlugin, "KINGO", string(kingo)))
 	if note := r.startNote(); note != "" {
 		// OpenCode reads instructions from files: this one in its own folder
 		file := filepath.Join(f.cfg, "kingo-start.md")

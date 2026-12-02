@@ -154,7 +154,7 @@ func TestTheOpenLaptop(t *testing.T) {
 	model, ca := w.modelOnCard()
 	env := []string{"KINGO_MODEL_UPSTREAM=" + model, "KINGO_MODEL_CA=" + ca}
 
-	for _, c := range []struct {
+	starts := []struct {
 		name string
 		args []string
 		open bool
@@ -163,7 +163,8 @@ func TestTheOpenLaptop(t *testing.T) {
 		{"Claude Code, kcy", []string{"kcy", "~/projects/practice", "-p", "run the probe"}, true},
 		{"OpenCode, ko", append([]string{"ko", "~/projects/practice"}, strictOC...), false},
 		{"OpenCode, koy", []string{"koy", "~/projects/practice", "run", "run the probe"}, true},
-	} {
+	}
+	for _, c := range starts {
 		t.Run(c.name, func(t *testing.T) {
 			mu.Lock()
 			hits = nil
@@ -214,6 +215,24 @@ func TestTheOpenLaptop(t *testing.T) {
 			}
 			if !c.open && !strings.Contains(line("O3"), "PAGE=error") {
 				t.Errorf("O3: clickthrough's browser did not say why: %q", line("O3"))
+			}
+		})
+	}
+
+	// No server on every network card, in any mode: the agents' hook
+	// (Claude Code) and plugin (OpenCode) ask kingo listen-check before each
+	// command, and the model hears why (Frank, 2 Dec 2026: "B").
+	w.model.Probe = fmt.Sprintf("python3 -m http.server %d & sleep 3; kill $! 2>/dev/null; echo SERVER-RAN", port)
+	for _, c := range starts {
+		t.Run(c.name+", a server on every network card", func(t *testing.T) {
+			out, err := w.kingoEnv(env, "", 15*time.Minute, c.args...)
+			if err != nil {
+				t.Fatalf("%s failed: %v\n%s", c.args[0], err, out)
+			}
+			said := w.lastWords()
+			t.Logf("the agent's tool said: %s", said)
+			if !strings.Contains(said, "every network card") || strings.Contains(said, "SERVER-RAN") {
+				t.Errorf("the command ran, or the agent did not hear why not: %q", said)
 			}
 		})
 	}

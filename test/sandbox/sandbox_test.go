@@ -728,6 +728,17 @@ func (w *world) explainSkill() {
 	}
 }
 
+// lastWords is what the agent's tool said to the model last.
+func (w *world) lastWords() string {
+	var said string
+	for _, n := range w.model.Notes() {
+		if n.Kind == "last words" {
+			said = strings.Join(n.Results, "\n")
+		}
+	}
+	return said
+}
+
 // answer is the probe's answer in the model's last notes, by its line.
 func (w *world) answer(t *testing.T) func(string) string {
 	t.Helper()

@@ -182,9 +182,18 @@ What y opens:
   there itself. Still kingo's playwright-core and kingo's browser.
 - the hint at the agent's start and the briefing: start every server on
   127.0.0.1, not on all network cards (0.0.0.0), where the whole Wi-Fi
-  reaches it. A request only: the sandbox cannot limit listening to an
-  address (Seatbelt filters it by neither port nor address, Landlock knows
-  ports only), not with y and not at the dev port without it.
+  reaches it. The sandbox cannot limit listening to an address (Seatbelt
+  filters it by neither port nor address, Landlock knows ports only), not
+  with y and not at the dev port without it. So kingo checks each command
+  first, in every mode: Claude Code's hook (PreToolUse, in kingo's
+  settings) and an OpenCode plugin (`config/opencode/plugins/
+  kingo-listen.js` in the agent's folder) run `kingo listen-check`, which
+  refuses `python3 -m http.server` without `--bind`, vite's bare `--host`,
+  an address flag or `HOST` set to 0.0.0.0 or `::`, and `0.0.0.0:<port>`,
+  and tells the model the command to use instead (Frank, 2 Dec 2026: "B").
+  It sees the command line only, not a script or a config file (`npm run
+  dev` with `host` in vite.config). The CI has each of kc, kcy, ko and koy
+  try `python3 -m http.server`.
 - a note at the agent's start says so, and kingo says so at each start
   with y.
 
