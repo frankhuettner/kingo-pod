@@ -440,7 +440,10 @@ func (a *App) removeCourse(name string, l *project.List, yes bool) error {
 	}
 	if a.installed(name) == nil {
 		if course.IsPreview(name) {
-			return a.forgetCourse(name)
+			if err := a.forgetCourse(name); err != nil {
+				return err
+			}
+			return a.removeApps(context.Background(), name)
 		}
 		return nil
 	}
@@ -457,7 +460,7 @@ func (a *App) removeCourse(name string, l *project.List, yes bool) error {
 		return err
 	}
 	fmt.Fprintf(a.Out, "✓ kingo forgot the course %s too.\n", name)
-	return nil
+	return a.removeApps(context.Background(), name)
 }
 
 // forget takes the project id off the list, and deletes what kingo keeps

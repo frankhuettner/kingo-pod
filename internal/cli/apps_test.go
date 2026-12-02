@@ -31,9 +31,10 @@ type fakePodman struct {
 	onRun func(args []string) // podman run made a container
 	// runFails: podman run fails, as when an image cannot be pulled
 	runFails error
-	version  string // podman --version says it; "" is 4.9.3
-	machines string // podman machine list's JSON; "" is none
-	noImages bool   // no image is here yet
+	version  string            // podman --version says it; "" is 4.9.3
+	machines string            // podman machine list's JSON; "" is none
+	noImages bool              // no image is here yet
+	volumes  map[string]string // name -> course, for volume ls
 }
 
 func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args ...string) error {
@@ -60,6 +61,10 @@ func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args
 		io.WriteString(out, cmp.Or(f.machines, "[]"))
 	case "pull":
 		f.noImages = false
+	case "volume":
+		if args[1] == "ls" {
+			io.WriteString(out, volumeList(f.volumes, args))
+		}
 	case "image":
 		if f.noImages && args[1] == "exists" {
 			return exitError(1)
@@ -595,5 +600,92 @@ func TestInstallGetsTheApps(t *testing.T) {
 	a.getApps(context.Background(), p)
 	if out.Len() != 0 {
 		t.Errorf("again:\n%s", out)
+	}
+}
+
+// volumeList answers podman volume ls for volumes (name -> course): with
+// --format json the volumes with their labels, else the names of those
+// that the filter label=io.kingo.course=<course> asks for.
+func volumeList(volumes map[string]string, args []string) string {
+	filter := args[slices.Index(args, "--filter")+1]
+	if slices.Contains(args, "json") {
+		var list []string
+		for name, c := range volumes {
+			list = append(list, fmt.Sprintf(`{"Name":%q,"Labels":{"io.kingo.course":%q}}`, name, c))
+		}
+		return "[" + strings.Join(list, ",") + "]"
+	}
+	var names []string
+	for name, c := range volumes {
+		if filter == "label=io.kingo.course="+c {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return strings.Join(names, "\n") + "\n"
+}
+
+// The apps of a course that goes, and their data, go only when the student
+// types the course's name; without a terminal they stay, and kingo says
+// where (plan of step 4, part 4d). uninstall stops them first.
+func TestRemoveTheApps(t *testing.T) {
+	l := newLaptop(t)
+	dir, _, _ := appsCoursePreview(t, l, "abp-fmba-2027")
+	course := "abp-fmba-2027-preview"
+	ps := `[{"Names":["kingo-` + course + `-n8n"],"State":"running","Labels":{"io.kingo.course":"` + course + `"}},` +
+		`{"Names":["kingo-om-2027-n8n"],"State":"exited","Labels":{"io.kingo.course":"om-2027"}}]`
+	vols := map[string]string{"kingo-" + course + "-n8n": course, "kingo-" + course + "-postgres": course, "kingo-om-2027-n8n": "om-2027"}
+	f := &fakePodman{ps: ps, volumes: vols}
+	l.podman = f
+	os.MkdirAll(filepath.Dir(l.places.AppsSecrets(course)), 0o700)
+	os.WriteFile(l.places.AppsSecrets(course), []byte("[postgres]\n"), 0o600)
+
+	// without a terminal: they stay
+	r := l.run("", "projects", "remove", dir, "--yes")
+	if r.code != 0 || !strings.Contains(r.out, "The apps of "+course+" keep their data in Podman, in the volumes kingo-"+course+"-…") {
+		t.Fatalf("remove: %d %s %s", r.code, r.out, r.err)
+	}
+	if slices.ContainsFunc(f.calls, func(c []string) bool { return c[0] == "rm" || slices.Equal(c[:2], []string{"volume", "rm"}) }) {
+		t.Errorf("deleted without the name: %v", f.calls)
+	}
+
+	// a name that is not the course's: they stay
+	defer func(was func(*App, string) (string, bool, error)) { typedName = was }(typedName)
+	typed := "abp-fmba-2027"
+	typedName = func(*App, string) (string, bool, error) { return typed, true, nil }
+	a, out := l.app()
+	if err := a.removeApps(context.Background(), course); err != nil || !strings.Contains(out.String(), `"abp-fmba-2027" is not `+course) {
+		t.Errorf("another name: %v %s", err, out)
+	}
+
+	// the course's name: they go, with their data and passwords, not
+	// another course's
+	typed = course
+	a, out = l.app()
+	if err := a.removeApps(context.Background(), course); err != nil || !strings.Contains(out.String(), "✓ Deleted the apps of "+course) {
+		t.Fatalf("the name: %v %s", err, out)
+	}
+	want := [][]string{
+		{"rm", "-f", "-t", "10", "kingo-" + course + "-n8n"},
+		{"volume", "rm", "-f", "kingo-" + course + "-n8n", "kingo-" + course + "-postgres"},
+		{"network", "rm", "kingo-" + course},
+	}
+	for _, w := range want {
+		if !slices.ContainsFunc(f.calls, func(c []string) bool { return slices.Equal(c, w) }) {
+			t.Errorf("no %v in %v", w, f.calls)
+		}
+	}
+	if _, err := os.Stat(l.places.AppsSecrets(course)); !os.IsNotExist(err) {
+		t.Errorf("the passwords stay: %v", err)
+	}
+
+	// uninstall stops the apps of every course; their data stays
+	f.calls = nil
+	r = l.run("", "uninstall", "--yes")
+	if !strings.Contains(r.out, "✓ Stopped the apps of "+course+" and om-2027") || !strings.Contains(r.out, "Their data stays in Podman") {
+		t.Errorf("uninstall: %s %s", r.out, r.err)
+	}
+	if !slices.ContainsFunc(f.calls, func(c []string) bool { return c[0] == "stop" }) {
+		t.Errorf("uninstall stopped nothing: %v", f.calls)
 	}
 }

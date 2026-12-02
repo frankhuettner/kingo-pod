@@ -54,8 +54,12 @@ before it takes a name that means something in your terminal already.
 `kingo setup` asks it all again later.
 
 `kingo uninstall` takes out kingo, its lines, its right-click entries and
-the agents it got. Your projects always stay; your keys and kingo's data
-go only after a yes (`--keys-and-data`).
+the agents it got, and stops the courses' apps. Your projects always stay;
+your keys and kingo's data go only after a yes (`--keys-and-data`), and
+the apps' data (workflows, flows, the course's database) only when you
+type the course's name, also when `kingo projects` removes a course with
+its project. Without a terminal it stays, in Podman's volumes
+`kingo-<course>-…`.
 
 ## look and clickthrough
 

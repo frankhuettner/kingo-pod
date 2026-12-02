@@ -512,3 +512,84 @@ func timeZone(getenv func(string) string) string {
 	}
 	return ""
 }
+
+// typedName asks the student to type a name, to delete what cannot come
+// back; asked is false without a terminal, where nothing is deleted (a
+// test puts its own answer here).
+var typedName = func(a *App, title string) (typed string, asked bool, err error) {
+	if !a.interactive() {
+		return "", false, nil
+	}
+	v, err := a.askText(title, "Enter keeps them", nil)
+	return v, true, err
+}
+
+// removeApps offers to delete the apps of the course name and their data
+// (workflows, flows, its database), once the course goes: only when the
+// student types the course's name (plan of step 4, part 4d). Enter, --yes
+// and a script keep them, and kingo says where they are.
+func (a *App) removeApps(ctx context.Context, name string) error {
+	m, err := a.manager(name)
+	if err != nil {
+		return nil // without Podman no apps
+	}
+	ks, vs, err := m.Leftovers(ctx, name)
+	if err != nil {
+		fmt.Fprintf(a.Err, "! Podman did not answer: %v. The apps of %s stay as they are.\n", err, name)
+		return nil
+	}
+	if len(ks)+len(vs) == 0 {
+		os.Remove(m.Secrets)
+		return nil
+	}
+	typed, asked, err := typedName(a, fmt.Sprintf("Delete the apps of %s and their data too: workflows, flows, its database? Type %s to delete them.", name, name))
+	if err != nil {
+		return err
+	}
+	if typed != name {
+		if asked && typed != "" {
+			fmt.Fprintf(a.Out, "%q is not %s, so nothing was deleted.\n", typed, name)
+		}
+		fmt.Fprintf(a.Out, "  The apps of %s keep their data in Podman, in the volumes %s-….\n", name, apps.Course{Name: name}.Network())
+		return nil
+	}
+	unlock, err := fsx.Lock(a.Places.AppsLock())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := m.Remove(ctx, name); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.Out, "✓ Deleted the apps of %s and their data.\n", name)
+	return nil
+}
+
+// uninstallApps stops the apps of every course, so that nothing of kingo
+// runs on; with all, it offers to delete each course's apps and data, which
+// goes only when the student types the course's name. Their data stays
+// otherwise, for a kingo that comes again.
+func (a *App) uninstallApps(ctx context.Context, all bool) {
+	m, err := a.manager("")
+	if err != nil {
+		return
+	}
+	names, err := m.Courses(ctx)
+	if err != nil || len(names) == 0 {
+		return
+	}
+	if err := m.StopAll(ctx); err != nil {
+		fmt.Fprintf(a.Err, "! The apps did not stop: %v\n", err)
+	} else {
+		fmt.Fprintf(a.Out, "✓ Stopped the apps of %s.\n", strings.Join(names, " and "))
+	}
+	if !all {
+		fmt.Fprintln(a.Out, "  Their data stays in Podman, for when kingo comes again.")
+		return
+	}
+	for _, name := range names {
+		if err := a.removeApps(ctx, name); err != nil {
+			fmt.Fprintf(a.Err, "! %v\n", err)
+		}
+	}
+}

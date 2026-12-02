@@ -1,10 +1,13 @@
 package apps
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,7 +87,7 @@ func (m *Manager) Machines(ctx context.Context) ([]Machine, error) {
 }
 
 // Pull downloads the images of c's apps that are not here yet, all at
-// once; Say names each app when its image is in.
+// once; Say names each app before and when its image is in.
 func (m *Manager) Pull(ctx context.Context, c Course) error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -101,6 +104,7 @@ func (m *Manager) Pull(ctx context.Context, c Course) error {
 		if have {
 			continue
 		}
+		m.Say("Getting %s %s …", a.Label, img.Tag)
 		wg.Go(func() {
 			_, err := output(ctx, m.Podman, nil, "pull", "-q", img.Ref())
 			mu.Lock()
@@ -114,4 +118,86 @@ func (m *Manager) Pull(ctx context.Context, c Course) error {
 	}
 	wg.Wait()
 	return errors.Join(errs...)
+}
+
+// Leftovers are what Podman holds of the course name: its containers and
+// volumes, which kingo marks with the label io.kingo.course.
+func (m *Manager) Leftovers(ctx context.Context, name string) (names, volumes []string, err error) {
+	list, err := containers(ctx, m.Podman)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, k := range list {
+		if k.Course == name {
+			names = append(names, k.Name)
+		}
+	}
+	out, err := output(ctx, m.Podman, nil, "volume", "ls", "--filter", "label="+labelCourse+"="+name, "--format", "{{.Name}}")
+	if err != nil {
+		return nil, nil, err
+	}
+	volumes = strings.Fields(string(out))
+	return names, volumes, nil
+}
+
+// Remove deletes the apps of the course name and their data: its
+// containers, its volumes (workflows, flows, its database), its network,
+// and kingo's file with their passwords. What is not there is no error.
+func (m *Manager) Remove(ctx context.Context, name string) error {
+	ks, vs, err := m.Leftovers(ctx, name)
+	if err != nil {
+		return err
+	}
+	if len(ks) > 0 {
+		if _, err := output(ctx, m.Podman, nil, append([]string{"rm", "-f", "-t", "10"}, ks...)...); err != nil {
+			return err
+		}
+	}
+	if len(vs) > 0 {
+		if _, err := output(ctx, m.Podman, nil, append([]string{"volume", "rm", "-f"}, vs...)...); err != nil {
+			return err
+		}
+	}
+	net := Course{Name: name}.Network()
+	if have, err := exists(ctx, m.Podman, "network", net); err != nil {
+		return err
+	} else if have {
+		if _, err := output(ctx, m.Podman, nil, "network", "rm", net); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(m.Secrets); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Courses are the courses whose apps Podman holds, by their containers and
+// volumes.
+func (m *Manager) Courses(ctx context.Context) ([]string, error) {
+	list, err := containers(ctx, m.Podman)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, k := range list {
+		names = append(names, k.Course)
+	}
+	out, err := output(ctx, m.Podman, nil, "volume", "ls", "--filter", "label="+labelCourse, "--format", "json")
+	if err != nil {
+		return nil, err
+	}
+	var vols []struct {
+		Labels map[string]string `json:"Labels"`
+	}
+	if len(bytes.TrimSpace(out)) > 0 {
+		if err := json.Unmarshal(out, &vols); err != nil {
+			return nil, &PodmanError{Args: []string{"volume", "ls"}, Said: err.Error()}
+		}
+	}
+	for _, v := range vols {
+		names = append(names, v.Labels[labelCourse])
+	}
+	slices.Sort(names)
+	return slices.DeleteFunc(slices.Compact(names), func(s string) bool { return s == "" }), nil
 }

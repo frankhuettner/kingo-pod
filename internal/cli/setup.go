@@ -397,6 +397,7 @@ func (a *App) uninstall(yes, all bool) error {
 			}
 		}
 	}
+	a.uninstallApps(context.Background(), all)
 	for _, rc := range a.rcFiles() {
 		res, err := shell.Write(rc, "", a.Now())
 		switch {
@@ -432,7 +433,8 @@ func (a *App) uninstall(yes, all bool) error {
 		}
 	}
 	if all {
-		os.Remove(a.Places.Config) // only when empty
+		os.Remove(filepath.Dir(a.Places.AppsSecrets("x"))) // only when empty
+		os.Remove(a.Places.Config)                         // only when empty
 		os.Remove(a.Places.Share)
 	}
 	if fi, err := os.Lstat(a.Places.Program()); err == nil && !fi.IsDir() {
