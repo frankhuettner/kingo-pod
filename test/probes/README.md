@@ -14,4 +14,8 @@ them; GitHub starts a workflow by hand only from the default branch.
   sandbox (kc and kcl) reach a Unix socket where Podman or Docker keep
   theirs, or use Podman?
 
+- `listen-mac.sh`, `bind.py` (part 4c2, its own workflow
+  `kingo2-probe-listen.yml`): probe D: can a Seatbelt rule keep a program in
+  kingo's open sandbox (kcy) on a Mac from listening on every network card?
+
 They go away when step 4 is built; what they found is in the Skizze.
