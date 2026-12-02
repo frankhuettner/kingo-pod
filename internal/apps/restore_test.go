@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -344,6 +345,14 @@ func TestPutWorkflow(t *testing.T) {
 	if w := n8n.Workflow("wf1"); w["name"] != "Triage" || w["active"] != true {
 		t.Errorf("wf1: %v", w)
 	}
+	// from another laptop: its credential has another ID there
+	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"wf3","name":"Other","active":false,"nodes":[{"name":"A","credentials":{"openRouterApi":{"id":"elsewhere","name":"openrouter"}}}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(n8n.Creds(), func(cr fakeapps.Cred) bool { return cr.Name == "openrouter" })
+	if got := fmt.Sprint(n8n.Workflow("wf3")["nodes"]); i < 0 || !strings.Contains(got, "id:"+n8n.Creds()[i].ID+" ") {
+		t.Errorf("wf3's credential: %s", got)
+	}
 	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"wf2","name":"Draft","active":false}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -384,5 +393,30 @@ func TestPutFlow(t *testing.T) {
 	}
 	if f := lf.Flow("f3"); f["folder_id"] != "mine" {
 		t.Errorf("f3: %v", f)
+	}
+}
+
+// A workflow from another laptop names its credentials with that one's
+// IDs: kingo finds this n8n's by name and type.
+func TestOwnCredentials(t *testing.T) {
+	have := []n8nListed{{ID: "c9", Name: "openrouter", Type: "openRouterApi"}, {ID: "c2", Name: "classroom", Type: "postgres"}}
+	raw := `{"id":"wf1","nodes":[{"name":"A","credentials":{"openRouterApi":{"id":"old","name":"openrouter"}}},` +
+		`{"name":"B","credentials":{"postgres":{"id":"c2","name":"classroom"}}},{"name":"C","credentials":{"httpHeaderAuth":{"id":"x","name":"openrouter"}}},{"name":"D"}]}`
+	got, err := ownCredentials([]byte(raw), have)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w struct {
+		Nodes []struct {
+			Credentials map[string]struct{ ID string } `json:"credentials"`
+		} `json:"nodes"`
+	}
+	json.Unmarshal(got, &w)
+	if w.Nodes[0].Credentials["openRouterApi"].ID != "c9" || w.Nodes[1].Credentials["postgres"].ID != "c2" || w.Nodes[2].Credentials["httpHeaderAuth"].ID != "x" {
+		t.Errorf("%s", got)
+	}
+	same := `{"id":"wf2","nodes":[{"credentials":{"postgres":{"id":"c2","name":"classroom"}}}]}`
+	if got, _ := ownCredentials([]byte(same), have); string(got) != same {
+		t.Errorf("changed though all were there: %s", got)
 	}
 }

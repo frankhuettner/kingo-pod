@@ -128,6 +128,25 @@ func area(p string) string {
 	return top + "/from-kingo"
 }
 
+// savedDir is the folder in kingo-saved/ for what kingo moves aside at now.
+func savedDir(now time.Time) string { return path.Join(SavedDir, now.Format("2006-01-02-150405")) }
+
+// moveToSaved moves the project's file p into the folder saved (savedDir),
+// which is in git, as a copy to change.
+func moveToSaved(root *os.Root, saved, p string) (notes []string, err error) {
+	notes, err = realDir(root, path.Join(saved, path.Dir(p)))
+	if err != nil {
+		return notes, err
+	}
+	if err := root.Rename(p, path.Join(saved, p)); err != nil {
+		return notes, err
+	}
+	if fi, err := root.Lstat(path.Join(saved, p)); err == nil && fi.Mode().IsRegular() {
+		root.Chmod(path.Join(saved, p), 0o644)
+	}
+	return notes, nil
+}
+
 // placeCourse writes the course's files into the project. A file that the
 // student changed since kingo wrote it, or that kingo never wrote, goes to
 // kingo-saved/ first. A file the new version no longer has goes only if it
@@ -158,21 +177,14 @@ func placeCourse(root *os.Root, c *Course, now time.Time) (out Placed, notes []s
 		return out, nil, err
 	}
 
-	saved := path.Join(SavedDir, now.Format("2006-01-02-150405"))
+	saved := savedDir(now)
 	save := func(p string) error {
-		ns, err := realDir(root, path.Join(saved, path.Dir(p)))
+		ns, err := moveToSaved(root, saved, p)
 		notes = append(notes, ns...)
-		if err != nil {
-			return err
+		if err == nil {
+			out.Saved = append(out.Saved, p)
 		}
-		if err := root.Rename(p, path.Join(saved, p)); err != nil {
-			return err
-		}
-		out.Saved = append(out.Saved, p)
-		if fi, err := root.Lstat(path.Join(saved, p)); err == nil && fi.Mode().IsRegular() {
-			root.Chmod(path.Join(saved, p), 0o644) // a copy to change
-		}
-		return nil
+		return err
 	}
 	// what the course no longer has: gone, if the student did not change
 	// it; first, so that a file kingo wrote makes room for a folder

@@ -725,6 +725,71 @@ func TestAppsInPodman(t *testing.T) {
 		w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "n8n", "-qc", "DROP TABLE kingo_probe_ref, execution_kingo_probe")
 	})
 
+	// Pack into one file, n8n anew (as on a new laptop: other IDs of the
+	// credentials), then Load a packed file: the workflow and the flow come
+	// back with their IDs, the workflow's credential by its name (part 4h)
+	t.Run("pack and load", func(t *testing.T) {
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
+		credID := func() string {
+			t.Helper()
+			_, out := call(http.DefaultClient, "GET", n8nURL+"/api/v1/credentials?limit=250", "", key...)
+			var list struct {
+				Data []struct{ ID, Name, Type string }
+			}
+			json.Unmarshal([]byte(out), &list)
+			for _, cr := range list.Data {
+				if cr.Name == "classroom" {
+					return cr.ID
+				}
+			}
+			t.Fatalf("no credential classroom: %.500s", out)
+			return ""
+		}
+		wf := `{"name":"Packed","nodes":[{"parameters":{"operation":"executeQuery","query":"SELECT 1"},"id":"0f6c1d2e-0000-4000-8000-000000000004","name":"Query",` +
+			`"type":"n8n-nodes-base.postgres","typeVersion":2.5,"position":[0,0],"credentials":{"postgres":{"id":"` + credID() + `","name":"classroom"}}}],"connections":{},"settings":{}}`
+		code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", wf, key...)
+		var made struct{ ID string }
+		if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
+			t.Fatalf("workflow: %d %.300s", code, out)
+		}
+		code, out = call(http.DefaultClient, "POST", langflowURL+"/api/v1/flows/", `{"name":"Packed flow","data":{"nodes":[],"edges":[]}}`, "x-api-key", sec.Langflow.APIKey)
+		var flow struct{ ID string }
+		if json.Unmarshal([]byte(out), &flow); code/100 != 2 || flow.ID == "" {
+			t.Fatalf("flow: %d %.300s", code, out)
+		}
+		os.WriteFile(filepath.Join(dir, "packed.md"), []byte("as packed"), 0o644)
+		code, out, errOut := w.kingo(dir, "projects", "pack", dir)
+		if code != 0 || !strings.Contains(out, "✓ Packed ") {
+			t.Fatalf("pack: %d %s %s", code, out, errOut)
+		}
+		file := strings.TrimSpace(out[strings.LastIndex(out, "kingo projects load ")+len("kingo projects load "):])
+		file = strings.Replace(file, "~", w.places.Home, 1)
+
+		if code, out, errOut := w.kingo(dir, "undo", "--to", "beginning", "--what", "n8n"); code != 0 {
+			t.Fatalf("n8n anew: %d %s %s", code, out, errOut)
+		}
+		sec, _ = apps.LoadSecrets(w.places.AppsSecrets(c))
+		key = []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
+		call(http.DefaultClient, "DELETE", langflowURL+"/api/v1/flows/"+flow.ID, "", "x-api-key", sec.Langflow.APIKey)
+		os.WriteFile(filepath.Join(dir, "packed.md"), []byte("changed"), 0o644)
+
+		code, out, errOut = w.kingo(dir, "projects", "load", file, dir)
+		if code != 0 || !strings.Contains(out, "✓ Loaded ") {
+			t.Fatalf("load: %d %s %s", code, out, errOut)
+		}
+		code, out = call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
+		if want := `"postgres":{"id":"` + credID() + `"`; code != 200 || !strings.Contains(out, `"name":"Packed"`) || !strings.Contains(out, want) {
+			t.Errorf("the workflow, with %s: %d %.800s", want, code, out)
+		}
+		if code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/flows/"+flow.ID, "", "x-api-key", sec.Langflow.APIKey); code != 200 || !strings.Contains(out, `"name":"Packed flow"`) {
+			t.Errorf("the flow: %d %.300s", code, out)
+		}
+		if data, _ := os.ReadFile(filepath.Join(dir, "packed.md")); string(data) != "as packed" {
+			t.Errorf("packed.md: %q", data)
+		}
+	})
+
 	// the beginning: n8n, Langflow and classroom anew, with the course's
 	// data; n8n keeps the key that locks its credentials
 	t.Run("the beginning", func(t *testing.T) {

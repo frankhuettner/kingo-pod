@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -203,6 +204,37 @@ func (f *fkReader) line(line string) string {
 	return line
 }
 
+// ownCredentials gives each credential that a node of the workflow raw
+// names the ID it has in this n8n, found by its name and type, if the ID
+// it names is not there: a workflow from another laptop (a packed file, a
+// course's template) or from before n8n started anew names other IDs
+// (Skizze: "Credentials über den Namen").
+func ownCredentials(raw []byte, have []n8nListed) ([]byte, error) {
+	var w map[string]any
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return nil, err
+	}
+	changed := false
+	nodes, _ := w["nodes"].([]any)
+	for _, n := range nodes {
+		node, _ := n.(map[string]any)
+		creds, _ := node["credentials"].(map[string]any)
+		for kind, v := range creds {
+			ref, _ := v.(map[string]any)
+			if ref == nil || slices.ContainsFunc(have, func(h n8nListed) bool { return h.ID == ref["id"] && h.Type == kind }) {
+				continue
+			}
+			if i := slices.IndexFunc(have, func(h n8nListed) bool { return h.Name == ref["name"] && h.Type == kind }); i >= 0 {
+				ref["id"], changed = have[i].ID, true
+			}
+		}
+	}
+	if !changed {
+		return raw, nil
+	}
+	return json.Marshal(w)
+}
+
 // readItem reads a workflow or flow of a backup, as the app's API gave it.
 func readItem(r io.Reader) ([]byte, error) { return io.ReadAll(io.LimitReader(r, backupRead)) }
 
@@ -227,6 +259,15 @@ func (m *Manager) PutWorkflow(ctx context.Context, c Course, r io.Reader) error 
 		return err
 	}
 	key := m.n8nKingo(c, sec)
+	var have struct {
+		Data []n8nListed `json:"data"`
+	}
+	if err := key.do(ctx, "GET", "/api/v1/credentials?limit=250", nil, &have); err != nil {
+		return err
+	}
+	if raw, err = ownCredentials(raw, have.Data); err != nil {
+		return errors.New("the backup's file of the workflow is damaged")
+	}
 	// the running n8n does not see the import: the triggers of the
 	// workflow there now go first (code review of 4g)
 	if err := key.do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/deactivate", nil, nil); err != nil && status(err) != http.StatusNotFound {

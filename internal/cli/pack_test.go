@@ -1,0 +1,122 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
+	"github.com/frankhuettner/kingo-pod/v2/internal/packed"
+)
+
+// readPacked opens the packed file at file.
+func readPacked(t *testing.T, file string) *packed.Packed {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := packed.Read(strings.NewReader(string(data)), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// Pack into one file, then load it into the project again, after changes:
+// the files come back, the project's own version goes to kingo-saved/, the
+// workflow comes back with its ID.
+func TestPackAndLoad(t *testing.T) {
+	l, dir, course, f := undoCourse(t)
+	downloads := filepath.Join(l.places.Home, "Downloads")
+	os.MkdirAll(downloads, 0o755)
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("ours"), 0o644)
+	r := l.run("", "projects", "pack", dir)
+	file := filepath.Join(downloads, "abp-fmba-2027-preview-2027-03-02-1140.zip")
+	if r.code != 0 || !strings.Contains(r.out, "✓ Packed abp-fmba-2027-preview into ~/Downloads/"+filepath.Base(file)+": ") ||
+		!strings.Contains(r.out, " and 1 workflow.\n  To load it into a project of "+course+": kingo projects load ~/Downloads/"+filepath.Base(file)+"\n") {
+		t.Fatalf("pack: %d %s %s", r.code, r.out, r.err)
+	}
+	p := readPacked(t, file)
+	var names []string
+	for _, e := range p.Files {
+		names = append(names, e.Name)
+	}
+	if p.About.Course != course || p.About.Apps != "2.0.0" || !slices.Contains(names, "notes.md") || len(p.Items["n8n"]) != 1 || p.Items["n8n"][0].Name != "wf1" {
+		t.Errorf("packed: %+v, files %v, items %v", p.About, names, p.Items)
+	}
+	if slices.ContainsFunc(names, func(n string) bool {
+		return n == "AGENTS.md" || strings.HasPrefix(n, "course-material/") || strings.HasPrefix(n, "ai-briefing/from-kingo/") || strings.HasPrefix(n, ".git/")
+	}) {
+		t.Errorf("kingo's own files in it: %v", names)
+	}
+
+	// changed since: the packed file's version comes in
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("changed"), 0o644)
+	f.inputs = nil
+	r = l.run("", "projects", "load", file, dir)
+	if r.code != 0 || !strings.Contains(r.out, "✓ Loaded "+filepath.Base(file)+" into abp-fmba-2027-preview: 1 file and 1 workflow.\n  Your own version of 1 file is in kingo-saved/") ||
+		!strings.Contains(r.out, "How it was before: kingo undo, then today 11:40 (before a load)") {
+		t.Fatalf("load: %d %s %s", r.code, r.out, r.err)
+	}
+	if read(t, filepath.Join(dir, "notes.md")) != "ours" {
+		t.Error("notes.md did not come back")
+	}
+	saved, _ := filepath.Glob(filepath.Join(dir, "kingo-saved", "*", "notes.md"))
+	if len(saved) != 1 || read(t, saved[0]) != "changed" {
+		t.Errorf("the project's own version: %v", saved)
+	}
+	if !slices.ContainsFunc(f.inputs, func(in string) bool {
+		return strings.Contains(in, "import:workflow") && strings.Contains(in, `"id":"wf1"`)
+	}) {
+		t.Errorf("the workflow did not go into n8n: %q", f.inputs)
+	}
+	list, _ := backup.List(l.places.Backups(course))
+	if len(list) == 0 || list[0].Why != backup.Load {
+		t.Errorf("no backup before the load: %+v", list)
+	}
+
+	// a key in a file: kingo packs nothing
+	os.WriteFile(filepath.Join(dir, "secret.md"), []byte("OPENROUTER="+goodKey), 0o644)
+	os.Remove(file)
+	r = l.run("", "projects", "pack", dir)
+	if r.code == 0 || !strings.Contains(r.err, "kingo packed nothing, because a key it knows is in it: secret.md holds your key course key.") {
+		t.Errorf("a key: %d %s %s", r.code, r.out, r.err)
+	}
+	if entries, _ := os.ReadDir(downloads); len(entries) != 0 {
+		t.Errorf("a file was left: %v", entries)
+	}
+}
+
+// A packed file goes only into a project of its course; a project without
+// a course packs and loads its files, with a commit before.
+func TestLoadOtherCourse(t *testing.T) {
+	l, dir, _, _ := undoCourse(t)
+	os.MkdirAll(filepath.Join(l.places.Home, "Downloads"), 0o755)
+	other := filepath.Join(l.places.Home, "other")
+	if r := l.run("", "projects", "new", other); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	// a file where a packed file holds a workflow
+	os.MkdirAll(filepath.Join(other, "apps", "n8n"), 0o755)
+	os.WriteFile(filepath.Join(other, "apps", "n8n", "mine.json"), []byte("{}"), 0o644)
+	if r := l.run("", "projects", "pack", other); r.code == 0 || !strings.Contains(r.err, "the project has a file apps/n8n/mine.json, where a packed file holds a workflow or flow") {
+		t.Errorf("apps/n8n: %d %s %s", r.code, r.out, r.err)
+	}
+	os.RemoveAll(filepath.Join(other, "apps"))
+	os.WriteFile(filepath.Join(other, "plan.md"), []byte("the plan"), 0o644)
+	if r := l.run("", "projects", "pack", other); r.code != 0 {
+		t.Fatalf("pack: %s %s", r.out, r.err)
+	}
+	file := filepath.Join(l.places.Home, "Downloads", "other-2027-03-02-1140.zip")
+	if r := l.run("", "projects", "load", file, dir); r.code == 0 || !strings.Contains(r.err, "is a project of no course; abp-fmba-2027-preview is of abp-fmba-2027-preview") {
+		t.Errorf("other course: %d %s %s", r.code, r.out, r.err)
+	}
+	os.WriteFile(filepath.Join(other, "plan.md"), []byte("changed"), 0o644)
+	r := l.run("", "projects", "load", file, other)
+	if r.code != 0 || read(t, filepath.Join(other, "plan.md")) != "the plan" || !strings.Contains(r.out, "How it was before: in git, in the commit before the load") {
+		t.Errorf("no course: %d %s %s", r.code, r.out, r.err)
+	}
+}

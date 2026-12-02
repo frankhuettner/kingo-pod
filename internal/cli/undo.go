@@ -139,7 +139,7 @@ func (a *App) backupProject(want string) (*project.Project, error) {
 
 // whyWords say why kingo made a backup.
 var whyWords = map[string]string{backup.Session: "before a session", backup.Update: "before an update",
-	backup.Undo: "before an undo", backup.Saved: "saved by you"}
+	backup.Undo: "before an undo", backup.Load: "before a load", backup.Saved: "saved by you"}
 
 // moment is a backup as kingo undo shows it: "today 11:40      before a
 // session".
@@ -404,6 +404,12 @@ func itemName(b backup.About, app, id string) string {
 		return id
 	}
 	defer r.Close()
+	return namedID(r, id)
+}
+
+// namedID is the name of the workflow or flow id that r gives, with the ID:
+// "Triage (wf1)"; the ID alone without one.
+func namedID(r io.Reader, id string) string {
 	var o struct {
 		Name string `json:"name"`
 	}

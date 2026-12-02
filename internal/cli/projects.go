@@ -27,7 +27,7 @@ import (
 func (a *App) projectsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "projects",
-		Short:       "your projects: open, new, remove",
+		Short:       "your projects: open, new, pack into one file, load one, remove",
 		Annotations: map[string]string{levelKey: Student},
 		Args:        cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -54,7 +54,23 @@ func (a *App) projectsCmd() *cobra.Command {
 		},
 	}
 	remove.Flags().BoolVar(&yes, "yes", false, "remove without asking")
-	cmd.AddCommand(add, remove)
+	pack := &cobra.Command{
+		Use:   "pack [<folder>]",
+		Short: "pack the project into one file in your Downloads: its files, workflows and flows, to hand in or to share",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			return a.packProject(c.Context(), firstArg(args))
+		},
+	}
+	load := &cobra.Command{
+		Use:   "load <file> [<folder>]",
+		Short: "load a packed file into the project; kingo saves how it is first",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(c *cobra.Command, args []string) error {
+			return a.loadPacked(c.Context(), args[0], firstArg(args[1:]))
+		},
+	}
+	cmd.AddCommand(add, pack, load, remove)
 	return cmd
 }
 
@@ -563,6 +579,8 @@ func (a *App) projectsMenu(ctx context.Context) error {
 		{"Open with Claude Code", "kc"},
 		{"Open with OpenCode", "ko"},
 		{"Show the folder", "show"},
+		{"Pack into one file", "pack"},
+		{"Load a packed file", "load"},
 		{"Keys", "keys"},
 		{"Folders", "folders"},
 		{"Remove …", "remove"},
@@ -581,6 +599,14 @@ func (a *App) projectsMenu(ctx context.Context) error {
 			fmt.Fprintf(a.Err, "! kingo could not open the folder: %v\n", err)
 		}
 		return nil
+	case "pack":
+		return a.packProject(ctx, p.Dir)
+	case "load":
+		file, err := a.askText("The packed file", "~/Downloads/"+p.Name+"-….zip", nil)
+		if err != nil || file == "" {
+			return err
+		}
+		return a.loadPacked(ctx, file, p.Dir)
 	case "keys":
 		return a.projectKeys(l, p, f)
 	case "folders":

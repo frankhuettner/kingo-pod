@@ -190,6 +190,26 @@ undo can be undone too; if it cannot save it, it changes nothing.
 - "+ Save this moment" saves how it is now; `kingo undo --executions` takes
   n8n's executions too (the newest 3 such moments keep them).
 
+## Pack into one file
+
+`kingo projects` → a project → "Pack into one file" (or `kingo projects
+pack [<folder>]`) writes the project into one zip in your Downloads: its
+files as git holds them, n8n's workflows and Langflow's flows as their APIs
+give them (`apps/n8n/<id>.json`, `apps/langflow/<id>.json`), and
+`kingo-pack.toml`, which says what it is. To hand in, to share with your
+team, to take to a new laptop. What the course and kingo bring
+(`course-material/`, `AGENTS.md`, `from-kingo/`, the AI's memory and
+sessions) is not in it. kingo packs nothing if a key it knows is in it: one
+of your keys, or a key or password of the apps.
+
+"Load a packed file" (or `kingo projects load <file> [<folder>]`) puts it
+into a project of the same course: kingo saves how it is first (before a
+load; `kingo undo` brings it back), then the files come in (a file of yours
+that differs goes to `kingo-saved/<date-time>/`; files the packed file
+lacks stay), and the workflows and flows with their IDs, in place of the
+ones there or anew. A workflow's credentials are found by their name, so
+`openrouter` is your own on every laptop.
+
 ## Status, doctor, update
 
 `kingo status` answers a student's questions, in their words: is

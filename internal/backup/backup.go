@@ -38,6 +38,7 @@ const (
 	Session = "session" // before kc or ko
 	Update  = "update"  // before the apps start in new versions
 	Undo    = "undo"    // before kingo undo brings something back
+	Load    = "load"    // before Load a packed file
 	Saved   = "saved"   // the student's own: + Save this moment
 )
 
@@ -185,7 +186,7 @@ func Keep(list []About, now time.Time) (drop, dropExecutions []About) {
 		keep := true
 		switch b.Why {
 		case Saved:
-		case Undo:
+		case Undo, Load:
 			keep = recent(b)
 		default:
 			auto++
