@@ -184,7 +184,9 @@ What y opens:
   127.0.0.1, not on all network cards (0.0.0.0), where the whole Wi-Fi
   reaches it. The sandbox cannot limit listening to an address (Seatbelt
   filters it by neither port nor address, Landlock knows ports only), not
-  with y and not at the dev port without it. So kingo checks each command
+  with y and not at the dev port without it. Probe D (test/probes/
+  listen-mac.sh, 2 Dec 2026) tried six Seatbelt rules on kcy's profile:
+  each let 0.0.0.0 listen as well, or stopped 127.0.0.1 too. So kingo checks each command
   first, in every mode: Claude Code's hook (PreToolUse, in kingo's
   settings) and an OpenCode plugin (`config/opencode/plugins/
   kingo-listen.js` in the agent's folder) run `kingo listen-check`, which
