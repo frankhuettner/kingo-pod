@@ -571,7 +571,8 @@ func TestAppsInPodman(t *testing.T) {
 			if db == "n8n" && strings.Contains(string(sql), "COPY public.execution_entity (") {
 				t.Errorf("n8n's dump has executions")
 			}
-			w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "postgres", "-qc", "DROP DATABASE IF EXISTS back; CREATE DATABASE back")
+			// each -c in a transaction of its own: DROP DATABASE cannot run in one with others
+			w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "postgres", "-q", "-c", "DROP DATABASE IF EXISTS back", "-c", "CREATE DATABASE back")
 			if out, err := w.podman(string(sql), "exec", "-i", pg, "psql", "-U", "kingo", "-d", "back", "-q", "-v", "ON_ERROR_STOP=1"); err != nil {
 				t.Errorf("%s back into an empty database: %v %.2000s", db, err, out)
 				continue
