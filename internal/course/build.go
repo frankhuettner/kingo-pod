@@ -47,7 +47,7 @@ type Contents struct {
 }
 
 // Collect reads the course in dir as kingo course build puts it into a
-// file: kingo-course.toml and the three folders, without hidden files. A
+// file: kingo-course.toml and its folders (Parts), without hidden files. A
 // link, a name a course cannot hold, two names that are one on a Mac, or
 // a course too large stop it. It reads through os.Root, so that nothing
 // leads it out of dir.
@@ -112,7 +112,7 @@ func Collect(dir string) (*Contents, error) {
 			if err := add(name, e); err != nil {
 				return nil, err
 			}
-		case slices.Contains(Folders, name):
+		case slices.Contains(Parts, name):
 			if e.Type()&fs.ModeSymlink != 0 || !e.IsDir() {
 				return nil, fmt.Errorf("%s must be a folder, not a link or a file", name)
 			}
@@ -139,6 +139,13 @@ func Collect(dir string) (*Contents, error) {
 	}
 	slices.Sort(out.Dirs)
 	slices.Sort(out.Left)
+	hasData := slices.ContainsFunc(slices.Collect(maps.Keys(out.Files)), func(f string) bool { return strings.HasPrefix(f, DataFolder+"/") })
+	switch {
+	case hasData && !c.HasApps():
+		return nil, fmt.Errorf("%s/ needs apps: its tables go into the apps' PostgreSQL. Name them in [apps] of %s", DataFolder, SpecFile)
+	case !hasData && slices.Contains(c.Reset.Parts, DataFolder):
+		return nil, fmt.Errorf(`[reset] parts names %q, but %s/ holds no .sql or .csv file`, DataFolder, DataFolder)
+	}
 	if brief > briefFiles || briefSize > briefBytes {
 		out.Warnings = append(out.Warnings, fmt.Sprintf(
 			"ai-briefing/ holds %d files (%d KB). The AI reads it at the start of each session: keep it short, and put the rest into course-material/",

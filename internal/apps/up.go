@@ -184,18 +184,26 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 // it notes in the secrets file at once, so that a failure halfway costs
 // nothing the next time.
 func (m *Manager) setUp(ctx context.Context, c Course, sec Secrets) error {
-	save := func() error { return SaveSecrets(m.Secrets, sec) }
 	for _, a := range c.Apps() {
-		var err error
-		switch a.Name {
-		case "n8n":
-			err = m.setUpN8n(ctx, c, &sec, save)
-		case "langflow":
-			err = m.setUpLangflow(ctx, c, &sec, save)
+		if err := m.setUpApp(ctx, c, a, &sec); err != nil {
+			return err
 		}
-		if err != nil {
-			return fmt.Errorf("%s: %w", a.Label, err)
-		}
+	}
+	return nil
+}
+
+// setUpApp is setUp for the app a.
+func (m *Manager) setUpApp(ctx context.Context, c Course, a App, sec *Secrets) error {
+	save := func() error { return SaveSecrets(m.Secrets, *sec) }
+	var err error
+	switch a.Name {
+	case "n8n":
+		err = m.setUpN8n(ctx, c, sec, save)
+	case "langflow":
+		err = m.setUpLangflow(ctx, c, sec, save)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", a.Label, err)
 	}
 	return nil
 }
@@ -401,16 +409,29 @@ func configSum(args []string) string {
 
 // preparePostgres waits for PostgreSQL and makes its roles and databases.
 // It runs at every start: it sets the passwords from the secrets file, and
-// a course made before a role existed gets it.
+// a course made before a role existed gets it. classroom, when it is new,
+// gets the course's data.
 func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) error {
 	if err := m.pgReady(ctx, c); err != nil {
 		return err
 	}
-	name := c.Container("postgres")
-	// through stdin: a password on the command line shows in ps
-	_, err := output(ctx, m.Podman, strings.NewReader(initSQL(sec)),
-		"exec", "-i", name, "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q")
+	had, err := m.hasDatabase(ctx, c, "classroom")
 	if err != nil {
+		return fmt.Errorf("PostgreSQL: %w", err)
+	}
+	if err := m.roles(ctx, c, sec); err != nil {
+		return err
+	}
+	if had {
+		return nil
+	}
+	return m.loadCourseData(ctx, c)
+}
+
+// roles makes PostgreSQL's roles and databases and sets the passwords.
+func (m *Manager) roles(ctx context.Context, c Course, sec Secrets) error {
+	// through stdin: a password on the command line shows in ps
+	if _, err := m.psql(ctx, c, "postgres", strings.NewReader(initSQL(sec))); err != nil {
 		return fmt.Errorf("PostgreSQL: the roles and databases: %w", err)
 	}
 	return nil

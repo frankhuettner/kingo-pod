@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -53,6 +54,11 @@ func (a *App) coursePreview(args []string, fresh bool) error {
 		}
 	}
 
+	// the course data of the last preview: kingo leaves it in classroom
+	wasData := ""
+	if old, err := course.Installed(a.Places.Courses(), name); err == nil && old != nil {
+		wasData, _ = apps.DataSum(filepath.Join(old.Dir, course.DataFolder))
+	}
 	// the course where kingo keeps courses, as kingo install puts it there:
 	// only this version, so that a lower one after --fresh counts
 	err = fsx.ReplaceDir(a.Places.Course(name), func(tmp string) error {
@@ -74,6 +80,10 @@ func (a *App) coursePreview(args []string, fresh bool) error {
 		return err
 	}
 	a.sayLeft(c)
+	if nowData, _ := apps.DataSum(filepath.Join(c.Dir, course.DataFolder)); nowData != wasData && wasData+nowData != "" {
+		fmt.Fprintf(a.Out, "%s/ changed. The preview's classroom keeps what it has; to load the new: kingo undo %s, then the beginning, then course data\n",
+			course.DataFolder, quoteArg(a.short(p.Dir)))
+	}
 	fmt.Fprintf(a.Out, "\nOpen the preview project as your students will: kc %s\n", quoteArg(a.short(p.Dir)))
 	fmt.Fprintln(a.Out, "Your students get the course only from the file: kingo course build")
 	return nil

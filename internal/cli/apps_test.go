@@ -49,6 +49,8 @@ type fakePodman struct {
 	// waits for a lock; begun counts the dumps past their first line
 	dumpSlow bool
 	begun    int
+	// inputs: each call that read an input, "<args> < <input>"
+	inputs []string
 }
 
 func (f *fakePodman) Run(ctx context.Context, in io.Reader, out, _ io.Writer, args ...string) error {
@@ -59,7 +61,8 @@ func (f *fakePodman) Run(ctx context.Context, in io.Reader, out, _ io.Writer, ar
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, args)
 	if in != nil {
-		io.Copy(io.Discard, in)
+		data, _ := io.ReadAll(in)
+		f.inputs = append(f.inputs, strings.Join(args, " ")+" < "+string(data))
 	}
 	switch args[0] {
 	case "network":
@@ -258,7 +261,7 @@ func TestAppsUp(t *testing.T) {
 	for _, want := range [][]string{
 		{"run", "-d", "--name", "kingo-abp-fmba-2027-preview-postgres"},
 		{"run", "-d", "--name", "kingo-abp-fmba-2027-preview-n8n"},
-		{"exec", "-i", "kingo-abp-fmba-2027-preview-postgres", "psql"},
+		{"exec", "-i", "kingo-abp-fmba-2027-preview-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q", "-At"},
 	} {
 		if f.called(want...) != 1 {
 			t.Errorf("not once: %v\n%v", want, f.calls)

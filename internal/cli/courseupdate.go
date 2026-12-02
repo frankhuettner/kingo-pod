@@ -338,6 +338,22 @@ func appsChange(old, new course.Spec) errApps {
 	return ""
 }
 
+// dataChanged reports whether the course data of the version in newDir
+// differs from that of the version in oldDir ("": none). It waits for
+// kingo update, which asks before it loads it into classroom (plan of step
+// 4, "Kurs-Ordner").
+func dataChanged(oldDir, newDir string) (bool, error) {
+	was := ""
+	if oldDir != "" {
+		var err error
+		if was, err = apps.DataSum(filepath.Join(oldDir, course.DataFolder)); err != nil {
+			return false, err
+		}
+	}
+	now, err := apps.DataSum(filepath.Join(newDir, course.DataFolder))
+	return was != now, err
+}
+
 // putCourse checks the file of a newer version of the course in and puts
 // it where kingo keeps courses, as install does, but asks nothing: with
 // the password kingo keeps, and only if it needs no new kind of key.
@@ -360,8 +376,9 @@ func (a *App) putCourse(file string, in *course.Install) error {
 		return err
 	}
 	var was course.Spec
+	wasDir := ""
 	if old, err := course.Installed(a.Places.Courses(), in.Name); err == nil && old != nil {
-		was = old.Spec
+		was, wasDir = old.Spec, old.Dir
 	}
 	err = fsx.ReplaceDir(filepath.Join(a.Places.Course(in.Name), cf.Version), func(tmp string) error {
 		up, err := cf.Unpack(tmp, in.Password)
@@ -379,6 +396,9 @@ func (a *App) putCourse(file string, in *course.Install) error {
 		}
 		if why := appsChange(was, up.Spec); why != "" {
 			return why
+		}
+		if changed, err := dataChanged(wasDir, tmp); err != nil || changed {
+			return cmp.Or(err, error(errApps("it brings new course data")))
 		}
 		return nil
 	})
@@ -418,7 +438,7 @@ func (a *App) noteTaken(name, v string) {
 // updateProject gives the project of the course name the keys its new
 // version needs. A course without a project keeps none: an update makes
 // no project the student removed (code review of step 3).
-func (a *App) updateProject(ctx context.Context, name string, spec *course.Spec, addr string) error {
+func (a *App) updateProject(ctx context.Context, name string, spec *course.Spec, newData bool, addr string) error {
 	l, err := a.loadProjects()
 	if err != nil {
 		return err
@@ -427,7 +447,7 @@ func (a *App) updateProject(ctx context.Context, name string, spec *course.Spec,
 		fmt.Fprintf(a.Out, "  It has no project now. To make one: kingo install %s\n", quoteArg(addr))
 		return nil
 	}
-	_, err = a.courseProject(ctx, name, spec)
+	_, err = a.courseProject(ctx, name, spec, newData)
 	return err
 }
 
@@ -450,9 +470,9 @@ func (a *App) updateCourses(ctx context.Context) error {
 			continue
 		}
 		fmt.Fprintf(a.Out, "\nThe course %s:\n", in.Name)
-		name, spec, err := a.install(ctx, in.Address, false)
+		name, spec, newData, err := a.install(ctx, in.Address, false)
 		if err == nil && spec != nil {
-			err = a.updateProject(ctx, name, spec, in.Address)
+			err = a.updateProject(ctx, name, spec, newData, in.Address)
 		}
 		if err != nil {
 			var newer *course.NewerError

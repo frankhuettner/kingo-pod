@@ -55,7 +55,8 @@ func TestStarterIsGood(t *testing.T) {
 	}
 	if !strings.Contains(files[SpecFile], "# port-offset = 2028\n") || !strings.Contains(files[SpecFile], "Langflow then answers on 7860 + 2028 = 9888") ||
 		!strings.Contains(files[SpecFile], "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n") ||
-		!strings.Contains(files[SpecFile], "Coming with a later kingo: [reset], [commands].") {
+		!strings.Contains(files[SpecFile], "# [reset]\n# parts = [\"n8n\", \"langflow\", \"course-data\"]\n") ||
+		!strings.Contains(files[SpecFile], "Coming with a later kingo: [commands].") {
 		t.Errorf("kingo-course.toml does not say what comes later")
 	}
 	// no year in the name: the year kingo course new runs in
@@ -83,7 +84,7 @@ func TestParseErrors(t *testing.T) {
 		{"title = \"\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title: missing"},
 		{"version = \"1.0.0\"\nchanges = \"New.\"\n", "kingo-course.toml: title: missing"},
 		{head + "titel = \"x\"\n", `line 4: kingo does not know "titel"`},
-		{"title = \"ABP\" \nversion = \"1.0.0\"\nchanges = \"New.\"\n\n[reset]\nparts = [\"n8n\"]\n", "line 5: [reset] comes with a later kingo"},
+		{"title = \"ABP\" \nversion = \"1.0.0\"\nchanges = \"New.\"\n\n[commands]\nmail = \"x\"\n", "line 5: [commands] comes with a later kingo"},
 		{head + "[commands]\n", "line 4: [commands] comes with a later kingo"},
 		// the apps (plan of step 4)
 		{head + "[apps]\non = [\"n8n\"]\n", "line 4: [apps]: from is missing"},
@@ -99,7 +100,11 @@ func TestParseErrors(t *testing.T) {
 		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"9.0.0\"\n", "line 7: [apps] from: this kingo does not know the app versions of kingo 9.0.0"},
 		{head + "[apps]\nfrom = \"2.0.0\"\n", "line 5: [apps]: from without apps"},
 		{head + "[commands]\nreset-db = \"x\"\n", "line 4: [commands] comes with a later kingo"},
-		{head + "[reset]\nparts = []\n", "line 4: [reset] comes with a later kingo"},
+		// what the beginning offers (part 4g)
+		{head + "[reset]\nparts = []\n", "line 4: [reset]: a course without apps has nothing to start anew"},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n[reset]\nparts = [\"everything\"]\n", `line 9: [reset] parts: "everything" is always there`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n[reset]\nparts = [\"langflow\"]\n", `line 9: [reset] parts: "langflow" is no part of this course. It may name "n8n", "course-data"`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n[reset]\nparts = [\"n8n\", \"n8n\"]\n", `line 9: [reset] parts: "n8n" twice`},
 		{"title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n[keys]\nopenrouter = { for = [\"agents\"], name = \"x\" }\n", `line 5: kingo does not know "keys.openrouter.name"`},
 		{"title = \"ABP\u202egnp.exe\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title: holds a character that does not show"},
 		{"title = \"ABP \\u001b[2J\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title: holds a character that does not show"},
@@ -132,9 +137,9 @@ func TestParseErrors(t *testing.T) {
 // A field this kingo does not know is a LaterError, so that a student's
 // kingo can say "needs a newer kingo".
 func TestLaterError(t *testing.T) {
-	_, err := Parse([]byte("title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n[reset]\nparts = [\"n8n\"]\n"))
+	_, err := Parse([]byte("title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n[commands]\nmail = \"x\"\n"))
 	var later *LaterError
-	if !errors.As(err, &later) || !later.Known || later.Field != "[reset]" || later.Line != 4 {
+	if !errors.As(err, &later) || !later.Known || later.Field != "[commands]" || later.Line != 4 {
 		t.Errorf("%#v", err)
 	}
 	_, err = Parse([]byte("title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\nquiz = true\n"))

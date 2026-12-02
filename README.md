@@ -127,6 +127,13 @@ from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
   under WSL), and on a Mac a port that Podman's machine still holds for a
   container that is gone. It touches nothing that Podman still knows or
   that a running container uses.
+- `course-data/` in the course holds its tables for `classroom`: `.sql`
+  files kingo runs, by name, then `.csv` files it loads into the table of
+  their name (`mails.csv` into `mails`, `mail.inbox.csv` into
+  `mail.inbox`; the first line names the columns). kingo loads them when
+  the apps start the first time. A version with other course data waits
+  for `kingo update`, which asks before it loads it (and saves the old
+  first).
 
 ## Backups
 
@@ -145,8 +152,37 @@ moment), and the rest goes on behind; a backup is made in a hidden folder
 and renamed at the end, so Ctrl-C leaves no half one. A backup that holds
 the same as the newest is not kept (what n8n and Langflow write by
 themselves does not count), and what did not change is a hard link to the
-newest. kingo keeps the newest 10 and the newest of each day for 14 days.
-`kingo status` shows the last one. `kingo undo` brings them back (next).
+newest. kingo keeps the newest 10 and the newest of each day for 14 days,
+and the ones you saved yourself until you delete them. `kingo status` shows
+the last one.
+
+## Undo
+
+`kingo undo` shows the moments kingo saved, the newest first, with why:
+before a session, before an update, before an undo, saved by you. Pick one,
+then what should go back: everything, your files only, n8n only, Langflow
+only, or one workflow, flow or file (the files only where they differ from
+now). Before it brings anything back, kingo saves how it is now, so an
+undo can be undone too; if it cannot save it, it changes nothing.
+
+- Your files come from the copy in the backup, as git held them: changed
+  files go back, files you made since go too (the moment before the undo
+  holds them), and what git does not hold (`.env`, big files) stays.
+- A database goes back whole: kingo fills a new one from the backup and
+  puts it in place of the old only when that worked. n8n and Langflow keep
+  the keys that lock their credentials in their own data, so the
+  credentials of the moment still open; kingo then sets the app up as at
+  each start.
+- One workflow or flow goes back with its ID, in place of the one there is
+  or anew.
+- A moment from newer versions of the apps (after an update) can bring
+  back only your files.
+- "the beginning" starts n8n, Langflow or the course data anew, as at the
+  course's start, after you type the part's name; your files stay. The
+  course chooses the parts in `[reset] parts`; "everything" is always
+  there.
+- "+ Save this moment" saves how it is now; `kingo undo --executions` takes
+  n8n's executions too (the newest 3 such moments keep them).
 
 ## Status, doctor, update
 

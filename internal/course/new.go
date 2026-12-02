@@ -64,7 +64,18 @@ lines = []
 # on = ["n8n", "langflow"]
 # from = "SET"
 
-# Coming with a later kingo: [reset], [commands].
+# What kingo undo offers to start anew, at "the beginning": n8n, langflow,
+# and course-data, the tables of course-data/. Without [reset], all the
+# course has; "everything" is always there.
+# [reset]
+# parts = ["n8n", "langflow", "course-data"]
+
+# The course's tables for the database classroom: put .sql files into
+# course-data/ (kingo runs them by name), and .csv files named like their
+# table (mails.csv goes into mails, mail.inbox.csv into mail.inbox; the
+# first line names the columns). kingo loads them at the apps' first start.
+
+# Coming with a later kingo: [commands].
 `,
 
 	"course-material/welcome.md": `# Welcome to NAME

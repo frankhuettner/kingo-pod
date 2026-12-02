@@ -5,6 +5,7 @@ package fakeapps
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"regexp"
@@ -97,6 +98,71 @@ func (n *N8n) AddWorkflow(id, name string) {
 	defer n.mu.Unlock()
 	n.flows = append(n.flows, map[string]any{"id": id, "name": name, "active": false,
 		"nodes": []any{map[string]any{"name": "Start", "type": "n8n-nodes-base.manualTrigger"}}, "connections": map[string]any{}})
+}
+
+// N8nState is what n8n keeps in its database, as a backup holds it.
+type N8nState struct {
+	email string
+	hash  []byte
+	keys  []apiKey
+	creds []Cred
+	flows []map[string]any
+}
+
+// State is what n8n's database holds now.
+func (n *N8n) State() N8nState {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return N8nState{n.email, slices.Clone(n.hash), slices.Clone(n.keys), cloneCreds(n.creds), cloneMaps(n.flows)}
+}
+
+// SetState puts s into n8n's database, as a backup going back does; the
+// zero N8nState is an empty database.
+func (n *N8n) SetState(s N8nState) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.email, n.hash, n.keys, n.creds, n.flows = s.email, slices.Clone(s.hash), slices.Clone(s.keys), cloneCreds(s.creds), cloneMaps(s.flows)
+}
+
+func cloneCreds(list []Cred) []Cred {
+	out := slices.Clone(list)
+	for i := range out {
+		out[i].Data = maps.Clone(out[i].Data)
+	}
+	return out
+}
+
+func cloneMaps(list []map[string]any) []map[string]any {
+	out := slices.Clone(list)
+	for i := range out {
+		out[i] = maps.Clone(out[i])
+	}
+	return out
+}
+
+// Import puts the workflow raw in as n8n import:workflow does: with its ID,
+// in place of one with the same, inactive.
+func (n *N8n) Import(raw string) error {
+	var w map[string]any
+	if err := json.Unmarshal([]byte(raw), &w); err != nil {
+		return err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	w["active"] = false
+	n.flows = slices.DeleteFunc(n.flows, func(f map[string]any) bool { return f["id"] == w["id"] })
+	n.flows = append(n.flows, w)
+	return nil
+}
+
+// Workflow is the workflow id; nil if there is none.
+func (n *N8n) Workflow(id string) map[string]any {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if i := slices.IndexFunc(n.flows, func(f map[string]any) bool { return f["id"] == id }); i >= 0 {
+		return maps.Clone(n.flows[i])
+	}
+	return nil
 }
 
 // DeleteCred takes the credential called name away, as a student may.
@@ -237,6 +303,19 @@ func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"data": map[string]any{"rawApiKey": k.raw, "label": k.label}})
 	case strings.HasPrefix(path, "/api/v1/credentials"):
 		n.credentials(w, r, body, can)
+	case r.Method == "POST" && strings.HasPrefix(path, "/api/v1/workflows/") && strings.HasSuffix(path, "/activate"):
+		if !can("workflow:activate") {
+			reply(w, 403, map[string]any{"message": "Forbidden"})
+			return
+		}
+		id := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/workflows/"), "/activate")
+		i := slices.IndexFunc(n.flows, func(f map[string]any) bool { return f["id"] == id })
+		if i < 0 {
+			reply(w, 404, map[string]any{"message": "Not Found"})
+			return
+		}
+		n.flows[i]["active"] = true
+		reply(w, 200, n.flows[i])
 	case r.Method == "GET" && path == "/api/v1/workflows":
 		if !can("workflow:list") {
 			reply(w, 403, map[string]any{"message": "Forbidden"})
@@ -301,6 +380,25 @@ type Langflow struct {
 	flows []map[string]any
 	calls []string
 	n     int
+	// Folders are the folders a flow may be in, by ID
+	Folders []string
+}
+
+// Wipe empties Langflow, as an empty database does.
+func (l *Langflow) Wipe() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.keys, l.vars, l.flows = nil, nil, nil
+}
+
+// Flow is the flow id; nil if there is none.
+func (l *Langflow) Flow(id string) map[string]any {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if i := slices.IndexFunc(l.flows, func(f map[string]any) bool { return f["id"] == id }); i >= 0 {
+		return maps.Clone(l.flows[i])
+	}
+	return nil
 }
 
 // AddFlow makes a flow; example: one of Langflow's own, in its folder
@@ -370,6 +468,33 @@ func (l *Langflow) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			list = append(list, f)
 		}
 		reply(w, 200, list)
+	case strings.HasPrefix(path, "/api/v1/flows/"):
+		if !slices.Contains(l.keys, r.Header.Get("x-api-key")) {
+			reply(w, 403, map[string]any{"detail": "An API key must be passed as query or header"})
+			return
+		}
+		id := strings.TrimPrefix(path, "/api/v1/flows/")
+		i := slices.IndexFunc(l.flows, func(f map[string]any) bool { return f["id"] == id })
+		switch {
+		case r.Method == "POST" && id == "":
+			if folder, ok := body["folder_id"].(string); ok && !slices.Contains(l.Folders, folder) {
+				reply(w, 400, map[string]any{"detail": "Folder not found"})
+				return
+			}
+			if body["id"] == nil {
+				l.n++
+				body["id"] = fmt.Sprintf("flow%d", l.n)
+			}
+			l.flows = append(l.flows, body)
+			reply(w, 201, body)
+		case i < 0:
+			reply(w, 404, map[string]any{"detail": "Flow not found"})
+		case r.Method == "GET":
+			reply(w, 200, l.flows[i])
+		case r.Method == "PATCH":
+			maps.Copy(l.flows[i], body)
+			reply(w, 200, l.flows[i])
+		}
 	case strings.HasPrefix(path, "/api/v1/variables/"):
 		if !slices.Contains(l.keys, r.Header.Get("x-api-key")) {
 			reply(w, 403, map[string]any{"detail": "An API key must be passed as query or header"})

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -357,7 +358,8 @@ func (a *App) projectApps(p *project.Project) (apps.Course, error) {
 	if err != nil {
 		return apps.Course{}, err
 	}
-	return apps.Course{Name: p.Course, Offset: cur.Spec.PortOffset, On: cur.Spec.Apps.On, From: cur.Spec.Apps.From, Dir: p.Dir, Keys: ks}, nil
+	return apps.Course{Name: p.Course, Offset: cur.Spec.PortOffset, On: cur.Spec.Apps.On, From: cur.Spec.Apps.From, Dir: p.Dir, Keys: ks,
+		Data: filepath.Join(cur.Dir, course.DataFolder)}, nil
 }
 
 // appKeys are the project's keys for the apps, by kind. A key goes to

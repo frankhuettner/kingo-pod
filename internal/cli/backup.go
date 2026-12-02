@@ -231,8 +231,9 @@ func (a *App) backupBeforeNewVersions(ctx context.Context, c apps.Course, m *app
 	return b.err
 }
 
-// backupCmd makes a backup now: hidden; the students' way is kingo undo,
-// then + Save this moment (part 4g).
+// backupCmd makes a backup now: hidden, for tests and as a way out; the
+// students' way is kingo undo, then + Save this moment (Frank, 2 Dec:
+// "verborgen bleiben").
 func (a *App) backupCmd() *cobra.Command {
 	var executions bool
 	cmd := &cobra.Command{
@@ -253,20 +254,9 @@ func (a *App) backupCmd() *cobra.Command {
 }
 
 func (a *App) backupNow(ctx context.Context, want string, executions bool) error {
-	l, err := a.loadProjects()
+	p, err := a.backupProject(want)
 	if err != nil {
 		return err
-	}
-	var p *project.Project
-	if want != "" {
-		if p = a.findProject(l, want); p == nil {
-			return fmt.Errorf("%s is no kingo project. See yours: kingo projects", a.short(a.full(want)))
-		}
-	} else if p, _ = a.pick(l, a.cwd()); p == nil {
-		return errors.New("backups belong to a course's project. Go to its folder, or name it")
-	}
-	if p.Course == "" {
-		return fmt.Errorf("the project %s has no course, and only a course's projects have backups. Its files are in git", p.Name)
 	}
 	pc, _ := a.projectCourse(p)
 	t := toBackUp{course: p.Course, version: p.CourseVersion, dir: p.Dir, outOfGit: pc.OutOfGit(), why: backup.Saved, executions: executions}
@@ -298,9 +288,7 @@ func (a *App) lastBackup(course string) string {
 		return ""
 	}
 	b := list[0]
-	why := map[string]string{backup.Session: "before a session", backup.Update: "before new versions of the apps",
-		backup.Undo: "before an undo", backup.Saved: "saved by you"}[b.Why]
-	return strings.TrimSuffix(a.day(b.When)+", "+why, ", ")
+	return strings.TrimSuffix(a.day(b.When)+", "+whyWords[b.Why], ", ")
 }
 
 // day says when t was, as a person would: "today 10:15", "yesterday

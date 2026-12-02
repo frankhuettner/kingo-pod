@@ -84,7 +84,7 @@ func TestKcBacksUp(t *testing.T) {
 	if list, _ := backup.List(backups); len(list) != 1 {
 		t.Errorf("the same state again: %d backups", len(list))
 	}
-	if r := l.run("", "status"); !strings.Contains(r.out, "Backup     today 11:40, before a session") {
+	if r := l.run("", "status"); !strings.Contains(r.out, "Backup     today 11:40, before a session. To go back: kingo undo\n") {
 		t.Errorf("status:\n%s", r.out)
 	}
 

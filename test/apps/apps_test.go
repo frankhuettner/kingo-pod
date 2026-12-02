@@ -623,6 +623,124 @@ func TestAppsInPodman(t *testing.T) {
 		}
 	})
 
+	// kingo undo (part 4g): a moment, then everything, one workflow and one
+	// flow back, with their IDs
+	t.Run("undo", func(t *testing.T) {
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
+		lfKey := []string{"x-api-key", sec.Langflow.APIKey}
+		wf := `{"name":"Undo me","nodes":[{"parameters":{},"id":"0f6c1d2e-0000-4000-8000-000000000003","name":"Start","type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]}],"connections":{},"settings":{}}`
+		code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", wf, key...)
+		var made struct{ ID string }
+		if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
+			t.Fatalf("workflow: %d %.300s", code, out)
+		}
+		code, out = call(http.DefaultClient, "POST", langflowURL+"/api/v1/flows/", `{"name":"Back","data":{"nodes":[],"edges":[]}}`, lfKey...)
+		var flow struct{ ID string }
+		if json.Unmarshal([]byte(out), &flow); code/100 != 2 || flow.ID == "" {
+			t.Fatalf("flow: %d %.300s", code, out)
+		}
+		w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "classroom", "-qc", "CREATE TABLE public.undo_rows (id int); INSERT INTO public.undo_rows VALUES (1)")
+		os.WriteFile(filepath.Join(dir, "undo.md"), []byte("as it was"), 0o644)
+		if code, _, errOut := w.kingo(dir, "undo", "--to", "now"); code != 0 {
+			t.Fatal(errOut)
+		}
+		list, _ := backup.List(w.places.Backups(c))
+		saved := filepath.Base(list[0].Dir)
+		if list[0].Why != backup.Saved || len(list[0].Missing) > 0 {
+			t.Fatalf("saved: %+v", list[0])
+		}
+
+		// then all of it changes
+		if code, out := call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...); code != 200 {
+			t.Fatalf("delete the workflow: %d %.300s", code, out)
+		}
+		if code, out := call(http.DefaultClient, "PATCH", langflowURL+"/api/v1/flows/"+flow.ID, `{"name":"Changed"}`, lfKey...); code != 200 {
+			t.Fatalf("change the flow: %d %.300s", code, out)
+		}
+		w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "classroom", "-qc", "INSERT INTO public.undo_rows VALUES (2)")
+		os.WriteFile(filepath.Join(dir, "undo.md"), []byte("changed"), 0o644)
+
+		code, out, errOut := w.kingo(dir, "undo", "--to", saved, "--what", "everything")
+		if code != 0 || !strings.Contains(out, "✓ Back as it was ") {
+			t.Fatalf("everything: %d %s %s", code, out, errOut)
+		}
+		sec, _ = apps.LoadSecrets(w.places.AppsSecrets(c))
+		if code, out := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+made.ID, "", "X-N8N-API-KEY", sec.N8n.KingoKey); code != 200 || !strings.Contains(out, `"name":"Undo me"`) {
+			t.Errorf("the workflow: %d %.300s", code, out)
+		}
+		if code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/flows/"+flow.ID, "", "x-api-key", sec.Langflow.APIKey); code != 200 || !strings.Contains(out, `"name":"Back"`) {
+			t.Errorf("the flow: %d %.300s", code, out)
+		}
+		if rows := w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "classroom", "-qAtc", "SELECT count(*) FROM public.undo_rows"); rows != "1" {
+			t.Errorf("classroom: %s rows", rows)
+		}
+		if data, _ := os.ReadFile(filepath.Join(dir, "undo.md")); string(data) != "as it was" {
+			t.Errorf("undo.md: %q", data)
+		}
+		testClassroom(t, sec) // n8n decrypts its credentials, PostgreSQL takes the passwords
+		if !slices.ContainsFunc(func() []backup.About { l, _ := backup.List(w.places.Backups(c)); return l }(), func(b backup.About) bool { return b.Why == backup.Undo }) {
+			t.Error("no moment before the undo")
+		}
+
+		// one workflow and one flow, each gone, come back with their IDs
+		key, lfKey = []string{"X-N8N-API-KEY", sec.N8n.KingoKey}, []string{"x-api-key", sec.Langflow.APIKey}
+		call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
+		call(http.DefaultClient, "DELETE", langflowURL+"/api/v1/flows/"+flow.ID, "", lfKey...)
+		for _, what := range []string{"n8n/" + made.ID, "langflow/" + flow.ID} {
+			if code, out, errOut := w.kingo(dir, "undo", "--to", saved, "--what", what); code != 0 {
+				t.Errorf("%s: %d %s %s", what, code, out, errOut)
+			}
+		}
+		if code, out := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+made.ID, "", key...); code != 200 || !strings.Contains(out, `"name":"Undo me"`) {
+			t.Errorf("one workflow: %d %.300s", code, out)
+		}
+		if code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/flows/"+flow.ID, "", lfKey...); code != 200 || !strings.Contains(out, `"name":"Back"`) {
+			t.Errorf("one flow: %d %.300s", code, out)
+		}
+	})
+
+	// the beginning: n8n, Langflow and classroom anew, with the course's
+	// data; n8n keeps the key that locks its credentials
+	t.Run("the beginning", func(t *testing.T) {
+		n8nKey := w.podmanOut(t, "exec", n8n, "cat", "/home/node/.n8n/config")
+		src := filepath.Join(w.home, "courses", "apps-2027")
+		os.MkdirAll(filepath.Join(src, "course-data"), 0o755)
+		os.WriteFile(filepath.Join(src, "course-data", "01-tables.sql"), []byte("CREATE TABLE public.products (id int PRIMARY KEY, name text);\n"), 0o644)
+		os.WriteFile(filepath.Join(src, "course-data", "products.csv"), []byte("id,name\n1,Espresso\n2,\"Latte, large\"\n"), 0o644)
+		if code, out, errOut := w.kingo(w.home, "course", "preview", src); code != 0 || !strings.Contains(out, "course-data/ changed") {
+			t.Fatalf("preview: %d %s %s", code, out, errOut)
+		}
+		code, out, errOut := w.kingo(dir, "undo", "--to", "beginning", "--what", "everything")
+		if code != 0 || !strings.Contains(out, "✓ Anew, as at the course's start: n8n, Langflow and course data.") {
+			t.Fatalf("everything: %d %s %s", code, out, errOut)
+		}
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		if code, out := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows", "", "X-N8N-API-KEY", sec.N8n.KingoKey); code != 200 || strings.Contains(out, `"name"`) {
+			t.Errorf("n8n's workflows: %d %.300s", code, out)
+		}
+		if code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/flows/?get_all=true&remove_example_flows=true", "", "x-api-key", sec.Langflow.APIKey); code != 200 || out != "[]" {
+			t.Errorf("Langflow's flows: %d %.300s", code, out)
+		}
+		if ids := credentials(t, sec); ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" {
+			t.Errorf("credentials: %v", ids)
+		}
+		testClassroom(t, sec)
+		if w.podmanOut(t, "exec", n8n, "cat", "/home/node/.n8n/config") != n8nKey {
+			t.Error("n8n has a new key")
+		}
+		if got := w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "classroom", "-qAtc", "SELECT string_agg(name, '|' ORDER BY id) FROM public.products"); got != "Espresso|Latte, large" {
+			t.Errorf("the course data: %q", got)
+		}
+		if got := w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "classroom", "-qAtc", "SELECT to_regclass('public.undo_rows') IS NULL"); got != "t" {
+			t.Error("classroom kept what was written there")
+		}
+		// the agent reads the course's tables
+		if out, err := w.podman("", "exec", "-e", "PGPASSWORD="+sec.Postgres.Agent, pg, "psql", "-h", "127.0.0.1", "-U", "agent", "-d", "classroom", "-qAtc", "SELECT count(*) FROM public.products"); err != nil || out != "2" {
+			t.Errorf("the agent reads products: %v %s", err, out)
+		}
+	})
+
 	t.Run("n8n and Langflow keep their keys in their volumes", func(t *testing.T) {
 		n8nKey := w.podmanOut(t, "exec", n8n, "cat", "/home/node/.n8n/config")
 		lfKey := w.podmanOut(t, "exec", lf, "cat", "/app/data/secret_key")

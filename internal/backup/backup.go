@@ -114,6 +114,30 @@ func (b About) write(dir string) error {
 	return fsx.WriteFile(filepath.Join(dir, aboutFile), data, 0o600, 0o700)
 }
 
+// Open opens the part name of the backup, as it was before gzip.
+func (b About) Open(name string) (io.ReadCloser, error) {
+	f, err := os.Open(filepath.Join(b.Dir, filepath.FromSlash(name)))
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasSuffix(name, ".gz") {
+		return f, nil
+	}
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return &unzipped{Reader: zr, f: f}, nil
+}
+
+type unzipped struct {
+	*gzip.Reader
+	f *os.File
+}
+
+func (u *unzipped) Close() error { return errors.Join(u.Reader.Close(), u.f.Close()) }
+
 // The rule of what stays (Skizze, "Daten und Sicherungen"): the newest 10
 // of kingo's own, and the newest of each day for 14 days; the student's
 // own until they delete them; one from before an undo pushes out none and

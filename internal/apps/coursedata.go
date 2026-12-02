@@ -1,0 +1,180 @@
+package apps
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/csv"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+)
+
+// The course's data for classroom (Skizze, "Kurs machen": course-data/):
+// .sql files that kingo runs, then .csv files it loads into the table of
+// their name, each in the order of their names. kingo loads it when
+// classroom is made, at the first start of the apps and when the student
+// starts the course data anew; a new version waits for kingo update.
+
+// CSVTable is the table a .csv file of course-data/ goes into: mails.csv
+// into public.mails, mail.inbox.csv into mail.inbox. ok is false for a
+// name that is no such table: names of a to z, 0 to 9 and _, at most 63
+// characters each, as PostgreSQL takes them without quotes.
+func CSVTable(file string) (schema, table string, ok bool) {
+	base, found := strings.CutSuffix(file, ".csv")
+	if !found {
+		return "", "", false
+	}
+	schema, table, two := strings.Cut(base, ".")
+	if !two {
+		schema, table = "public", base
+	}
+	return schema, table, identifier(schema) && identifier(table)
+}
+
+// identifier says whether s is a name PostgreSQL takes as it is.
+func identifier(s string) bool {
+	if s == "" || len(s) > 63 || s[0] >= '0' && s[0] <= '9' {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// DataFiles are the files of the course data in dir (course-data/ of a
+// course as kingo keeps it), in the order kingo loads them: the .sql files
+// by name, then the .csv files by name. None when dir is "" or missing.
+func DataFiles(dir string) ([]string, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var sql, csv []string
+	for _, e := range entries {
+		switch name := e.Name(); {
+		case !e.Type().IsRegular():
+		case strings.HasSuffix(name, ".sql"):
+			sql = append(sql, name)
+		case strings.HasSuffix(name, ".csv"):
+			csv = append(csv, name)
+		}
+	}
+	slices.Sort(sql)
+	slices.Sort(csv)
+	return append(sql, csv...), nil
+}
+
+// DataSum is the sum of the course data in dir: two versions of a course
+// with the same bring the same tables. "" when it has none.
+func DataSum(dir string) (string, error) {
+	files, err := DataFiles(dir)
+	if err != nil || len(files) == 0 {
+		return "", err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	h := sha256.New()
+	for _, f := range files {
+		sum, _, err := fsx.HashIn(root, f)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(h, "%s %s\n", f, sum)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// psql runs psql as kingo in PostgreSQL's container, in the database db,
+// with what in gives as its input; it stops at the first error.
+func (m *Manager) psql(ctx context.Context, c Course, db string, in io.Reader, args ...string) ([]byte, error) {
+	return output(ctx, m.Podman, in, slices.Concat([]string{"exec", "-i", c.Container("postgres"), "psql", "-U", "kingo", "-d", db, "-v", "ON_ERROR_STOP=1", "-q"}, args)...)
+}
+
+// hasDatabase reports whether PostgreSQL has the database db.
+func (m *Manager) hasDatabase(ctx context.Context, c Course, db string) (bool, error) {
+	out, err := m.psql(ctx, c, "postgres", nil, "-At", "-c", "SELECT 1 FROM pg_database WHERE datname = '"+db+"'")
+	return strings.TrimSpace(string(out)) == "1", err
+}
+
+// loadCourseData loads the course data into classroom, which is new. If a
+// file fails, classroom goes again, so that the next start loads it anew
+// rather than into half of it.
+func (m *Manager) loadCourseData(ctx context.Context, c Course) error {
+	files, err := DataFiles(c.Data)
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	m.Say("Loading the course data into classroom …")
+	for _, f := range files {
+		if err := m.loadOne(ctx, c, f); err != nil {
+			m.dropDatabase(ctx, c, "classroom")
+			return fmt.Errorf("the course data did not load: %s/%s: %w. kingo tries again at the next start; if it fails again, tell your teacher", filepath.Base(c.Data), f, err)
+		}
+	}
+	return nil
+}
+
+// loadOne runs the .sql file name of the course data, or loads the .csv
+// file into its table, with the columns its first line names.
+func (m *Manager) loadOne(ctx context.Context, c Course, name string) error {
+	data, err := os.ReadFile(filepath.Join(c.Data, name))
+	if err != nil {
+		return err
+	}
+	var args []string
+	if strings.HasSuffix(name, ".csv") {
+		schema, table, ok := CSVTable(name)
+		if !ok {
+			return errors.New("the name is no table")
+		}
+		head, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))).Read()
+		if err != nil {
+			return fmt.Errorf("its first line: %w", err)
+		}
+		cols := make([]string, len(head))
+		for i, h := range head {
+			if h = strings.TrimSpace(h); h == "" {
+				return fmt.Errorf("column %d of its first line has no name", i+1)
+			}
+			cols[i] = quoteIdent(h)
+		}
+		args = []string{"-c", fmt.Sprintf("COPY %s.%s (%s) FROM STDIN WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')",
+			quoteIdent(schema), quoteIdent(table), strings.Join(cols, ", "))}
+	}
+	_, err = m.psql(ctx, c, "classroom", bytes.NewReader(data), args...)
+	var perr *PodmanError
+	if errors.As(err, &perr) && perr.Said != "" {
+		return errors.New(perr.Said)
+	}
+	return err
+}
+
+// quoteIdent puts a name in double quotes for SQL.
+func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+
+// dropDatabase deletes the database db, also while something is connected.
+func (m *Manager) dropDatabase(ctx context.Context, c Course, db string) error {
+	_, err := m.psql(ctx, c, "postgres", nil, "-c", "DROP DATABASE IF EXISTS "+quoteIdent(db)+" WITH (FORCE)")
+	return err
+}

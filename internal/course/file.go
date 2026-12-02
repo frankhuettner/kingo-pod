@@ -24,6 +24,7 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
@@ -531,10 +532,12 @@ func checkPath(name string, dir bool) string {
 		return "must be a file"
 	case name == SpecFile:
 		return ""
-	case !slices.Contains(Folders, parts[0]):
-		return "is no part of a course. A course holds " + SpecFile + ", " + strings.Join(Folders, "/, ") + "/"
+	case !slices.Contains(Parts, parts[0]):
+		return "is no part of a course. A course holds " + SpecFile + ", " + strings.Join(Parts, "/, ") + "/"
 	case len(parts) == 1 && !dir:
 		return "must be a folder"
+	case parts[0] == DataFolder:
+		return checkData(parts, dir)
 	}
 	key := fold(name) // as a Mac compares names
 	for _, r := range Reserved {
@@ -543,6 +546,26 @@ func checkPath(name string, dir bool) string {
 		}
 	}
 	return ""
+}
+
+// checkData checks a name in course-data/: .sql and .csv files, no
+// folders; a .csv file names its table.
+func checkData(parts []string, dir bool) string {
+	name := parts[len(parts)-1]
+	switch {
+	case len(parts) == 1:
+		return ""
+	case dir || len(parts) > 2:
+		return "is a folder in " + DataFolder + "/, which holds only .sql and .csv files"
+	case strings.HasSuffix(name, ".sql"):
+		return ""
+	case strings.HasSuffix(name, ".csv"):
+		if _, _, ok := apps.CSVTable(name); !ok {
+			return "names no table. A .csv file goes into the table of its name: mails.csv into mails, or with its schema, mail.inbox.csv into mail.inbox; a to z, 0 to 9 and _"
+		}
+		return ""
+	}
+	return "is neither .sql nor .csv. " + DataFolder + "/ holds the course's tables: .sql files kingo runs, .csv files it loads"
 }
 
 // remember adds name and each folder on its way to seen. Two names that

@@ -176,7 +176,7 @@ func init() {
 // Each part of the build adds its own here.
 func (a *App) commands() []*cobra.Command {
 	return slices.Concat(a.agentCmds(),
-		[]*cobra.Command{a.statusCmd(), a.projectsCmd(), a.keysCmd(), a.updateCmd(), a.doctorCmd(), a.installCmd()},
+		[]*cobra.Command{a.statusCmd(), a.projectsCmd(), a.keysCmd(), a.undoCmd(), a.updateCmd(), a.doctorCmd(), a.installCmd()},
 		a.setupCmds(),
 		a.appsCmds(),
 		[]*cobra.Command{a.courseCmd(), a.backupCmd()})

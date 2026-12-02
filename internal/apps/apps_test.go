@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -184,6 +185,67 @@ type fake struct {
 	// dumpHold: pg_dump writes its first line, then waits until it is
 	// closed, as a large database does
 	dumpHold chan struct{}
+	// PostgreSQL: its databases, as the SQL kingo sent makes them; sql is
+	// that SQL, "<database>: <-c commands> < <input>"; onSQL sees each; a
+	// psql whose SQL holds failSQL fails
+	dbs     map[string]bool
+	sql     []string
+	onSQL   func(db, sql string)
+	failSQL string
+	// imported sees what n8n import:workflow reads
+	imported func(raw string)
+}
+
+var (
+	dropDB   = regexp.MustCompile(`^DROP DATABASE IF EXISTS "([^"]+)"`)
+	createDB = regexp.MustCompile(`^CREATE DATABASE "([^"]+)"`)
+	renameDB = regexp.MustCompile(`^ALTER DATABASE "([^"]+)" RENAME TO "([^"]+)"`)
+	hasDB    = regexp.MustCompile(`datname = '([^']+)'`)
+)
+
+// psql is PostgreSQL as far as kingo's SQL makes and deletes databases.
+func (f *fake) psql(args []string, stdin string, out, errOut io.Writer) error {
+	db := args[slices.Index(args, "-d")+1]
+	var cmds []string
+	for i, a := range args {
+		if a == "-c" {
+			cmds = append(cmds, args[i+1])
+		}
+	}
+	line := db + ": " + strings.Join(cmds, "; ")
+	if stdin != "" {
+		line += " < " + stdin
+	}
+	f.sql = append(f.sql, line)
+	if f.failSQL != "" && strings.Contains(line, f.failSQL) {
+		fmt.Fprintln(errOut, `psql:<stdin>:1: ERROR:  syntax error at or near "x"`)
+		return exitErr(3)
+	}
+	if f.dbs == nil {
+		f.dbs = map[string]bool{}
+	}
+	if strings.HasPrefix(stdin, "DO $$") { // initSQL
+		f.dbs["n8n"], f.dbs["langflow"], f.dbs["classroom"] = true, true, true
+	}
+	for _, c := range cmds {
+		if m := dropDB.FindStringSubmatch(c); m != nil {
+			delete(f.dbs, m[1])
+		} else if m := createDB.FindStringSubmatch(c); m != nil {
+			f.dbs[m[1]] = true
+		} else if m := renameDB.FindStringSubmatch(c); m != nil {
+			delete(f.dbs, m[1])
+			f.dbs[m[2]] = true
+		} else if m := hasDB.FindStringSubmatch(c); m != nil && f.dbs[m[1]] {
+			fmt.Fprintln(out, "1")
+		}
+		if f.onSQL != nil {
+			f.onSQL(db, c)
+		}
+	}
+	if len(cmds) == 0 && f.onSQL != nil {
+		f.onSQL(db, stdin)
+	}
+	return nil
 }
 
 // dumpOf is what the fake pg_dump writes of the database db.
@@ -222,9 +284,11 @@ func (f *fake) Run(ctx context.Context, in io.Reader, out, errOut io.Writer, arg
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, args)
+	stdin := ""
 	if in != nil {
 		b, _ := io.ReadAll(in)
-		f.stdin = append(f.stdin, string(b))
+		stdin = string(b)
+		f.stdin = append(f.stdin, stdin)
 	}
 	if args[0] == f.failOn {
 		fmt.Fprintln(errOut, "Error: it went wrong")
@@ -286,6 +350,12 @@ func (f *fake) Run(ctx context.Context, in io.Reader, out, errOut io.Writer, arg
 		return exitErr(2)
 	case slices.Contains(args, "psql") && slices.Contains(args, "n8n") && f.n8nSQL != nil:
 		io.WriteString(out, f.n8nSQL(f.stdin[len(f.stdin)-1]))
+	case slices.Contains(args, "psql"):
+		return f.psql(args, stdin, out, errOut)
+	case args[0] == "exec" && strings.Contains(strings.Join(args, " "), "n8n import:workflow"):
+		if f.imported != nil {
+			f.imported(stdin)
+		}
 	case args[0] == "run":
 		i := slices.Index(args, "--env-file")
 		data, err := os.ReadFile(args[i+1])
@@ -386,10 +456,12 @@ func TestUpMakesWhatIsMissing(t *testing.T) {
 		{"volume", "create", "--ignore", "--label", "io.kingo.course=om-2027", "kingo-om-2027-postgres"},
 		{"run", "-d", "--name", "kingo-om-2027-postgres"},
 		{"exec", "kingo-om-2027-postgres", "pg_isready"},
-		{"exec", "-i", "kingo-om-2027-postgres", "psql", "-U", "kingo"},
+		// whether classroom is there, then the roles and databases
+		{"exec", "-i", "kingo-om-2027-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q", "-At", "-c", "SELECT 1 FROM pg_database WHERE datname = 'classroom'"},
+		{"exec", "-i", "kingo-om-2027-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q"},
 	} {
-		if len(f.called(want...)) != 1 {
-			t.Errorf("not once: %v\ncalls: %v", want, f.calls)
+		if n := len(f.called(want...)); n != 1 && want[len(want)-1] != "-q" || want[len(want)-1] == "-q" && n != 2 {
+			t.Errorf("%d times: %v\ncalls: %v", n, want, f.calls)
 		}
 	}
 	sec, err := LoadSecrets(m.Secrets)

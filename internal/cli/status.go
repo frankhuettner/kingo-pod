@@ -386,7 +386,7 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		}
 		if lk.p.Course != "" {
 			if last := a.lastBackup(lk.p.Course); last != "" {
-				row("Backup", last)
+				row("Backup", last+". To go back: kingo undo")
 			}
 		}
 		if len(lk.p.Folders) > 0 {

@@ -115,6 +115,9 @@ type Course struct {
 	From   string   // the set of versions
 	Dir    string   // the course's project: files-for-apps/ is in it
 	Keys   []Key    // the project's keys for the apps
+	// Data is the course's course-data/, as kingo keeps the course: its
+	// tables for classroom. "" for none.
+	Data string
 }
 
 // Key is a key of the project that apps get: in n8n a credential, in

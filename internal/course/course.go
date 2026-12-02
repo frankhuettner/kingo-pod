@@ -28,6 +28,16 @@ const SpecFile = "kingo-course.toml"
 // Folders are what a course brings into each student's project.
 var Folders = []string{"course-material", "ai-briefing", "ai-skills"}
 
+// DataFolder holds the course's data for the database classroom, which
+// stays out of the project: .sql files kingo runs and .csv files it loads
+// into the table of their name, when the apps start the first time and
+// when the student starts the course data anew (kingo undo, then the
+// beginning; Skizze, "Kurs machen").
+const DataFolder = "course-data"
+
+// Parts are the folders a course holds.
+var Parts = append(slices.Clone(Folders), DataFolder)
+
 // Targets are who may use a key of the course: the agents, and Langflow
 // and n8n, which come with the apps (step 4 of the build).
 var Targets = []string{"agents", "langflow", "n8n"}
@@ -35,7 +45,6 @@ var Targets = []string{"agents", "langflow", "n8n"}
 // later are the parts of kingo-course.toml that come with later parts of
 // step 4: this kingo cannot do them yet (Skizze, "Kurs machen").
 var later = map[string]string{
-	"reset":     "[reset]",
 	"commands":  "[commands]",
 	"apps.more": "[apps] more", // with kingo apps (part 4b)
 }
@@ -50,6 +59,29 @@ type Spec struct {
 	// PortOffset moves the apps' ports: standard + offset (Skizze, "Ports").
 	PortOffset int  `toml:"port-offset"`
 	Apps       Apps `toml:"apps"`
+	// Reset says what kingo undo offers to start anew, at "the beginning".
+	Reset Reset `toml:"reset"`
+}
+
+// Reset names the parts the student may start anew (Skizze, Runde 9: "Die
+// Teile nennt das Paket, kingo liefert den Ablauf"). "everything" is always
+// there. Without [reset], every part the course has.
+type Reset struct {
+	Parts []string `toml:"parts"`
+}
+
+// ResetParts are the parts that can start anew: "n8n", "langflow" and
+// "course-data", as many as the course has, unless [reset] names fewer.
+// hasData: the course has course data.
+func (s Spec) ResetParts(hasData bool) []string {
+	if s.Reset.Parts != nil {
+		return s.Reset.Parts
+	}
+	out := slices.Clone(s.Apps.On)
+	if hasData {
+		out = append(out, DataFolder)
+	}
+	return out
 }
 
 // Apps are the course's apps (plan of step 4). PostgreSQL always comes
@@ -198,6 +230,9 @@ func Parse(data []byte) (Spec, error) {
 	if err := checkApps(s, lines); err != nil {
 		return s, err
 	}
+	if err := checkReset(s, lines); err != nil {
+		return s, err
+	}
 
 	if len(s.Ignore.Lines) > 200 {
 		return s, fail("[gitignore] lines: at most 200 lines", "gitignore", "lines")
@@ -258,6 +293,28 @@ func checkApps(s Spec, lines lineMap) error {
 			where = []string{"apps"}
 		}
 		return fail(fmt.Sprintf("port-offset: a course with apps needs one from 1 to %d, so that its ports do not meet other courses'. kingo course new writes one", apps.MaxOffset), where...)
+	}
+	return nil
+}
+
+// checkReset checks [reset] parts: what the course's apps hold.
+func checkReset(s Spec, lines lineMap) error {
+	fail := lines.fail
+	if s.Reset.Parts == nil {
+		return nil
+	}
+	if !s.HasApps() {
+		return fail(`[reset]: a course without apps has nothing to start anew. Take [reset] out, or name the apps in [apps]`, "reset")
+	}
+	for i, p := range s.Reset.Parts {
+		switch {
+		case p == "everything":
+			return fail(`[reset] parts: "everything" is always there; take it out`, "reset", "parts")
+		case p != DataFolder && !slices.Contains(s.Apps.On, p):
+			return fail(fmt.Sprintf("[reset] parts: %q is no part of this course. It may name %s", p, strings.Join(quoted(append(slices.Clone(s.Apps.On), DataFolder)), ", ")), "reset", "parts")
+		case slices.Contains(s.Reset.Parts[:i], p):
+			return fail(fmt.Sprintf("[reset] parts: %q twice", p), "reset", "parts")
+		}
 	}
 	return nil
 }

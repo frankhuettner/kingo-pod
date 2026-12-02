@@ -294,3 +294,73 @@ func TestNewPassword(t *testing.T) {
 		t.Error("CheckPassword")
 	}
 }
+
+// withApps turns on the starter's apps.
+func withApps(t *testing.T, dir string, more string) {
+	t.Helper()
+	p := filepath.Join(dir, SpecFile)
+	data, _ := os.ReadFile(p)
+	text := strings.Replace(string(data), "# port-offset = ", "port-offset = ", 1)
+	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = ", "[apps]\non = [\"n8n\", \"langflow\"]\nfrom = ", 1)
+	os.WriteFile(p, []byte(text+more), 0o644)
+}
+
+// course-data/ goes into the file, but holds only .sql and .csv files
+// (part 4g).
+func TestCollectCourseData(t *testing.T) {
+	dir := newCourse(t)
+	withApps(t, dir, "[reset]\nparts = [\"n8n\", \"course-data\"]\n")
+	write(t, dir, "course-data/01-tables.sql", "CREATE TABLE mails (id int);")
+	write(t, dir, "course-data/mail.inbox.csv", "id\n1\n")
+	c, err := Collect(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Files["course-data/01-tables.sql"] == "" || c.Files["course-data/mail.inbox.csv"] == "" || !slices.Contains(c.Dirs, "course-data") {
+		t.Errorf("files %v dirs %v", c.Files, c.Dirs)
+	}
+	if got := c.ResetParts(true); !slices.Equal(got, []string{"n8n", "course-data"}) {
+		t.Errorf("reset parts: %v", got)
+	}
+
+	for _, bad := range []struct{ name, msg string }{
+		{"course-data/notes.txt", "course-data/notes.txt is neither .sql nor .csv"},
+		{"course-data/more/a.sql", "course-data/more is a folder in course-data/, which holds only .sql and .csv files"},
+		{"course-data/Mails.csv", "course-data/Mails.csv names no table"},
+		{"course-data/a.b.c.csv", "course-data/a.b.c.csv names no table"},
+	} {
+		dir := newCourse(t)
+		withApps(t, dir, "")
+		write(t, dir, bad.name, "x")
+		if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), bad.msg) {
+			t.Errorf("%s: %v", bad.name, err)
+		}
+	}
+	// without apps no classroom
+	dir = newCourse(t)
+	write(t, dir, "course-data/a.sql", "x")
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "course-data/ needs apps: its tables go into the apps' PostgreSQL") {
+		t.Errorf("without apps: %v", err)
+	}
+	// [reset] names course data the course does not have
+	dir = newCourse(t)
+	withApps(t, dir, "[reset]\nparts = [\"course-data\"]\n")
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), `[reset] parts names "course-data", but course-data/ holds no .sql or .csv file`) {
+		t.Errorf("reset without data: %v", err)
+	}
+}
+
+// Without [reset], the beginning offers every part the course has.
+func TestResetParts(t *testing.T) {
+	s := Spec{Apps: Apps{On: []string{"n8n", "langflow"}}}
+	if got := s.ResetParts(false); !slices.Equal(got, []string{"n8n", "langflow"}) {
+		t.Errorf("%v", got)
+	}
+	if got := s.ResetParts(true); !slices.Equal(got, []string{"n8n", "langflow", "course-data"}) {
+		t.Errorf("%v", got)
+	}
+	s.Reset.Parts = []string{}
+	if got := s.ResetParts(true); len(got) != 0 {
+		t.Errorf("an empty list: %v", got)
+	}
+}
