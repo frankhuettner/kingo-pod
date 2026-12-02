@@ -20,17 +20,19 @@ import (
 //     out, whose sequences it still sets.
 //
 // noisy names a table, whose rows and sequences do not count; with a *
-// at the end, every table that starts so; or a column, "flow.updated_at",
-// which does not count in its table's rows.
+// at the end, every table that starts so; a column, "flow.updated_at",
+// which does not count in its table's rows; or a column with a value,
+// "flow.user_id=\\N", whose rows with that value do not count (\N: NULL).
 func SQL(noisy ...string) Summer { return &sqlSum{h: sha256.New(), noisy: noisy} }
 
 type sqlSum struct {
 	h     hash.Hash
 	noisy []string
-	rest  []byte // the start of a line that has not ended yet
-	in    bool   // in a table's rows (COPY … FROM stdin;)
-	skip  bool   // they do not count
-	blank []int  // the columns of these rows that do not count
+	rest  []byte         // the start of a line that has not ended yet
+	in    bool           // in a table's rows (COPY … FROM stdin;)
+	skip  bool           // they do not count
+	blank []int          // the columns of these rows that do not count
+	when  map[int]string // a row with one of these values does not count
 	rows  [][16]byte
 }
 
@@ -58,8 +60,13 @@ func (s *sqlSum) line(l []byte) {
 	if s.in {
 		if string(l) != `\.` {
 			if !s.skip {
-				if len(s.blank) > 0 {
+				if len(s.blank)+len(s.when) > 0 {
 					fields := bytes.Split(l, []byte{'\t'})
+					for i, v := range s.when {
+						if i < len(fields) && string(fields[i]) == v {
+							return
+						}
+					}
 					for _, i := range s.blank {
 						if i < len(fields) {
 							fields[i] = nil
@@ -76,7 +83,7 @@ func (s *sqlSum) line(l []byte) {
 		for _, r := range s.rows {
 			s.h.Write(r[:])
 		}
-		s.in, s.skip, s.blank, s.rows = false, false, nil, s.rows[:0]
+		s.in, s.skip, s.blank, s.when, s.rows = false, false, nil, nil, s.rows[:0]
 	} else {
 		text := string(l)
 		switch {
@@ -86,7 +93,7 @@ func (s *sqlSum) line(l []byte) {
 			s.in = true
 			table := nameIn(strings.Fields(text)[1])
 			s.skip = s.isNoisy(table, false)
-			s.blank = s.columns(table, text)
+			s.blank, s.when = s.columns(table, text)
 		case strings.HasPrefix(text, "SELECT pg_catalog.setval('"):
 			seq, _, _ := strings.Cut(strings.TrimPrefix(text, "SELECT pg_catalog.setval('"), "'")
 			if s.isNoisy(nameIn(seq), true) {
@@ -109,37 +116,40 @@ func nameIn(s string) string {
 }
 
 // columns are the places of the columns of table that noisy names, in the
-// rows the COPY line copy brings: "COPY public.flow (name, …, updated_at)".
-func (s *sqlSum) columns(table, copy string) []int {
-	var names []string
-	for _, n := range s.noisy {
-		if t, col, ok := strings.Cut(n, "."); ok && t == table {
-			names = append(names, col)
-		}
-	}
-	if len(names) == 0 {
-		return nil
-	}
+// rows the COPY line copy brings ("COPY public.flow (name, …, updated_at)
+// FROM stdin;"): blank, those that do not count, and when, those whose
+// value makes a row not count.
+func (s *sqlSum) columns(table, copy string) (blank []int, when map[int]string) {
 	start, end := strings.IndexByte(copy, '('), strings.LastIndexByte(copy, ')')
 	if start < 0 || end < start {
-		return nil
+		return nil, nil
 	}
-	var out []int
-	for i, col := range strings.Split(copy[start+1:end], ", ") {
-		if slices.Contains(names, strings.Trim(col, `"`)) {
-			out = append(out, i)
+	cols := strings.Split(copy[start+1:end], ", ")
+	for _, n := range s.noisy {
+		t, col, ok := strings.Cut(n, ".")
+		if !ok || t != table {
+			continue
+		}
+		col, value, isValue := strings.Cut(col, "=")
+		i := slices.IndexFunc(cols, func(c string) bool { return strings.Trim(c, `"`) == col })
+		switch {
+		case i < 0:
+		case isValue:
+			if when == nil {
+				when = map[int]string{}
+			}
+			when[i] = value
+		default:
+			blank = append(blank, i)
 		}
 	}
-	return out
+	return blank, when
 }
 
 // isNoisy reports whether the table name is in noisy; a sequence belongs
 // to a table whose name it starts with, and an underscore after.
 func (s *sqlSum) isNoisy(name string, sequence bool) bool {
 	for _, n := range s.noisy {
-		if strings.Contains(n, ".") {
-			continue // a column
-		}
 		prefix, wild := strings.CutSuffix(n, "*")
 		switch {
 		case wild && strings.HasPrefix(name, prefix):

@@ -265,8 +265,9 @@ COPY public."user" (id, "lastActiveAt") FROM stdin;
 u1	2027-03-20
 \.
 
-COPY public.flow (name, updated_at, data) FROM stdin;
-Basic Prompting	2027-03-20 10:00:00+09	{"nodes": []}
+COPY public.flow (name, updated_at, data, id, user_id) FROM stdin;
+Basic Prompting	2027-03-20 10:00:00+09	{"nodes": []}	f1	\N
+Triage	2027-03-20 10:00:00+09	{"nodes": []}	f2	u1
 \.
 
 COPY public.execution_entity (id) FROM stdin;
@@ -276,7 +277,7 @@ SELECT pg_catalog.setval('public.execution_entity_id_seq', 41, true);
 SELECT pg_catalog.setval('public.user_id_seq', 3, true);
 \unrestrict abc123
 `
-	noisy := []string{"user", "execution*", "flow.updated_at"}
+	noisy := []string{"user", "execution*", "flow.updated_at", `flow.user_id=\N`}
 	base := sum(dump, 1<<20, noisy...)
 	for _, c := range []struct {
 		name, dump string
@@ -291,8 +292,10 @@ SELECT pg_catalog.setval('public.user_id_seq', 3, true);
 		{"a row more", strings.Replace(dump, "w2\tReply\n", "w2\tReply\nw3\tNew\n", 1), false},
 		{"a row moved between tables", strings.Replace(strings.Replace(dump, "w2\tReply\n", "", 1), "u1\t2027-03-20\n", "u1\t2027-03-20\nw2\tReply\n", 1), false},
 		{"another statement", strings.Replace(dump, "= 0", "= 1", 1), false},
-		{"a noisy column", strings.Replace(dump, "10:00:00+09", "10:05:00+09", 1), true},
-		{"another column of its row", strings.Replace(dump, `{"nodes": []}`, `{"nodes": [1]}`, 1), false},
+		{"a noisy column", strings.Replace(dump, "10:00:00+09\t{\"nodes\": []}\tf2", "10:05:00+09\t{\"nodes\": []}\tf2", 1), true},
+		{"another column of its row", strings.Replace(dump, "{\"nodes\": []}\tf2", "{\"nodes\": [1]}\tf2", 1), false},
+		{"a row with a noisy value, made anew", strings.Replace(dump, "[]}\tf1\t", "[2]}\tf9\t", 1), true},
+		{"a row with a noisy value goes", strings.Replace(dump, "Basic Prompting\t2027-03-20 10:00:00+09\t{\"nodes\": []}\tf1\t\\N\n", "", 1), true},
 	} {
 		got := sum(c.dump, 7, noisy...)
 		if (got == base) != c.same {

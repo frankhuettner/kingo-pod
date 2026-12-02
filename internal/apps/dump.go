@@ -43,10 +43,11 @@ func (c Course) Databases() []Database {
 		case "langflow":
 			out = append(out, Database{Name: "langflow",
 				Logs: []string{"vertex_build", "transaction"},
-				// Langflow 1.13.2 (CI run 46858599710): its key's last use,
-				// its scheduler's leases, and the time of its examples,
-				// which it writes anew at each start
-				Noise: []string{"apikey", "user", "trigger_lease", "flow.updated_at"}})
+				// Langflow 1.13.2 (CI runs 46858599710, 46860816784): its
+				// key's last use, its scheduler's leases, and its examples,
+				// which it makes anew at each start, with new IDs; they
+				// belong to no user. A flow's time alone does not count.
+				Noise: []string{"apikey", "user", "trigger_lease", `flow.user_id=\N`, "flow.updated_at"}})
 		}
 	}
 	return out
