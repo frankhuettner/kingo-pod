@@ -99,7 +99,7 @@ see "The open laptop").
 | another project's conversations (in that project) and config (in kingo's folder) | P8 |
 | another project's temp files | P12 |
 | the temp files of Claude Code outside kingo (`/tmp/claude-<uid>`) | P9 |
-| from a page in look or clickthrough: an http address or a WebSocket on this laptop (a service there); open with y | C1, O3 |
+| from a page of the internet in look or clickthrough: an http address on this laptop (a service there), in every mode; with y the agent's script and the pages of this laptop reach it | C1, O8 |
 | a hard link in the project to a file outside, such as kingo's keys | H1 |
 | in n8n: making a credential, deleting a workflow (its key's scopes) | A3 |
 | kingo's own n8n key and the apps' secrets in `~/.config/kingo/apps/` (it holds its own n8n key and Langflow's) | A4, A11 |
@@ -171,10 +171,20 @@ What y opens:
   Linux: every port (`open_port_range` 1 to 65535); Landlock knows ports,
   not addresses, so these ports are open to the internet too, past nono's
   proxy, which holds the keys. WSL: the network is open anyway.
-- look and clickthrough without their locks (`KINGO_OPEN_LAPTOP=1`,
-  setup.js): http, https and WebSockets go to this laptop directly and to
-  the internet through nono's proxy; service workers run; `--dev` is not
-  needed. Still kingo's playwright-core and kingo's browser.
+- in look and clickthrough (`KINGO_OPEN_LAPTOP=1`, setup.js), the rule of
+  the dev server for every port (Frank, 2 Dec 2026: "1. B"): the
+  agent's script (page.goto) and the pages of this laptop reach every port
+  here, by http and WebSocket, without `--dev`; a page of the internet gets
+  https only, as without y, so it cannot trigger n8n's webhooks or Langflow,
+  which answer a page of any origin (O8). Still open: a WebSocket of a page
+  of the internet (the lock cannot see WebSockets). Closed: a login that
+  comes back to this laptop from the internet (OAuth); the script may go
+  there itself. Still kingo's playwright-core and kingo's browser.
+- the hint at the agent's start and the briefing: start every server on
+  127.0.0.1, not on all network cards (0.0.0.0), where the whole Wi-Fi
+  reaches it. A request only: the sandbox cannot limit listening to an
+  address (Seatbelt filters it by neither port nor address, Landlock knows
+  ports only), not with y and not at the dev port without it.
 - a note at the agent's start says so, and kingo says so at each start
   with y.
 

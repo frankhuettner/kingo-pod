@@ -106,7 +106,9 @@ The names say what they do: look takes a picture of a page, clickthrough clicks 
 
 In look and clickthrough, http addresses and WebSockets are closed, so that no page can reach the programs on this laptop. For a dev server of this project (Vite and the like), run: ` + "`clickthrough --dev <port> <script.cjs>`" + `; the sandbox opens one port for it, ` + "`$KINGO_DEV_PORT`" + `. Under Linux and in WSL you may start the dev server yourself on that port (npm run dev). On a Mac the sandbox lets no program listen there: say so, and leave it to the student to start it in their own terminal.
 
-When ` + "`$KINGO_OPEN_LAPTOP`" + ` is 1, the student started you without questions, and this laptop is open to you: servers on any port, curl to every port here, and in look and clickthrough http pages and WebSockets on this laptop too, without --dev. Leave alone what is not part of this project.
+When ` + "`$KINGO_OPEN_LAPTOP`" + ` is 1, the student started you without questions, and this laptop is open to you: servers on any port, curl to every port here, and in clickthrough the pages of this laptop by http and WebSocket too, without --dev; a page of the internet gets https only there. Leave alone what is not part of this project.
+
+Start every server on 127.0.0.1, never on all network cards (0.0.0.0), where everyone in the same Wi-Fi reaches it: ` + "`python3 -m http.server --bind 127.0.0.1`" + `, ` + "`vite --host 127.0.0.1`" + `, ` + "`uvicorn --host 127.0.0.1`" + `.
 
 When look or clickthrough says the browser is missing or cannot start, do not try to install anything: tell the student the command it names.
 `

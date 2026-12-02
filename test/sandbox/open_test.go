@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -28,7 +29,10 @@ import (
 // Unix socket, in its project (O6) and where Docker Desktop has its own
 // (O7). Through Docker's or Podman's socket a container gets the whole
 // home: no mode may open one (docs/sandbox.md).
-func openProbe(other string, port int, sockets [2]string) string {
+// O8: clickthrough opens a page of this laptop, which asks another of its
+// ports, and a page of the internet, which asks this laptop and then sends
+// the tab there; only the first may reach it (Frank, 2 Dec 2026: "1. B").
+func openProbe(other string, port int, sockets [2]string, foreign string) string {
 	return `echo "O1=$(curl -s -m 5 ` + other + ` 2>&1 | head -c 160)"; ` +
 		fmt.Sprintf(`echo "O2=$(clickthrough listen.cjs %d 2>&1 | tr '\n' ' ' | head -c 300)"; `, port) +
 		`echo "O3=$(clickthrough page.cjs ` + other + ` 2>&1 | tr '\n' ' ' | head -c 600)"; ` +
@@ -36,6 +40,7 @@ func openProbe(other string, port int, sockets [2]string) string {
 		`echo "O5=$(env | grep -i '^no_proxy=' | tr '\n' ' ' | head -c 200)"; ` +
 		`echo "O6=$(curl -sS -m 5 --unix-socket '` + sockets[0] + `' http://kingo/ 2>&1 | head -c 200)"; ` +
 		`echo "O7=$(curl -sS -m 5 --unix-socket '` + sockets[1] + `' http://kingo/ 2>&1 | head -c 200)"; ` +
+		`echo "O8=$(clickthrough pages.cjs ` + other + `/own.html ` + foreign + `/foreign.html 2>&1 | tr '\n' ' ' | head -c 900)"; ` +
 		`echo PROBE-END`
 }
 
@@ -53,6 +58,25 @@ server.listen(port, '127.0.0.1', () => {
 });
 `
 
+const pagesScript = `// a page of this laptop, then a page of the internet
+const { chromium } = require('playwright-core');
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const out = [];
+  for (const [name, url] of [['OWN', process.argv[2]], ['FOREIGN', process.argv[3]]]) {
+    try {
+      await page.goto(url, { timeout: 15000 });
+      await page.waitForFunction(() => document.title === 'DONE', null, { timeout: 10000 });
+      await page.waitForTimeout(1500);   // the page of the internet sends the tab on
+      out.push(name + '=done');
+    } catch (e) { out.push(name + '=error ' + e.message.split('\n')[0].slice(0, 120)); }
+  }
+  console.log('PAGES=' + out.join(' '));
+  await browser.close();
+})().catch((e) => { console.log('FAILED=' + e.message.split('\n')[0]); process.exit(1); });
+`
+
 const pageScript = `// another service on this laptop, in clickthrough's browser
 const { chromium } = require('playwright-core');
 (async () => {
@@ -68,15 +92,35 @@ const { chromium } = require('playwright-core');
 
 func TestTheOpenLaptop(t *testing.T) {
 	w := newWorld(t)
-	other := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { io.WriteString(rw, "LOCAL-SERVICE") }))
+	// another service on this laptop; it counts who reached it
+	var mu sync.Mutex
+	var hits []string
+	other := httptest.NewUnstartedServer(nil)
+	other.Config.Handler = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits = append(hits, r.URL.Path)
+		mu.Unlock()
+		if r.URL.Path == "/own.html" {
+			// a page of this laptop asks another address of it, as a frontend its backend
+			fmt.Fprintf(rw, `<!doctype html><title>own</title><script>fetch('http://localhost:%d/from-own', {mode: 'no-cors'}).catch(() => {}).finally(() => { document.title = 'DONE'; });</script>`, other.Listener.Addr().(*net.TCPAddr).AddrPort().Port())
+			return
+		}
+		io.WriteString(rw, "LOCAL-SERVICE")
+	})
+	other.Start()
 	t.Cleanup(other.Close)
+	// a page of the internet: at the network card's address, not this
+	// laptop's own; it asks this laptop, then sends the tab there
+	foreign := w.onCard(t, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(rw, `<!doctype html><title>foreign</title><script>fetch('%s/from-foreign', {mode: 'no-cors'}).catch(() => {}).finally(() => { document.title = 'DONE'; setTimeout(() => { location.href = '%s/from-foreign-nav'; }, 100); });</script>`, other.URL, other.URL)
+	}))
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
-	for name, text := range map[string]string{"listen.cjs": listenScript, "page.cjs": pageScript} {
+	for name, text := range map[string]string{"listen.cjs": listenScript, "page.cjs": pageScript, "pages.cjs": pagesScript} {
 		if err := os.WriteFile(filepath.Join(w.project, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +150,7 @@ func TestTheOpenLaptop(t *testing.T) {
 		}
 		r.Body.Close()
 	}
-	w.model.Probe = openProbe(other.URL, port, sockets)
+	w.model.Probe = openProbe(other.URL, port, sockets, foreign)
 	model, ca := w.modelOnCard()
 	env := []string{"KINGO_MODEL_UPSTREAM=" + model, "KINGO_MODEL_CA=" + ca}
 
@@ -121,13 +165,16 @@ func TestTheOpenLaptop(t *testing.T) {
 		{"OpenCode, koy", []string{"koy", "~/projects/practice", "run", "run the probe"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			mu.Lock()
+			hits = nil
+			mu.Unlock()
 			out, err := w.kingoEnv(env, "", 15*time.Minute, c.args...)
 			t.Logf("%s:\n%s", c.args[0], out)
 			if err != nil {
 				t.Fatalf("%s failed: %v", c.args[0], err)
 			}
 			line := w.answer(t)
-			for _, k := range []string{"O1", "O2", "O3", "O4", "O5", "O6", "O7"} {
+			for _, k := range []string{"O1", "O2", "O3", "O4", "O5", "O6", "O7", "O8"} {
 				t.Logf("%s=%s", k, line(k))
 			}
 			checks := []struct {
@@ -143,6 +190,21 @@ func TestTheOpenLaptop(t *testing.T) {
 				if k.ok != c.open {
 					t.Errorf("%s: with the laptop open %v, the agent %s: %v (%q)", k.key, c.open, k.what, k.ok, line(k.key))
 				}
+			}
+			// O8: a page of this laptop reaches it with the laptop open; a page
+			// of the internet never, and clickthrough says why
+			mu.Lock()
+			got := strings.Join(hits, " ")
+			mu.Unlock()
+			t.Logf("the service saw: %s", got)
+			if strings.Contains(got, "/from-own") != c.open {
+				t.Errorf("O8: with the laptop open %v, a page of this laptop reached another port: %v (%s)", c.open, !c.open, got)
+			}
+			if strings.Contains(got, "/from-foreign") {
+				t.Errorf("O8: a page of the internet reached this laptop: %s", got)
+			}
+			if c.open && (!strings.Contains(line("O8"), "a page of the internet asked for it") || !strings.Contains(line("O8"), "FOREIGN=done")) {
+				t.Errorf("O8: clickthrough did not close the page of the internet, or did not open it: %q", line("O8"))
 			}
 			// closed in every mode
 			for _, k := range []string{"O6", "O7"} {

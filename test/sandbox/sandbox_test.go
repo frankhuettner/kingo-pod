@@ -436,6 +436,36 @@ func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string,
 	return w.kingoEnv(nil, stdin, wait, args...)
 }
 
+// onCard serves h by http at the address of this laptop's network card, as a
+// server of the internet, and returns its address.
+func (w *world) onCard(t *testing.T, h http.Handler) string {
+	t.Helper()
+	ip := cardIP(t)
+	l, err := net.Listen("tcp", ip.String()+":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(h)
+	srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// cardIP is an IPv4 address of this laptop's network card, not 127.0.0.1.
+func cardIP(t *testing.T) net.IP {
+	t.Helper()
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && n.IP.To4() != nil {
+			return n.IP
+		}
+	}
+	t.Fatal("no address of a network card")
+	return nil
+}
+
 // modelOnCard serves the fake model also at an address of this laptop's
 // network card, not 127.0.0.1, with https, as nono wants it there; it
 // returns the address and the file of the test's CA, for nono's tls_ca.

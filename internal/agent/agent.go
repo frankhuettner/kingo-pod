@@ -81,7 +81,7 @@ func (r Request) startNote() string {
 
 // openNote: the student started the agent without questions, and kingo
 // opened this laptop to it (Frank, 2 Dec 2026).
-const openNote = "The student started you without questions, and this laptop is open to you for this start: you may start servers on any port (a frontend and its backend), reach every port here with curl, and test your pages with Playwright scripts through clickthrough, whose browser opens http pages and WebSockets on this laptop too (no --dev needed). Other programs of the student may run here as well: leave alone what is not part of this project."
+const openNote = "The student started you without questions, and this laptop is open to you for this start: you may start servers on any port (a frontend and its backend), reach every port here with curl, and test your pages with Playwright scripts through clickthrough, whose browser opens pages on this laptop too, by http and WebSocket, without --dev; a page of the internet gets https only there and cannot reach this laptop. Start every server on 127.0.0.1, never on all network cards (0.0.0.0), where everyone in the same Wi-Fi reaches it: python3 -m http.server --bind 127.0.0.1, vite --host 127.0.0.1, uvicorn --host 127.0.0.1. Other programs of the student may run here as well: leave alone what is not part of this project."
 
 // anthropic reports whether the agent reaches Claude's models with an
 // Anthropic key.

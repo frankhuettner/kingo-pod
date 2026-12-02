@@ -62,10 +62,16 @@
 // What stays open: a page of the internet could open a WebSocket to the dev server (lock 2 cannot see WebSockets);
 // it reaches the student's dev server and nothing else, and Vite answers only its own page there.
 //
-// The open laptop (KINGO_OPEN_LAPTOP=1: kcy, kcyl, koy; Frank, 2 Dec 2026: "1. a"). The student started the agent
-// without questions, and the sandbox opens every port on this laptop to it. Then neither lock holds: http, https and
-// WebSockets go to this laptop directly and to the internet through nono's proxy, and service workers run. What stays:
-// kingo's playwright-core with kingo's browser, and the other ways to a browser stay closed.
+// The open laptop (KINGO_OPEN_LAPTOP=1: kcy, kcyl, koy; Frank, 2 Dec 2026: "1. a", and for the pages "1. B"). The
+// student started the agent without questions, and the sandbox opens every port on this laptop to it. Lock 1 then
+// sends every scheme to nono's proxy, and this laptop's addresses directly. Lock 2 stays, with the rule of the dev
+// server for every port: an http request goes out when the page on top of the tab comes from this laptop (http or
+// https on localhost, 127.0.0.1 or [::1], a file, a page the script opened itself) and so does the frame that asks,
+// or when the script sends the tab there itself with page.goto. A page of the internet gets https only, as without
+// the open laptop: its script cannot trigger n8n's webhooks or Langflow, which answer a page of any origin, nor reach
+// this laptop by a name that points to it (127.0.0.1.nip.io), as all its http is closed. What stays open, as with the
+// dev server: a WebSocket of a page of the internet (lock 2 cannot see WebSockets). Closed, too: a login that comes
+// back to this laptop from the internet (OAuth); the script may go to that address itself.
 'use strict';
 const Module = require('module');
 const fs = require('fs');
@@ -78,6 +84,9 @@ const PW_CORE = path.join(PW_HOME, 'node_modules', 'playwright-core');
 
 const MISSING_LIBRARY = 'the browser cannot start: a library of the system is missing. You cannot install it from inside ' +
   'the sandbox, so do not try. Ask the student to run this in their own terminal, and to say yes to the question:  kingo setup';
+const OPEN_CLOSED = 'In the open laptop, your script and the pages of this laptop reach every port on it; a page of the ' +
+  'internet gets https only, so that it cannot reach the services on this laptop. To open a page of this laptop, send the ' +
+  'tab there with page.goto in your script.';
 const CLOSED = 'clickthrough opens https pages and files; http addresses and WebSockets are closed, so that no page can ' +
   'reach the services on this laptop. For a dev server on this laptop: clickthrough --dev <port>.';
 const ONE_COPY = 'clickthrough gives every script kingo\'s playwright-core, whose browser keeps the pages away from the ' +
@@ -181,7 +190,7 @@ function withKingo(options, persistent) {
   if (process.env.KINGO_BROWSER_MODE === 'single') o.args.push('--single-process');
   // ignoreDefaultArgs takes away arguments that Playwright passes, ours among them: not these
   if (Array.isArray(o.ignoreDefaultArgs)) o.ignoreDefaultArgs = o.ignoreDefaultArgs.filter((a) => !o.args.includes(a));
-  if (persistent && !OPEN) o.serviceWorkers = 'block';
+  if (persistent) o.serviceWorkers = 'block';
   return o;
 }
 
@@ -191,24 +200,34 @@ function explain(e) {
 }
 
 // ── lock 2: what a page asks for ───────────────────────────────────────────────
-const closed = (url) => !OPEN && /^(http|ws):/i.test(String(url));
+const closed = (url) => /^(http|ws):/i.test(String(url));
 function isDev(url) {   // http or ws to the dev server's port on this laptop
   if (!DEV) return false;
   let u;
   try { u = new URL(String(url)); } catch (e) { return false; }
   return (u.protocol === 'http:' || u.protocol === 'ws:') && DEV_HOSTS.includes(u.hostname) && u.port === DEV;
 }
+// A page of this laptop, for the open laptop: http or https on its own addresses, a file, or a page that the script
+// opened itself (about:blank, data:, which a page cannot open on top); a blob: is as the page that made it.
+function ownPage(url) {
+  let u;
+  try { u = new URL(String(url)); } catch (e) { return false; }
+  if (u.protocol === 'blob:') return ownPage(u.pathname);
+  if (u.protocol === 'http:' || u.protocol === 'https:') return DEV_HOSTS.includes(u.hostname);
+  return u.protocol === 'file:' || u.protocol === 'about:' || u.protocol === 'data:';
+}
 const going = new WeakMap();   // a frame -> the address that page.goto of the script sends it to, while it goes there
 const bases = new WeakMap();   // a context -> its baseURL, against which page.goto takes an address such as '/'
 const bare = (url) => String(url).split('#')[0];
-// The request may go to the dev server: the page on top of the tab comes from it, or the script sends the tab there
-// itself with page.goto (the request, or the first of its redirects, is the one that page.goto asked for). Not when
-// a page sends the tab there: a form, location, window.open, a link.
-function fromDev(request) {
+// The request may go to the dev server (own: isDev), or with the open laptop anywhere (own: ownPage): the page on top
+// of the tab is own, and with the open laptop the frame that asks too, unless it is going somewhere; or the script
+// sends the tab there itself with page.goto (the request, or the first of its redirects, is the one that page.goto
+// asked for). Not when a page sends the tab there: a form, location, window.open, a link.
+function fromOwn(request, own) {
   try {
     const frame = request.frame();
     const top = frame.page().mainFrame();
-    if (isDev(top.url())) return true;
+    if (own(top.url())) return !OPEN || request.isNavigationRequest() || own(frame.url());
     if (frame !== top || !request.isNavigationRequest()) return false;
     let first = request;
     while (first.redirectedFrom()) first = first.redirectedFrom();
@@ -223,7 +242,7 @@ function tell(url, why) {
   try { where = new URL(where).origin; } catch (e) { /* keep it as it is */ }
   if (told.has(where + why)) return;
   told.add(where + why);
-  process.stderr.write('clickthrough: closed ' + where + ' (' + why + '). ' + CLOSED + '\n');
+  process.stderr.write('clickthrough: closed ' + where + ' (' + why + '). ' + (OPEN ? OPEN_CLOSED : CLOSED) + '\n');
 }
 
 const done = new WeakSet();   // the prototypes that are wrapped already
@@ -234,7 +253,8 @@ function guardFetch(proto) {
   const fetch = proto.fetch;
   proto.fetch = function (options) {
     const o = Object.assign({}, options);
-    if (o.url !== undefined && closed(o.url) && !isDev(o.url)) return Promise.reject(new Error(CLOSED + ' Not fetched: ' + o.url));
+    // the script's own address: with the open laptop, any
+    if (!OPEN && o.url !== undefined && closed(o.url) && !isDev(o.url)) return Promise.reject(new Error(CLOSED + ' Not fetched: ' + o.url));
     o.maxRedirects = 0;   // the answer goes to Chrome as it is, and Chrome follows a redirect through both locks
     return fetch.call(this, o);
   };
@@ -245,8 +265,8 @@ function stop(route) {
   guardFetch(Object.getPrototypeOf(route));
   const request = route.request();
   const url = request.url();
-  if (!closed(url) || (isDev(url) && fromDev(request))) return null;
-  tell(url, isDev(url) ? 'a page that does not come from the dev server asked for it' : 'a page asked for it');
+  if (!closed(url) || (OPEN ? fromOwn(request, ownPage) : isDev(url) && fromOwn(request, isDev))) return null;
+  tell(url, OPEN ? 'a page of the internet asked for it' : isDev(url) ? 'a page that does not come from the dev server asked for it' : 'a page asked for it');
   return route.abort('blockedbyclient').catch(() => {});
 }
 // Every route of the script asks lock 2 first, in whatever order Playwright asks the routes.
@@ -269,7 +289,7 @@ function guardRoutes(proto, context) {
   const unrouteAll = proto.unrouteAll;
   proto.unrouteAll = async function (options) {   // all routes of the script go, lock 2 stays
     await unrouteAll.call(this, options);
-    if (locked.has(this) && !OPEN) await lockRoute(this);
+    if (locked.has(this)) await lockRoute(this);
   };
 }
 const lockRoute = (context) => contextRoute.call(context, (url) => closed(url.href), (route) => stop(route) || route.fallback());
@@ -283,7 +303,7 @@ function guardGoto(frame) {
   proto.goto = async function (url, options) {
     let target = String(url);
     try { target = new URL(target, bases.get(this.page().context())).href; } catch (e) { /* keep it as it is */ }
-    if (closed(target) && !isDev(target)) throw new Error(CLOSED + ' Not opened: ' + url);
+    if (!OPEN && closed(target) && !isDev(target)) throw new Error(CLOSED + ' Not opened: ' + url);
     going.set(this, target);
     try { return await goto.call(this, url, options); } catch (e) {
       if (e && /ERR_PROXY_CONNECTION_FAILED/.test(String(e.message))) {
@@ -303,7 +323,7 @@ async function lock(context, options) {
   locked.add(context);
   bases.set(context, options && options.baseURL);
   guardRoutes(Object.getPrototypeOf(context), true);
-  if (!OPEN) await lockRoute(context);   // a route turns off Chrome's HTTP cache
+  await lockRoute(context);
   const watch = (page) => {
     guardRoutes(Object.getPrototypeOf(page), false);
     guardGoto(page.mainFrame());
@@ -330,7 +350,7 @@ function lockBrowser(browser) {
   done.add(proto);
   const newContext = proto.newContext;   // browser.newPage() makes its context with this one too
   proto.newContext = async function (options) {
-    const o = Object.assign({}, options, OPEN ? {} : { serviceWorkers: 'block' });
+    const o = Object.assign({}, options, { serviceWorkers: 'block' });
     noClientCertificates(o);
     delete o.proxy;                      // a context of its own with another proxy would open http again
     return lock(await newContext.call(this, o), o);
