@@ -33,7 +33,8 @@ type fakePodman struct {
 	runFails error
 	version  string            // podman --version says it; "" is 4.9.3
 	machines string            // podman machine list's JSON; "" is one that runs, with 4 GB
-	noImages bool              // no image is here yet
+	noImages bool              // no image is here yet, but those pulled
+	pulled   map[string]bool
 	volumes  map[string]string // name -> course, for volume ls
 }
 
@@ -65,13 +66,16 @@ func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args
 			f.machines = runningMachine
 		}
 	case "pull":
-		f.noImages = false
+		if f.pulled == nil {
+			f.pulled = map[string]bool{}
+		}
+		f.pulled[args[len(args)-1]] = true
 	case "volume":
 		if args[1] == "ls" {
 			io.WriteString(out, volumeList(f.volumes, args))
 		}
 	case "image":
-		if f.noImages && args[1] == "exists" {
+		if f.noImages && args[1] == "exists" && !f.pulled[args[len(args)-1]] {
 			return exitError(1)
 		}
 		if args[1] == "inspect" {

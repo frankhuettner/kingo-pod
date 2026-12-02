@@ -88,7 +88,9 @@ func (m *Manager) Pull(ctx context.Context, c Course) error {
 		if have {
 			continue
 		}
+		mu.Lock() // an earlier one may say Got … now
 		m.Say("Getting %s %s …", a.Label, img.Tag)
+		mu.Unlock()
 		wg.Go(func() {
 			_, err := output(ctx, m.Podman, nil, "pull", "-q", img.Ref())
 			mu.Lock()
