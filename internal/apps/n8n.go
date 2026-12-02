@@ -43,6 +43,11 @@ func agentScope(s string) bool {
 // letter and a digit.
 func n8nPassword() string { return "Kingo2-" + password()[:16] }
 
+// n8nKingo is n8n's API with kingo's key.
+func (m *Manager) n8nKingo(c Course, sec Secrets) api {
+	return m.n8nAPI(c, headers("X-N8N-API-KEY", sec.N8n.KingoKey))
+}
+
 func (m *Manager) n8nAPI(c Course, header http.Header) api {
 	a, _ := Lookup("n8n")
 	return api{client: m.HTTP, base: "http://127.0.0.1:" + strconv.Itoa(c.HostPort(a)), header: header}
@@ -51,7 +56,7 @@ func (m *Manager) n8nAPI(c Course, header http.Header) api {
 // setUpN8n makes n8n's account and the API keys, unless kingo's key still
 // works, and then the credentials.
 func (m *Manager) setUpN8n(ctx context.Context, c Course, sec *Secrets, save func() error) error {
-	key := m.n8nAPI(c, headers("X-N8N-API-KEY", sec.N8n.KingoKey))
+	key := m.n8nKingo(c, *sec)
 	if sec.N8n.KingoKey == "" || key.do(ctx, "GET", "/api/v1/credentials?limit=1", nil, nil) != nil {
 		if err := m.n8nKeys(ctx, c, sec, save); err != nil {
 			return err
@@ -226,7 +231,7 @@ func (m *Manager) n8nCredentials(ctx context.Context, key api, c Course, sec *Se
 	}
 	for _, want := range wantedCredentials(c, *sec) {
 		i := slices.IndexFunc(have.Data, func(h n8nListed) bool { return h.Name == want.Name && h.Type == want.Type })
-		err := sec.put("n8n "+want.Name, sumOf(want), i >= 0,
+		err := sec.put(slot("n8n", want.Name), sumOf(want), i >= 0,
 			func() error { return key.do(ctx, "POST", "/api/v1/credentials", want, nil) },
 			func() error { return key.do(ctx, "PATCH", "/api/v1/credentials/"+have.Data[i].ID, want, nil) },
 			save)

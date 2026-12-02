@@ -1,7 +1,7 @@
 package apps
 
 import (
-	"bytes"
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/csv"
@@ -138,17 +138,22 @@ func (m *Manager) loadCourseData(ctx context.Context, c Course) error {
 // loadOne runs the .sql file name of the course data, or loads the .csv
 // file into its table, with the columns its first line names.
 func (m *Manager) loadOne(ctx context.Context, c Course, name string) error {
-	data, err := os.ReadFile(filepath.Join(c.Data, name))
+	f, err := os.Open(filepath.Join(c.Data, name))
 	if err != nil {
 		return err
 	}
+	defer f.Close()
 	var args []string
 	if strings.HasSuffix(name, ".csv") {
 		schema, table, ok := CSVTable(name)
 		if !ok {
 			return errors.New("the name is no table")
 		}
-		head, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))).Read()
+		r := bufio.NewReader(f)
+		if bom, _ := r.Peek(3); string(bom) == "\xef\xbb\xbf" { // Excel's
+			r.Discard(3)
+		}
+		head, err := csv.NewReader(r).Read()
 		if err != nil {
 			return fmt.Errorf("its first line: %w", err)
 		}
@@ -161,8 +166,11 @@ func (m *Manager) loadOne(ctx context.Context, c Course, name string) error {
 		}
 		args = []string{"-c", fmt.Sprintf("COPY %s.%s (%s) FROM STDIN WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')",
 			quoteIdent(schema), quoteIdent(table), strings.Join(cols, ", "))}
+		if _, err := f.Seek(0, io.SeekStart); err != nil { // psql reads the first line too
+			return err
+		}
 	}
-	_, err = m.psql(ctx, c, "classroom", bytes.NewReader(data), args...)
+	_, err = m.psql(ctx, c, "classroom", f, args...)
 	var perr *PodmanError
 	if errors.As(err, &perr) && perr.Said != "" {
 		return errors.New(perr.Said)
@@ -173,8 +181,11 @@ func (m *Manager) loadOne(ctx context.Context, c Course, name string) error {
 // quoteIdent puts a name in double quotes for SQL.
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
-// dropDatabase deletes the database db, also while something is connected.
+// dropSQL deletes the database db, also while something is connected.
+func dropSQL(db string) string { return "DROP DATABASE IF EXISTS " + quoteIdent(db) + " WITH (FORCE)" }
+
+// dropDatabase deletes the database db (dropSQL).
 func (m *Manager) dropDatabase(ctx context.Context, c Course, db string) error {
-	_, err := m.psql(ctx, c, "postgres", nil, "-c", "DROP DATABASE IF EXISTS "+quoteIdent(db)+" WITH (FORCE)")
+	_, err := m.psql(ctx, c, "postgres", nil, "-c", dropSQL(db))
 	return err
 }

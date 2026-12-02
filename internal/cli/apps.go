@@ -323,19 +323,30 @@ func (a *App) courseManager(c apps.Course) (*apps.Manager, error) {
 
 // appsCourse is the course of the project want (see pick), with its apps.
 func (a *App) appsCourse(want string) (apps.Course, error) {
-	l, err := a.loadProjects()
+	p, err := a.wantProject(want, "the apps belong to a course's project. Go to its folder, or name it: kingo up <folder>")
 	if err != nil {
 		return apps.Course{}, err
 	}
-	var p *project.Project
-	if want != "" {
-		if p = a.findProject(l, want); p == nil {
-			return apps.Course{}, fmt.Errorf("%s is no kingo project. See yours: kingo projects", a.short(a.full(want)))
-		}
-	} else if p, _ = a.pick(l, a.cwd()); p == nil {
-		return apps.Course{}, errors.New("the apps belong to a course's project. Go to its folder, or name it: kingo up <folder>")
-	}
 	return a.projectApps(p)
+}
+
+// wantProject is the project want names, else the one the student is in
+// (see pick); none says what to do when there is none.
+func (a *App) wantProject(want, none string) (*project.Project, error) {
+	l, err := a.loadProjects()
+	if err != nil {
+		return nil, err
+	}
+	if want != "" {
+		if p := a.findProject(l, want); p != nil {
+			return p, nil
+		}
+		return nil, fmt.Errorf("%s is no kingo project. See yours: kingo projects", a.short(a.full(want)))
+	}
+	if p, _ := a.pick(l, a.cwd()); p != nil {
+		return p, nil
+	}
+	return nil, errors.New(none)
 }
 
 // projectApps is the course of the project p, with its apps and the
@@ -400,13 +411,10 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 	if err != nil {
 		return err
 	}
-	err = a.upLocked(ctx, m, c)
-	if errors.As(err, new(*apps.OtherCourseError)) {
-		err = a.upInstead(ctx, m, c, err)
-		if errors.Is(err, errNotChanged) {
-			fmt.Fprintln(a.Out, "Nothing changed.")
-			return nil
-		}
+	err = a.upInstead(ctx, m, c, a.upLocked(ctx, m, c))
+	if errors.Is(err, errNotChanged) {
+		fmt.Fprintln(a.Out, "Nothing changed.")
+		return nil
 	}
 	if err != nil {
 		return err
@@ -433,12 +441,15 @@ func (a *App) upLocked(ctx context.Context, m *apps.Manager, c apps.Course) erro
 // errNotChanged: the student kept the other course's apps.
 var errNotChanged = errors.New("the other course's apps run on")
 
-// upInstead asks whether to stop the other course's apps (err, an
-// *apps.OtherCourseError) and start c's; only one course's apps run at a
-// time (Skizze, "Apps und Ports").
+// upInstead asks whether to stop the other course's apps and start c's,
+// when err (of starting c's apps) is an *apps.OtherCourseError; any other
+// err it returns as it is. Only one course's apps run at a time (Skizze,
+// "Apps und Ports").
 func (a *App) upInstead(ctx context.Context, m *apps.Manager, c apps.Course, err error) error {
 	var other *apps.OtherCourseError
-	errors.As(err, &other)
+	if !errors.As(err, &other) {
+		return err
+	}
 	if !a.interactive() {
 		return fmt.Errorf("%w. Stop them first: kingo down", err)
 	}
@@ -521,10 +532,7 @@ func (s *startingApps) wait(ctx context.Context, a *App) {
 	s.said = nil
 	s.mu.Unlock()
 	s.m.Say = func(format string, args ...any) { fmt.Fprintf(a.Err, format+"\n", args...) }
-	if errors.As(err, new(*apps.OtherCourseError)) {
-		err = a.upInstead(ctx, s.m, s.c, err)
-	}
-	switch {
+	switch err = a.upInstead(ctx, s.m, s.c, err); {
 	case errors.Is(err, errNotChanged):
 		fmt.Fprintf(a.Err, "  The agent starts without the apps of %s.\n", s.c.Name)
 	case err != nil:
@@ -595,14 +603,14 @@ func timeZone(getenv func(string) string) string {
 	return ""
 }
 
-// typedName asks the student to type a name, to delete what cannot come
-// back; asked is false without a terminal, where nothing is deleted (a
-// test puts its own answer here).
-var typedName = func(a *App, title string) (typed string, asked bool, err error) {
+// typedName asks the student to type a name, to delete or replace data;
+// keep says what Enter does. asked is false without a terminal, where
+// nothing changes (a test puts its own answer here).
+var typedName = func(a *App, title, keep string) (typed string, asked bool, err error) {
 	if !a.interactive() {
 		return "", false, nil
 	}
-	v, err := a.askText(title, "Enter keeps them", nil)
+	v, err := a.askText(title, keep, nil)
 	return v, true, err
 }
 
@@ -624,7 +632,7 @@ func (a *App) removeApps(ctx context.Context, name string) error {
 		os.Remove(m.Secrets)
 		return nil
 	}
-	typed, asked, err := typedName(a, fmt.Sprintf("Delete the apps of %s and their data too: workflows, flows, its database? Type %s to delete them.", name, name))
+	typed, asked, err := typedName(a, fmt.Sprintf("Delete the apps of %s and their data too: workflows, flows, its database? Type %s to delete them.", name, name), "Enter keeps them")
 	if err != nil {
 		return err
 	}

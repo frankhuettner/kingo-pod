@@ -456,11 +456,11 @@ func TestUpMakesWhatIsMissing(t *testing.T) {
 		{"volume", "create", "--ignore", "--label", "io.kingo.course=om-2027", "kingo-om-2027-postgres"},
 		{"run", "-d", "--name", "kingo-om-2027-postgres"},
 		{"exec", "kingo-om-2027-postgres", "pg_isready"},
-		// whether classroom is there, then the roles and databases
-		{"exec", "-i", "kingo-om-2027-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q", "-At", "-c", "SELECT 1 FROM pg_database WHERE datname = 'classroom'"},
+		// the roles and databases; without course data kingo need not ask
+		// whether classroom is there (TestCourseData)
 		{"exec", "-i", "kingo-om-2027-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q"},
 	} {
-		if n := len(f.called(want...)); n != 1 && want[len(want)-1] != "-q" || want[len(want)-1] == "-q" && n != 2 {
+		if n := len(f.called(want...)); n != 1 {
 			t.Errorf("%d times: %v\ncalls: %v", n, want, f.calls)
 		}
 	}

@@ -261,7 +261,8 @@ func TestAppsUp(t *testing.T) {
 	for _, want := range [][]string{
 		{"run", "-d", "--name", "kingo-abp-fmba-2027-preview-postgres"},
 		{"run", "-d", "--name", "kingo-abp-fmba-2027-preview-n8n"},
-		{"exec", "-i", "kingo-abp-fmba-2027-preview-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q", "-At"},
+		// the roles and databases; the course has no course data to load
+		{"exec", "-i", "kingo-abp-fmba-2027-preview-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q"},
 	} {
 		if f.called(want...) != 1 {
 			t.Errorf("not once: %v\n%v", want, f.calls)
@@ -790,9 +791,9 @@ func TestRemoveTheApps(t *testing.T) {
 	}
 
 	// a name that is not the course's: they stay
-	defer func(was func(*App, string) (string, bool, error)) { typedName = was }(typedName)
+	defer func(was func(*App, string, string) (string, bool, error)) { typedName = was }(typedName)
 	typed := "abp-fmba-2027"
-	typedName = func(*App, string) (string, bool, error) { return typed, true, nil }
+	typedName = func(*App, string, string) (string, bool, error) { return typed, true, nil }
 	a, out := l.app()
 	if err := a.removeApps(context.Background(), course); err != nil || !strings.Contains(out.String(), `"abp-fmba-2027" is not `+course) {
 		t.Errorf("another name: %v %s", err, out)

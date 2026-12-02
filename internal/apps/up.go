@@ -415,9 +415,16 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 	if err := m.pgReady(ctx, c); err != nil {
 		return err
 	}
-	had, err := m.hasDatabase(ctx, c, "classroom")
+	files, err := DataFiles(c.Data)
 	if err != nil {
-		return fmt.Errorf("PostgreSQL: %w", err)
+		return err
+	}
+	// only course data needs to know whether initSQL makes classroom now
+	had := true
+	if len(files) > 0 {
+		if had, err = m.hasDatabase(ctx, c, "classroom"); err != nil {
+			return fmt.Errorf("PostgreSQL: %w", err)
+		}
 	}
 	if err := m.roles(ctx, c, sec); err != nil {
 		return err

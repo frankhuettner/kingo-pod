@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path"
 	"slices"
@@ -21,32 +20,29 @@ import (
 // kingo undo brings files back from the packed copy in a backup (Pack's
 // tar; plan of step 4, part 4g): "Your files only", and one file.
 
-// packedFile is a file of a packed copy.
-type packedFile struct {
-	sum  string
-	exec bool
-}
+// errStop ends eachPacked early.
+var errStop = errors.New("stop")
 
-// readPacked reads the files of the packed copy r, with their sums.
-func readPacked(r io.Reader) (map[string]packedFile, error) {
-	out := map[string]packedFile{}
+// eachPacked calls fn for each file of the packed copy r that Snap can have
+// taken, with r at its content; fn's errStop ends it.
+func eachPacked(r io.Reader, fn func(h *tar.Header, r io.Reader) error) error {
 	tr := tar.NewReader(r)
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			return out, nil
+			return nil
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if h.Typeflag != tar.TypeReg || !packedName(h.Name) {
 			continue
 		}
-		sum := sha256.New()
-		if _, err := io.Copy(sum, tr); err != nil {
-			return nil, err
+		if err := fn(h, tr); errors.Is(err, errStop) {
+			return nil
+		} else if err != nil {
+			return err
 		}
-		out[h.Name] = packedFile{hex.EncodeToString(sum.Sum(nil)), h.Mode&0o111 != 0}
 	}
 }
 
@@ -62,96 +58,105 @@ func packedName(name string) bool {
 // Differ are the files of the packed copy r that differ from the files in
 // dir now: changed since, or gone.
 func Differ(dir string, r io.Reader) ([]string, error) {
-	files, err := readPacked(r)
-	if err != nil {
-		return nil, err
-	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
 	var out []string
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if sum, _, err := fsx.HashIn(root, name); err != nil || sum != files[name].sum {
-			out = append(out, name)
+	err = eachPacked(r, func(h *tar.Header, r io.Reader) error {
+		was := sha256.New()
+		if _, err := io.Copy(was, r); err != nil {
+			return err
 		}
+		if sum, _, err := fsx.HashIn(root, h.Name); err != nil || sum != hex.EncodeToString(was.Sum(nil)) {
+			out = append(out, h.Name)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+	slices.Sort(out)
 	return out, nil
 }
 
 // Back puts the files of a packed copy into dir as they were; open gives
-// the copy, as often as Back needs it. A file that is the same stays as it
-// is. With only, just that file. Without, also the files git would hold
-// now that the copy lacks go, because they came after it; files git does
-// not hold (.env, big files, outOfGit) stay as they are. Back returns the
-// files it changed.
-func Back(dir string, open func() (io.ReadCloser, error), only string, outOfGit ...string) ([]string, error) {
+// the copy, twice. A file that is the same stays as it is. The files git
+// would hold now that the copy lacks go, because they came after it; files
+// git does not hold (.env, big files, outOfGit) stay as they are. Back
+// returns the files it changed.
+func Back(dir string, open func() (io.ReadCloser, error), outOfGit ...string) ([]string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	var changed []string
-	if only == "" {
-		r, err := open()
-		if err != nil {
-			return nil, err
-		}
-		files, err := readPacked(r)
-		r.Close()
-		if err != nil {
-			return nil, err
-		}
-		now, err := Snap(dir, outOfGit...)
-		if err != nil {
-			return nil, err
-		}
-		// first what came after: a file may stand where the copy has a folder
-		for _, f := range now.Files {
-			if _, ok := files[f.Path]; ok {
-				continue
-			}
-			if err := root.Remove(f.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return changed, err
-			}
-			changed = append(changed, f.Path)
-			for d := path.Dir(f.Path); d != "." && root.Remove(d) == nil; d = path.Dir(d) {
-			}
-		}
-	}
 	r, err := open()
 	if err != nil {
+		return nil, err
+	}
+	had := map[string]bool{}
+	err = eachPacked(r, func(h *tar.Header, _ io.Reader) error { had[h.Name] = true; return nil })
+	r.Close()
+	if err != nil {
+		return nil, err
+	}
+	now, err := Snap(dir, outOfGit...)
+	if err != nil {
+		return nil, err
+	}
+	var changed []string
+	// first what came after: a file may stand where the copy has a folder
+	for _, f := range now.Files {
+		if had[f.Path] {
+			continue
+		}
+		if err := root.Remove(f.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return changed, err
+		}
+		changed = append(changed, f.Path)
+		for d := path.Dir(f.Path); d != "." && root.Remove(d) == nil; d = path.Dir(d) {
+		}
+	}
+	if r, err = open(); err != nil {
 		return changed, err
 	}
 	defer r.Close()
-	tr := tar.NewReader(r)
-	found := false
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return changed, err
-		}
-		if h.Typeflag != tar.TypeReg || !packedName(h.Name) || only != "" && h.Name != only {
-			continue
-		}
-		found = true
-		wrote, err := putBack(root, h, tr)
-		if err != nil {
-			return changed, fmt.Errorf("%s: %w", h.Name, err)
-		}
+	err = eachPacked(r, func(h *tar.Header, r io.Reader) error {
+		wrote, err := putBack(root, h, r)
 		if wrote {
 			changed = append(changed, h.Name)
 		}
-	}
-	if only != "" && !found {
-		return nil, fmt.Errorf("%s is not in it: %w", only, fs.ErrNotExist)
-	}
+		return err
+	})
 	slices.Sort(changed)
-	return slices.Compact(changed), nil
+	return slices.Compact(changed), err
+}
+
+// BackFile puts the file name of the packed copy r back into dir as it
+// was, unless it is the same now; fs.ErrNotExist when the copy lacks it.
+func BackFile(dir string, r io.Reader, name string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	found := false
+	err = eachPacked(r, func(h *tar.Header, r io.Reader) error {
+		if h.Name != name {
+			return nil
+		}
+		found = true
+		if _, err := putBack(root, h, r); err != nil {
+			return err
+		}
+		return errStop
+	})
+	if err == nil && !found {
+		err = fmt.Errorf("%s is not in it: %w", name, fs.ErrNotExist)
+	}
+	return err
 }
 
 // putBack writes the file h of a packed copy, which r gives, at its place
@@ -159,14 +164,13 @@ func Back(dir string, open func() (io.ReadCloser, error), only string, outOfGit 
 func putBack(root *os.Root, h *tar.Header, r io.Reader) (bool, error) {
 	data, err := io.ReadAll(io.LimitReader(r, h.Size))
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("%s: %w", h.Name, err)
 	}
 	perm := fs.FileMode(0o644)
 	if h.Mode&0o111 != 0 {
 		perm = 0o755
 	}
-	want := sha256.Sum256(data)
-	if sum, _, err := fsx.HashIn(root, h.Name); err == nil && sum == hex.EncodeToString(want[:]) {
+	if sum, _, err := fsx.HashIn(root, h.Name); err == nil && sum == sha(data) {
 		if fi, err := root.Lstat(h.Name); err == nil && fi.Mode().Perm()&0o111 != 0 == (perm&0o111 != 0) {
 			return false, nil
 		}
@@ -174,7 +178,10 @@ func putBack(root *os.Root, h *tar.Header, r io.Reader) (bool, error) {
 	// a link the agent put on the way is no way out, but it is no folder
 	// of the project either
 	if _, err := fsx.RealDir(root, path.Dir(h.Name), 0o755); err != nil {
-		return false, err
+		return false, fmt.Errorf("%s: %w", h.Name, err)
 	}
-	return true, fsx.WriteIn(root, h.Name, bytes.NewReader(data), perm, 0o755)
+	if err := fsx.WriteIn(root, h.Name, bytes.NewReader(data), perm, 0o755); err != nil {
+		return false, fmt.Errorf("%s: %w", h.Name, err)
+	}
+	return true, nil
 }

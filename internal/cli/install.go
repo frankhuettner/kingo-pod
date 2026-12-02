@@ -18,7 +18,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
@@ -237,12 +236,9 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	}
 
 	dir := filepath.Join(a.Places.Course(name), cf.Version)
-	// the course data of the version there is, before the new one takes its place
-	wasData := ""
-	if old, err := course.Installed(a.Places.Courses(), name); err == nil && old != nil {
-		if wasData, err = apps.DataSum(filepath.Join(old.Dir, course.DataFolder)); err != nil {
-			return "", nil, false, err
-		}
+	oldDir := "" // the version there is, until the new one takes its place
+	if old, err := course.Installed(a.Places.Courses(), name); err == nil && old != nil && prev != nil {
+		oldDir = old.Dir
 	}
 	password, up, err := a.unpackCourse(cf, dir, prev)
 	if err != nil {
@@ -277,16 +273,16 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 		os.RemoveAll(dir)
 		return "", nil, false, err
 	}
+	newData, err := dataChanged(oldDir, dir) // before Prune takes the old version
 	fsx.Prune(a.Places.Course(name), cf.Version)
 	a.noteTaken(name, cf.Version)
-	nowData, err := apps.DataSum(filepath.Join(dir, course.DataFolder))
 	if err != nil {
 		return "", nil, false, err
 	}
 	if prev != nil {
 		fmt.Fprintf(a.Out, "✓ %s %s is here (before: %s): %s\n", name, spec.Version, prev.Version, spec.Changes)
 	}
-	return name, &spec, prev != nil && nowData != wasData, nil
+	return name, &spec, newData, nil
 }
 
 // haveCourse is install for a file of the version kingo has: nothing new
@@ -475,15 +471,11 @@ func (a *App) getApps(ctx context.Context, p *project.Project) {
 // "update fragt, bevor es neu lädt, und sichert vorher"). Without a
 // classroom yet there is nothing to ask: the apps' first start loads it.
 func (a *App) offerData(ctx context.Context, p *project.Project) {
-	c, err := a.projectApps(p)
-	if err != nil {
+	u := a.undoingFor(p)
+	if u.c == nil {
 		return
 	}
-	m, err := a.manager(c.Name)
-	if err != nil {
-		return
-	}
-	if _, volumes, err := m.Leftovers(ctx, c.Name); err != nil || !slices.Contains(volumes, c.Volume("postgres")) {
+	if _, volumes, err := u.m.Leftovers(ctx, u.c.Name); err != nil || !slices.Contains(volumes, u.c.Volume("postgres")) {
 		return
 	}
 	later := "To load it later: kingo undo, then the beginning, then course data."
@@ -497,8 +489,6 @@ func (a *App) offerData(ctx context.Context, p *project.Project) {
 		fmt.Fprintln(a.Out, "  "+later)
 		return
 	}
-	pc, spec := a.projectCourse(p)
-	u := &undoing{p: p, outOfGit: pc.OutOfGit(), spec: spec, c: &c, m: m}
 	if err := a.startAnew(ctx, u, []string{course.DataFolder}, backup.Update); err != nil {
 		fmt.Fprintf(a.Err, "! %v\n", upper(err.Error()))
 	}

@@ -47,8 +47,35 @@ const (
 	Executions = "postgres/executions.sql.gz" // n8n's executions, only on request
 )
 
+// databases is the folder of the databases' parts.
+const databases = "postgres/"
+
 // Database is the part of the database name: "postgres/n8n.sql.gz".
-func Database(name string) string { return "postgres/" + name + ".sql.gz" }
+func Database(name string) string { return databases + name + ".sql.gz" }
+
+// Item is the part of the workflow or flow id of the app app, as its API
+// gave it: "n8n/<id>.json".
+func Item(app, id string) string { return app + "/" + id + ".json" }
+
+// ItemOf is the app and the ID of the part name, if it is an Item.
+func ItemOf(name string) (app, id string, ok bool) {
+	rest, ok := strings.CutSuffix(name, ".json")
+	if !ok {
+		return "", "", false
+	}
+	app, id, ok = strings.Cut(rest, "/")
+	return app, id, ok && id != ""
+}
+
+// HasData reports whether b holds a database of the apps.
+func (b About) HasData() bool {
+	for name := range b.Parts {
+		if strings.HasPrefix(name, databases) {
+			return true
+		}
+	}
+	return false
+}
 
 // About is a backup, as its about.toml says.
 type About struct {
@@ -363,7 +390,7 @@ func (m *Making) Finish(now time.Time) (b About, kept bool, err error) {
 func same(b About) string {
 	h := sha256.New()
 	for _, name := range slices.Sorted(maps.Keys(b.Parts)) {
-		if name == Files || strings.HasPrefix(name, "postgres/") && name != Executions {
+		if name == Files || strings.HasPrefix(name, databases) && name != Executions {
 			fmt.Fprintf(h, "%s %s\n", name, b.Parts[name])
 		}
 	}

@@ -159,7 +159,7 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 		}
 		list, err := app.get(ctx, c)
 		for id, raw := range list {
-			if err = mk.Part(app.name+"/"+id+".json", backup.Plain(), func(w io.Writer) error { _, err := w.Write(raw); return err }); err != nil {
+			if err = mk.Part(backup.Item(app.name, id), backup.Plain(), func(w io.Writer) error { _, err := w.Write(raw); return err }); err != nil {
 				break
 			}
 		}
@@ -258,14 +258,7 @@ func (a *App) backupNow(ctx context.Context, want string, executions bool) error
 	if err != nil {
 		return err
 	}
-	pc, _ := a.projectCourse(p)
-	t := toBackUp{course: p.Course, version: p.CourseVersion, dir: p.Dir, outOfGit: pc.OutOfGit(), why: backup.Saved, executions: executions}
-	if c, err := a.projectApps(p); err == nil {
-		if m, err := a.courseManager(c); err == nil {
-			t.apps, t.m = &c, m
-		}
-	}
-	b, err := a.startBackup(ctx, t)
+	b, err := a.startBackup(ctx, a.undoingFor(p).backUp(backup.Saved, executions))
 	if err != nil {
 		return err
 	}

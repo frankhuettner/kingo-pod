@@ -67,7 +67,7 @@ func TestBack(t *testing.T) {
 		t.Errorf("differ: %v %v, want %v", differ, err, want)
 	}
 
-	changed, err := Back(dir, open, "")
+	changed, err := Back(dir, open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,14 +91,15 @@ func TestBack(t *testing.T) {
 
 	// one file alone: the rest stays as it is now
 	put(t, dir, map[string]string{"a.md": "again", "sub/b.md": "changed too", "newer.md": "newer"})
-	changed, err = Back(dir, open, "a.md")
-	if err != nil || !slices.Equal(changed, []string{"a.md"}) {
-		t.Fatalf("one file: %v %v", changed, err)
+	r, _ = open()
+	if err := BackFile(dir, r, "a.md"); err != nil {
+		t.Fatalf("one file: %v", err)
 	}
 	if text(t, dir, "a.md") != "a" || text(t, dir, "sub/b.md") != "changed too" || text(t, dir, "newer.md") != "newer" {
 		t.Error("one file changed more")
 	}
-	if _, err := Back(dir, open, "missing.md"); !errors.Is(err, fs.ErrNotExist) {
+	r, _ = open()
+	if err := BackFile(dir, r, "missing.md"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a file the copy lacks: %v", err)
 	}
 }
@@ -112,7 +113,7 @@ func TestBackThroughALink(t *testing.T) {
 	open := packed(t, dir)
 	os.RemoveAll(filepath.Join(dir, "sub"))
 	os.Symlink(outside, filepath.Join(dir, "sub"))
-	if _, err := Back(dir, open, ""); err != nil {
+	if _, err := Back(dir, open); err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Lstat(filepath.Join(dir, "sub")); err != nil || !fi.IsDir() {

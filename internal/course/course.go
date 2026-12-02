@@ -77,6 +77,13 @@ func (s Spec) ResetParts(hasData bool) []string {
 	if s.Reset.Parts != nil {
 		return s.Reset.Parts
 	}
+	return s.AnewParts(hasData)
+}
+
+// AnewParts are all the parts of the course that can start anew: its apps,
+// and its course data if it has some (hasData). "the beginning" starts
+// them all with "everything".
+func (s Spec) AnewParts(hasData bool) []string {
 	out := slices.Clone(s.Apps.On)
 	if hasData {
 		out = append(out, DataFolder)
@@ -310,8 +317,8 @@ func checkReset(s Spec, lines lineMap) error {
 		switch {
 		case p == "everything":
 			return fail(`[reset] parts: "everything" is always there; take it out`, "reset", "parts")
-		case p != DataFolder && !slices.Contains(s.Apps.On, p):
-			return fail(fmt.Sprintf("[reset] parts: %q is no part of this course. It may name %s", p, strings.Join(quoted(append(slices.Clone(s.Apps.On), DataFolder)), ", ")), "reset", "parts")
+		case !slices.Contains(s.AnewParts(true), p):
+			return fail(fmt.Sprintf("[reset] parts: %q is no part of this course. It may name %s", p, strings.Join(quoted(s.AnewParts(true)), ", ")), "reset", "parts")
 		case slices.Contains(s.Reset.Parts[:i], p):
 			return fail(fmt.Sprintf("[reset] parts: %q twice", p), "reset", "parts")
 		}

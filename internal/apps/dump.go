@@ -110,7 +110,7 @@ func (m *Manager) Workflows(ctx context.Context, c Course) (map[string][]byte, e
 	if err != nil {
 		return nil, err
 	}
-	key := m.n8nAPI(c, headers("X-N8N-API-KEY", sec.N8n.KingoKey))
+	key := m.n8nKingo(c, sec)
 	key.limit = backupRead
 	out := map[string][]byte{}
 	cursor := ""
@@ -143,7 +143,7 @@ func (m *Manager) Flows(ctx context.Context, c Course) (map[string][]byte, error
 	if err != nil {
 		return nil, err
 	}
-	key := m.langflowAPI(c, headers("X-Api-Key", sec.Langflow.APIKey))
+	key := m.langflowKingo(c, sec)
 	key.limit = backupRead
 	var list []json.RawMessage
 	if err := key.do(ctx, "GET", "/api/v1/flows/?get_all=true&remove_example_flows=true", nil, &list); err != nil {

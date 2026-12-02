@@ -310,3 +310,20 @@ SELECT pg_catalog.setval('public.user_id_seq', 3, true);
 		t.Error("user counted without noisy")
 	}
 }
+
+func TestItem(t *testing.T) {
+	if got := Item("n8n", "wf1"); got != "n8n/wf1.json" {
+		t.Errorf("Item: %s", got)
+	}
+	for name, want := range map[string]string{"n8n/wf1.json": "n8n wf1", "langflow/f-1.json": "langflow f-1",
+		Database("n8n"): "", Files: "", "n8n/.json": "", "x.json": ""} {
+		app, id, ok := ItemOf(name)
+		if got := app + " " + id; ok && got != want || !ok && want != "" {
+			t.Errorf("ItemOf(%s): %q %v, want %q", name, got, ok, want)
+		}
+	}
+	if (About{Parts: map[string]string{Files: "a", "n8n/wf1.json": "b"}}).HasData() ||
+		!(About{Parts: map[string]string{Database("classroom"): "c"}}).HasData() {
+		t.Error("HasData")
+	}
+}

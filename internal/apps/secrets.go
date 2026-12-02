@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -76,6 +77,18 @@ func EnsureSecrets(path string) (Secrets, error) {
 		return s, nil
 	}
 	return s, SaveSecrets(path, s)
+}
+
+// slot names one thing kingo keeps in the app app: "n8n openrouter".
+func slot(app, name string) string { return app + " " + name }
+
+// forget forgets what kingo put into the app app: it puts it all in again.
+func (s *Secrets) forget(app string) {
+	for k := range s.Sums {
+		if strings.HasPrefix(k, slot(app, "")) {
+			delete(s.Sums, k)
+		}
+	}
 }
 
 // put makes or changes one thing kingo keeps in an app, slot ("n8n

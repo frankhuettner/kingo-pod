@@ -339,16 +339,17 @@ func appsChange(old, new course.Spec) errApps {
 }
 
 // dataChanged reports whether the course data of the version in newDir
-// differs from that of the version in oldDir ("": none). It waits for
+// differs from that of the version in oldDir; false without an old
+// version (oldDir ""), whose first start loads it. Such a version waits for
 // kingo update, which asks before it loads it into classroom (plan of step
 // 4, "Kurs-Ordner").
 func dataChanged(oldDir, newDir string) (bool, error) {
-	was := ""
-	if oldDir != "" {
-		var err error
-		if was, err = apps.DataSum(filepath.Join(oldDir, course.DataFolder)); err != nil {
-			return false, err
-		}
+	if oldDir == "" {
+		return false, nil
+	}
+	was, err := apps.DataSum(filepath.Join(oldDir, course.DataFolder))
+	if err != nil {
+		return false, err
 	}
 	now, err := apps.DataSum(filepath.Join(newDir, course.DataFolder))
 	return was != now, err

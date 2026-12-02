@@ -8,6 +8,11 @@ import (
 	"strconv"
 )
 
+// langflowKingo is Langflow's API with kingo's key.
+func (m *Manager) langflowKingo(c Course, sec Secrets) api {
+	return m.langflowAPI(c, headers("X-Api-Key", sec.Langflow.APIKey))
+}
+
 func (m *Manager) langflowAPI(c Course, header http.Header) api {
 	a, _ := Lookup("langflow")
 	return api{client: m.HTTP, base: "http://127.0.0.1:" + strconv.Itoa(c.HostPort(a)), header: header}
@@ -17,7 +22,7 @@ func (m *Manager) langflowAPI(c Course, header http.Header) api {
 // puts the project's keys in as global variables of the kind Credential,
 // which Langflow's API does not show (probe 3 of step 4).
 func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, save func() error) error {
-	key := m.langflowAPI(c, headers("X-Api-Key", sec.Langflow.APIKey))
+	key := m.langflowKingo(c, *sec)
 	var have []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
@@ -63,7 +68,7 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 		}
 		want := map[string]any{"name": k.Kind, "value": k.Value, "type": "Credential", "default_fields": []string{}}
 		i := find(k.Kind)
-		err := sec.put("langflow "+k.Kind, sumOf(want), i >= 0,
+		err := sec.put(slot("langflow", k.Kind), sumOf(want), i >= 0,
 			func() error { return key.do(ctx, "POST", "/api/v1/variables/", want, nil) },
 			func() error {
 				return key.do(ctx, "PATCH", "/api/v1/variables/"+have[i].ID, map[string]any{"id": have[i].ID, "name": k.Kind, "value": k.Value}, nil)

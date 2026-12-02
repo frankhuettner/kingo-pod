@@ -139,7 +139,10 @@ func Collect(dir string) (*Contents, error) {
 	}
 	slices.Sort(out.Dirs)
 	slices.Sort(out.Left)
-	hasData := slices.ContainsFunc(slices.Collect(maps.Keys(out.Files)), func(f string) bool { return strings.HasPrefix(f, DataFolder+"/") })
+	hasData := false
+	for f := range out.Files {
+		hasData = hasData || strings.HasPrefix(f, DataFolder+"/")
+	}
 	switch {
 	case hasData && !c.HasApps():
 		return nil, fmt.Errorf("%s/ needs apps: its tables go into the apps' PostgreSQL. Name them in [apps] of %s", DataFolder, SpecFile)

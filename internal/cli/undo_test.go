@@ -226,6 +226,13 @@ func TestUndoBeginningWithCourseData(t *testing.T) {
 	if r := l.run("", "course", "preview", src); strings.Contains(r.out, "course-data/ changed") {
 		t.Errorf("preview again: %s", r.out)
 	}
+	// no preview copy before: nothing to say either; the apps' first start
+	// loads the data
+	os.WriteFile(filepath.Join(src, "course-data", "mails.csv"), []byte("id\n2\n"), 0o644)
+	os.RemoveAll(l.places.Course("abp-fmba-2027-preview"))
+	if r := l.run("", "course", "preview", src); r.code != 0 || strings.Contains(r.out, "course-data/ changed") {
+		t.Errorf("first preview: %d %s %s", r.code, r.out, r.err)
+	}
 }
 
 // A moment from newer versions of the apps: only the files go back.
@@ -293,5 +300,50 @@ func TestKcLetsNewCourseDataWait(t *testing.T) {
 		"The new version brings new course data for classroom; kingo did not load it. To load it later: kingo undo, then the beginning, then course data.")
 	if f.called("exec", "-i", "kingo-abp-fmba-2027-postgres", "psql", "-U", "kingo", "-d", "classroom") != 0 {
 		t.Errorf("loaded without a yes: %v", f.calls)
+	}
+}
+
+// covers: the backup before an undo must hold what the undo changes, also
+// for one item.
+func TestCovers(t *testing.T) {
+	now := backup.About{Parts: map[string]string{backup.Files: "a", backup.Database("n8n"): "b"}, Missing: []string{"Langflow: it does not run"}}
+	for _, sel := range []undoSel{{parts: []string{partFiles, partN8n}}, {kind: partFiles, id: "a.md"}, {kind: partN8n, id: "wf1"}} {
+		if err := covers(now, sel); err != nil {
+			t.Errorf("%+v: %v", sel, err)
+		}
+	}
+	for _, sel := range []undoSel{{parts: []string{partFiles, partLangflow}}, {kind: partLangflow, id: "f1"}} {
+		if err := covers(now, sel); err == nil || err.Error() != "it lacks the database langflow: Langflow: it does not run" {
+			t.Errorf("%+v: %v", sel, err)
+		}
+	}
+	if err := covers(backup.About{}, undoSel{kind: partFiles, id: "a.md"}); err == nil || !strings.HasPrefix(err.Error(), "it lacks your files") {
+		t.Errorf("no files: %v", err)
+	}
+}
+
+// dataChanged: without an old version there is nothing to compare.
+func TestDataChanged(t *testing.T) {
+	old, now := t.TempDir(), t.TempDir()
+	os.MkdirAll(filepath.Join(now, "course-data"), 0o755)
+	os.WriteFile(filepath.Join(now, "course-data", "a.sql"), []byte("SELECT 1;"), 0o644)
+	if changed, err := dataChanged("", now); changed || err != nil {
+		t.Errorf("no old version: %v %v", changed, err)
+	}
+	if changed, err := dataChanged(old, now); !changed || err != nil {
+		t.Errorf("new data: %v %v", changed, err)
+	}
+	if changed, err := dataChanged(now, now); changed || err != nil {
+		t.Errorf("the same: %v %v", changed, err)
+	}
+}
+
+// A course that has no apps (any more) brings back only the files of a
+// moment that holds classroom too.
+func TestCanGoBackWithoutApps(t *testing.T) {
+	b := backup.About{Parts: map[string]string{backup.Files: "a", backup.Database("classroom"): "b"}}
+	parts, why := (&App{}).canGoBack(&undoing{spec: &course.Spec{}}, b)
+	if !slices.Equal(parts, []string{partFiles}) || why != "" {
+		t.Errorf("%v %q", parts, why)
 	}
 }

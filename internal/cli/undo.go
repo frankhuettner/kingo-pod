@@ -62,33 +62,46 @@ type undoing struct {
 	p        *project.Project
 	outOfGit []string
 	spec     *course.Spec // nil while the course is not on this laptop
-	c        *apps.Course // nil: no apps, or they cannot run here
+	c        *apps.Course // nil: no apps, or they cannot run here (appsErr)
 	m        *apps.Manager
-	noApps   string // why c is nil although the course has apps
+	appsErr  error // why c is nil although the course has apps
+}
+
+// undoingFor is what kingo undo works on in the course's project p.
+func (a *App) undoingFor(p *project.Project) *undoing {
+	pc, spec := a.projectCourse(p)
+	u := &undoing{p: p, outOfGit: pc.OutOfGit(), spec: spec}
+	if !u.hasApps() {
+		return u
+	}
+	c, err := a.projectApps(p)
+	if err == nil {
+		u.m, err = a.courseManager(c)
+	}
+	if err != nil {
+		u.appsErr = err
+		return u
+	}
+	u.c = &c
+	return u
 }
 
 // hasApps reports whether the course has apps, whether they can run or not.
 func (u *undoing) hasApps() bool { return u.spec != nil && u.spec.HasApps() }
+
+// backUp is what a backup of u takes: the files, and the apps' data if
+// they can run.
+func (u *undoing) backUp(why string, executions bool) toBackUp {
+	return toBackUp{course: u.p.Course, version: u.p.CourseVersion, dir: u.p.Dir, outOfGit: u.outOfGit,
+		apps: u.c, m: u.m, why: why, executions: executions}
+}
 
 func (a *App) undo(ctx context.Context, want, to, what string, executions bool) error {
 	p, err := a.backupProject(want)
 	if err != nil {
 		return err
 	}
-	pc, spec := a.projectCourse(p)
-	u := &undoing{p: p, outOfGit: pc.OutOfGit(), spec: spec}
-	if u.hasApps() {
-		c, err := a.projectApps(p)
-		if err == nil {
-			var m *apps.Manager
-			if m, err = a.courseManager(c); err == nil {
-				u.c, u.m = &c, m
-			}
-		}
-		if err != nil {
-			u.noApps = err.Error()
-		}
-	}
+	u := a.undoingFor(p)
 	list, err := backup.List(a.Places.Backups(p.Course))
 	if err != nil {
 		return err
@@ -99,11 +112,11 @@ func (a *App) undo(ctx context.Context, want, to, what string, executions bool) 
 	case to == "beginning":
 		return a.beginAgain(ctx, u, what, false)
 	case to != "":
-		i := slices.IndexFunc(list, func(b backup.About) bool { return filepath.Base(b.Dir) == to })
-		if i < 0 {
+		b, ok := momentNamed(list, to)
+		if !ok {
 			return fmt.Errorf("kingo has no moment %q of %s. See them: kingo undo", to, p.Course)
 		}
-		return a.undoTo(ctx, u, list[i], what, false)
+		return a.undoTo(ctx, u, b, what, false)
 	case !a.interactive():
 		a.writeMoments(u, list)
 		return nil
@@ -114,17 +127,9 @@ func (a *App) undo(ctx context.Context, want, to, what string, executions bool) 
 // backupProject is the course's project want (see pick), whose backups
 // kingo keeps.
 func (a *App) backupProject(want string) (*project.Project, error) {
-	l, err := a.loadProjects()
+	p, err := a.wantProject(want, "backups belong to a course's project. Go to its folder, or name it")
 	if err != nil {
 		return nil, err
-	}
-	var p *project.Project
-	if want != "" {
-		if p = a.findProject(l, want); p == nil {
-			return nil, fmt.Errorf("%s is no kingo project. See yours: kingo projects", a.short(a.full(want)))
-		}
-	} else if p, _ = a.pick(l, a.cwd()); p == nil {
-		return nil, errors.New("backups belong to a course's project. Go to its folder, or name it")
 	}
 	if p.Course == "" {
 		return nil, fmt.Errorf("the project %s has no course, and only a course's projects have backups. Its files are in git: kingo commits them before and after each session", p.Name)
@@ -140,7 +145,7 @@ var whyWords = map[string]string{backup.Session: "before a session", backup.Upda
 // session".
 func (a *App) moment(u *undoing, b backup.About) string {
 	line := fmt.Sprintf("%-16s %s", a.day(b.When), whyWords[b.Why])
-	files, data := b.Parts[backup.Files] != "", hasData(b)
+	files, data := b.Parts[backup.Files] != "", b.HasData()
 	switch {
 	case u.hasApps() && files && !data:
 		line += "  (your files only)"
@@ -150,9 +155,13 @@ func (a *App) moment(u *undoing, b backup.About) string {
 	return line
 }
 
-// hasData reports whether b holds a database.
-func hasData(b backup.About) bool {
-	return slices.ContainsFunc(slices.Collect(maps.Keys(b.Parts)), func(p string) bool { return strings.HasPrefix(p, "postgres/") })
+// momentNamed is the moment of list in the folder name.
+func momentNamed(list []backup.About, name string) (backup.About, bool) {
+	i := slices.IndexFunc(list, func(b backup.About) bool { return filepath.Base(b.Dir) == name })
+	if i < 0 {
+		return backup.About{}, false
+	}
+	return list[i], true
 }
 
 // writeMoments lists the moments, without a terminal.
@@ -198,8 +207,8 @@ func (a *App) undoMenu(ctx context.Context, u *undoing, list []backup.About, exe
 		case picked == "beginning":
 			return a.beginAgain(ctx, u, "", true)
 		}
-		i := slices.IndexFunc(list, func(b backup.About) bool { return filepath.Base(b.Dir) == picked })
-		return a.undoTo(ctx, u, list[i], "", true)
+		b, _ := momentNamed(list, picked)
+		return a.undoTo(ctx, u, b, "", true)
 	}
 }
 
@@ -226,11 +235,7 @@ func (a *App) saveMoment(ctx context.Context, u *undoing, executions bool) error
 // waits for it. It returns the backup that holds the project now: the
 // newest, if nothing changed since (and why is not Saved).
 func (a *App) save(ctx context.Context, u *undoing, why string, executions bool) (backup.About, error) {
-	t := toBackUp{course: u.p.Course, version: u.p.CourseVersion, dir: u.p.Dir, outOfGit: u.outOfGit, why: why, executions: executions}
-	if u.c != nil {
-		t.apps, t.m = u.c, u.m
-	}
-	b, err := a.startBackup(ctx, t)
+	b, err := a.startBackup(ctx, u.backUp(why, executions))
 	if err != nil {
 		return backup.About{}, err
 	}
@@ -241,13 +246,9 @@ func (a *App) save(ctx context.Context, u *undoing, why string, executions bool)
 // appsReady starts the course's apps, if they do not run.
 func (a *App) appsReady(ctx context.Context, u *undoing) error {
 	if u.c == nil {
-		return errors.New(u.noApps)
+		return cmp.Or(u.appsErr, fmt.Errorf("the course %s has no apps", u.p.Course))
 	}
-	err := a.upLocked(ctx, u.m, *u.c)
-	if errors.As(err, new(*apps.OtherCourseError)) {
-		err = a.upInstead(ctx, u.m, *u.c, err)
-	}
-	switch {
+	switch err := a.upInstead(ctx, u.m, *u.c, a.upLocked(ctx, u.m, *u.c)); {
 	case errors.Is(err, errNotChanged):
 		return fmt.Errorf("the apps of %s must run for this", u.c.Name)
 	case err != nil:
@@ -267,6 +268,9 @@ const (
 // partWords name the parts for the student.
 var partWords = map[string]string{partFiles: "your files", partN8n: "n8n", partLangflow: "Langflow", partClassroom: "classroom"}
 
+// itemWords name the items of the apps that go back one by one.
+var itemWords = map[string]string{partN8n: "workflow", partLangflow: "flow"}
+
 // canGoBack are the parts of b that can go back now, and why the apps'
 // data cannot, if it cannot.
 func (a *App) canGoBack(u *undoing, b backup.About) (parts []string, why string) {
@@ -275,14 +279,14 @@ func (a *App) canGoBack(u *undoing, b backup.About) (parts []string, why string)
 	}
 	var dbs []string
 	for _, db := range []string{partN8n, partLangflow, partClassroom} {
-		if b.Parts[backup.Database(db)] != "" && u.spec != nil && (db == partClassroom || slices.Contains(u.spec.Apps.On, db)) {
+		if b.Parts[backup.Database(db)] != "" && u.hasApps() && (db == partClassroom || slices.Contains(u.spec.Apps.On, db)) {
 			dbs = append(dbs, db)
 		}
 	}
 	switch {
 	case len(dbs) == 0:
 	case u.c == nil:
-		why = "the apps' data cannot go back now: " + u.noApps
+		why = "the apps' data cannot go back now: " + u.appsErr.Error()
 	case newerSet(b.Apps, u.c.From):
 		why = fmt.Sprintf("this moment is from newer versions of the apps (those of kingo %s), and n8n and Langflow cannot go back to an older version", b.Apps)
 	default:
@@ -333,11 +337,7 @@ func (a *App) undoTo(ctx context.Context, u *undoing, b backup.About, what strin
 func (a *App) chooseWhat(u *undoing, b backup.About, parts []string) (string, error) {
 	var menu []choice
 	if len(parts) > 1 {
-		var words []string
-		for _, p := range parts {
-			words = append(words, partWords[p])
-		}
-		menu = append(menu, choice{fmt.Sprintf("%-27s %s", "Everything", andList(words)), "everything"})
+		menu = append(menu, choice{fmt.Sprintf("%-27s %s", "Everything", a.selWords(b, undoSel{parts: parts})), "everything"})
 	}
 	for _, p := range parts {
 		switch p {
@@ -364,20 +364,18 @@ func (a *App) chooseWhat(u *undoing, b backup.About, parts []string) (string, er
 }
 
 // undoItems are the workflows, flows and files of b that can go back one
-// by one: the files only where they differ from now.
+// by one, in the words of --what: the files only where they differ from
+// now.
 func (a *App) undoItems(u *undoing, b backup.About, parts []string) ([]choice, error) {
 	var out []choice
-	for _, app := range []struct{ part, label string }{{partN8n, "n8n"}, {partLangflow, "Langflow"}} {
-		if !slices.Contains(parts, app.part) {
+	for _, app := range []string{partN8n, partLangflow} {
+		if !slices.Contains(parts, app) {
 			continue
 		}
 		for _, name := range slices.Sorted(maps.Keys(b.Parts)) {
-			id, ok := strings.CutPrefix(name, app.part+"/")
-			if !ok {
-				continue
+			if kind, id, ok := backup.ItemOf(name); ok && kind == app {
+				out = append(out, choice{partWords[app] + ": " + itemName(b, app, id), app + "/" + id})
 			}
-			id = strings.TrimSuffix(id, ".json")
-			out = append(out, choice{app.label + ": " + itemName(b, name, id), app.part + "/" + id})
 		}
 	}
 	if slices.Contains(parts, partFiles) {
@@ -391,15 +389,16 @@ func (a *App) undoItems(u *undoing, b backup.About, parts []string) ([]choice, e
 			return nil, err
 		}
 		for _, f := range files {
-			out = append(out, choice{"file: " + f, "files/" + f})
+			out = append(out, choice{"file: " + f, partFiles + "/" + f})
 		}
 	}
 	return out, nil
 }
 
-// itemName is the name a workflow or flow had in b, else its ID.
-func itemName(b backup.About, part, id string) string {
-	r, err := b.Open(part)
+// itemName is the name the workflow or flow id of app had in b, else its
+// ID.
+func itemName(b backup.About, app, id string) string {
+	r, err := b.Open(backup.Item(app, id))
 	if err != nil {
 		return id
 	}
@@ -416,12 +415,22 @@ func itemName(b backup.About, part, id string) string {
 // undoSel is what goes back: parts of a backup, or one item of it.
 type undoSel struct {
 	parts []string // partFiles, partN8n …
-	item  string   // the part of a workflow or flow ("n8n/<id>.json"), or "files/<path>"
+	// one item: partN8n and a workflow's ID, partLangflow and a flow's,
+	// or partFiles and a file's path
+	kind, id string
+}
+
+// touches are the parts of the project it changes.
+func (s undoSel) touches() []string {
+	if s.kind != "" {
+		return []string{s.kind}
+	}
+	return s.parts
 }
 
 // apps reports whether the apps must run for it.
 func (s undoSel) apps() bool {
-	return slices.ContainsFunc(s.parts, func(p string) bool { return p != partFiles }) || s.item != "" && !strings.HasPrefix(s.item, "files/")
+	return slices.ContainsFunc(s.touches(), func(p string) bool { return p != partFiles })
 }
 
 // pickWhat reads what, in the words of --what, against the parts of b
@@ -433,16 +442,13 @@ func pickWhat(b backup.About, parts []string, what string) (undoSel, error) {
 	case slices.Contains(parts, what):
 		return undoSel{parts: []string{what}}, nil
 	}
-	if kind, rest, ok := strings.Cut(what, "/"); ok && slices.Contains(parts, kind) && rest != "" {
-		item := what
-		switch kind {
-		case partN8n, partLangflow:
-			item += ".json"
-			if b.Parts[item] == "" {
-				return undoSel{}, fmt.Errorf("the moment has no %s %s", map[string]string{partN8n: "workflow", partLangflow: "flow"}[kind], rest)
-			}
-		}
-		return undoSel{item: item}, nil
+	kind, id, _ := strings.Cut(what, "/")
+	switch noun := itemWords[kind]; {
+	case id == "" || !slices.Contains(parts, kind):
+	case noun != "" && b.Parts[backup.Item(kind, id)] == "":
+		return undoSel{}, fmt.Errorf("the moment has no %s %s", noun, id)
+	case noun != "" || kind == partFiles:
+		return undoSel{kind: kind, id: id}, nil
 	}
 	return undoSel{}, fmt.Errorf("what goes back: everything, %s, or one of them with its ID or path (n8n/<id>, files/<path>)", strings.Join(parts, ", "))
 }
@@ -450,21 +456,17 @@ func pickWhat(b backup.About, parts []string, what string) (undoSel, error) {
 // selWords name what goes back: "your files and n8n", "the workflow
 // Triage".
 func (a *App) selWords(b backup.About, sel undoSel) string {
-	if sel.item == "" {
+	switch sel.kind {
+	case "":
 		var words []string
 		for _, p := range sel.parts {
 			words = append(words, partWords[p])
 		}
 		return andList(words)
+	case partFiles:
+		return "the file " + sel.id
 	}
-	kind, rest, _ := strings.Cut(sel.item, "/")
-	switch kind {
-	case partN8n:
-		return "the workflow " + itemName(b, sel.item, strings.TrimSuffix(rest, ".json"))
-	case partLangflow:
-		return "the flow " + itemName(b, sel.item, strings.TrimSuffix(rest, ".json"))
-	}
-	return "the file " + rest
+	return "the " + itemWords[sel.kind] + " " + itemName(b, sel.kind, sel.id)
 }
 
 // andList joins words: "a", "a and b", "a, b and c".
@@ -475,81 +477,84 @@ func andList(words []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
-// bringBack brings sel of the moment b back, after it saved how it is now.
-func (a *App) bringBack(ctx context.Context, u *undoing, b backup.About, sel undoSel) error {
+// saveFirst saves how it is now, before kingo undo changes sel (why: the
+// occasion of that backup). If sel needs the apps, it starts them first
+// and then holds the apps' lock until unlock. before says how to go back
+// to now.
+func (a *App) saveFirst(ctx context.Context, u *undoing, sel undoSel, why string) (before string, unlock func(), err error) {
 	if sel.apps() {
 		if err := a.appsReady(ctx, u); err != nil {
-			return fmt.Errorf("%w. Nothing changed", err)
+			return "", nil, fmt.Errorf("%w. Nothing changed", err)
 		}
 	}
 	fmt.Fprintln(a.Err, "  Saving how it is now …")
-	now, err := a.save(ctx, u, backup.Undo, false)
+	now, err := a.save(ctx, u, why, false)
 	if err == nil {
 		err = covers(now, sel)
 	}
 	if err != nil {
-		return fmt.Errorf("kingo changed nothing, because it could not save how it is now first: %w", err)
+		return "", nil, fmt.Errorf("kingo changed nothing, because it could not save how it is now first: %w", err)
 	}
-	before := fmt.Sprintf("How it was before: kingo undo, then %s (%s)", a.day(now.When), whyWords[now.Why])
+	unlock = func() {}
 	if sel.apps() {
-		unlock, err := fsx.Lock(a.Places.AppsLock())
-		if err != nil {
-			return err
-		}
-		defer unlock()
-	}
-	var done []string
-	failed := func(what string, err error) error {
-		if len(done) > 0 {
-			return fmt.Errorf("%s did not come back: %w. Back already: %s. %s", what, err, andList(done), before)
-		}
-		return fmt.Errorf("%s did not come back: %w. %s", what, err, before)
-	}
-	open := func(part string) func() (io.ReadCloser, error) {
-		return func() (io.ReadCloser, error) { return b.Open(part) }
-	}
-	for _, p := range sel.parts {
-		if p == partFiles {
-			if _, err := project.Back(u.p.Dir, open(backup.Files), "", u.outOfGit...); err != nil {
-				return failed(partWords[p], err)
-			}
-		} else if err := a.restoreDatabase(ctx, u, b, p); err != nil {
-			return failed(partWords[p], err)
-		}
-		done = append(done, partWords[p])
-	}
-	if sel.item != "" {
-		if err := a.restoreItem(ctx, u, b, sel.item, open); err != nil {
-			return failed(a.selWords(b, sel), err)
+		if unlock, err = fsx.Lock(a.Places.AppsLock()); err != nil {
+			return "", nil, err
 		}
 	}
-	fmt.Fprintf(a.Out, "✓ Back as it was %s: %s.\n  %s\n", a.day(b.When), a.selWords(b, sel), before)
-	if slices.Contains(sel.parts, partN8n) {
-		fmt.Fprintln(a.Out, "  Your login for n8n: kingo apps, then n8n, then Show the login.")
-	}
-	return nil
+	return fmt.Sprintf("How it was before: kingo undo, then %s (%s)", a.day(now.When), whyWords[now.Why]), unlock, nil
 }
 
 // covers says whether the backup now holds what sel changes, so that the
 // undo can be undone.
 func covers(now backup.About, sel undoSel) error {
-	need := map[string]string{}
-	for _, p := range sel.parts {
-		if p == partFiles {
-			need[backup.Files] = "your files"
-		} else {
-			need[backup.Database(p)] = "the database " + p
+	for _, p := range sel.touches() {
+		part, what := backup.Files, partWords[partFiles]
+		if p != partFiles {
+			part, what = backup.Database(p), "the database "+p
 		}
-	}
-	if kind, _, _ := strings.Cut(sel.item, "/"); kind == partFiles {
-		need[backup.Files] = "your files"
-	} else if kind != "" {
-		need[backup.Database(kind)] = "the database " + kind
-	}
-	for part, what := range need {
 		if now.Parts[part] == "" {
 			return fmt.Errorf("it lacks %s: %s", what, strings.Join(now.Missing, "; "))
 		}
+	}
+	return nil
+}
+
+// halfway is the error of an undo that stopped at err, after done went
+// through already (already: "Back", "Anew"); before says how to go back.
+func halfway(err error, already string, done []string, before string) error {
+	if len(done) > 0 {
+		return fmt.Errorf("%w. %s already: %s. %s", err, already, andList(done), before)
+	}
+	return fmt.Errorf("%w. %s", err, before)
+}
+
+// bringBack brings sel of the moment b back, after it saved how it is now.
+func (a *App) bringBack(ctx context.Context, u *undoing, b backup.About, sel undoSel) error {
+	before, unlock, err := a.saveFirst(ctx, u, sel, backup.Undo)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	var done []string
+	for _, p := range sel.parts {
+		if p == partFiles {
+			_, err = project.Back(u.p.Dir, func() (io.ReadCloser, error) { return b.Open(backup.Files) }, u.outOfGit...)
+		} else {
+			err = a.restoreDatabase(ctx, u, b, p)
+		}
+		if err != nil {
+			return halfway(fmt.Errorf("%s did not come back: %w", partWords[p], err), "Back", done, before)
+		}
+		done = append(done, partWords[p])
+	}
+	if sel.kind != "" {
+		if err := a.restoreItem(ctx, u, b, sel); err != nil {
+			return halfway(fmt.Errorf("%s did not come back: %w", a.selWords(b, sel), err), "Back", done, before)
+		}
+	}
+	fmt.Fprintf(a.Out, "✓ Back as it was %s: %s.\n  %s\n", a.day(b.When), a.selWords(b, sel), before)
+	if slices.Contains(sel.parts, partN8n) {
+		fmt.Fprintln(a.Out, "  Your login for n8n: kingo apps, then n8n, then Show the login.")
 	}
 	return nil
 }
@@ -573,34 +578,33 @@ func (a *App) restoreDatabase(ctx context.Context, u *undoing, b backup.About, d
 	return u.m.Restore(ctx, *u.c, db, parts...)
 }
 
-// restoreItem puts one workflow, flow or file of b back.
-func (a *App) restoreItem(ctx context.Context, u *undoing, b backup.About, item string, open func(string) func() (io.ReadCloser, error)) error {
-	kind, rest, _ := strings.Cut(item, "/")
-	if kind == partFiles {
-		_, err := project.Back(u.p.Dir, open(backup.Files), rest)
-		return err
+// restoreItem puts the one workflow, flow or file of sel back as b has it.
+func (a *App) restoreItem(ctx context.Context, u *undoing, b backup.About, sel undoSel) error {
+	part := backup.Files
+	if sel.kind != partFiles {
+		part = backup.Item(sel.kind, sel.id)
 	}
-	r, err := b.Open(item)
+	r, err := b.Open(part)
 	if err != nil {
 		return err
 	}
-	raw, err := io.ReadAll(io.LimitReader(r, 512<<20))
-	r.Close()
-	if err != nil {
-		return err
+	defer r.Close()
+	switch sel.kind {
+	case partFiles:
+		return project.BackFile(u.p.Dir, r, sel.id)
+	case partN8n:
+		return u.m.PutWorkflow(ctx, *u.c, r)
 	}
-	if kind == partN8n {
-		return u.m.PutWorkflow(ctx, *u.c, raw)
-	}
-	return u.m.PutFlow(ctx, *u.c, raw)
+	return u.m.PutFlow(ctx, *u.c, r)
 }
 
-// The parts the beginning can start anew, besides everything.
-var anewWords = map[string]struct{ label, goes string }{
-	"n8n":         {"n8n", "an empty n8n: your workflows and credentials go"},
-	"langflow":    {"Langflow", "an empty Langflow: your flows go"},
-	"course-data": {"course data", "classroom as the course brings it: what workflows wrote there goes"},
-	"everything":  {"everything", "all of these; your files stay"},
+// The parts the beginning can start anew, besides everything, with the
+// database each starts anew.
+var anewWords = map[string]struct{ label, goes, db string }{
+	partN8n:           {"n8n", "an empty n8n: your workflows and credentials go", partN8n},
+	partLangflow:      {"Langflow", "an empty Langflow: your flows go", partLangflow},
+	course.DataFolder: {"course data", "classroom as the course brings it: what workflows wrote there goes", partClassroom},
+	"everything":      {"everything", "all of these; your files stay", ""},
 }
 
 // beginAgain starts parts of the apps anew, as at the course's start:
@@ -611,7 +615,7 @@ func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool)
 		return fmt.Errorf("the course %s has no apps, so there is nothing to start anew. Your files go back with: kingo undo", u.p.Course)
 	}
 	if u.c == nil {
-		return errors.New(upper(u.noApps))
+		return errors.New(upper(u.appsErr.Error()))
 	}
 	files, err := apps.DataFiles(u.c.Data)
 	if err != nil {
@@ -627,7 +631,7 @@ func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool)
 		if part, err = a.choose("Start what anew?  (↑ ↓ Enter, Esc to leave)", menu); err != nil {
 			return err
 		}
-		typed, err := a.askText(fmt.Sprintf("Type %s to start %s anew. kingo saves how it is now first; kingo undo brings it back.", part, anewWords[part].label), "Enter changes nothing", nil)
+		typed, _, err := typedName(a, fmt.Sprintf("Type %s to start %s anew. kingo saves how it is now first; kingo undo brings it back.", part, anewWords[part].label), "Enter changes nothing")
 		if err != nil {
 			return err
 		}
@@ -643,15 +647,7 @@ func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool)
 	todo := []string{part}
 	switch {
 	case part == "everything": // every part, also one [reset] leaves out
-		todo = nil
-		for _, app := range u.c.Apps() { // as they start
-			if app.Name != "postgres" {
-				todo = append(todo, app.Name)
-			}
-		}
-		if len(files) > 0 {
-			todo = append(todo, course.DataFolder)
-		}
+		todo = u.spec.AnewParts(len(files) > 0)
 	case !slices.Contains(parts, part):
 		return fmt.Errorf("what starts anew: %s or everything", strings.Join(parts, ", "))
 	}
@@ -661,34 +657,19 @@ func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool)
 // startAnew starts the parts todo anew, after it saved how they are now
 // (why: the occasion of that backup).
 func (a *App) startAnew(ctx context.Context, u *undoing, todo []string, why string) error {
-	if err := a.appsReady(ctx, u); err != nil {
-		return fmt.Errorf("%w. Nothing changed", err)
+	var dbs []string
+	for _, p := range todo {
+		dbs = append(dbs, anewWords[p].db)
 	}
-	fmt.Fprintln(a.Err, "  Saving how it is now …")
-	now, err := a.save(ctx, u, why, false)
-	if err == nil {
-		var dbs []string
-		for _, p := range todo {
-			dbs = append(dbs, cmp.Or(map[string]string{course.DataFolder: partClassroom}[p], p))
-		}
-		err = covers(now, undoSel{parts: dbs})
-	}
-	if err != nil {
-		return fmt.Errorf("kingo changed nothing, because it could not save how it is now first: %w", err)
-	}
-	before := fmt.Sprintf("How it was before: kingo undo, then %s (%s)", a.day(now.When), whyWords[now.Why])
-	unlock, err := fsx.Lock(a.Places.AppsLock())
+	before, unlock, err := a.saveFirst(ctx, u, undoSel{parts: dbs}, why)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	var done []string
 	for _, p := range todo {
-		if err := u.m.StartAnew(ctx, *u.c, p); err != nil {
-			if len(done) > 0 {
-				return fmt.Errorf("%s did not start anew: %w. Anew already: %s. %s", anewWords[p].label, err, andList(done), before)
-			}
-			return fmt.Errorf("%s did not start anew: %w. %s", anewWords[p].label, err, before)
+		if err := u.m.Restore(ctx, *u.c, anewWords[p].db); err != nil {
+			return halfway(fmt.Errorf("%s did not start anew: %w", anewWords[p].label, err), "Anew", done, before)
 		}
 		done = append(done, anewWords[p].label)
 	}
