@@ -118,6 +118,10 @@ type Course struct {
 	// Data is the course's course-data/, as kingo keeps the course: its
 	// tables for classroom. "" for none.
 	Data string
+	// Templates is the course's app-templates/, its workflows and flows
+	// for the apps; Version the course's version, which a template's copy
+	// beside the student's names. "" for none.
+	Templates, Version string
 }
 
 // Key is a key of the project that apps get: in n8n a credential, in

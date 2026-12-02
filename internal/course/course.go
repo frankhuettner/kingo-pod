@@ -35,8 +35,16 @@ var Folders = []string{"course-material", "ai-briefing", "ai-skills"}
 // beginning; Skizze, "Kurs machen").
 const DataFolder = "course-data"
 
+// TemplatesFolder holds the course's templates for the apps, which stay
+// out of the project too: app-templates/n8n/*.json and
+// app-templates/langflow/*.json, workflows and flows as the apps' APIs
+// give them. kingo puts them in at the apps' next start; a new version
+// replaces a copy the student did not change, else it comes beside it as
+// "… (course v3)" (Skizze, "Kurs machen", Runde 34).
+const TemplatesFolder = "app-templates"
+
 // Parts are the folders a course holds.
-var Parts = append(slices.Clone(Folders), DataFolder)
+var Parts = append(slices.Clone(Folders), DataFolder, TemplatesFolder)
 
 // Targets are who may use a key of the course: the agents, and Langflow
 // and n8n, which come with the apps (step 4 of the build).

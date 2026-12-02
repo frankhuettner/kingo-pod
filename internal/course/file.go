@@ -538,12 +538,34 @@ func checkPath(name string, dir bool) string {
 		return "must be a folder"
 	case parts[0] == DataFolder:
 		return checkData(parts, dir)
+	case parts[0] == TemplatesFolder:
+		return checkTemplate(parts, dir)
 	}
 	key := fold(name) // as a Mac compares names
 	for _, r := range Reserved {
 		if r = fold(r); key == r || strings.HasPrefix(key, r+"/") {
 			return "is the name of a file kingo writes into each project itself. Name yours another way"
 		}
+	}
+	return ""
+}
+
+// checkTemplate checks a name in app-templates/: a folder for each app, in
+// it .json files.
+func checkTemplate(parts []string, dir bool) string {
+	switch {
+	case len(parts) == 1:
+		return ""
+	case !slices.Contains(apps.TemplateApps, parts[1]):
+		return "is no app kingo puts templates into. " + TemplatesFolder + "/ holds n8n/ and langflow/"
+	case len(parts) == 2 && !dir:
+		return "must be a folder: " + TemplatesFolder + "/n8n/ or " + TemplatesFolder + "/langflow/"
+	case len(parts) == 2:
+		return ""
+	case dir || len(parts) > 3:
+		return "is a folder in " + TemplatesFolder + "/" + parts[1] + "/, which holds only .json files"
+	case !strings.HasSuffix(parts[2], ".json"):
+		return "is no .json file. " + TemplatesFolder + "/" + parts[1] + "/ holds workflows and flows as the apps' APIs give them"
 	}
 	return ""
 }

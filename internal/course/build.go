@@ -150,6 +150,9 @@ func Collect(dir string) (*Contents, error) {
 			return nil, err
 		}
 	}
+	if err := checkTemplates(root, &c.Spec, out.Files); err != nil {
+		return nil, err
+	}
 	switch {
 	case hasData && !c.HasApps():
 		return nil, fmt.Errorf("%s/ needs apps: its tables go into the apps' PostgreSQL. Name them in [apps] of %s", DataFolder, SpecFile)
@@ -538,4 +541,33 @@ func sqlOnly(root *os.Root, f string) error {
 		err = fmt.Errorf("%s: line %d starts with \\, a command of psql; course data runs SQL only. Write it as SQL", f, n)
 	}
 	return err
+}
+
+// checkTemplates checks the course's templates: each for an app of the
+// course, with an ID of its own.
+func checkTemplates(root *os.Root, c *Spec, files map[string]string) error {
+	seen := map[string]string{} // "n8n/<id>" → its file
+	for _, f := range slices.Sorted(maps.Keys(files)) {
+		parts := strings.Split(f, "/")
+		if parts[0] != TemplatesFolder || len(parts) != 3 {
+			continue
+		}
+		app := parts[1]
+		if !slices.Contains(c.Apps.On, app) {
+			return fmt.Errorf("%s: the course has no %s in [apps] on of %s", f, app, SpecFile)
+		}
+		data, err := root.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		id, err := apps.TemplateID(app, data)
+		if err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
+		if other, ok := seen[app+"/"+id]; ok {
+			return fmt.Errorf("%s and %s have the same id %s; each template needs its own", other, f, id)
+		}
+		seen[app+"/"+id] = f
+	}
+	return nil
 }

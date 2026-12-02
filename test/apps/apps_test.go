@@ -791,10 +791,16 @@ func TestAppsInPodman(t *testing.T) {
 	})
 
 	// the beginning: n8n, Langflow and classroom anew, with the course's
-	// data; n8n keeps the key that locks its credentials
+	// data and its templates (part 4h); n8n keeps the key that locks its
+	// credentials
 	t.Run("the beginning", func(t *testing.T) {
 		n8nKey := w.podmanOut(t, "exec", n8n, "cat", "/home/node/.n8n/config")
 		src := filepath.Join(w.home, "courses", "apps-2027")
+		os.MkdirAll(filepath.Join(src, "app-templates", "n8n"), 0o755)
+		os.MkdirAll(filepath.Join(src, "app-templates", "langflow"), 0o755)
+		os.WriteFile(filepath.Join(src, "app-templates", "n8n", "welcome.json"), []byte(`{"id":"kingoWelcome0001","name":"Welcome","nodes":[{"parameters":{},`+
+			`"id":"0f6c1d2e-0000-4000-8000-000000000005","name":"Start","type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]}],"connections":{},"settings":{}}`), 0o644)
+		os.WriteFile(filepath.Join(src, "app-templates", "langflow", "welcome.json"), []byte(`{"id":"7d1b6a0e-5c3f-4e2a-9b8d-0a1b2c3d4e5f","name":"Welcome flow","data":{"nodes":[],"edges":[]}}`), 0o644)
 		os.MkdirAll(filepath.Join(src, "course-data"), 0o755)
 		os.WriteFile(filepath.Join(src, "course-data", "01-tables.sql"), []byte("CREATE TABLE public.products (id int PRIMARY KEY, name text);\n"), 0o644)
 		os.WriteFile(filepath.Join(src, "course-data", "products.csv"), []byte("id,name\n1,Espresso\n2,\"Latte, large\"\n"), 0o644)
@@ -806,11 +812,16 @@ func TestAppsInPodman(t *testing.T) {
 			t.Fatalf("everything: %d %s %s", code, out, errOut)
 		}
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
-		if code, out := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows", "", "X-N8N-API-KEY", sec.N8n.KingoKey); code != 200 || strings.Contains(out, `"name"`) {
-			t.Errorf("n8n's workflows: %d %.300s", code, out)
+		// only the course's templates, with their IDs
+		code, out = call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows", "", "X-N8N-API-KEY", sec.N8n.KingoKey)
+		var wfs struct{ Data []struct{ ID, Name string } }
+		if json.Unmarshal([]byte(out), &wfs); code != 200 || len(wfs.Data) != 1 || wfs.Data[0].ID != "kingoWelcome0001" || wfs.Data[0].Name != "Welcome" {
+			t.Errorf("n8n's workflows: %d %.500s", code, out)
 		}
-		if code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/flows/?get_all=true&remove_example_flows=true", "", "x-api-key", sec.Langflow.APIKey); code != 200 || out != "[]" {
-			t.Errorf("Langflow's flows: %d %.300s", code, out)
+		code, out = call(http.DefaultClient, "GET", langflowURL+"/api/v1/flows/?get_all=true&remove_example_flows=true", "", "x-api-key", sec.Langflow.APIKey)
+		var flows []struct{ ID, Name string }
+		if json.Unmarshal([]byte(out), &flows); code != 200 || len(flows) != 1 || flows[0].ID != "7d1b6a0e-5c3f-4e2a-9b8d-0a1b2c3d4e5f" || flows[0].Name != "Welcome flow" {
+			t.Errorf("Langflow's flows: %d %.500s", code, out)
 		}
 		if ids := credentials(t, sec); ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" {
 			t.Errorf("credentials: %v", ids)

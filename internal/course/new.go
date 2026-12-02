@@ -75,6 +75,12 @@ lines = []
 # table (mails.csv goes into mails, mail.inbox.csv into mail.inbox; the
 # first line names the columns). kingo loads them at the apps' first start.
 
+# Workflows and flows for the apps: put them into app-templates/n8n/ and
+# app-templates/langflow/, as .json files the way the apps' APIs give them
+# (kingo projects pack writes them so). kingo puts them in at the apps' next
+# start, with their IDs; a new version replaces a copy the student did not
+# change, else it comes beside it as "… (course v2.0.0)".
+
 # Coming with a later kingo: [commands].
 `,
 

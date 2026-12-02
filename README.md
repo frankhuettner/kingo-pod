@@ -137,6 +137,13 @@ from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
   fails, the apps start all the same, without `classroom`, and the next
   start tries again. A version with other course data waits for `kingo
   update`, which asks before it loads it (and saves the old first).
+- `app-templates/n8n/` and `app-templates/langflow/` in the course hold
+  workflows and flows, as `.json` files the way the apps' APIs give them
+  (`kingo projects pack` writes them so). kingo puts them into the apps at
+  their next start, with their IDs and the credentials found by name. A new
+  version of the course replaces a copy the student did not change; next to
+  one the student changed it puts the new one, as "… (course v2.0.0)"; one
+  the student deleted stays gone. "the beginning" brings them back.
 
 ## Backups
 

@@ -371,3 +371,49 @@ func TestResetParts(t *testing.T) {
 		t.Errorf("an empty list: %v", got)
 	}
 }
+
+func TestCollectTemplates(t *testing.T) {
+	const flow = `{"id":"0b9c7f1e-1111-4222-8333-444455556666","name":"Reply","data":{}}`
+	dir := newCourse(t)
+	withApps(t, dir, "")
+	write(t, dir, "app-templates/n8n/triage.json", `{"id":"tpl1","name":"Triage","nodes":[]}`)
+	write(t, dir, "app-templates/langflow/reply.json", flow)
+	c, err := Collect(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Files["app-templates/n8n/triage.json"] == "" || c.Files["app-templates/langflow/reply.json"] == "" {
+		t.Errorf("files %v", c.Files)
+	}
+	for _, bad := range []struct {
+		files map[string]string
+		msg   string
+	}{
+		{map[string]string{"app-templates/mail/x.json": "{}"}, "app-templates/mail is no app kingo puts templates into"},
+		{map[string]string{"app-templates/n8n": "{}"}, "app-templates/n8n must be a folder"},
+		{map[string]string{"app-templates/n8n/sub/x.json": "{}"}, "app-templates/n8n/sub is a folder in app-templates/n8n/"},
+		{map[string]string{"app-templates/n8n/x.txt": "x"}, "app-templates/n8n/x.txt is no .json file"},
+		{map[string]string{"app-templates/n8n/x.json": `{"name":"X"}`}, `app-templates/n8n/x.json: it has no "id"`},
+		{map[string]string{"app-templates/langflow/x.json": `{"id":"f1","name":"X"}`}, `app-templates/langflow/x.json: its id "f1" is no UUID`},
+		{map[string]string{"app-templates/n8n/a.json": `{"id":"t","name":"A"}`, "app-templates/n8n/b.json": `{"id":"t","name":"B"}`},
+			"app-templates/n8n/a.json and app-templates/n8n/b.json have the same id t"},
+	} {
+		dir := newCourse(t)
+		withApps(t, dir, "")
+		for name, body := range bad.files {
+			write(t, dir, name, body)
+		}
+		if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), bad.msg) {
+			t.Errorf("%v: %v", bad.files, err)
+		}
+	}
+	// a template for an app the course does not have
+	dir = newCourse(t)
+	withApps(t, dir, "")
+	write(t, dir, "app-templates/langflow/reply.json", flow)
+	spec, _ := os.ReadFile(filepath.Join(dir, SpecFile))
+	os.WriteFile(filepath.Join(dir, SpecFile), []byte(strings.Replace(string(spec), `"n8n", "langflow"`, `"n8n"`, 1)), 0o644)
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "app-templates/langflow/reply.json: the course has no langflow in [apps] on") {
+		t.Errorf("no langflow: %v", err)
+	}
+}

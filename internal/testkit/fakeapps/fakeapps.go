@@ -92,6 +92,24 @@ func (n *N8n) Creds() []Cred {
 	return slices.Clone(n.creds)
 }
 
+// Workflows are the workflows now.
+func (n *N8n) Workflows() []map[string]any {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []map[string]any
+	for _, f := range n.flows {
+		out = append(out, maps.Clone(f))
+	}
+	return out
+}
+
+// DeleteWorkflow deletes the workflow id, as a student may.
+func (n *N8n) DeleteWorkflow(id string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.flows = slices.DeleteFunc(n.flows, func(f map[string]any) bool { return f["id"] == id })
+}
+
 // AddWorkflow makes a workflow, as a student does in n8n.
 func (n *N8n) AddWorkflow(id, name string) {
 	n.mu.Lock()
@@ -303,6 +321,18 @@ func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"data": map[string]any{"rawApiKey": k.raw, "label": k.label}})
 	case strings.HasPrefix(path, "/api/v1/credentials"):
 		n.credentials(w, r, body, can)
+	case r.Method == "GET" && strings.HasPrefix(path, "/api/v1/workflows/"):
+		if !can("workflow:read") {
+			reply(w, 403, map[string]any{"message": "Forbidden"})
+			return
+		}
+		id := strings.TrimPrefix(path, "/api/v1/workflows/")
+		i := slices.IndexFunc(n.flows, func(f map[string]any) bool { return f["id"] == id })
+		if i < 0 {
+			reply(w, 404, map[string]any{"message": "Not Found"})
+			return
+		}
+		reply(w, 200, n.flows[i])
 	case r.Method == "POST" && strings.HasPrefix(path, "/api/v1/workflows/") && strings.HasSuffix(path, "/deactivate"):
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/workflows/"), "/deactivate")
 		i := slices.IndexFunc(n.flows, func(f map[string]any) bool { return f["id"] == id })
@@ -391,6 +421,28 @@ type Langflow struct {
 	n     int
 	// Folders are the folders a flow may be in, by ID
 	Folders []string
+}
+
+// ChangeFlow changes the flow id, as the student does in Langflow.
+func (l *Langflow) ChangeFlow(id string, fields map[string]any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, f := range l.flows {
+		if f["id"] == id {
+			maps.Copy(f, fields)
+		}
+	}
+}
+
+// Flows are the flows now.
+func (l *Langflow) Flows() []map[string]any {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []map[string]any
+	for _, f := range l.flows {
+		out = append(out, maps.Clone(f))
+	}
+	return out
 }
 
 // Wipe empties Langflow, as an empty database does.

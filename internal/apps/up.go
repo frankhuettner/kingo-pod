@@ -202,6 +202,9 @@ func (m *Manager) setUpApp(ctx context.Context, c Course, a App, sec *Secrets) e
 	case "langflow":
 		err = m.setUpLangflow(ctx, c, sec, save)
 	}
+	if err == nil {
+		err = m.putTemplates(ctx, c, a.Name, sec, save)
+	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", a.Label, err)
 	}
