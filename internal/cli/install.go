@@ -436,6 +436,11 @@ func (a *App) getApps(ctx context.Context, p *project.Project) {
 	if len(missing) == 0 {
 		return
 	}
+	m.Say = func(format string, args ...any) { fmt.Fprintf(a.Out, format+"\n", args...) }
+	if err := m.Ready(ctx, c); err != nil { // a Mac's machine
+		fmt.Fprintf(a.Err, "! %v. kc tries again at its next start.\n", err)
+		return
+	}
 	fmt.Fprintf(a.Out, "Getting the apps of %s. The first time that is a few GB, and it takes a while …\n", c.Name)
 	m.Say = func(format string, args ...any) { fmt.Fprintf(a.Out, "  "+format+"\n", args...) }
 	if err := m.Pull(ctx, c); err != nil {

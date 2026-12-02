@@ -177,6 +177,10 @@ type fake struct {
 	made [][]string // their run commands
 	apps map[string]func() (stop func())
 	stop map[string]func()
+	// ghosts: containers only Podman's storage holds, name -> ID; stuck:
+	// rm cannot remove them
+	ghosts map[string]string
+	stuck  bool
 }
 
 // container's name in a run command.
@@ -216,6 +220,31 @@ func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args 
 		return exitErr(125)
 	}
 	switch {
+	case args[0] == "ps" && slices.Contains(args, "--external"):
+		for name, id := range f.ghosts {
+			if slices.Contains(args, "{{.ID}} {{.Names}}") {
+				fmt.Fprintln(out, id, name)
+			} else {
+				fmt.Fprintln(out, name)
+			}
+		}
+	case args[0] == "ps" && slices.Contains(args, "{{.Names}}"):
+		for _, run := range f.made {
+			fmt.Fprintln(out, runName(run))
+		}
+	case args[0] == "rm" && len(f.ghosts) > 0:
+		for name, id := range f.ghosts {
+			if id == args[len(args)-1] && !f.stuck {
+				delete(f.ghosts, name)
+			}
+		}
+		if f.stuck {
+			fmt.Fprintln(errOut, "Error: removing storage for container \"abc\": unlinkat /home/mina/.local/share/containers/storage/overlay-containers/abc/userdata/shm: directory not empty")
+			return exitErr(125)
+		}
+	case args[0] == "run" && f.ghosts[runName(args)] != "":
+		fmt.Fprintf(errOut, "Error: creating container storage: the container name %q is already in use by %s. You have to remove that container to be able to reuse that name: that name is already in use by an external entity, or use --replace to instruct Podman to do so.\n", runName(args), f.ghosts[runName(args)])
+		return exitErr(125)
 	case args[0] == "pull":
 		delete(f.missing, "image "+args[len(args)-1])
 	case args[0] == "ps" && f.live:
@@ -600,4 +629,54 @@ func TestNetworkAddresses(t *testing.T) {
 			t.Errorf("%q: %q %v", out, got, err)
 		}
 	}
+}
+
+func TestUpClearsAGhost(t *testing.T) {
+	c := postgresOnly(t)
+	f := &fake{ps: "[]", missing: map[string]bool{}, ghosts: map[string]string{"kingo-om-2027-postgres": "abc", "kingo-other-n8n": "def"}}
+	m := newManager(t, f)
+	var said []string
+	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.called("run")) != 2 || len(f.called("rm", "abc")) != 1 || len(f.called("rm", "-f")) != 0 {
+		t.Errorf("calls: %v", f.calls)
+	}
+	if f.ghosts["kingo-other-n8n"] != "def" {
+		t.Error("removed another course's ghost")
+	}
+	if !slices.Contains(said, "Cleared what an unclean shutdown had left of kingo-om-2027-postgres.") {
+		t.Errorf("said %q", said)
+	}
+
+	t.Run("one Podman cannot remove", func(t *testing.T) {
+		f := &fake{ps: "[]", missing: map[string]bool{}, ghosts: map[string]string{"kingo-om-2027-postgres": "abc"}, stuck: true}
+		err := newManager(t, f).Up(context.Background(), c)
+		var ge *GhostError
+		if !errors.As(err, &ge) || !strings.Contains(err.Error(), "directory not empty") || !strings.Contains(err.Error(), "do not run podman system reset") {
+			t.Errorf("%v", err)
+		}
+		if len(f.called("rm", "abc")) != 1 || len(f.called("rm", "-f", "abc")) != 1 || len(f.called("run")) != 1 {
+			t.Errorf("calls: %v", f.calls)
+		}
+	})
+
+	t.Run("a name Podman knows is no ghost", func(t *testing.T) {
+		f := &fake{ps: "[]", missing: map[string]bool{}, ghosts: map[string]string{"kingo-om-2027-postgres": "abc"}, live: true}
+		f.made = [][]string{{"run", "--name", "kingo-om-2027-postgres"}}
+		m := newManager(t, f)
+		healed, err := m.healGhost(context.Background(), "kingo-om-2027-postgres")
+		if healed || err != nil || len(f.called("rm")) != 0 {
+			t.Errorf("%t %v %v", healed, err, f.calls)
+		}
+	})
+
+	t.Run("another failure of run is no ghost", func(t *testing.T) {
+		f := &fake{ps: "[]", missing: map[string]bool{}, failOn: "run"}
+		err := newManager(t, f).Up(context.Background(), c)
+		if err == nil || len(f.called("ps", "-a", "--external")) != 1 || len(f.called("rm")) != 0 {
+			t.Errorf("%v %v", err, f.calls)
+		}
+	})
 }

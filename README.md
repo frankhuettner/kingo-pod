@@ -115,6 +115,18 @@ from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
   course names in `for`; a kind the course does not name goes to all.
 - n8n and Langflow keep the keys that lock their data in their own data,
   so nothing is lost if kingo's file with the passwords goes.
+- On a Mac the apps run in Podman's machine. kingo makes it when there is
+  none (`podman-machine-default`, with the memory the course's apps want:
+  4 GB for n8n and Langflow, as kingo 1.x measured; macOS keeps 3 GB),
+  starts it when it stopped, and restarts it when it runs but does not
+  answer, as after the Mac slept. `kingo apps` → "Give the apps more
+  memory" gives it more; the machine and everything in it stop for a
+  moment.
+- What Podman leaves behind, kingo clears: a dead container that an
+  unclean shutdown left in Podman's storage under an app's name (seen
+  under WSL), and on a Mac a port that Podman's machine still holds for a
+  container that is gone. It touches nothing that Podman still knows or
+  that a running container uses.
 
 ## Status, doctor, update
 
@@ -136,7 +148,7 @@ the key at OpenRouter now, free room, disk encryption, the projects'
 folders, the right-click entries, and for courses with apps: Podman (4.9.3
 or newer, as Ubuntu 24.04 has it), under Linux the IDs that rootless
 Podman gives its containers (`/etc/subuid`, `/etc/subgid`), on a Mac
-Podman's machine, and room for images not downloaded yet. It says what to
+Podman's machine and its memory, and room for images not downloaded yet. It says what to
 do, and ends with 1 when something does not work.
 
 `kingo update` reads the version and the SHA-256 of the programs from the

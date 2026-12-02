@@ -32,8 +32,21 @@ func (m *Manager) Version(ctx context.Context) (string, error) {
 }
 
 // Images says how much room the images of c's apps take on this laptop,
-// in bytes, and which apps have none yet.
+// in bytes, and which apps have none yet. On a Mac they are in Podman's
+// machine: without one, none is here; while it stands still, Images says
+// nothing.
 func (m *Manager) Images(ctx context.Context, c Course) (size uint64, missing []string, err error) {
+	switch down, err := m.machineState(ctx); {
+	case err != nil:
+		return 0, nil, err
+	case down == "stopped":
+		return 0, nil, nil
+	case down == "none":
+		for _, a := range c.Apps() {
+			missing = append(missing, a.Name)
+		}
+		return 0, missing, nil
+	}
 	for _, a := range c.Apps() {
 		img, err := c.Image(a.Name)
 		if err != nil {
@@ -55,35 +68,6 @@ func (m *Manager) Images(ctx context.Context, c Course) (size uint64, missing []
 		size += n
 	}
 	return size, missing, nil
-}
-
-// Machine is the Podman machine on a Mac, where the apps run.
-type Machine struct {
-	Name    string
-	Running bool
-	Memory  uint64 // bytes
-}
-
-// Machines lists Podman's machines (a Mac's; none under Linux).
-func (m *Manager) Machines(ctx context.Context) ([]Machine, error) {
-	out, err := output(ctx, m.Podman, nil, "machine", "list", "--format", "json")
-	if err != nil {
-		return nil, err
-	}
-	var raw []struct {
-		Name    string          `json:"Name"`
-		Running bool            `json:"Running"`
-		Memory  json.RawMessage `json:"Memory"` // bytes: a number, or one in a string
-	}
-	if err := json.Unmarshal(out, &raw); err != nil {
-		return nil, &PodmanError{Args: []string{"machine", "list"}, Said: err.Error()}
-	}
-	list := make([]Machine, len(raw))
-	for i, r := range raw {
-		mem, _ := strconv.ParseUint(strings.Trim(string(r.Memory), `"`), 10, 64)
-		list[i] = Machine{Name: strings.TrimSuffix(r.Name, "*"), Running: r.Running, Memory: mem}
-	}
-	return list, nil
 }
 
 // Pull downloads the images of c's apps that are not here yet, all at

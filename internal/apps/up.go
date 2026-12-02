@@ -9,13 +9,11 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +36,9 @@ type Manager struct {
 	Wait time.Duration
 	// PostgresWait is how long Up waits for PostgreSQL; 0: 2 minutes.
 	PostgresWait time.Duration
+	// MemTotal is the laptop's memory in bytes, 0 when unknown: on a Mac
+	// the machine gets no more than macOS can spare.
+	MemTotal func() uint64
 }
 
 // FilesForApps is the folder in the project that the apps read and write,
@@ -76,6 +77,9 @@ func others(list []container, c Course) []string {
 
 // StopAll stops the apps of every course.
 func (m *Manager) StopAll(ctx context.Context) error {
+	if down, err := m.machineState(ctx); err != nil || down != "" {
+		return err // without the machine nothing runs
+	}
 	list, err := containers(ctx, m.Podman)
 	if err != nil {
 		return err
@@ -98,6 +102,9 @@ func (m *Manager) StopAll(ctx context.Context) error {
 // another way than now (a new image, a new port) is made anew; its data
 // stays in its volume. Up returns when every app answers, or after Wait.
 func (m *Manager) Up(ctx context.Context, c Course) error {
+	if err := m.Ready(ctx, c); err != nil {
+		return err
+	}
 	have, err := containers(ctx, m.Podman)
 	if err != nil {
 		return err
@@ -110,7 +117,7 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	for _, a := range c.Apps() {
 		if k := find(have, c.Container(a.Name)); k == nil || k.State != "running" {
 			stopped = true
-			if err := freePort(a, c.HostPort(a)); err != nil {
+			if err := m.freePort(ctx, a, c.HostPort(a)); err != nil {
 				return err
 			}
 		}
@@ -227,7 +234,7 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 			return err
 		}
 		if now.State == "running" { // it held the port until now
-			if err := freePort(a, c.HostPort(a)); err != nil {
+			if err := m.freePort(ctx, a, c.HostPort(a)); err != nil {
 				return err
 			}
 		}
@@ -252,7 +259,15 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 	if err != nil {
 		return err
 	}
-	_, err = output(ctx, m.Podman, nil, slices.Concat(args, []string{"--env-file", f.Name(), "--label", labelConfig + "=" + sum, img.Ref()})...)
+	run := slices.Concat(args, []string{"--env-file", f.Name(), "--label", labelConfig + "=" + sum, img.Ref()})
+	if _, err = output(ctx, m.Podman, nil, run...); err == nil {
+		return nil
+	}
+	if healed, herr := m.healGhost(ctx, name); herr != nil {
+		return herr
+	} else if healed {
+		_, err = output(ctx, m.Podman, nil, run...)
+	}
 	return err
 }
 
@@ -288,16 +303,6 @@ func (m *Manager) network(ctx context.Context, c Course) (map[string]string, err
 		return ips, nil
 	}
 	return nil, fmt.Errorf("the network %s has no IPv4 subnet kingo can use: %q", c.Network(), strings.TrimSpace(string(out)))
-}
-
-// freePort fails when another program holds port on 127.0.0.1.
-func freePort(a App, port int) error {
-	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
-	if err != nil {
-		return &PortError{App: a.Label, Port: port}
-	}
-	l.Close()
-	return nil
 }
 
 // runArgs is the podman run command line of a's container, without the
@@ -561,17 +566,25 @@ type AppState struct {
 }
 
 // States are the course's apps and how they are; it asks the apps that
-// run at the same time.
+// run at the same time. On a Mac whose machine does not run, none runs.
 func (m *Manager) States(ctx context.Context, c Course) ([]AppState, error) {
-	list, err := containers(ctx, m.Podman)
+	down, err := m.machineState(ctx)
 	if err != nil {
 		return nil, err
+	}
+	var list []container
+	if down == "" {
+		if list, err = containers(ctx, m.Podman); err != nil {
+			return nil, err
+		}
 	}
 	out := make([]AppState, len(c.Apps()))
 	var wg sync.WaitGroup
 	for i, a := range c.Apps() {
 		out[i] = AppState{App: a, Port: c.HostPort(a), State: "not made yet"}
 		switch k := find(list, c.Container(a.Name)); {
+		case down == "stopped": // made or not, it does not run
+			out[i].State = "stopped"
 		case k == nil:
 		case k.State != "running":
 			out[i].State = "stopped"

@@ -242,7 +242,7 @@ func (a *App) problems(lk *looked) []finding {
 	}
 	add(a.keyFinding(lk))
 	add(a.courseFinding(lk.p))
-	add(a.appsFinding(lk.apps))
+	add(a.appsFinding(lk.apps, lk.laptop.MemTotal))
 	add(a.roomFinding(lk.laptop))
 	switch {
 	case lk.settingsBroken:

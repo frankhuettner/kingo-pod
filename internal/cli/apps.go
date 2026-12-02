@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -146,6 +147,9 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 	} else {
 		list = append(list, choice{"Start them", "start"})
 	}
+	if a.GOOS == "darwin" {
+		list = append(list, choice{"Give the apps more memory", "memory"})
+	}
 	picked, err := a.choose("The apps of "+c.Name+"  (↑ ↓ Enter, Esc to leave)", list)
 	switch {
 	case err != nil:
@@ -154,6 +158,8 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 		return a.appsDown(ctx)
 	case picked == "start":
 		return a.appsUp(ctx, c.Dir)
+	case picked == "memory":
+		return a.moreMemory(ctx, m, c, running)
 	}
 	app, _ := apps.Lookup(picked)
 	var what []choice
@@ -198,6 +204,78 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 	return nil
 }
 
+// moreMemory gives Podman's machine more memory, on a Mac, after the
+// student's yes (Skizze, Runde 32: "auf dem Mac mehr Speicher über kingo
+// apps"); macOS keeps 3 GB. The apps that ran start again.
+func (a *App) moreMemory(ctx context.Context, m *apps.Manager, c apps.Course, running bool) error {
+	list, err := m.Machines(ctx)
+	if err != nil {
+		return err
+	}
+	mc := apps.TheMachine(list)
+	if mc == nil {
+		return apps.ErrNoMachine
+	}
+	have, total := int(mc.Memory>>20), a.Laptop(ctx).MemTotal
+	sizes := memorySizes(have, apps.MachineCap(total), apps.MachineMemory(c), c.Name)
+	if len(sizes) == 0 {
+		fmt.Fprintf(a.Out, "Podman's machine has %s. This Mac cannot give it more: macOS keeps %s of its %s for itself.\n",
+			apps.GiB(have), apps.GiB(apps.MacKeeps), size(total, 1<<30))
+		return nil
+	}
+	picked, err := a.choose(fmt.Sprintf("Podman's machine, where the apps run, has %s. How much should it have?", apps.GiB(have)), sizes)
+	if err != nil {
+		return err
+	}
+	mib, _ := strconv.Atoi(picked)
+	what := "Podman's machine restarts for this, so the apps stop for about a minute."
+	if running {
+		what += " kingo starts them again."
+	}
+	if others, _ := m.Foreign(ctx); len(others) > 0 {
+		what += " These containers, which are not kingo's, stop too and do not start again by themselves: " + strings.Join(others, ", ") + "."
+	}
+	yes, err := a.confirmWith(fmt.Sprintf("Give the apps %s?", apps.GiB(mib)), what)
+	if err != nil || !yes {
+		return err
+	}
+	if err := a.setMemory(ctx, m, mib); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.Out, "✓ Podman's machine has %s now.\n", apps.GiB(mib))
+	if !running {
+		return nil
+	}
+	return a.appsUp(ctx, c.Dir)
+}
+
+// setMemory gives the machine mib of memory, under the lock of all apps.
+func (a *App) setMemory(ctx context.Context, m *apps.Manager, mib int) error {
+	unlock, err := fsx.Lock(a.Places.AppsLock())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return m.SetMemory(ctx, mib)
+}
+
+// memorySizes are the sizes the machine may grow to, in whole GB, from
+// more than it has (have, in MiB) to limit; the first that gives course's
+// apps what they want (want) says so.
+func memorySizes(have, limit, want int, course string) []choice {
+	var out []choice
+	marked := have >= want
+	for mib := (have/1024 + 1) * 1024; mib <= limit; mib += 1024 {
+		label := apps.GiB(mib)
+		if !marked && mib >= want {
+			label += "  (what the apps of " + course + " want)"
+			marked = true
+		}
+		out = append(out, choice{label, strconv.Itoa(mib)})
+	}
+	return out
+}
+
 // writeLogin shows n8n's login.
 func (a *App) writeLogin(url, email, password string) {
 	fmt.Fprintf(a.Out, "n8n: %s\n  Email:    %s\n  Password: %s\n", url, email, password)
@@ -220,10 +298,11 @@ func (a *App) manager(name string) (*apps.Manager, error) {
 	return &apps.Manager{
 		Podman: runner, GOOS: a.GOOS,
 		Secrets: a.Places.AppsSecrets(name), Temp: a.Places.AppsTemp(),
-		TZ:   timeZone(a.Getenv),
-		Say:  func(format string, args ...any) { fmt.Fprintf(a.Err, format+"\n", args...) },
-		HTTP: a.HTTP,
-		Wait: 5 * time.Minute,
+		TZ:       timeZone(a.Getenv),
+		Say:      func(format string, args ...any) { fmt.Fprintf(a.Err, format+"\n", args...) },
+		HTTP:     a.HTTP,
+		Wait:     5 * time.Minute,
+		MemTotal: func() uint64 { return a.Laptop(context.Background()).MemTotal },
 	}, nil
 }
 

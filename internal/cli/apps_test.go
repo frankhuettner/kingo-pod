@@ -32,7 +32,7 @@ type fakePodman struct {
 	// runFails: podman run fails, as when an image cannot be pulled
 	runFails error
 	version  string            // podman --version says it; "" is 4.9.3
-	machines string            // podman machine list's JSON; "" is none
+	machines string            // podman machine list's JSON; "" is one that runs, with 4 GB
 	noImages bool              // no image is here yet
 	volumes  map[string]string // name -> course, for volume ls
 }
@@ -58,7 +58,12 @@ func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args
 	case "--version":
 		io.WriteString(out, "podman version "+cmp.Or(f.version, "4.9.3")+"\n")
 	case "machine":
-		io.WriteString(out, cmp.Or(f.machines, "[]"))
+		switch args[1] {
+		case "list":
+			io.WriteString(out, cmp.Or(f.machines, runningMachine))
+		case "init":
+			f.machines = runningMachine
+		}
 	case "pull":
 		f.noImages = false
 	case "volume":
@@ -82,6 +87,9 @@ func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args
 	}
 	return nil
 }
+
+// runningMachine is a Mac's Podman machine that runs, with 4 GB.
+const runningMachine = `[{"Name":"podman-machine-default*","Default":true,"Running":true,"Memory":"4294967296"}]`
 
 func (f *fakePodman) called(prefix ...string) int {
 	f.mu.Lock()
@@ -512,12 +520,52 @@ func TestStatusWithApps(t *testing.T) {
 	l.podman = &fakePodman{ps: `[{"Names":["kingo-` + course + `-postgres"],"State":"running","Labels":{"io.kingo.course":"` + course + `"}},` +
 		`{"Names":["kingo-` + course + `-n8n"],"State":"running","Labels":{"io.kingo.course":"` + course + `"}}]`}
 	r = l.run("", "status")
-	if !strings.Contains(r.out, "PostgreSQL runs · n8n runs · kingo apps") || !strings.Contains(r.out, "the apps 2.8 GB") {
+	if !strings.Contains(r.out, "PostgreSQL runs · n8n runs · kingo apps") || !strings.Contains(r.out, "the apps 2.8 GB") ||
+		strings.Contains(r.out, "more memory") {
 		t.Errorf("running:\n%s", r.out)
 	}
 	r = l.run("", "status", "--all")
-	if !strings.Contains(r.out, "the versions of kingo 2.0.0 · Podman 4.9.3") || !strings.Contains(r.out, "n8n: docker.io/n8nio/n8n") {
+	if !strings.Contains(r.out, "the versions of kingo 2.0.0 · Podman 4.9.3") || !strings.Contains(r.out, "n8n: docker.io/n8nio/n8n") ||
+		!strings.Contains(r.out, "Podman's machine podman-machine-default: 4 GB of memory · runs") {
 		t.Errorf("--all:\n%s", r.out)
+	}
+
+	// a Mac's machine with less memory than the apps want
+	f := l.podman.(*fakePodman)
+	f.machines = `[{"Name":"podman-machine-default*","Default":true,"Running":true,"Memory":"2147483648"}]`
+	more := "The apps of " + course + " want 2.5 GB of memory, and Podman's machine has 2 GB. Give it more: kingo apps, then Give the apps more memory"
+	if r = l.run("", "status"); !strings.Contains(r.out, more) {
+		t.Errorf("too little memory:\n%s", r.out)
+	}
+	l.machine.MemTotal = 5 << 30 // all this Mac can spare: doctor says so, status not
+	if r = l.run("", "status"); strings.Contains(r.out, "want 2.5 GB") {
+		t.Errorf("a Mac that cannot spare more:\n%s", r.out)
+	}
+	l.goos = "linux"
+	if r = l.run("", "status"); strings.Contains(r.out, "want 2.5 GB") || strings.Contains(r.out, "Podman's machine") {
+		t.Errorf("Linux has no machine:\n%s", r.out)
+	}
+}
+
+func TestMemorySizes(t *testing.T) {
+	for _, tc := range []struct {
+		have, limit, want int
+		sizes             string
+	}{
+		{2048, 13312, 4096, "3 GB=3072 4 GB  (what the apps of abp want)=4096 5 GB=5120 6 GB=6144 7 GB=7168 8 GB=8192 9 GB=9216 10 GB=10240 11 GB=11264 12 GB=12288 13 GB=13312"},
+		{4096, 5120, 4096, "5 GB=5120"}, // an 8 GB Mac: one more GB
+		{3584, 5120, 4096, "4 GB  (what the apps of abp want)=4096 5 GB=5120"},
+		{5120, 5120, 4096, ""},          // all it can spare
+		{2048, 3584, 4096, "3 GB=3072"}, // less than they want, all it can
+		{2048, 0, 4096, ""},             // memory unknown: no guess
+	} {
+		var got []string
+		for _, c := range memorySizes(tc.have, tc.limit, tc.want, "abp") {
+			got = append(got, c.label+"="+c.value)
+		}
+		if strings.Join(got, " ") != tc.sizes {
+			t.Errorf("%d of %d, want %d:\n%s\nnot\n%s", tc.have, tc.limit, tc.want, strings.Join(got, " "), tc.sizes)
+		}
 	}
 }
 
@@ -554,19 +602,25 @@ func TestDoctorWithApps(t *testing.T) {
 		t.Errorf("Linux:\n%s", out)
 	}
 
-	// a Mac: its machine
+	// a Mac: its machine, which kingo makes and starts itself
 	l.goos = "darwin"
-	l.podman = &fakePodman{}
-	if out := doctor(); !strings.Contains(out, "Podman has no machine yet") {
+	l.podman = &fakePodman{machines: "[]"}
+	if out := doctor(); !strings.Contains(out, "✓ Podman has no machine yet, where the apps run: kingo makes it when they first start") {
 		t.Errorf("no machine:\n%s", out)
 	}
-	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":false,"Memory":"2147483648"}]`}
-	if out := doctor(); !strings.Contains(out, "machine podman-machine-default does not run") {
+	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":false,"Memory":"4294967296"}]`}
+	if out := doctor(); !strings.Contains(out, "✓ Podman's machine podman-machine-default, where the apps run, has 4 GB of memory and does not run now: kc starts it") {
 		t.Errorf("a machine that does not run:\n%s", out)
 	}
 	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":true,"Memory":2147483648}]`}
-	if out := doctor(); !strings.Contains(out, "Podman's machine runs") {
-		t.Errorf("a machine that runs:\n%s", out)
+	out := doctor()
+	if !strings.Contains(out, "has 2 GB of memory and runs") ||
+		!strings.Contains(out, "! The apps of abp-fmba-2027-preview want 2.5 GB of memory, and Podman's machine has 2 GB. Give it more: kingo apps, then Give the apps more memory") {
+		t.Errorf("a machine that runs, with too little memory:\n%s", out)
+	}
+	l.machine.MemTotal = 5 << 30 // the 2 GB are all it can spare
+	if out := doctor(); !strings.Contains(out, "! The apps of abp-fmba-2027-preview want 2.5 GB of memory, and Podman's machine has 2 GB, all this Mac can spare: macOS keeps 3 GB. They may be slow") {
+		t.Errorf("a Mac that cannot spare more:\n%s", out)
 	}
 }
 
@@ -600,6 +654,17 @@ func TestInstallGetsTheApps(t *testing.T) {
 	a.getApps(context.Background(), p)
 	if out.Len() != 0 {
 		t.Errorf("again:\n%s", out)
+	}
+
+	// a Mac without Podman's machine: kingo makes it first
+	f = &fakePodman{noImages: true, machines: "[]"}
+	l.podman = f
+	a, out = l.app()
+	a.getApps(context.Background(), p)
+	making := "Making Podman's machine, where the apps run, with 2.5 GB of memory. Only this once; it takes a few minutes …\n"
+	if !strings.HasPrefix(out.String(), making) || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are here") ||
+		f.called("machine", "init", "--memory", "2560", "--now") != 1 {
+		t.Errorf("no machine:\n%s\n%v", out, f.calls)
 	}
 }
 

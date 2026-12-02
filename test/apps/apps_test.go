@@ -544,6 +544,36 @@ func TestAppsInPodman(t *testing.T) {
 		}
 	})
 
+	// what an unclean shutdown leaves (kingo 1.x, WSL, 14 Sep 2026): a
+	// container only Podman's storage holds, by n8n's name. buildah makes
+	// one: Podman sees its containers only with --external.
+	t.Run("a ghost takes n8n's name", func(t *testing.T) {
+		w.kingo(dir, "down")
+		w.podmanOut(t, "rm", n8n) // its volume stays
+		img, err := apps.Course{Name: c, From: "2.0.0"}.Image("n8n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("buildah", "from", "--name", n8n, img.Ref())
+		cmd.Env = w.env()
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("buildah: %v %s", err, out)
+		}
+		if names := w.podmanOut(t, "ps", "-a", "--format", "{{.Names}}"); strings.Contains(names, n8n) {
+			t.Fatalf("Podman knows the ghost: %s", names)
+		}
+		if names := w.podmanOut(t, "ps", "-a", "--external", "--format", "{{.Names}}"); !strings.Contains(names, n8n) {
+			t.Fatalf("no ghost: %s", names)
+		}
+		code, _, errOut := w.kingo(dir, "up")
+		if code != 0 || !strings.Contains(errOut, "Cleared what an unclean shutdown had left of "+n8n+".") {
+			t.Fatalf("%d %s", code, errOut)
+		}
+		if !answers("http://127.0.0.1:7706/healthz/readiness") {
+			t.Error("n8n does not answer")
+		}
+	})
+
 	t.Run("no socket", func(t *testing.T) {
 		out, _ := exec.Command("systemctl", "--user", "is-active", "podman.socket").CombinedOutput()
 		if strings.TrimSpace(string(out)) == "active" {
