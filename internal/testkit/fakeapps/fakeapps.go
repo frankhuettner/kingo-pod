@@ -56,6 +56,10 @@ type N8n struct {
 	n     int
 	// NoKeys: n8n fails to make API keys, as when kingo stops halfway
 	NoKeys bool
+	// NotReady: the next requests to its APIs answer 503 "Database is not
+	// ready!", as n8n does for a moment after its PostgreSQL was made anew
+	// (CI run 46815551971)
+	NotReady int
 }
 
 type apiKey struct {
@@ -157,6 +161,11 @@ func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	can := func(scope string) bool { return slices.Contains(n.scopesOf(r.Header.Get("X-N8N-API-KEY")), scope) }
 	path := r.URL.Path
+	if n.NotReady > 0 && path != "/healthz/readiness" {
+		n.NotReady--
+		reply(w, 503, map[string]any{"code": 503, "message": "Database is not ready!"})
+		return
+	}
 	switch {
 	case path == "/healthz/readiness":
 		reply(w, 200, map[string]any{"status": "ok"})

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
 )
@@ -266,5 +267,29 @@ func TestRestart(t *testing.T) {
 	}
 	if len(f.called("restart", "-t", "10", c.Container("n8n"))) != 1 || len(said) != 1 || !strings.HasPrefix(said[0], "✓ n8n: http://localhost:") {
 		t.Errorf("%v %v", f.calls, said)
+	}
+}
+
+// n8n answers 503 for a moment after its PostgreSQL was made anew, though
+// it said it was ready: kingo asks again (CI run 46815551971).
+func TestSetUpWhileTheDatabaseComesBack(t *testing.T) {
+	c, f, n8n, _ := withApps(t)
+	m := newManager(t, f)
+	n8n.NotReady = 3
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if sec, _ := LoadSecrets(m.Secrets); sec.N8n.AgentKey == "" {
+		t.Error("no key for the agent")
+	}
+	// it gives up in time
+	defer func(d time.Duration) { unavailable = d }(unavailable)
+	unavailable = 0
+	n8n.NotReady = 1000
+	sec, _ := LoadSecrets(m.Secrets)
+	sec.N8n.KingoKey = ""
+	SaveSecrets(m.Secrets, sec)
+	if err := m.Up(context.Background(), c); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Errorf("up: %v", err)
 	}
 }

@@ -37,10 +37,32 @@ func (e *APIError) Error() string {
 	return msg
 }
 
+// unavailable is how long do asks again while an app answers 503: n8n says
+// "Database is not ready!" for a moment after its PostgreSQL was made anew,
+// though its /healthz/readiness said 200 just before (CI run 46815551971).
+// A 503 there comes before n8n does anything, so asking again is safe.
+var unavailable = time.Minute
+
 // do sends body as JSON (nil: nothing) and reads the answer into out (nil:
 // skipped). Any answer but 2xx is an *APIError. path holds no secret, so
 // errors may show it.
 func (p api) do(ctx context.Context, method, path string, body, out any) error {
+	until := time.Now().Add(unavailable)
+	for {
+		err := p.once(ctx, method, path, body, out)
+		if status(err) != http.StatusServiceUnavailable || time.Now().After(until) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(pollEvery):
+		}
+	}
+}
+
+// once is one request of do.
+func (p api) once(ctx context.Context, method, path string, body, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var r io.Reader
