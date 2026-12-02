@@ -83,8 +83,13 @@ on = ["n8n", "langflow"]
 from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
 ```
 
-- `kingo up` starts the apps of the course of the project you are in;
-  `kingo down` stops them, and their data stays; `kingo logs [<app>]`
+- `kc` and `ko` start the apps of the project's course, beside their
+  checks of key and course, and the agent starts once they run; it starts
+  also when they do not (without Podman, with another course's apps that
+  stay, an app that fails), with a line that says why and what to do. The
+  apps run on after the session.
+- `kingo up` starts them by hand, for the course of the project you are
+  in; `kingo down` stops them, and their data stays; `kingo logs [<app>]`
   shows what they wrote last.
 - `kingo apps` lists them with their addresses and states; in a terminal,
   pick one to open it in the browser or restart it, and for n8n to see

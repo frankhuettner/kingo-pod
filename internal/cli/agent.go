@@ -125,7 +125,9 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err != nil {
 		return err
 	}
-	// a new version of the course: asked beside the check of the key
+	// the course's apps and a new version of the course: beside the check
+	// of the key
+	started := a.startApps(ctx, p)
 	lk := a.lookAtCourse(ctx, p)
 	defer lk.close()
 
@@ -138,6 +140,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		req.KeyID, req.KeyKind = k.ID(), k.Kind
 	}
 	a.takeCourse(lk)
+	started.wait(ctx, a)
 	// kingo's files again at each start: new briefing files and skills,
 	// and the course's
 	c, err := a.ensure(p)

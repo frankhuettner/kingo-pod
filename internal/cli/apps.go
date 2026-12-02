@@ -8,7 +8,10 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -316,30 +319,13 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 	if err != nil {
 		return err
 	}
-	unlock, err := fsx.Lock(a.Places.AppsLock())
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	err = m.Up(ctx, c)
-	var other *apps.OtherCourseError
-	if errors.As(err, &other) {
-		if !a.interactive() {
-			return fmt.Errorf("%w. Stop them first: kingo down", err)
-		}
-		yes, qerr := a.confirmWith(fmt.Sprintf("The apps of %s run now. Stop them and start those of %s?", strings.Join(other.Courses, " and "), c.Name),
-			"Only one course's apps run at a time. Their data stays.")
-		if qerr != nil {
-			return qerr
-		}
-		if !yes {
+	err = a.upLocked(ctx, m, c)
+	if errors.As(err, new(*apps.OtherCourseError)) {
+		err = a.upInstead(ctx, m, c, err)
+		if errors.Is(err, errNotChanged) {
 			fmt.Fprintln(a.Out, "Nothing changed.")
 			return nil
 		}
-		if err := m.StopAll(ctx); err != nil {
-			return err
-		}
-		err = m.Up(ctx, c)
 	}
 	if err != nil {
 		return err
@@ -352,6 +338,120 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 }
 
 // appsDown stops the apps of every course; only one course's run at a time.
+// upLocked starts c's apps under the lock of all apps (up and down).
+func (a *App) upLocked(ctx context.Context, m *apps.Manager, c apps.Course) error {
+	unlock, err := fsx.Lock(a.Places.AppsLock())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return m.Up(ctx, c)
+}
+
+// errNotChanged: the student kept the other course's apps.
+var errNotChanged = errors.New("the other course's apps run on")
+
+// upInstead asks whether to stop the other course's apps (err, an
+// *apps.OtherCourseError) and start c's; only one course's apps run at a
+// time (Skizze, "Apps und Ports").
+func (a *App) upInstead(ctx context.Context, m *apps.Manager, c apps.Course, err error) error {
+	var other *apps.OtherCourseError
+	errors.As(err, &other)
+	if !a.interactive() {
+		return fmt.Errorf("%w. Stop them first: kingo down", err)
+	}
+	yes, qerr := a.confirmWith(fmt.Sprintf("The apps of %s run now. Stop them and start those of %s?", strings.Join(other.Courses, " and "), c.Name),
+		"Only one course's apps run at a time. Their data stays.")
+	if qerr != nil {
+		return qerr
+	}
+	if !yes {
+		return errNotChanged
+	}
+	if err := m.StopAll(ctx); err != nil {
+		return err
+	}
+	return a.upLocked(ctx, m, c)
+}
+
+// upper is s with its first letter in upper case, for an error at the start
+// of a line.
+func upper(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
+}
+
+// startingApps are the apps of a project's course, which kc starts beside
+// its checks of key and course (plan of step 4, part 4d). What they say
+// waits until the checks are done, so that it does not cut into a question.
+type startingApps struct {
+	c    apps.Course
+	m    *apps.Manager
+	done chan error
+	mu   sync.Mutex
+	said []string
+}
+
+// startApps starts the apps of p's course, if it has any; nil when it has
+// none, in a dry run, and without Podman (it says so: the agent starts
+// without them).
+func (a *App) startApps(ctx context.Context, p *project.Project) *startingApps {
+	if a.DryRun() {
+		return nil
+	}
+	c, err := a.projectApps(p)
+	if err != nil {
+		return nil // no course, or one without apps
+	}
+	m, err := a.courseManager(c)
+	if err != nil {
+		fmt.Fprintf(a.Err, "! %s. The agent starts without them.\n", upper(err.Error()))
+		return nil
+	}
+	s := &startingApps{c: c, m: m, done: make(chan error, 1)}
+	m.Say = func(format string, args ...any) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.said = append(s.said, fmt.Sprintf(format, args...))
+	}
+	go func() { s.done <- a.upLocked(ctx, m, c) }()
+	return s
+}
+
+// wait waits for the apps and says how they are. The agent starts in any
+// case: an app that does not start costs a line, not the session (kingo 1.4
+// stopped there; plan of step 4, gap 6).
+func (s *startingApps) wait(ctx context.Context, a *App) {
+	if s == nil {
+		return
+	}
+	var err error
+	select {
+	case err = <-s.done:
+	case <-time.After(time.Second):
+		fmt.Fprintf(a.Err, "  Starting the apps of %s …\n", s.c.Name)
+		err = <-s.done
+	}
+	s.mu.Lock()
+	for _, l := range s.said {
+		fmt.Fprintln(a.Err, l)
+	}
+	s.said = nil
+	s.mu.Unlock()
+	s.m.Say = func(format string, args ...any) { fmt.Fprintf(a.Err, format+"\n", args...) }
+	if errors.As(err, new(*apps.OtherCourseError)) {
+		err = a.upInstead(ctx, s.m, s.c, err)
+	}
+	switch {
+	case errors.Is(err, errNotChanged):
+		fmt.Fprintf(a.Err, "  The agent starts without the apps of %s.\n", s.c.Name)
+	case err != nil:
+		fmt.Fprintf(a.Err, "! The apps of %s did not start: %v. The agent starts without them. Why: kingo logs · again: kingo up\n", s.c.Name, err)
+	default:
+		fmt.Fprintf(a.Err, "  ✓ The apps of %s run: kingo apps\n", s.c.Name)
+	}
+}
+
 func (a *App) appsDown(ctx context.Context) error {
 	m, err := a.manager("")
 	if errors.Is(err, apps.ErrNoPodman) {

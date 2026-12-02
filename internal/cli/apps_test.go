@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -27,6 +28,8 @@ type fakePodman struct {
 	calls [][]string
 	ps    string
 	onRun func(args []string) // podman run made a container
+	// runFails: podman run fails, as when an image cannot be pulled
+	runFails error
 }
 
 func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args ...string) error {
@@ -48,6 +51,9 @@ func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args
 		}
 		io.WriteString(out, ps)
 	case "run":
+		if f.runFails != nil {
+			return f.runFails
+		}
 		if f.onRun != nil {
 			f.onRun(args)
 		}
@@ -381,5 +387,75 @@ func TestKcWithApps(t *testing.T) {
 	// Langflow, which kingo up has not set up here: no way there
 	if strings.Contains(env, "LANGFLOW_") {
 		t.Errorf("Langflow without its key:\n%s", env)
+	}
+}
+
+// kc starts the course's apps beside its checks of key and course, and the
+// agent gets its keys on the first start already. Without Podman, with the
+// apps of another course, or when an app does not start, the agent starts
+// all the same, with a line (plan of step 4, part 4d).
+func TestKcStartsTheApps(t *testing.T) {
+	l := newLaptop(t)
+	l.goos = "linux"
+	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
+		t.Fatalf("keys add: %q", r.err)
+	}
+	dir, _, serve := appsCoursePreview(t, l, "abp-fmba-2027")
+	l.cwd = dir
+	installed(t, l, "nono", "claude")
+	course := "abp-fmba-2027-preview"
+	started := func(what string, r result) {
+		t.Helper()
+		if r.code != 0 || len(l.exec) == 0 {
+			t.Fatalf("%s: the agent did not start: %d %s", what, r.code, r.err)
+		}
+		l.exec = nil
+	}
+
+	// without Podman
+	r := l.run("", "kc")
+	started("without Podman", r)
+	if !strings.Contains(r.err, "need Podman") || !strings.Contains(r.err, "The agent starts without them") {
+		t.Errorf("without Podman: %s", r.err)
+	}
+
+	// an app that does not start
+	l.podman = &fakePodman{runFails: errors.New("image not known")}
+	r = l.run("", "kc")
+	started("an app that does not start", r)
+	if !strings.Contains(r.err, "! The apps of "+course+" did not start") || !strings.Contains(r.err, "kingo logs") {
+		t.Errorf("an app that does not start: %s", r.err)
+	}
+
+	// the apps of another course run: kc asks, here it cannot
+	l.podman = &fakePodman{ps: `[{"Names":["kingo-om-2027-n8n"],"State":"running","Labels":{"io.kingo.course":"om-2027"}}]`}
+	r = l.run("", "kc")
+	started("another course's apps", r)
+	if !strings.Contains(r.err, "om-2027") || !strings.Contains(r.err, "kingo down") {
+		t.Errorf("another course's apps: %s", r.err)
+	}
+
+	// they start, and the agent has its key from this first start on
+	l.podman = &fakePodman{onRun: func(args []string) {
+		if slices.Contains(args, "kingo-"+course+"-n8n") {
+			serve()
+		}
+	}}
+	r = l.run("", "kc")
+	started("the apps start", r)
+	if !strings.Contains(r.err, "✓ The apps of "+course+" run") {
+		t.Errorf("the apps start: %s", r.err)
+	}
+	sec, _ := apps.LoadSecrets(l.places.AppsSecrets(course))
+	if env := strings.Join(l.execEnv, "\n") + "\n"; sec.N8n.AgentKey == "" || !strings.Contains(env, "N8N_API_KEY="+sec.N8n.AgentKey+"\n") {
+		t.Errorf("the agent's key on the first start:\n%s", env)
+	}
+
+	// a dry run starts nothing
+	f := &fakePodman{}
+	l.podman = f
+	l.env["KINGO_DRY_RUN"] = "1"
+	if r := l.run("", "kc"); r.code != 0 || len(f.calls) != 0 {
+		t.Errorf("a dry run: %d %v", r.code, f.calls)
 	}
 }
