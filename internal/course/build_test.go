@@ -417,3 +417,31 @@ func TestCollectTemplates(t *testing.T) {
 		t.Errorf("no langflow: %v", err)
 	}
 }
+
+// commands/ goes into the file with the course's commands (part 4i): a
+// command's file must be in it, and files nothing runs bring a warning.
+func TestCollectCommands(t *testing.T) {
+	dir := newCourse(t)
+	spec := filepath.Join(dir, SpecFile)
+	data, _ := os.ReadFile(spec)
+	os.WriteFile(spec, append(data, "\n[commands]\nmail = { run = \"commands/mail.sh\", about = \"check the course mailbox\" }\n"...), 0o644)
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "[commands] mail runs commands/mail.sh, which the course does not hold") {
+		t.Errorf("without its file: %v", err)
+	}
+	write(t, dir, "commands/mail.sh", "echo mail\n")
+	write(t, dir, "commands/lib/mail.py", "print('mail')\n")
+	c, err := Collect(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Files["commands/mail.sh"] == "" || c.Files["commands/lib/mail.py"] == "" || len(c.Warnings) != 0 {
+		t.Errorf("files %v, warnings %v", c.Files, c.Warnings)
+	}
+
+	// files in commands/ without [commands]: nothing runs them
+	os.WriteFile(spec, data, 0o644)
+	c, err = Collect(dir)
+	if err != nil || len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "commands/ holds files, but [commands] in kingo-course.toml names none") {
+		t.Errorf("%v %v", err, c.Warnings)
+	}
+}

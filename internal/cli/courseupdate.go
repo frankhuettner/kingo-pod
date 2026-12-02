@@ -401,6 +401,11 @@ func (a *App) putCourse(file string, in *course.Install) error {
 		if changed, err := dataChanged(wasDir, tmp); err != nil || changed {
 			return cmp.Or(err, error(errApps("it brings new course data")))
 		}
+		// a command runs outside the sandbox: kingo update shows it first
+		news, err := commandNews(was, wasDir, up.Spec, tmp)
+		if why := commandsChange(news); err != nil || why != "" {
+			return cmp.Or(err, error(why))
+		}
 		return nil
 	})
 	if err != nil {

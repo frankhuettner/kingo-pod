@@ -52,7 +52,8 @@ type App struct {
 	WSL     bool                   // Linux inside Windows
 	Cwd     func() (string, error) // where kingo was started
 	Environ func() []string        // the environment kingo got
-	// Spawn runs nono in dir and waits for it; kingo commits after the session.
+	// Spawn runs a program in dir and waits for it: nono, after which kingo
+	// commits, and sh for a course's command.
 	Spawn func(dir, path string, argv, env []string) (int, error)
 	Open  func(dir string) error // shows a folder in the Finder or the Explorer
 	// Command runs a helper of the system and waits: open -a Terminal, pbs.
@@ -145,10 +146,9 @@ func (a *App) DryRun() bool { return a.Getenv("KINGO_DRY_RUN") == "1" }
 // 2 kingo did not understand the command line.
 func (a *App) Run(args []string, extra ...*cobra.Command) int {
 	root := a.root(extra...)
-	root.SetArgs(args)
-	cmd, err := root.ExecuteC()
+	path, err := a.execute(root, args)
 	if err == nil {
-		a.Log.Info("done", "command", cmd.CommandPath())
+		a.Log.Info("done", "command", path)
 		return 0
 	}
 	var code exitCode
@@ -160,11 +160,26 @@ func (a *App) Run(args []string, extra ...*cobra.Command) int {
 	var u usageError
 	if errors.As(err, &u) {
 		// The text may hold what was typed, even a key by mistake: log only that it happened.
-		a.Log.Info("usage error", "command", cmd.CommandPath())
+		a.Log.Info("usage error", "command", path)
 		return 2
 	}
-	a.Log.Info("failed", "command", cmd.CommandPath(), "error", err.Error())
+	a.Log.Info("failed", "command", path, "error", err.Error())
 	return 1
+}
+
+// execute runs args: a command of kingo, else a command of a course
+// (findCall). path names it for the log.
+func (a *App) execute(root *cobra.Command, args []string) (path string, err error) {
+	call, err := a.findCall(root, args)
+	switch {
+	case err != nil:
+		return "kingo " + args[0], err
+	case call != nil:
+		return "kingo " + call.name, a.runCall(call)
+	}
+	root.SetArgs(args)
+	cmd, err := root.ExecuteC()
+	return cmd.CommandPath(), err
 }
 
 func init() {
@@ -204,6 +219,7 @@ func (a *App) root(extra ...*cobra.Command) *cobra.Command {
 			a.writeHelp(c.OutOrStdout(), c, false)
 			return nil
 		},
+		ValidArgsFunction: a.completeCourseCommands, // Tab: the course's commands too
 		PersistentPreRun: func(c *cobra.Command, _ []string) {
 			a.Log.Info("run", "command", c.CommandPath())
 		},
@@ -242,6 +258,10 @@ func (a *App) root(extra ...*cobra.Command) *cobra.Command {
 			}
 			target, _, err := root.Find(args)
 			if err != nil || target == root {
+				if call, _ := a.findCall(root, args); call != nil {
+					a.writeCallHelp(c.OutOrStdout(), call)
+					return nil
+				}
 				return usageError{fmt.Sprintf("kingo has no command %q. See: kingo help", strings.Join(args, " "))}
 			}
 			return target.Help()

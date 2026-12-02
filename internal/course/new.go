@@ -81,7 +81,13 @@ lines = []
 # start, with their IDs; a new version replaces a copy the student did not
 # change, else it comes beside it as "… (course v2.0.0)".
 
-# Coming with a later kingo: [commands].
+# Commands for the students' terminal: kingo mail runs commands/mail.sh
+# with sh, with the student's rights and outside the sandbox, in the folder
+# the student is in. It gets KINGO_COURSE, KINGO_PROJECT (the project's
+# folder) and, with apps, their addresses, such as KINGO_N8N_URL. A new or
+# changed command waits for kingo update, which shows it first.
+# [commands]
+# mail = { run = "commands/mail.sh", about = "check the course mailbox" }
 `,
 
 	"course-material/welcome.md": `# Welcome to NAME

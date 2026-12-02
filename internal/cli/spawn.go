@@ -10,7 +10,8 @@ import (
 	"syscall"
 )
 
-// spawn runs nono in dir and waits for it. kingo used to replace itself
+// spawn runs a program in dir and waits for it: nono, or sh for a course's
+// command. kingo used to replace itself
 // with nono (exec); now it waits, to commit after the session.
 //
 // Ctrl-C reaches nono and the agent from the terminal itself, so kingo

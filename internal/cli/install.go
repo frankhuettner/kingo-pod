@@ -237,8 +237,9 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 
 	dir := filepath.Join(a.Places.Course(name), cf.Version)
 	oldDir := "" // the version there is, until the new one takes its place
+	var was course.Spec
 	if old, err := course.Installed(a.Places.Courses(), name); err == nil && old != nil && prev != nil {
-		oldDir = old.Dir
+		oldDir, was = old.Dir, old.Spec
 	}
 	password, up, err := a.unpackCourse(cf, dir, prev)
 	if err != nil {
@@ -249,7 +250,14 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	if from == "" {
 		from = a.short(file) + "; a course from a file gets no new versions by itself"
 	}
-	fmt.Fprintf(a.Out, "\n%s, version %s\n  from %s\n  It opens nothing outside its project.\n\n", spec.Title, spec.Version, from)
+	fmt.Fprintf(a.Out, "\n%s, version %s\n  from %s\n  It opens nothing outside its project.\n", spec.Title, spec.Version, from)
+	news, err := commandNews(was, oldDir, spec, dir)
+	if err != nil {
+		os.RemoveAll(dir)
+		return "", nil, false, err
+	}
+	a.sayCommands(&spec, prev == nil, news)
+	fmt.Fprintln(a.Out)
 	if prev == nil && a.interactive() {
 		yes, err := a.confirm(fmt.Sprintf("Install %s?", name))
 		if err != nil || !yes {

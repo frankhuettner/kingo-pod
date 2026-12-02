@@ -62,6 +62,7 @@ func (a *App) writeHelp(w io.Writer, root *cobra.Command, all bool) {
 			line(w, "kingo "+c.Name(), c.Short)
 		}
 	}
+	a.writeCourseCommands(w)
 	if len(teacher) > 0 {
 		fmt.Fprintln(w, "\nFor teachers:")
 		for _, c := range teacher {

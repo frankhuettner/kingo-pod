@@ -113,7 +113,14 @@ func (w *world) course(name string, on string) string {
 	text := strings.Replace(string(data), "# port-offset = ", "port-offset = ", 1)
 	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\non = "+on+"\nfrom = \"2.0.0\"\n", 1)
 	text = strings.Replace(text, `openrouter = { for = ["agents"] }`, `openrouter = { for = ["agents", "n8n", "langflow"] }`, 1)
+	// a command of the course (part 4i), which reaches the apps
+	text += "\n[commands]\ncheck-apps = { run = \"commands/check-apps.sh\", about = \"ask the apps\" }\n"
 	os.WriteFile(spec, []byte(text), 0o644)
+	os.MkdirAll(filepath.Join(src, "commands"), 0o755)
+	os.WriteFile(filepath.Join(src, "commands", "check-apps.sh"), []byte("set -e\n"+
+		"\"$KINGO_PODMAN\" exec \"$KINGO_POSTGRES_CONTAINER\" pg_isready\n"+
+		"curl -fsS \"$KINGO_N8N_URL/healthz\"; echo\n"+
+		"echo \"in $(pwd) for $KINGO_COURSE: $1\"\n"), 0o644)
 	if code, _, e := w.kingo(w.home, "course", "preview", src); code != 0 {
 		w.t.Fatal(e)
 	}
@@ -913,6 +920,15 @@ func TestAppsInPodman(t *testing.T) {
 		for _, want := range []string{"PostgreSQL  localhost:7460", "n8n         http://localhost:7706", "Langflow    http://localhost:9888"} {
 			if i := strings.Index(out, want); code != 0 || i < 0 || !strings.HasPrefix(strings.TrimSpace(strings.SplitN(out[i+len(want):], "\n", 2)[0]), "runs") {
 				t.Errorf("%d: no %q that runs in\n%s", code, want, out)
+			}
+		}
+	})
+
+	t.Run("a command of the course", func(t *testing.T) {
+		code, out, errOut := w.kingo(filepath.Join(dir, "course-material"), "check-apps", "a b")
+		for _, want := range []string{"accepting connections", `{"status":"ok"}`, "in " + filepath.Join(dir, "course-material") + " for " + c + ": a b"} {
+			if code != 0 || !strings.Contains(out, want) {
+				t.Errorf("%d: no %q in\n%s%s", code, want, out, errOut)
 			}
 		}
 	})

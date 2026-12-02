@@ -44,7 +44,7 @@ const DataFolder = "course-data"
 const TemplatesFolder = "app-templates"
 
 // Parts are the folders a course holds.
-var Parts = append(slices.Clone(Folders), DataFolder, TemplatesFolder)
+var Parts = append(slices.Clone(Folders), DataFolder, TemplatesFolder, CommandsFolder)
 
 // Targets are who may use a key of the course: the agents, and Langflow
 // and n8n, which come with the apps (step 4 of the build).
@@ -53,7 +53,6 @@ var Targets = []string{"agents", "langflow", "n8n"}
 // later are the parts of kingo-course.toml that come with later parts of
 // step 4: this kingo cannot do them yet (Skizze, "Kurs machen").
 var later = map[string]string{
-	"commands":  "[commands]",
 	"apps.more": "[apps] more", // with kingo apps (part 4b)
 }
 
@@ -69,6 +68,9 @@ type Spec struct {
 	Apps       Apps `toml:"apps"`
 	// Reset says what kingo undo offers to start anew, at "the beginning".
 	Reset Reset `toml:"reset"`
+	// Commands are the course's commands for the students' terminal, by
+	// name: kingo mail runs commands/mail.sh (part 4i).
+	Commands map[string]Command `toml:"commands"`
 }
 
 // Reset names the parts the student may start anew (Skizze, Runde 9: "Die
@@ -196,7 +198,11 @@ func Parse(data []byte) (Spec, error) {
 		if errors.As(err, &bad) {
 			row, _ := bad.Position()
 			msg := strings.TrimPrefix(bad.Error(), "toml: ")
-			if strings.HasPrefix(msg, "cannot decode TOML") && len(bad.Key()) > 0 {
+			switch {
+			case strings.HasPrefix(msg, "cannot decode TOML") && len(bad.Key()) == 2 && bad.Key()[0] == "commands":
+				name := bad.Key()[1]
+				msg = fmt.Sprintf(`[commands] %s: write it as %s = { run = "%s/%s.sh", about = "what it does" }`, name, name, CommandsFolder, name)
+			case strings.HasPrefix(msg, "cannot decode TOML") && len(bad.Key()) > 0:
 				msg = strings.Join(bad.Key(), ".") + ` has the wrong kind of value: text goes in quotes ("1.0.0"), a list in [ ]`
 			}
 			return s, errors.New(at(row, msg))
@@ -246,6 +252,9 @@ func Parse(data []byte) (Spec, error) {
 		return s, err
 	}
 	if err := checkReset(s, lines); err != nil {
+		return s, err
+	}
+	if err := checkCommands(s, lines); err != nil {
 		return s, err
 	}
 
@@ -345,11 +354,16 @@ func IsPreview(name string) bool { return strings.HasSuffix(name, PreviewSuffix)
 
 // CheckName says whether name can be a course's name: a to z, 0 to 9 and
 // hyphens, from a letter to a letter or digit, at most 28 characters (plan
-// of step 3, gap 1), and not ending in -preview. The first letter gives the
+// of step 3, gap 1), not ending in -preview, and none of kingo's commands. The first letter gives the
 // course's ports (Skizze, "Ports").
 func CheckName(name string) error {
 	ok := len(name) >= 2 && len(name) <= 28 && name[0] >= 'a' && name[0] <= 'z' &&
 		name[len(name)-1] != '-' && !IsPreview(name) && !strings.Contains(name, "--")
+	if slices.Contains(KingoCommands, name) {
+		// kingo abp-fmba-2027 mail names the course: none is called like a
+		// command of kingo (Skizze, "Befehle": "kein Kurs heißt wie ein Befehl")
+		return fmt.Errorf("%q cannot be the name of a course: kingo has a command of that name. Name the folder another way, for example abp-fmba-2027", name)
+	}
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
 			ok = false

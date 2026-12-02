@@ -2,6 +2,7 @@ package course
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,7 +57,7 @@ func TestStarterIsGood(t *testing.T) {
 	if !strings.Contains(files[SpecFile], "# port-offset = 2028\n") || !strings.Contains(files[SpecFile], "Langflow then answers on 7860 + 2028 = 9888") ||
 		!strings.Contains(files[SpecFile], "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n") ||
 		!strings.Contains(files[SpecFile], "# [reset]\n# parts = [\"n8n\", \"langflow\", \"course-data\"]\n") ||
-		!strings.Contains(files[SpecFile], "Coming with a later kingo: [commands].") {
+		!strings.Contains(files[SpecFile], "# [commands]\n# mail = { run = \"commands/mail.sh\", about = \"check the course mailbox\" }\n") {
 		t.Errorf("kingo-course.toml does not say what comes later")
 	}
 	// no year in the name: the year kingo course new runs in
@@ -84,8 +85,18 @@ func TestParseErrors(t *testing.T) {
 		{"title = \"\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title: missing"},
 		{"version = \"1.0.0\"\nchanges = \"New.\"\n", "kingo-course.toml: title: missing"},
 		{head + "titel = \"x\"\n", `line 4: kingo does not know "titel"`},
-		{"title = \"ABP\" \nversion = \"1.0.0\"\nchanges = \"New.\"\n\n[commands]\nmail = \"x\"\n", "line 5: [commands] comes with a later kingo"},
-		{head + "[commands]\n", "line 4: [commands] comes with a later kingo"},
+		// the course's commands (part 4i)
+		{"title = \"ABP\" \nversion = \"1.0.0\"\nchanges = \"New.\"\n\n[commands]\nmail = \"x\"\n", `line 6: [commands] mail: write it as mail = { run = "commands/mail.sh", about = "what it does" }`},
+		{head + "[commands]\nMail = { run = \"commands/m.sh\", about = \"x\" }\n", `line 5: [commands] "Mail" cannot be the name of a command`},
+		{head + "[commands]\nmail- = { run = \"commands/m.sh\", about = \"x\" }\n", `line 5: [commands] "mail-" cannot be the name of a command`},
+		{head + "[commands]\nup = { run = \"commands/up.sh\", about = \"x\" }\n", `line 5: [commands] "up" is a command of kingo itself (kingo up)`},
+		{head + "[commands]\nmail = { about = \"x\" }\n", "line 5: [commands] mail: say which file it runs"},
+		{head + "[commands]\nmail = { run = \"mail.sh\", about = \"x\" }\n", `line 5: [commands] mail: run = "mail.sh" must name a file in commands/`},
+		{head + "[commands]\nmail = { run = \"commands/../x.sh\", about = \"x\" }\n", "must name a file in commands/"},
+		{head + "[commands]\nmail = { run = \"commands/.mail.sh\", about = \"x\" }\n", "must name a file in commands/"},
+		{head + "[commands]\nmail = { run = \"commands\", about = \"x\" }\n", "must name a file in commands/"},
+		{head + "[commands]\nmail = { run = \"commands/mail.sh\" }\n", "line 5: [commands] mail: about: missing. Write one line on what it does"},
+		{head + "[commands.mail]\nrun = \"commands/mail.sh\"\nabout = \"x\"\nshell = \"bash\"\n", `line 7: kingo does not know "commands.mail.shell"`},
 		// the apps (plan of step 4)
 		{head + "[apps]\non = [\"n8n\"]\n", "line 4: [apps]: from is missing"},
 		{head + "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "line 4: port-offset: a course with apps needs one"},
@@ -99,7 +110,6 @@ func TestParseErrors(t *testing.T) {
 		// a later set may bring an app this kingo does not know: newer kingo
 		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"9.0.0\"\n", "line 7: [apps] from: this kingo does not know the app versions of kingo 9.0.0"},
 		{head + "[apps]\nfrom = \"2.0.0\"\n", "line 5: [apps]: from without apps"},
-		{head + "[commands]\nreset-db = \"x\"\n", "line 4: [commands] comes with a later kingo"},
 		// what the beginning offers (part 4g)
 		{head + "[reset]\nparts = []\n", "line 4: [reset]: a course without apps has nothing to start anew"},
 		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n[reset]\nparts = [\"everything\"]\n", `line 9: [reset] parts: "everything" is always there`},
@@ -137,9 +147,9 @@ func TestParseErrors(t *testing.T) {
 // A field this kingo does not know is a LaterError, so that a student's
 // kingo can say "needs a newer kingo".
 func TestLaterError(t *testing.T) {
-	_, err := Parse([]byte("title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n[commands]\nmail = \"x\"\n"))
+	_, err := Parse([]byte("title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\nport-offset = 2028\n[apps]\non = [\"n8n\"]\nmore = [\"langflow\"]\nfrom = \"2.0.0\"\n"))
 	var later *LaterError
-	if !errors.As(err, &later) || !later.Known || later.Field != "[commands]" || later.Line != 4 {
+	if !errors.As(err, &later) || !later.Known || later.Field != "[apps] more" || later.Line != 7 {
 		t.Errorf("%#v", err)
 	}
 	_, err = Parse([]byte("title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\nquiz = true\n"))
@@ -157,6 +167,12 @@ func TestCheckName(t *testing.T) {
 	for _, name := range []string{"", "a", "ABP", "Abp", "-ab", "ab-", "1abc", "ab--c", "abp-preview", "a b", "a_b", "a.b",
 		"ü-kurs", strings.Repeat("a", 29), "..", "a/b"} {
 		if err := CheckName(name); err == nil || !strings.Contains(err.Error(), "For example: abp-fmba-2027") {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	// kingo abp-fmba-2027 mail: no course is called like a command of kingo
+	for _, name := range []string{"status", "kc", "listen-check"} {
+		if err := CheckName(name); err == nil || !strings.Contains(err.Error(), "kingo has a command of that name") {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
@@ -225,5 +241,16 @@ func TestNew(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "OM")); err == nil {
 		t.Error("New made a folder with a bad name")
+	}
+}
+
+// A course has at most MaxCommands commands.
+func TestTooManyCommands(t *testing.T) {
+	doc := "title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n[commands]\n"
+	for i := 0; i <= MaxCommands; i++ {
+		doc += fmt.Sprintf("c%d = { run = \"commands/c%d.sh\", about = \"x\" }\n", i, i)
+	}
+	if _, err := Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), "line 4: [commands]: at most 20 commands") {
+		t.Errorf("%v", err)
 	}
 }

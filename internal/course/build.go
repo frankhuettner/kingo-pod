@@ -153,6 +153,14 @@ func Collect(dir string) (*Contents, error) {
 	if err := checkTemplates(root, &c.Spec, out.Files); err != nil {
 		return nil, err
 	}
+	for _, name := range slices.Sorted(maps.Keys(c.Commands)) {
+		if _, ok := out.Files[c.Commands[name].Run]; !ok {
+			return nil, fmt.Errorf("[commands] %s runs %s, which the course does not hold", name, c.Commands[name].Run)
+		}
+	}
+	if !c.HasCommands() && slices.ContainsFunc(slices.Collect(maps.Keys(out.Files)), func(f string) bool { return strings.HasPrefix(f, CommandsFolder+"/") }) {
+		out.Warnings = append(out.Warnings, fmt.Sprintf("%s/ holds files, but [commands] in %s names none, so no student can run them", CommandsFolder, SpecFile))
+	}
 	switch {
 	case hasData && !c.HasApps():
 		return nil, fmt.Errorf("%s/ needs apps: its tables go into the apps' PostgreSQL. Name them in [apps] of %s", DataFolder, SpecFile)

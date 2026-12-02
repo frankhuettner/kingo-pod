@@ -217,6 +217,42 @@ lacks stay), and the workflows and flows with their IDs, in place of the
 ones there or anew. A workflow's credentials are found by their name, so
 `openrouter` is your own on every laptop.
 
+## The course's commands
+
+A course can bring commands for the students' terminal. `[commands]` in
+`kingo-course.toml` names each, with its file in `commands/` and one line
+for `kingo help all`:
+
+```toml
+[commands]
+mail = { run = "commands/mail.sh", about = "check the course mailbox" }
+```
+
+`kingo mail` then runs `commands/mail.sh` with `sh`, in the folder the
+student is in, with the student's arguments; its exit code is kingo's. It
+runs the command of the course of the project the student is in, else of
+the project used last, as `kc` does; `kingo abp-fmba-2027 mail` names the
+course. Tab completes the commands, and `kingo help mail` says where one
+comes from.
+
+- A command runs with the student's rights, outside the sandbox. Its files
+  stay where kingo keeps the course, which the sandbox does not open, so the
+  agent cannot change what runs; they never go into the project. The
+  project is open to the agent, though: a command should run nothing it
+  finds there (no `python -m`, no `source` of a file in the project).
+- It gets the student's environment and `KINGO_COURSE`,
+  `KINGO_COURSE_VERSION` and `KINGO_PROJECT` (the project's folder); with
+  apps, for each `KINGO_<APP>_URL` (`http://127.0.0.1:<port>`, for
+  PostgreSQL `postgresql://127.0.0.1:<port>/classroom`) and
+  `KINGO_<APP>_CONTAINER`, and `KINGO_PODMAN`, the Podman kingo uses.
+- Names: a to z, 0 to 9 and `-`, at most 20 characters, at most 20
+  commands; none is called like a command of kingo, and no course either.
+  `kingo course build` checks that each file is in `commands/`, which may
+  hold more files the commands use.
+- `kingo install` shows the commands before the student says yes. A new
+  version with a new command, or with another file in `commands/`, waits
+  for `kingo update`, which shows what is new or changed.
+
 ## Status, doctor, update
 
 `kingo status` answers a student's questions, in their words: is

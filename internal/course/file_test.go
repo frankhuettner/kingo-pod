@@ -308,7 +308,7 @@ func TestUnpackRefuses(t *testing.T) {
 		{"case of a folder", payload(t, false, reg("course-material/Data/a.csv"), reg("course-material/data/b.csv")), "would be one file on a Mac"},
 		{"unicode form", payload(t, false, reg("course-material/caf\u00e9.md"), reg("course-material/cafe\u0301.md")), "would be one file on a Mac"},
 		{"no kingo-course.toml", payload(t, true, reg("course-material/a.md")), "it has no kingo-course.toml"},
-		{"a later field", payload(t, true, entry{SpecFile, tar.TypeReg, spec + "[commands]\nmail = \"x\"\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo"},
+		{"a later field", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nmore = [\"langflow\"]\nfrom = \"2.0.0\"\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo"},
 		{"app versions of a later kingo", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo"},
 		{"another version", payload(t, true, entry{SpecFile, tar.TypeReg, strings.Replace(spec, "1.0.0", "1.0.1", 1)}), "says version 1.0.1, its head 1.0.0"},
 		{"not gzip", []byte("plain text"), "its content is damaged"},

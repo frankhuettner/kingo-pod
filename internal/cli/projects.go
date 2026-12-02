@@ -105,6 +105,9 @@ func (a *App) folderEnv(cwd string) folder.Env {
 }
 
 func (a *App) cwd() string {
+	if a.Cwd == nil {
+		return ""
+	}
 	cwd, err := a.Cwd()
 	if err != nil {
 		return ""
