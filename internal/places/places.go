@@ -132,6 +132,12 @@ func (p Places) AppsSecrets(name string) string {
 	return filepath.Join(p.Config, "apps", name+".toml")
 }
 
+// Backups holds the backups of the course name: under backups/, not
+// directly in Share as the Skizze had it, where a course could share its
+// name with one of kingo's own folders (plan of step 4, gap 1). The
+// sandbox grants nothing here.
+func (p Places) Backups(name string) string { return filepath.Join(p.Share, "backups", name) }
+
 // AppsLock lets one kingo at a time start or stop apps: one for all
 // courses, because only one course's apps run at a time.
 func (p Places) AppsLock() string { return filepath.Join(p.State, "apps", "lock") }

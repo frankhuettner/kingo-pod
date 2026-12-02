@@ -424,6 +424,7 @@ func (a *App) upLocked(ctx context.Context, m *apps.Manager, c apps.Course) erro
 		return err
 	}
 	defer unlock()
+	m.BeforeNewVersions = func(ctx context.Context) error { return a.backupBeforeNewVersions(ctx, c, m) }
 	return m.Up(ctx, c)
 }
 

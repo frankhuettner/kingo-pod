@@ -128,6 +128,26 @@ from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
   container that is gone. It touches nothing that Podman still knows or
   that a running container uses.
 
+## Backups
+
+kingo saves a course's project before each `kc` and `ko`, and before the
+apps start in new versions (a course's new `from`), which change their
+databases:
+
+- the databases `classroom`, `n8n` and `langflow`, as `pg_dump` writes
+  them, without n8n's executions and Langflow's logs;
+- n8n's workflows and Langflow's flows, each as a JSON file;
+- the project's files as git would hold them, read without `.git/`, which
+  the agent can change.
+
+The agent starts as soon as each dump has begun (`pg_dump` holds that
+moment), and the rest goes on behind; a backup is made in a hidden folder
+and renamed at the end, so Ctrl-C leaves no half one. A backup that holds
+the same as the newest is not kept (what n8n and Langflow write by
+themselves does not count), and what did not change is a hard link to the
+newest. kingo keeps the newest 10 and the newest of each day for 14 days.
+`kingo status` shows the last one. `kingo undo` brings them back (next).
+
 ## Status, doctor, update
 
 `kingo status` answers a student's questions, in their words: is
@@ -191,7 +211,7 @@ students get the release only then.
 |---|---|
 | `~/.local/bin/kingo` | the program |
 | `~/.config/kingo/` | `settings.toml`, `keys.toml` (readable by you only); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
-| `~/.local/share/kingo/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo wrote them; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data |
+| `~/.local/share/kingo/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo wrote them; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data; `backups/<course>/`: the backups, which the sandbox does not reach |
 | `~/.local/state/kingo/` | `kingo.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles; `apps/lock`: one kingo at a time starts or stops apps |
 | `~/.cache/kingo/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
 

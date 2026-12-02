@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
@@ -36,9 +38,23 @@ type fakePodman struct {
 	noImages bool   // no image is here yet, but those pulled
 	pulled   map[string]bool
 	volumes  map[string]string // name -> course, for volume ls
+	// live: ps answers with the containers run made and rm did not take
+	live bool
+	made [][]string
+	// pg_dump writes a line, then waits for dumpHold (nil: does not wait);
+	// dumpFails: it fails
+	dumpHold  chan struct{}
+	dumpFails bool
+	// dumpSlow: pg_dump takes a while before its first line, as when it
+	// waits for a lock; begun counts the dumps past their first line
+	dumpSlow bool
+	begun    int
 }
 
-func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args ...string) error {
+func (f *fakePodman) Run(ctx context.Context, in io.Reader, out, _ io.Writer, args ...string) error {
+	if slices.Contains(args, "pg_dump") {
+		return f.pgDump(ctx, out, args)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, args)
@@ -52,10 +68,15 @@ func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args
 		}
 	case "ps":
 		ps := f.ps
+		if f.live {
+			ps = f.livePS()
+		}
 		if ps == "" {
 			ps = "[]"
 		}
 		io.WriteString(out, ps)
+	case "rm":
+		f.made = slices.DeleteFunc(f.made, func(run []string) bool { return slices.Contains(run, args[len(args)-1]) })
 	case "--version":
 		io.WriteString(out, "podman version "+cmp.Or(f.version, "4.9.3")+"\n")
 	case "machine":
@@ -88,8 +109,55 @@ func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args
 		if f.onRun != nil {
 			f.onRun(args)
 		}
+		if f.live {
+			f.made = append(f.made, args)
+		}
 	}
 	return nil
+}
+
+// livePS is ps's JSON of the containers made.
+func (f *fakePodman) livePS() string {
+	var list []map[string]any
+	for _, run := range f.made {
+		labels := map[string]string{}
+		for i, a := range run {
+			if a == "--label" {
+				k, v, _ := strings.Cut(run[i+1], "=")
+				labels[k] = v
+			}
+		}
+		list = append(list, map[string]any{"Names": []string{run[slices.Index(run, "--name")+1]}, "State": "running", "Labels": labels, "Image": run[len(run)-1]})
+	}
+	data, _ := json.Marshal(list)
+	return string(data)
+}
+
+func (f *fakePodman) pgDump(ctx context.Context, out io.Writer, args []string) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, args)
+	hold, fails, slow := f.dumpHold, f.dumpFails, f.dumpSlow
+	f.mu.Unlock()
+	if fails {
+		return exitError(1)
+	}
+	if slow {
+		time.Sleep(300 * time.Millisecond)
+	}
+	db := args[slices.Index(args, "-d")+1]
+	io.WriteString(out, "-- PostgreSQL database dump\n")
+	f.mu.Lock()
+	f.begun++
+	f.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	_, err := io.WriteString(out, "COPY public.t (id) FROM stdin;\n1\t"+db+"\n\\.\n")
+	return err
 }
 
 // runningMachine is a Mac's Podman machine that runs, with 4 GB.

@@ -1,0 +1,302 @@
+package backup
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+var seoul = time.FixedZone("KST", 9*3600)
+
+func TestKeep(t *testing.T) {
+	now := time.Date(2027, 3, 20, 12, 0, 0, 0, seoul)
+	var list []About
+	at := func(daysAgo, hour int, why string) About {
+		b := About{When: now.AddDate(0, 0, -daysAgo).Add(time.Duration(hour-12) * time.Hour), Why: why}
+		b.Dir = b.When.Format("01-02 15h") + " " + why
+		return b
+	}
+	// three sessions a day for 20 days, newest first
+	for d := 0; d < 20; d++ {
+		for _, h := range []int{11, 9, 8} {
+			list = append(list, at(d, h, Session))
+		}
+	}
+	list = append(list, at(30, 10, Saved), at(15, 10, Undo), at(2, 10, Undo))
+	slices.SortFunc(list, func(a, b About) int { return b.When.Compare(a.When) })
+
+	drop, _ := Keep(list, now)
+	kept := slices.DeleteFunc(slices.Clone(list), func(b About) bool { return slices.ContainsFunc(drop, func(d About) bool { return d.Dir == b.Dir }) })
+	var names []string
+	for _, b := range kept {
+		names = append(names, b.Dir)
+	}
+	want := []string{
+		// the newest 10 sessions, and the undo from 2 days ago
+		"03-20 11h session", "03-20 09h session", "03-20 08h session",
+		"03-19 11h session", "03-19 09h session", "03-19 08h session",
+		"03-18 11h session", "03-18 10h undo", "03-18 09h session", "03-18 08h session",
+		"03-17 11h session",
+		// then the newest of each day, until 14 days ago
+		"03-16 11h session", "03-15 11h session", "03-14 11h session", "03-13 11h session",
+		"03-12 11h session", "03-11 11h session", "03-10 11h session", "03-09 11h session",
+		"03-08 11h session", "03-07 11h session",
+		// the student's own stays; the undo 15 days ago does not
+		"02-18 10h saved",
+	}
+	if !slices.Equal(names, want) {
+		t.Errorf("kept:\n%s\nwant:\n%s", strings.Join(names, "\n"), strings.Join(want, "\n"))
+	}
+
+	// executions stay in the newest 3 that have them
+	var withEx []About
+	for i := range 5 {
+		b := at(i, 11, Session)
+		b.Executions = i != 1
+		withEx = append(withEx, b)
+	}
+	_, dropEx := Keep(withEx, now)
+	if len(dropEx) != 1 || dropEx[0].Dir != withEx[4].Dir {
+		t.Errorf("executions dropped from %v", dropEx)
+	}
+}
+
+// making makes a backup in dir with the parts given, at when.
+func making(t *testing.T, dir string, why string, when time.Time, parts map[string]string) (About, bool) {
+	t.Helper()
+	m, err := Begin(dir, About{When: when, Why: why, Course: "abp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range parts {
+		if err := m.Part(name, Plain(), func(w io.Writer) error { _, err := io.WriteString(w, body); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, kept, err := m.Finish(when)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b, kept
+}
+
+func inode(t *testing.T, path string) uint64 {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi.Sys().(*syscall.Stat_t).Ino
+}
+
+func TestMaking(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "abp")
+	when := time.Date(2027, 3, 20, 10, 15, 30, 0, time.UTC)
+	first, kept := making(t, dir, Session, when, map[string]string{
+		Files: "files", Database("n8n"): "n8n 1", "n8n/w1.json": "{}",
+	})
+	if !kept || filepath.Base(first.Dir) != when.Local().Format("2006-01-02-150405")+"-session" {
+		t.Fatalf("first: %v %+v", kept, first)
+	}
+	got, err := os.ReadFile(filepath.Join(first.Dir, "n8n", "w1.json"))
+	if err != nil || string(got) != "{}" {
+		t.Fatalf("w1.json: %q %v", got, err)
+	}
+	// gzipped by name
+	if data, _ := os.ReadFile(filepath.Join(first.Dir, "postgres", "n8n.sql.gz")); len(data) < 2 || data[0] != 0x1f || data[1] != 0x8b {
+		t.Errorf("not gzipped: %q", data)
+	}
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("backups folder: %v %v", fi.Mode(), err)
+	}
+
+	// the same state again: not kept; a workflow file alone does not count
+	again, kept := making(t, dir, Session, when.Add(time.Hour), map[string]string{
+		Files: "files", Database("n8n"): "n8n 1", "n8n/w1.json": `{"other": 1}`,
+	})
+	if kept || again.Dir != first.Dir {
+		t.Errorf("the same state kept: %+v", again)
+	}
+	// but the student's own is kept, and its parts are links to the newest's
+	saved, kept := making(t, dir, Saved, when.Add(2*time.Hour), map[string]string{
+		Files: "files", Database("n8n"): "n8n 1",
+	})
+	if !kept {
+		t.Fatal("a save the same as the newest was not kept")
+	}
+	if inode(t, filepath.Join(saved.Dir, Files)) != inode(t, filepath.Join(first.Dir, Files)) {
+		t.Error("an unchanged part is not a link")
+	}
+	// another database: kept, the files still a link
+	other, kept := making(t, dir, Session, when.Add(3*time.Hour), map[string]string{
+		Files: "files", Database("n8n"): "n8n 2",
+	})
+	if !kept || inode(t, filepath.Join(other.Dir, Files)) != inode(t, filepath.Join(first.Dir, Files)) ||
+		inode(t, filepath.Join(other.Dir, Database("n8n"))) == inode(t, filepath.Join(first.Dir, Database("n8n"))) {
+		t.Errorf("another state: %v", kept)
+	}
+	// n8n's executions do not count either
+	withEx, _ := making(t, dir, Saved, when.Add(4*time.Hour), map[string]string{
+		Files: "files", Database("n8n"): "n8n 2", Executions: "runs",
+	})
+	if b, kept := making(t, dir, Session, when.Add(5*time.Hour), map[string]string{
+		Files: "files", Database("n8n"): "n8n 2",
+	}); kept || b.Dir != withEx.Dir {
+		t.Errorf("the executions made it another state: %v", kept)
+	}
+	// two in the same second get two names
+	twin, kept := making(t, dir, Session, other.When, map[string]string{Files: "files 2"})
+	if !kept || twin.Dir == other.Dir || !strings.HasSuffix(twin.Dir, "-session-2") {
+		t.Errorf("twin: %s", twin.Dir)
+	}
+	list, err := List(dir)
+	if err != nil || len(list) != 5 || list[0].Dir != withEx.Dir || list[1].Dir != twin.Dir || list[4].Dir != first.Dir {
+		t.Errorf("list: %+v %v", list, err)
+	}
+}
+
+// Ctrl-C leaves no half backup: what Abort, or a stopped kingo, left is
+// not listed, and the next backup clears it (Skizze: "Ctrl-C hinterlässt
+// keine halbe").
+func TestNoHalfBackup(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "abp")
+	when := time.Date(2027, 3, 20, 10, 0, 0, 0, time.UTC)
+	m, err := Begin(dir, About{When: when, Why: Session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Part(Files, Plain(), func(w io.Writer) error { _, err := io.WriteString(w, "half"); return err })
+	m.Abort()
+	// a kingo that was stopped (kill -9): its folder stays
+	stale := filepath.Join(dir, ".making-123")
+	if err := os.MkdirAll(filepath.Join(stale, "postgres"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := List(dir); len(list) != 0 {
+		t.Fatalf("listed: %+v", list)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 { // .lock and the stale one
+		t.Errorf("left: %v", entries)
+	}
+	making(t, dir, Session, when, map[string]string{Files: "whole"})
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("the stale one stayed: %v", err)
+	}
+	// a part that fails leaves no file
+	m, _ = Begin(dir, About{When: when, Why: Session})
+	defer m.Abort()
+	if err := m.Part(Database("n8n"), Plain(), func(w io.Writer) error {
+		io.WriteString(w, "half")
+		return io.ErrUnexpectedEOF
+	}); err == nil {
+		t.Fatal("no error")
+	}
+	if _, err := os.Stat(filepath.Join(m.tmp, "postgres", "n8n.sql.gz")); !os.IsNotExist(err) {
+		t.Errorf("a failed part stayed: %v", err)
+	}
+}
+
+func TestPrune(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "abp")
+	now := time.Date(2027, 3, 20, 10, 0, 0, 0, time.UTC)
+	var first About
+	for i := range 12 {
+		b, _ := making(t, dir, Session, now.Add(-time.Duration(12-i)*time.Minute), map[string]string{Files: string(rune('a' + i))})
+		if i == 0 {
+			first = b
+		}
+	}
+	// 11 in one day: the newest 10 stay, and the newest of the day is one of them
+	if list, _ := List(dir); len(list) != 10 {
+		t.Errorf("%d kept", len(list))
+	}
+	if _, err := os.Stat(first.Dir); !os.IsNotExist(err) {
+		t.Errorf("the oldest stayed: %v", err)
+	}
+	// executions go from all but the newest 3 that have them
+	for i := range 4 {
+		m, _ := Begin(dir, About{When: now.Add(time.Duration(i) * time.Minute), Why: Saved})
+		m.Part(Files, Plain(), func(w io.Writer) error { _, err := io.WriteString(w, "x"); return err })
+		m.Part(Executions, Plain(), func(w io.Writer) error { _, err := io.WriteString(w, "runs"); return err })
+		if _, _, err := m.Finish(now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _ := List(dir)
+	n := 0
+	for _, b := range list {
+		_, err := os.Stat(filepath.Join(b.Dir, Executions))
+		if b.Executions != (err == nil) || b.Executions != (b.Parts[Executions] != "") {
+			t.Errorf("%s: executions %v, file %v", b.Dir, b.Executions, err)
+		}
+		if b.Executions {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d with executions", n)
+	}
+}
+
+func TestSQL(t *testing.T) {
+	sum := func(dump string, chunk int, noisy ...string) string {
+		s := SQL(noisy...)
+		for len(dump) > 0 { // in pieces, as pg_dump's pipe gives them
+			n := min(chunk, len(dump))
+			s.Write([]byte(dump[:n]))
+			dump = dump[n:]
+		}
+		return s.Sum()
+	}
+	dump := `--
+\restrict abc123
+SET statement_timeout = 0;
+COPY public.workflow_entity (id, name) FROM stdin;
+w1	Triage
+w2	Reply
+\.
+
+COPY public."user" (id, "lastActiveAt") FROM stdin;
+u1	2027-03-20
+\.
+
+COPY public.execution_entity (id) FROM stdin;
+\.
+
+SELECT pg_catalog.setval('public.execution_entity_id_seq', 41, true);
+SELECT pg_catalog.setval('public.user_id_seq', 3, true);
+\unrestrict abc123
+`
+	base := sum(dump, 1<<20, "user", "execution*")
+	for _, c := range []struct {
+		name, dump string
+		same       bool
+	}{
+		{"another restrict key", strings.ReplaceAll(dump, "abc123", "zzz999"), true},
+		{"rows in another order", strings.Replace(dump, "w1\tTriage\nw2\tReply", "w2\tReply\nw1\tTriage", 1), true},
+		{"a noisy table", strings.Replace(dump, "u1\t2027-03-20", "u1\t2027-03-21", 1), true},
+		{"a noisy sequence", strings.Replace(dump, "', 41, true", "', 57, true", 1), true},
+		{"the sequence of a noisy table", strings.Replace(dump, "user_id_seq', 3,", "user_id_seq', 4,", 1), true},
+		{"a row changed", strings.Replace(dump, "Reply", "Answer", 1), false},
+		{"a row more", strings.Replace(dump, "w2\tReply\n", "w2\tReply\nw3\tNew\n", 1), false},
+		{"a row moved between tables", strings.Replace(strings.Replace(dump, "w2\tReply\n", "", 1), "u1\t2027-03-20\n", "u1\t2027-03-20\nw2\tReply\n", 1), false},
+		{"another statement", strings.Replace(dump, "= 0", "= 1", 1), false},
+	} {
+		got := sum(c.dump, 7, "user", "execution*")
+		if (got == base) != c.same {
+			t.Errorf("%s: same %v, want %v", c.name, got == base, c.same)
+		}
+	}
+	if sum(dump, 3, "user", "execution*") != base {
+		t.Error("the sum depends on how the bytes come")
+	}
+	// without noisy, the noisy rows count
+	if sum(dump, 64) == sum(strings.Replace(dump, "u1\t2027-03-20", "u1\t2027-03-21", 1), 64) {
+		t.Error("user counted without noisy")
+	}
+}

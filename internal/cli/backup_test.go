@@ -1,0 +1,179 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
+	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
+	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
+)
+
+// kc saves the project and its apps before the session, and the agent
+// starts while pg_dump still runs (plan of step 4, part 4f).
+func TestKcBacksUp(t *testing.T) {
+	l := newLaptop(t)
+	l.goos = "linux"
+	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
+		t.Fatalf("keys add: %q", r.err)
+	}
+	dir, _, serve := appsCoursePreview(t, l, "abp-fmba-2027")
+	installed(t, l, "nono", "claude")
+	course := "abp-fmba-2027-preview"
+	var n8n *fakeapps.N8n
+	f := &fakePodman{live: true, dumpHold: make(chan struct{}), dumpSlow: true, onRun: func(args []string) {
+		if slices.Contains(args, "kingo-"+course+"-n8n") {
+			n8n = serve()
+			n8n.AddWorkflow("wf1", "Triage")
+		}
+	}}
+	l.podman = f
+	backups := l.places.Backups(course)
+	l.during = func() {
+		// the agent runs: the dumps have begun, and wait
+		if list, _ := backup.List(backups); len(list) != 0 {
+			t.Error("the backup was done before the agent started")
+		}
+		f.mu.Lock()
+		begun := f.begun
+		f.mu.Unlock()
+		if begun != 2 {
+			t.Errorf("the agent started before the dumps began: %d of 2", begun)
+		}
+		close(f.dumpHold)
+	}
+	r := l.run("", "kc")
+	if r.code != 0 || len(l.exec) == 0 {
+		t.Fatalf("kc: %d %s", r.code, r.err)
+	}
+	list, err := backup.List(backups)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("backups: %+v %v\n%s", list, err, r.err)
+	}
+	b := list[0]
+	for _, part := range []string{backup.Files, backup.Database("classroom"), backup.Database("n8n"), "n8n/wf1.json"} {
+		if b.Parts[part] == "" {
+			t.Errorf("no %s in %v", part, b.Parts)
+		}
+		if _, err := os.Stat(filepath.Join(b.Dir, part)); err != nil {
+			t.Error(err)
+		}
+	}
+	if b.Why != backup.Session || b.Course != course || b.Apps != "2.0.0" || len(b.Missing) != 0 {
+		t.Errorf("about: %+v", b)
+	}
+	// n8n's executions not, and not their rows: only on request
+	for _, c := range f.calls {
+		if slices.Contains(c, "pg_dump") && slices.Contains(c, "n8n") && !slices.Contains(c, "--exclude-table-data=execution*") {
+			t.Errorf("n8n with its executions: %v", c)
+		}
+	}
+	if strings.Contains(r.err, "backup") {
+		t.Errorf("a line about the backup: %s", r.err)
+	}
+
+	// nothing changed: no second backup
+	l.during = nil
+	f.dumpHold, f.dumpSlow = nil, false
+	if r := l.run("", "kc"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	if list, _ := backup.List(backups); len(list) != 1 {
+		t.Errorf("the same state again: %d backups", len(list))
+	}
+	if r := l.run("", "status"); !strings.Contains(r.out, "Backup     today 11:40, before a session") {
+		t.Errorf("status:\n%s", r.out)
+	}
+
+	// a file changed: another one
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("new"), 0o644)
+	if r := l.run("", "kc"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	if list, _ := backup.List(backups); len(list) != 2 {
+		t.Errorf("a changed file: %d backups", len(list))
+	}
+
+	// pg_dump fails: the agent starts, and kingo says what the backup lacks
+	f.dumpFails = true
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("newer"), 0o644)
+	r = l.run("", "kc")
+	if r.code != 0 || !strings.Contains(r.err, "! The backup before this session lacks the database classroom") {
+		t.Errorf("a failed dump: %d\n%s", r.code, r.err)
+	}
+	f.dumpFails = false
+
+	// kingo backup: the student's own, also when nothing changed
+	r = l.run("", "backup")
+	if r.code != 0 || !strings.Contains(r.out, "✓ Saved: ") {
+		t.Fatalf("kingo backup: %d %s %s", r.code, r.out, r.err)
+	}
+	// (the test's clock stands still, so the list cannot tell which is newest)
+	if list, _ := backup.List(backups); len(list) != 4 || !slices.ContainsFunc(list, func(b backup.About) bool { return b.Why == backup.Saved }) {
+		t.Errorf("after kingo backup: %+v", list)
+	}
+	if r := l.run("", "help", "all"); strings.Contains(r.out, "backup") {
+		t.Errorf("kingo backup in the help:\n%s", r.out)
+	}
+
+	// before the apps start in new versions (apps.Manager.BeforeNewVersions):
+	// with the project's files; a database it cannot save stops them
+	a, out := l.app()
+	c, err := a.appsCourse(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := a.courseManager(c)
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("before the update"), 0o644)
+	if err := a.backupBeforeNewVersions(t.Context(), c, m); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	list, _ = backup.List(backups)
+	i := slices.IndexFunc(list, func(b backup.About) bool { return b.Why == backup.Update })
+	if i < 0 || list[i].Parts[backup.Files] == "" || list[i].Parts[backup.Database("n8n")] == "" || !strings.Contains(out.String(), "Saving the apps' data") {
+		t.Errorf("before new versions: %+v\n%s", list, out)
+	}
+	f.dumpFails = true
+	if err := a.backupBeforeNewVersions(t.Context(), c, m); err == nil || !strings.Contains(err.Error(), "the database n8n") {
+		t.Errorf("a database not saved: %v", err)
+	}
+}
+
+// A project without a course has no backups: its files are in git.
+func TestKcWithoutCourseBacksUpNothing(t *testing.T) {
+	l := newLaptop(t)
+	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	dir := filepath.Join(l.places.Home, "projects", "practice")
+	if r := l.run("", "projects", "new", dir); r.code != 0 {
+		t.Fatalf("projects new: %s", r.err)
+	}
+	l.cwd = dir
+	installed(t, l, "nono", "claude")
+	if r := l.run("", "kc"); r.code != 0 || len(l.exec) == 0 {
+		t.Fatalf("kc: %d %s", r.code, r.err)
+	}
+	if _, err := os.Stat(filepath.Join(l.places.Share, "backups")); !os.IsNotExist(err) {
+		t.Errorf("backups of a project without a course: %v", err)
+	}
+	if r := l.run("", "backup"); r.code == 0 || !strings.Contains(r.err, "has no course") {
+		t.Errorf("kingo backup: %d %s", r.code, r.err)
+	}
+}
+
+// A backup's Podman runs alone, out of the reach of Ctrl-C in the agent's
+// terminal; the Manager it came from stays as it is.
+func TestBackupRunsAlone(t *testing.T) {
+	m := &apps.Manager{Podman: apps.Podman{Path: "/opt/podman/bin/podman"}}
+	if p := alone(m).Podman.(apps.Podman); !p.Alone || p.Path != "/opt/podman/bin/podman" || m.Podman.(apps.Podman).Alone {
+		t.Errorf("alone: %+v, the old: %+v", p, m.Podman)
+	}
+	f := &fakePodman{}
+	if alone(&apps.Manager{Podman: f}).Podman != f {
+		t.Error("a fake changed")
+	}
+}

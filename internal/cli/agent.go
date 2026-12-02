@@ -213,11 +213,13 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if s.Commits {
 		a.commit(p.Dir, project.MsgBefore, c.OutOfGit()...)
 	}
+	saving := a.sessionBackup(ctx, p, c.OutOfGit(), started)
 	a.Log.Info("start", "agent", name, "yolo", yolo, "login", login)
 	code, err := a.Spawn(plan.Dir, plan.Argv[0], plan.Argv, plan.Env)
 	if s.Commits {
 		a.commit(p.Dir, project.MsgAfter, c.OutOfGit()...)
 	}
+	saving.wait(a, "before this session")
 	if err != nil {
 		return fmt.Errorf("the sandbox did not start: %w", err)
 	}

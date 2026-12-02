@@ -52,7 +52,8 @@ type N8n struct {
 	hash  []byte // the account's password; nil: no account yet
 	keys  []apiKey
 	creds []Cred
-	calls []string // "POST /api/v1/credentials"
+	flows []map[string]any // the workflows
+	calls []string         // "POST /api/v1/credentials"
 	n     int
 	// NoKeys: n8n fails to make API keys, as when kingo stops halfway
 	NoKeys bool
@@ -88,6 +89,14 @@ func (n *N8n) Creds() []Cred {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return slices.Clone(n.creds)
+}
+
+// AddWorkflow makes a workflow, as a student does in n8n.
+func (n *N8n) AddWorkflow(id, name string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.flows = append(n.flows, map[string]any{"id": id, "name": name, "active": false,
+		"nodes": []any{map[string]any{"name": "Start", "type": "n8n-nodes-base.manualTrigger"}}, "connections": map[string]any{}})
 }
 
 // DeleteCred takes the credential called name away, as a student may.
@@ -228,6 +237,21 @@ func (n *N8n) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"data": map[string]any{"rawApiKey": k.raw, "label": k.label}})
 	case strings.HasPrefix(path, "/api/v1/credentials"):
 		n.credentials(w, r, body, can)
+	case r.Method == "GET" && path == "/api/v1/workflows":
+		if !can("workflow:list") {
+			reply(w, 403, map[string]any{"message": "Forbidden"})
+			return
+		}
+		// pages of limit, the cursor is where the next starts
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		from, _ := strconv.Atoi(r.URL.Query().Get("cursor"))
+		limit = min(max(limit, 1), 250)
+		page := n.flows[min(from, len(n.flows)):min(from+limit, len(n.flows))]
+		var next any
+		if from+limit < len(n.flows) {
+			next = strconv.Itoa(from + limit)
+		}
+		reply(w, 200, map[string]any{"data": page, "nextCursor": next})
 	default:
 		reply(w, 404, map[string]any{"message": "not found"})
 	}
@@ -274,8 +298,17 @@ type Langflow struct {
 	mu    sync.Mutex
 	keys  []string
 	vars  []Var
+	flows []map[string]any
 	calls []string
 	n     int
+}
+
+// AddFlow makes a flow; example: one of Langflow's own, in its folder
+// Starter Projects.
+func (l *Langflow) AddFlow(id, name string, example bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.flows = append(l.flows, map[string]any{"id": id, "name": name, "data": map[string]any{"nodes": []any{}, "edges": []any{}}, "example": example})
 }
 
 // Var is a global variable.
@@ -324,6 +357,19 @@ func (l *Langflow) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		key := fmt.Sprintf("sk-lf-%d", l.n)
 		l.keys = append(l.keys, key)
 		reply(w, 200, map[string]any{"api_key": key, "name": str("name")})
+	case r.Method == "GET" && path == "/api/v1/flows/":
+		if !slices.Contains(l.keys, r.Header.Get("x-api-key")) {
+			reply(w, 403, map[string]any{"detail": "An API key must be passed as query or header"})
+			return
+		}
+		list := []map[string]any{}
+		for _, f := range l.flows {
+			if f["example"] == true && r.URL.Query().Get("remove_example_flows") == "true" {
+				continue
+			}
+			list = append(list, f)
+		}
+		reply(w, 200, list)
 	case strings.HasPrefix(path, "/api/v1/variables/"):
 		if !slices.Contains(l.keys, r.Header.Get("x-api-key")) {
 			reply(w, 403, map[string]any{"detail": "An API key must be passed as query or header"})

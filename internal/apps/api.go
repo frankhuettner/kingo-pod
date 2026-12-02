@@ -2,6 +2,7 @@ package apps
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,6 +21,7 @@ type api struct {
 	client *http.Client
 	base   string      // "http://127.0.0.1:7706"
 	header http.Header // sent with every request: the key
+	limit  int64       // how much of an answer it reads; 0: 8 MB
 }
 
 // APIError is an answer of an app that kingo did not want.
@@ -89,9 +91,13 @@ func (p api) once(ctx context.Context, method, path string, body, out any) error
 		return err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	limit := cmp.Or(p.limit, 8<<20)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return err
+	}
+	if int64(len(data)) > limit {
+		return fmt.Errorf("%s %s: the answer has more than %d MB", method, path, limit>>20)
 	}
 	if resp.StatusCode/100 != 2 {
 		said := strings.Join(strings.Fields(string(data)), " ")

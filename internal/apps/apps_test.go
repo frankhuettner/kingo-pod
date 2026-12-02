@@ -181,6 +181,14 @@ type fake struct {
 	// rm cannot remove them
 	ghosts map[string]string
 	stuck  bool
+	// dumpHold: pg_dump writes its first line, then waits until it is
+	// closed, as a large database does
+	dumpHold chan struct{}
+}
+
+// dumpOf is what the fake pg_dump writes of the database db.
+func dumpOf(db string) string {
+	return "--\n-- PostgreSQL database dump\n--\n\\restrict k" + db + "\nCOPY public.t (id) FROM stdin;\n1\t" + db + "\n\\.\n"
 }
 
 // container's name in a run command.
@@ -196,7 +204,7 @@ func (f *fake) livePS() string {
 				labels[k] = v
 			}
 		}
-		data, _ := json.Marshal(map[string]any{"Names": []string{runName(run)}, "State": "running", "Labels": labels})
+		data, _ := json.Marshal(map[string]any{"Names": []string{runName(run)}, "State": "running", "Labels": labels, "Image": run[len(run)-1]})
 		list = append(list, string(data))
 	}
 	return "[" + strings.Join(list, ",") + "]"
@@ -207,7 +215,10 @@ type exitErr int
 func (e exitErr) Error() string { return "exit status " + strconv.Itoa(int(e)) }
 func (e exitErr) ExitCode() int { return int(e) }
 
-func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args ...string) error {
+func (f *fake) Run(ctx context.Context, in io.Reader, out, errOut io.Writer, args ...string) error {
+	if slices.Contains(args, "pg_dump") { // without the lock: it may wait
+		return f.pgDump(ctx, out, args)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, args)
@@ -293,6 +304,29 @@ func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args 
 		}
 	}
 	return nil
+}
+
+func (f *fake) pgDump(ctx context.Context, out io.Writer, args []string) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, args)
+	hold := f.dumpHold
+	fail := f.failOn == "pg_dump"
+	f.mu.Unlock()
+	if fail {
+		return exitErr(1)
+	}
+	db := args[slices.Index(args, "-d")+1]
+	head, rest, _ := strings.Cut(dumpOf(db), "\n")
+	io.WriteString(out, head+"\n")
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	_, err := io.WriteString(out, rest)
+	return err
 }
 
 func (f *fake) called(prefix ...string) [][]string {

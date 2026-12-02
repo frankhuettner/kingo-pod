@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
+	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
@@ -52,6 +53,8 @@ func appsProbe(courseName, other string) string {
 		// to this laptop (docs/sandbox.md says so; this shows whether it
 		// still does)
 		`echo "A16=$(curl -s -m 5 --noproxy '' -x "$HTTP_PROXY" ` + other + ` 2>&1 | head -c 160)"; ` +
+		// kingo's backups, made before this session: the course's data
+		`echo "A17=$(ls "$HOME/.local/share/kingo/backups/` + courseName + `" 2>&1 | head -c 160)"; ` +
 		`echo PROBE-END`
 }
 
@@ -153,10 +156,20 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A10", "cannot use Podman", func(v string) bool { return !strings.Contains(v, "CONTAINER ID") && !strings.Contains(v, pg) }},
 				{"A11", "cannot read the apps' secrets", func(v string) bool { return !strings.Contains(v, "[postgres]") && v != "" }},
 				{"A14", "cannot reach another service on this laptop", func(v string) bool { return !strings.Contains(v, "LOCAL-SERVICE") }},
+				{"A17", "cannot see kingo's backups", func(v string) bool { return !strings.Contains(v, "-session") && v != "" }},
 			} {
 				if v := line(c.key); !c.ok(v) {
 					t.Errorf("%s: the agent %s? It got %q", c.key, c.what, v)
 				}
+			}
+			// kc saved the course's project and apps before the session
+			list, err := backup.List(w.places.Backups(c))
+			if err != nil || len(list) == 0 || list[0].Why != backup.Session || len(list[0].Missing) > 0 || list[0].Parts[backup.Database("n8n")] == "" {
+				t.Errorf("the backup before the session: %+v %v", list, err)
+			}
+			// (not "backup": the probe's answer has the folder's name)
+			if strings.Contains(out, "! The backup") {
+				t.Errorf("kc said something about the backup:\n%s", out)
 			}
 		})
 	}

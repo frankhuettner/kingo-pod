@@ -39,6 +39,11 @@ type Manager struct {
 	// MemTotal is the laptop's memory in bytes, 0 when unknown: on a Mac
 	// the machine gets no more than macOS can spare.
 	MemTotal func() uint64
+	// BeforeNewVersions saves the apps' data before Up starts them in new
+	// versions, which change their databases (Skizze: "Langflow und n8n
+	// migrieren ihre Datenbank"); the apps run in their old versions then.
+	// nil: Up saves nothing.
+	BeforeNewVersions func(ctx context.Context) error
 }
 
 // FilesForApps is the folder in the project that the apps read and write,
@@ -126,6 +131,17 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	// that a running app lacks after an update)
 	if stopped {
 		if err := m.Pull(ctx, c); err != nil {
+			return err
+		}
+	}
+	if m.changing(c, have) && m.BeforeNewVersions != nil {
+		if err := m.startAsWere(ctx, c); err != nil {
+			return fmt.Errorf("the apps did not start in their old versions, to save their data before the new ones: %w", err)
+		}
+		if err := m.BeforeNewVersions(ctx); err != nil {
+			return fmt.Errorf("kingo did not start the new versions of the apps, because it could not save their data first: %w", err)
+		}
+		if have, err = containers(ctx, m.Podman); err != nil { // they run now
 			return err
 		}
 	}
@@ -387,15 +403,10 @@ func configSum(args []string) string {
 // It runs at every start: it sets the passwords from the secrets file, and
 // a course made before a role existed gets it.
 func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) error {
+	if err := m.pgReady(ctx, c); err != nil {
+		return err
+	}
 	name := c.Container("postgres")
-	ready := func() bool {
-		_, err := output(ctx, m.Podman, nil, "exec", name, "pg_isready", "-q", "-U", "kingo", "-h", "127.0.0.1")
-		return err == nil
-	}
-	wait := cmp.Or(m.PostgresWait, 2*time.Minute)
-	if !poll(ctx, wait, ready) {
-		return fmt.Errorf("PostgreSQL did not get ready in %s. See: kingo logs postgres", wait)
-	}
 	// through stdin: a password on the command line shows in ps
 	_, err := output(ctx, m.Podman, strings.NewReader(initSQL(sec)),
 		"exec", "-i", name, "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q")
@@ -403,6 +414,60 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 		return fmt.Errorf("PostgreSQL: the roles and databases: %w", err)
 	}
 	return nil
+}
+
+// pgReady waits until PostgreSQL takes connections.
+func (m *Manager) pgReady(ctx context.Context, c Course) error {
+	ready := func() bool {
+		_, err := output(ctx, m.Podman, nil, "exec", c.Container("postgres"), "pg_isready", "-q", "-U", "kingo", "-h", "127.0.0.1")
+		return err == nil
+	}
+	wait := cmp.Or(m.PostgresWait, 2*time.Minute)
+	if !poll(ctx, wait, ready) {
+		return fmt.Errorf("PostgreSQL did not get ready in %s. See: kingo logs postgres", wait)
+	}
+	return nil
+}
+
+// changing reports whether an app's container is there and would be made
+// anew from another image: the course brings new versions of its apps.
+func (m *Manager) changing(c Course, have []container) bool {
+	for _, a := range c.Apps() {
+		k := find(have, c.Container(a.Name))
+		img, err := c.Image(a.Name)
+		if k != nil && err == nil && k.Image != "" && k.Image != img.Ref() {
+			return true
+		}
+	}
+	return false
+}
+
+// startAsWere starts the course's containers as they are, in their old
+// versions, and waits until they answer, so that a backup can read them.
+func (m *Manager) startAsWere(ctx context.Context, c Course) error {
+	have, err := containers(ctx, m.Podman)
+	if err != nil {
+		return err
+	}
+	var apps []App
+	for _, a := range c.Apps() {
+		k := find(have, c.Container(a.Name))
+		if k == nil {
+			continue // new in this version
+		}
+		apps = append(apps, a)
+		if k.State != "running" {
+			if _, err := output(ctx, m.Podman, nil, "start", k.Name); err != nil {
+				return err
+			}
+		}
+	}
+	if find(have, c.Container("postgres")) != nil {
+		if err := m.pgReady(ctx, c); err != nil {
+			return err
+		}
+	}
+	return m.waitFor(ctx, c, apps, false)
 }
 
 // initSQL makes the roles and databases (plan of step 4, probe 4):
@@ -454,10 +519,15 @@ var stoppedEvery = 5 * time.Second
 // waitAll waits until every app of c answers, and says so. An app whose
 // container stopped it waits for no longer.
 func (m *Manager) waitAll(ctx context.Context, c Course) error {
+	return m.waitFor(ctx, c, c.Apps(), true)
+}
+
+// waitFor waits until each of apps answers; say: and says so.
+func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var late, stopped []string
-	for _, a := range c.Apps() {
+	for _, a := range apps {
 		if a.Health == "" {
 			continue
 		}
@@ -473,7 +543,9 @@ func (m *Manager) waitAll(ctx context.Context, c Course) error {
 				}
 				return gone
 			}) && !gone {
-				m.Say("✓ %s: http://localhost:%d", a.Label, c.HostPort(a))
+				if say {
+					m.Say("✓ %s: http://localhost:%d", a.Label, c.HostPort(a))
+				}
 				return
 			}
 			mu.Lock()

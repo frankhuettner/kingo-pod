@@ -9,6 +9,7 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"syscall"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
 )
@@ -19,11 +20,20 @@ type Runner interface {
 }
 
 // Podman is the real one: the program at Path.
-type Podman struct{ Path string }
+type Podman struct {
+	Path string
+	// Alone: in a process group of its own, which Ctrl-C in the terminal
+	// does not reach: a backup goes on while the student works with the
+	// agent and presses Ctrl-C there.
+	Alone bool
+}
 
 func (p Podman) Run(ctx context.Context, in io.Reader, out, errOut io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, p.Path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errOut
+	if p.Alone {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 	return cmd.Run()
 }
 
@@ -93,6 +103,7 @@ type container struct {
 	State  string // running, exited, created …
 	Course string
 	Config string // the label with the sum of how kingo made it
+	Image  string // as podman run named it: "docker.io/n8nio/n8n@sha256:…"
 }
 
 // Labels kingo puts on what it makes, to find its own things.
@@ -111,6 +122,7 @@ func containers(ctx context.Context, r Runner) ([]container, error) {
 	var raw []struct {
 		Names  []string          `json:"Names"`
 		State  string            `json:"State"`
+		Image  string            `json:"Image"`
 		Labels map[string]string `json:"Labels"`
 	}
 	if len(bytes.TrimSpace(out)) > 0 {
@@ -124,7 +136,7 @@ func containers(ctx context.Context, r Runner) ([]container, error) {
 			continue
 		}
 		list = append(list, container{Name: c.Names[0], State: c.State,
-			Course: c.Labels[labelCourse], Config: c.Labels[labelConfig]})
+			Course: c.Labels[labelCourse], Config: c.Labels[labelConfig], Image: c.Image})
 	}
 	return list, nil
 }

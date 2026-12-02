@@ -6,6 +6,8 @@
 package apps_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,12 +18,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
+	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
@@ -258,6 +262,54 @@ func answers(url string) bool {
 	return resp.StatusCode == 200
 }
 
+// dumpDiff says where the dump part of two backups differs: per table, the
+// rows that are in one only; and the other lines.
+func dumpDiff(t *testing.T, a, b backup.About, part string) string {
+	lines := func(x backup.About) map[string]bool {
+		raw, err := os.ReadFile(filepath.Join(x.Dir, filepath.FromSlash(part)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		zr, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return map[string]bool{"(no gzip)": true}
+		}
+		data, _ := io.ReadAll(zr)
+		out, table := map[string]bool{}, ""
+		for _, l := range strings.Split(string(data), "\n") {
+			switch {
+			case strings.HasPrefix(l, "COPY "):
+				table = strings.Fields(l)[1]
+			case l == `\.`:
+				table = ""
+			case strings.HasPrefix(l, `\restrict`), strings.HasPrefix(l, `\unrestrict`):
+			default:
+				out[table+" | "+l] = true
+			}
+		}
+		return out
+	}
+	la, lb := lines(a), lines(b)
+	var diff []string
+	for l := range la {
+		if !lb[l] {
+			diff = append(diff, "- "+l)
+		}
+	}
+	for l := range lb {
+		if !la[l] {
+			diff = append(diff, "+ "+l)
+		}
+	}
+	slices.Sort(diff)
+	for i, d := range diff {
+		if len(d) > 300 {
+			diff[i] = d[:300] + " …"
+		}
+	}
+	return strings.Join(diff[:min(len(diff), 40)], "\n")
+}
+
 func TestAppsInPodman(t *testing.T) {
 	w := newWorld(t)
 	dir := w.course("apps-2027", `["n8n", "langflow"]`) // ports +2028
@@ -448,6 +500,105 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		if after := w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "n8n", "-qAtc", `SELECT max("updatedAt") FROM credentials_entity`); after != before {
 			t.Errorf("a credential changed: %s, then %s", before, after)
+		}
+	})
+
+	t.Run("backups", func(t *testing.T) {
+		// what kingo compares to see new versions of the apps: ps names
+		// the image as kingo ran it
+		ps := w.podmanOut(t, "ps", "--filter", "name="+n8n, "--format", "{{.Image}}")
+		img, _ := apps.Course{From: "2.0.0"}.Image("n8n")
+		if ps != img.Ref() {
+			t.Errorf("ps names n8n's image %q, kingo ran %q", ps, img.Ref())
+		}
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		wf := `{"name":"Triage","nodes":[{"parameters":{},"id":"0f6c1d2e-0000-4000-8000-000000000002","name":"Start","type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]}],"connections":{},"settings":{}}`
+		code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", wf, "X-N8N-API-KEY", sec.N8n.KingoKey)
+		var made struct{ ID string }
+		if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
+			t.Fatalf("workflow: %d %.300s", code, out)
+		}
+		code, out = call(http.DefaultClient, "POST", langflowURL+"/api/v1/flows/", `{"name":"Reply","data":{"nodes":[],"edges":[]}}`, "x-api-key", sec.Langflow.APIKey)
+		var flow struct{ ID string }
+		if json.Unmarshal([]byte(out), &flow); code/100 != 2 || flow.ID == "" {
+			t.Fatalf("flow: %d %.300s", code, out)
+		}
+		w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "classroom", "-qc",
+			"CREATE TABLE public.mails (id serial PRIMARY KEY, subject text); INSERT INTO public.mails (subject) VALUES ('Where is my order?')")
+		os.WriteFile(filepath.Join(dir, "notes.md"), []byte("my notes"), 0o644)
+
+		save := func(args ...string) backup.About {
+			t.Helper()
+			code, out, errOut := w.kingo(dir, append([]string{"backup"}, args...)...)
+			if code != 0 || !strings.Contains(out, "✓ Saved: ") || errOut != "" {
+				t.Fatalf("kingo backup: %d %s %s", code, out, errOut)
+			}
+			list, err := backup.List(w.places.Backups(c))
+			if err != nil || len(list) == 0 {
+				t.Fatalf("backups: %v", err)
+			}
+			return list[0]
+		}
+		first := save()
+		for _, part := range []string{backup.Files, backup.Database("classroom"), backup.Database("n8n"), backup.Database("langflow"),
+			"n8n/" + made.ID + ".json", "langflow/" + flow.ID + ".json"} {
+			if first.Parts[part] == "" {
+				t.Errorf("no %s: %v", part, first.Parts)
+			}
+		}
+		if len(first.Missing) > 0 || first.Executions {
+			t.Errorf("first: %+v", first)
+		}
+		if n := len(first.Parts); n > 8 {
+			t.Errorf("Langflow's examples in the backup? %d parts: %v", n, first.Parts)
+		}
+
+		// each dump goes back into an empty database
+		for db, check := range map[string]string{
+			"n8n":       `SELECT name FROM workflow_entity WHERE id = '` + made.ID + `'`,
+			"langflow":  `SELECT name FROM flow WHERE id::text = '` + flow.ID + `'`,
+			"classroom": `SELECT subject FROM public.mails`,
+		} {
+			raw, err := os.ReadFile(filepath.Join(first.Dir, filepath.FromSlash(backup.Database(db))))
+			if err != nil {
+				t.Fatal(err)
+			}
+			zr, err := gzip.NewReader(bytes.NewReader(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sql, _ := io.ReadAll(zr)
+			if db == "n8n" && strings.Contains(string(sql), "COPY public.execution_entity (") {
+				t.Errorf("n8n's dump has executions")
+			}
+			w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "postgres", "-qc", "DROP DATABASE IF EXISTS back; CREATE DATABASE back")
+			if out, err := w.podman(string(sql), "exec", "-i", pg, "psql", "-U", "kingo", "-d", "back", "-q", "-v", "ON_ERROR_STOP=1"); err != nil {
+				t.Errorf("%s back into an empty database: %v %.2000s", db, err, out)
+				continue
+			}
+			got := w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "back", "-qAtc", check)
+			if want := map[string]string{"n8n": "Triage", "langflow": "Reply", "classroom": "Where is my order?"}[db]; got != want {
+				t.Errorf("%s back: %q, want %q", db, got, want)
+			}
+		}
+
+		// nothing changed, the apps restarted and set up again: the same
+		// state (what n8n and Langflow write by themselves does not count)
+		w.podmanOut(t, "restart", "-t", "10", n8n, lf)
+		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+			t.Fatal(errOut)
+		}
+		second := save()
+		if second.Same != first.Same {
+			for part, sum := range second.Parts {
+				if first.Parts[part] != sum && !strings.HasSuffix(part, ".json") {
+					t.Errorf("%s changed though nothing did:\n%s", part, dumpDiff(t, first, second, part))
+				}
+			}
+		}
+		// executions on request
+		if third := save("--executions"); third.Parts[backup.Executions] == "" || !third.Executions {
+			t.Errorf("executions: %+v", third)
 		}
 	})
 

@@ -1,0 +1,361 @@
+// Package backup keeps the backups of a course's project: its apps'
+// databases, their workflows and flows as JSON, and a packed copy of the
+// project's files (Skizze, "Daten und Sicherungen"; plan of step 4, part 4f).
+//
+// A backup is a folder in Places.Backups, named by its time and its
+// occasion. It is made in a folder whose name starts with ".making-" and
+// renamed at the end, so that Ctrl-C leaves no half one: the next backup
+// clears what is left. A part that is the same as in the newest backup is
+// a hard link to it, and a whole backup that is the same as the newest is
+// not kept ("gleiche Stände zählen nicht").
+package backup
+
+import (
+	"cmp"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+)
+
+// The occasions of a backup.
+const (
+	Session = "session" // before kc or ko
+	Update  = "update"  // before the apps start in new versions
+	Undo    = "undo"    // before kingo undo brings something back
+	Saved   = "saved"   // the student's own: + Save this moment
+)
+
+// The parts every backup may have, by their file in its folder.
+const (
+	Files      = "files.tar.gz"               // the project's files, as git holds them
+	Executions = "postgres/executions.sql.gz" // n8n's executions, only on request
+)
+
+// Database is the part of the database name: "postgres/n8n.sql.gz".
+func Database(name string) string { return "postgres/" + name + ".sql.gz" }
+
+// About is a backup, as its about.toml says.
+type About struct {
+	When       time.Time         `toml:"when"`
+	Why        string            `toml:"why"`
+	Kingo      string            `toml:"kingo"`
+	Course     string            `toml:"course"`
+	Version    string            `toml:"course-version,omitempty"` // the course's
+	Apps       string            `toml:"apps,omitempty"`           // the set of app versions (from)
+	Executions bool              `toml:"executions,omitempty"`
+	Same       string            `toml:"same"`              // the sum by which two backups are the same
+	Parts      map[string]string `toml:"parts"`             // file -> the sum of what it holds
+	Missing    []string          `toml:"missing,omitempty"` // what is not in it, and why
+
+	Dir string `toml:"-"` // its folder
+}
+
+const aboutFile = "about.toml"
+
+// List are the backups in dir, newest first. A folder without a readable
+// about.toml is none: one being made, or one kingo cannot read.
+func List(dir string) ([]About, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []About
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		b, err := read(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		out = append(out, b)
+	}
+	slices.SortFunc(out, func(a, b About) int { return cmp.Or(b.When.Compare(a.When), strings.Compare(b.Dir, a.Dir)) })
+	return out, nil
+}
+
+func read(dir string) (About, error) {
+	data, err := os.ReadFile(filepath.Join(dir, aboutFile))
+	if err != nil {
+		return About{}, err
+	}
+	var b About
+	if err := toml.Unmarshal(data, &b); err != nil {
+		return About{}, err
+	}
+	b.Dir = dir
+	return b, nil
+}
+
+func (b About) write(dir string) error {
+	data, err := toml.Marshal(b)
+	if err != nil {
+		return err
+	}
+	return fsx.WriteFile(filepath.Join(dir, aboutFile), data, 0o600, 0o700)
+}
+
+// The rule of what stays (Skizze, "Daten und Sicherungen"): the newest 10
+// of kingo's own, and the newest of each day for 14 days; the student's
+// own until they delete them; one from before an undo pushes out none and
+// stays 14 days. n8n's executions stay in the newest 3 that have them.
+const (
+	keepNewest     = 10
+	keepDays       = 14
+	keepExecutions = 3
+)
+
+// Keep says which of list (newest first) go, and from which the executions
+// go, at now.
+func Keep(list []About, now time.Time) (drop, dropExecutions []About) {
+	days := map[string]bool{}
+	auto, withExecutions := 0, 0
+	recent := func(b About) bool { return now.Sub(b.When) < keepDays*24*time.Hour }
+	for _, b := range list {
+		keep := true
+		switch b.Why {
+		case Saved:
+		case Undo:
+			keep = recent(b)
+		default:
+			auto++
+			day := b.When.In(now.Location()).Format(time.DateOnly)
+			keep = auto <= keepNewest || recent(b) && !days[day]
+			days[day] = true
+		}
+		if !keep {
+			drop = append(drop, b)
+			continue
+		}
+		if b.Executions {
+			if withExecutions++; withExecutions > keepExecutions {
+				dropExecutions = append(dropExecutions, b)
+			}
+		}
+	}
+	return drop, dropExecutions
+}
+
+// Prune applies Keep to the backups in dir.
+func Prune(dir string, now time.Time) error {
+	list, err := List(dir)
+	if err != nil {
+		return err
+	}
+	drop, dropExecutions := Keep(list, now)
+	var errs []error
+	for _, b := range drop {
+		errs = append(errs, os.RemoveAll(b.Dir))
+	}
+	for _, b := range dropExecutions {
+		errs = append(errs, os.Remove(filepath.Join(b.Dir, Executions)))
+		b.Executions = false
+		delete(b.Parts, Executions)
+		errs = append(errs, b.write(b.Dir))
+	}
+	return errors.Join(errs...)
+}
+
+// Making is a backup being made.
+type Making struct {
+	dir, tmp string
+	prev     *About // the newest backup there is
+	unlock   func()
+
+	mu    sync.Mutex
+	about About
+}
+
+// Begin starts a backup in dir, the folder of the course's backups. One
+// kingo at a time makes one of a course; Begin waits while another does,
+// and clears what one left that was stopped. about says what the backup
+// is: its time, occasion, course.
+func Begin(dir string, about About) (*Making, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	unlock, err := fsx.Lock(filepath.Join(dir, ".lock"))
+	if err != nil {
+		return nil, err
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".making-") {
+			os.RemoveAll(filepath.Join(dir, e.Name()))
+		}
+	}
+	tmp, err := os.MkdirTemp(dir, ".making-")
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	m := &Making{dir: dir, tmp: tmp, unlock: unlock, about: about}
+	m.about.Parts = map[string]string{}
+	if list, err := List(dir); err == nil && len(list) > 0 {
+		m.prev = &list[0]
+	}
+	return m, nil
+}
+
+// Summer reads the bytes of a part and says their sum.
+type Summer interface {
+	io.Writer
+	Sum() string
+}
+
+// Part writes the part name with what fill writes, gzipped when name ends
+// in .gz. sum reads the same bytes, before gzip. A part the newest backup
+// has with the same sum becomes a link to it.
+func (m *Making) Part(name string, sum Summer, fill func(io.Writer) error) error {
+	path, err := m.path(name)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	var w io.Writer = f
+	var gz *gzip.Writer
+	if strings.HasSuffix(name, ".gz") {
+		gz = gzip.NewWriter(f)
+		w = gz
+	}
+	err = fill(io.MultiWriter(w, sum))
+	if gz != nil {
+		err = errors.Join(err, gz.Close())
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		os.Remove(path)
+		return err
+	}
+	m.reuse(name, path, sum.Sum())
+	return nil
+}
+
+// PartSummed is Part for a part whose sum is known before it is written:
+// fill runs only when the newest backup lacks it.
+func (m *Making) PartSummed(name, sum string, fill func(io.Writer) error) error {
+	path, err := m.path(name)
+	if err != nil {
+		return err
+	}
+	if m.reuse(name, path, sum) {
+		return nil
+	}
+	return m.Part(name, known(sum), fill)
+}
+
+// reuse puts the newest backup's part name in path, when it has the same
+// sum, and notes the part; it reports whether it did.
+func (m *Making) reuse(name, path, sum string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.about.Parts[name] = sum
+	if m.prev == nil || m.prev.Parts[name] != sum {
+		return false
+	}
+	os.Remove(path)
+	if err := os.Link(filepath.Join(m.prev.Dir, filepath.FromSlash(name)), path); err != nil {
+		return false // the newest is gone, or a disk without links: then a copy of its own
+	}
+	return true
+}
+
+// path is where the part name goes, with its folder.
+func (m *Making) path(name string) (string, error) {
+	path := filepath.Join(m.tmp, filepath.FromSlash(name))
+	return path, os.MkdirAll(filepath.Dir(path), 0o700)
+}
+
+// Miss notes what the backup lacks, and why: "Langflow's flows: it did not
+// answer".
+func (m *Making) Miss(what string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.about.Missing = append(m.about.Missing, what)
+}
+
+// Abort throws away what was made.
+func (m *Making) Abort() {
+	os.RemoveAll(m.tmp)
+	m.unlock()
+}
+
+// Finish puts the backup in place and applies the rule of what stays, at
+// now. A backup the same as the newest is not kept, unless the student
+// asked for it: then kept is false, and the newest is returned.
+func (m *Making) Finish(now time.Time) (b About, kept bool, err error) {
+	defer m.Abort() // the folder is gone or renamed by then
+	m.mu.Lock()
+	b = m.about
+	m.mu.Unlock()
+	b.Same = same(b)
+	b.Executions = b.Parts[Executions] != ""
+	slices.Sort(b.Missing) // the parts are made at once
+	if m.prev != nil && m.prev.Same == b.Same && b.Why != Saved {
+		return *m.prev, false, nil
+	}
+	if err := b.write(m.tmp); err != nil {
+		return b, false, err
+	}
+	base := b.When.Local().Format("2006-01-02-150405") + "-" + b.Why
+	name := base
+	for i := 2; ; i++ {
+		if _, err := os.Lstat(filepath.Join(m.dir, name)); errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		name = fmt.Sprintf("%s-%d", base, i)
+	}
+	b.Dir = filepath.Join(m.dir, name)
+	if err := os.Rename(m.tmp, b.Dir); err != nil {
+		return b, false, err
+	}
+	return b, true, Prune(m.dir, now)
+}
+
+// same is the sum of a backup's files and databases, without the
+// executions: two backups with the same hold the same state. The
+// workflows and flows as JSON do not count; they come from the databases.
+func same(b About) string {
+	h := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(b.Parts)) {
+		if name == Files || strings.HasPrefix(name, "postgres/") && name != Executions {
+			fmt.Fprintf(h, "%s %s\n", name, b.Parts[name])
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// known is a Summer whose sum is known already.
+type known string
+
+func (known) Write(p []byte) (int, error) { return len(p), nil }
+func (k known) Sum() string               { return string(k) }
+
+// Plain sums the bytes as they are.
+func Plain() Summer { return &plain{h: sha256.New()} }
+
+type plain struct{ h hash.Hash }
+
+func (p *plain) Write(b []byte) (int, error) { return p.h.Write(b) }
+func (p *plain) Sum() string                 { return hex.EncodeToString(p.h.Sum(nil)) }
