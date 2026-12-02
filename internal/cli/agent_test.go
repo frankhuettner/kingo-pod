@@ -129,6 +129,55 @@ func TestKcyAndLinux(t *testing.T) {
 	}
 }
 
+// y opens this laptop to the agent: every port, to connect and to listen,
+// and look and clickthrough without their locks (Frank, 2 Dec 2026: "1. a").
+// Without y it stays closed.
+func TestYoloOpensTheLaptop(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	l.cwd = dir
+	open := func(profile string) bool {
+		p := readJSON(t, profileFile(t, l, profile))
+		over, _ := p["platform_overrides"].(map[string]any)
+		mac := fmt.Sprint(over["macos"])
+		linux := fmt.Sprint(over["linux"])
+		if (mac == "map[network:map[open_port:[0]]]") != strings.Contains(linux, "open_port_range:[[1 65535]]") {
+			t.Errorf("%s: half open: %s %s", profile, mac, linux)
+		}
+		return mac == "map[network:map[open_port:[0]]]"
+	}
+	for _, c := range []struct {
+		cmd, profile string
+		open         bool
+	}{
+		{"kc", "kingo-claude-course-key", false},
+		{"kcy", "kingo-claude-course-key", true},
+		{"ko", "kingo-opencode-course-key", false},
+		{"koy", "kingo-opencode-course-key", true},
+	} {
+		r := l.run("", c.cmd)
+		if r.code != 0 {
+			t.Fatalf("%s: %d %s", c.cmd, r.code, r.err)
+		}
+		if got := open(c.profile); got != c.open {
+			t.Errorf("%s: laptop open %v", c.cmd, got)
+		}
+		if strings.Contains(r.out, "KINGO_OPEN_LAPTOP") != c.open || strings.Contains(r.err, "this laptop is open to it") != c.open {
+			t.Errorf("%s:\n%s\n%s", c.cmd, r.out, r.err)
+		}
+		note := r.out
+		if c.cmd[1] == 'o' {
+			data, _ := os.ReadFile(filepath.Join(agentDir(t, l, "opencode"), "kingo-start.md"))
+			note = string(data)
+			os.Remove(filepath.Join(agentDir(t, l, "opencode"), "kingo-start.md"))
+		}
+		if strings.Contains(note, "this laptop is open to you") != c.open {
+			t.Errorf("%s: the note at its start:\n%s", c.cmd, note)
+		}
+	}
+}
+
 func TestKoAndKoy(t *testing.T) {
 	l := newLaptop(t)
 	dir := practice(t, l)

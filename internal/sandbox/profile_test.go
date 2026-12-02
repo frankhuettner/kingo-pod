@@ -134,3 +134,24 @@ func TestProfileWithApps(t *testing.T) {
 		}
 	}
 }
+
+// The open laptop: every port, to connect and to listen; beside the ports
+// the profile opens anyway. Mac: nono's open_port 0 ("localhost:*");
+// Linux: every port, as Landlock has no addresses.
+func TestProfileOpenLaptop(t *testing.T) {
+	data, _ := json.Marshal(Profile(Spec{Name: "p", Agent: "claude", Way: OpenRouter, Upstream: "https://openrouter.ai/api", KeyCommand: []string{"/k"}, Ports: []int{5173}, OpenLaptop: true}))
+	var p map[string]any
+	json.Unmarshal(data, &p)
+	over := p["platform_overrides"].(map[string]any)
+	if mac := fmt.Sprint(over["macos"]); mac != "map[network:map[open_port:[0]]]" {
+		t.Errorf("macos: %s", mac)
+	}
+	if linux := fmt.Sprint(over["linux"]); linux != "map[network:map[open_port:[5173] open_port_range:[[1 65535]]]]" {
+		t.Errorf("linux: %s", linux)
+	}
+	// closed: neither
+	data, _ = json.Marshal(Profile(Spec{Name: "p", Agent: "claude", Way: OpenRouter, Upstream: "https://openrouter.ai/api", KeyCommand: []string{"/k"}, Ports: []int{5173}}))
+	if s := string(data); strings.Contains(s, "open_port_range") || strings.Contains(s, `"macos"`) {
+		t.Errorf("closed: %s", s)
+	}
+}

@@ -211,4 +211,7 @@ choose, with more `kingo projects` or `--key` picks it.
 ## The sandbox
 
 What an agent started with `kc` or `ko` can and cannot reach, and what stays
-shared (`/tmp` on a Mac): [docs/sandbox.md](docs/sandbox.md).
+shared (`/tmp` on a Mac): [docs/sandbox.md](docs/sandbox.md). With y (`kcy`,
+`kcyl`, `koy`) the agent asks nothing, and this laptop is open to it: every
+port, to connect and to listen, and look and clickthrough without their
+locks ("The open laptop" there).

@@ -55,24 +55,33 @@ type Request struct {
 	Read, Write []string
 }
 
-// folderNote tells the agent at its start which more folders it has, not
-// in AGENTS.md, which lies in git and would show paths of the home folder
-// (plan of step 3, part 3g).
-func (r Request) folderNote() string {
-	if len(r.Read)+len(r.Write) == 0 {
-		return ""
-	}
+// startNote tells the agent at its start what holds for this start only:
+// its more folders, not in AGENTS.md, which lies in git and would show paths
+// of the home folder (plan of step 3, part 3g), and the open laptop.
+func (r Request) startNote() string {
 	var b strings.Builder
-	b.WriteString("Besides your project, kingo gave you more folders for this start.")
-	if len(r.Read) > 0 {
-		b.WriteString(" To read only: " + strings.Join(r.Read, ", ") + ".")
+	if len(r.Read)+len(r.Write) > 0 {
+		b.WriteString("Besides your project, kingo gave you more folders for this start.")
+		if len(r.Read) > 0 {
+			b.WriteString(" To read only: " + strings.Join(r.Read, ", ") + ".")
+		}
+		if len(r.Write) > 0 {
+			b.WriteString(" To read and change: " + strings.Join(r.Write, ", ") + ". kingo keeps no copy of what you change there: its commits and undo reach only your project.")
+		}
+		b.WriteString(" The sandbox opens no other folder; a new start with kc --read <folder> or --write <folder> does.")
 	}
-	if len(r.Write) > 0 {
-		b.WriteString(" To read and change: " + strings.Join(r.Write, ", ") + ". kingo keeps no copy of what you change there: its commits and undo reach only your project.")
+	if r.Yolo {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(openNote)
 	}
-	b.WriteString(" The sandbox opens no other folder; a new start with kc --read <folder> or --write <folder> does.")
 	return b.String()
 }
+
+// openNote: the student started the agent without questions, and kingo
+// opened this laptop to it (Frank, 2 Dec 2026).
+const openNote = "The student started you without questions, and this laptop is open to you for this start: you may start servers on any port (a frontend and its backend), reach every port here with curl, and test your pages with Playwright scripts through clickthrough, whose browser opens http pages and WebSockets on this laptop too (no --dev needed). Other programs of the student may run here as well: leave alone what is not part of this project."
 
 // anthropic reports whether the agent reaches Claude's models with an
 // Anthropic key.
@@ -251,6 +260,12 @@ func Build(r Request, e Env) (Plan, error) {
 		p.Profile.Ports = append(p.Profile.Ports, e.DevPort)
 		// the student's (single: Chrome as one program)
 		p.Profile.Vars = append(p.Profile.Vars, "KINGO_BROWSER_MODE")
+	}
+	if r.Yolo {
+		// the open laptop: every port here, and look and clickthrough
+		// without their locks (setup.js reads KINGO_OPEN_LAPTOP)
+		p.Profile.OpenLaptop = true
+		set["KINGO_OPEN_LAPTOP"] = "1"
 	}
 	if a := e.Apps; a != nil {
 		// psql finds PostgreSQL by these (kingo 1.4); the agent knows only
@@ -451,7 +466,7 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	for _, d := range slices.Concat(r.Read, r.Write) {
 		argv = append(argv, "--add-dir="+d)
 	}
-	if note := r.folderNote(); note != "" && !slices.ContainsFunc(r.Args, func(a string) bool { return strings.Contains(a, "system-prompt") }) {
+	if note := r.startNote(); note != "" && !slices.ContainsFunc(r.Args, func(a string) bool { return strings.Contains(a, "system-prompt") }) {
 		argv = append(argv, "--append-system-prompt", note)
 	}
 	return append(argv, r.Args...), nil
@@ -520,9 +535,9 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 	for _, b := range append(project.Briefing(r.Dir), project.NotesFile) {
 		instructions = append(instructions, filepath.Join(r.Dir, filepath.FromSlash(b)))
 	}
-	if note := r.folderNote(); note != "" {
+	if note := r.startNote(); note != "" {
 		// OpenCode reads instructions from files: this one in its own folder
-		file := filepath.Join(f.cfg, "kingo-folders.md")
+		file := filepath.Join(f.cfg, "kingo-start.md")
 		p.Files[file] = []byte(note + "\n")
 		instructions = append(instructions, file)
 	}

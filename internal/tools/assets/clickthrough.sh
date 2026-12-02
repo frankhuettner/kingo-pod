@@ -32,6 +32,10 @@
 # Pages on the internet work too, by https: the browser goes through nono's proxy (setup.js). http addresses and
 # WebSockets are closed, so that no page can reach a service on this laptop.
 #
+# The open laptop: when the student started you without questions (kcy, kcyl, koy; KINGO_OPEN_LAPTOP is 1), every
+# port on this laptop is open to you, and so is it to the browser: http pages and WebSockets work there and on the
+# internet, and --dev is not needed.
+#
 # kingo setup gets Node.js and playwright-core with the browser (kingo update gets them again), and kingo writes this
 # file with where they are before each session (kingo 2.0, internal/tools). Everything runs inside the sandbox. A
 # script always gets kingo's playwright-core, also in a folder with a copy of its own in node_modules (setup.js).
@@ -49,7 +53,11 @@ esac
 # (KINGO_APP_PORTS): a page could reach that service then. kingo names the one port the sandbox opens for it
 # (KINGO_DEV_PORT).
 dev=""
-if [ "${1:-}" = --dev ]; then
+if [ "${1:-}" = --dev ] && [ "${KINGO_OPEN_LAPTOP:-}" = 1 ]; then
+  # the open laptop: every port is open already
+  shift 2
+  [ -n "${1:-}" ] || usage 2
+elif [ "${1:-}" = --dev ]; then
   dev=${2:-}
   # A number as kingo writes it, without leading zeros: the ports below are compared as text, and Chrome takes 05678
   # for 5678.

@@ -61,6 +61,11 @@
 // window.open, a link, a redirect).
 // What stays open: a page of the internet could open a WebSocket to the dev server (lock 2 cannot see WebSockets);
 // it reaches the student's dev server and nothing else, and Vite answers only its own page there.
+//
+// The open laptop (KINGO_OPEN_LAPTOP=1: kcy, kcyl, koy; Frank, 2 Dec 2026: "1. a"). The student started the agent
+// without questions, and the sandbox opens every port on this laptop to it. Then neither lock holds: http, https and
+// WebSockets go to this laptop directly and to the internet through nono's proxy, and service workers run. What stays:
+// kingo's playwright-core with kingo's browser, and the other ways to a browser stay closed.
 'use strict';
 const Module = require('module');
 const fs = require('fs');
@@ -79,6 +84,7 @@ const ONE_COPY = 'clickthrough gives every script kingo\'s playwright-core, whos
   'services on this laptop. Use  require(\'playwright-core\')  and  chromium.launch().';
 const NOWHERE = '127.0.0.1:9';   // the discard port: nothing listens there, so what is sent there goes nowhere
 const DEV = /^[1-9][0-9]{0,4}$/.test(process.env.KINGO_CLICKTHROUGH_DEV || '') ? process.env.KINGO_CLICKTHROUGH_DEV : '';
+const OPEN = process.env.KINGO_OPEN_LAPTOP === '1';
 const DEV_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 // Arguments for Chrome that would change where it connects, past lock 1. Chrome takes "-" for "--" too.
 const NOT_THESE_ARGS = /^--?(proxy-|no-proxy-server|host-rules|host-resolver-rules|remote-debugging-|remote-allow-origins)/i;
@@ -164,15 +170,18 @@ function withKingo(options, persistent) {
   // Lock 1. These come after Playwright's own --proxy-server, and Chrome takes the last one.
   // https: nono's proxy, or straight out when there is none (outside nono). The SOCKS proxy is also the one for every
   // scheme without a rule of its own, so https needs one.
-  const rules = 'https=' + (o.proxy ? o.proxy.server : 'direct://') + ';http=http://' + NOWHERE + ';socks=socks5://' + NOWHERE;
-  const bypass = ['<-loopback>'].concat(DEV ? DEV_HOSTS.map((h) => h + ':' + DEV) : []).join(';');
+  // The open laptop: every scheme through nono's proxy, and this laptop directly (Playwright would send it to the
+  // proxy too, with <-loopback>).
+  const out = o.proxy ? o.proxy.server : 'direct://';
+  const rules = OPEN ? out : 'https=' + out + ';http=http://' + NOWHERE + ';socks=socks5://' + NOWHERE;
+  const bypass = OPEN ? DEV_HOSTS.join(';') : ['<-loopback>'].concat(DEV ? DEV_HOSTS.map((h) => h + ':' + DEV) : []).join(';');
   o.args = ['--no-sandbox', '--disable-gpu'].concat(o.args || [],
     ['--proxy-server=' + rules, '--proxy-bypass-list=' + bypass,
      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp']);
   if (process.env.KINGO_BROWSER_MODE === 'single') o.args.push('--single-process');
   // ignoreDefaultArgs takes away arguments that Playwright passes, ours among them: not these
   if (Array.isArray(o.ignoreDefaultArgs)) o.ignoreDefaultArgs = o.ignoreDefaultArgs.filter((a) => !o.args.includes(a));
-  if (persistent) o.serviceWorkers = 'block';
+  if (persistent && !OPEN) o.serviceWorkers = 'block';
   return o;
 }
 
@@ -182,7 +191,7 @@ function explain(e) {
 }
 
 // ── lock 2: what a page asks for ───────────────────────────────────────────────
-const closed = (url) => /^(http|ws):/i.test(String(url));
+const closed = (url) => !OPEN && /^(http|ws):/i.test(String(url));
 function isDev(url) {   // http or ws to the dev server's port on this laptop
   if (!DEV) return false;
   let u;
@@ -260,7 +269,7 @@ function guardRoutes(proto, context) {
   const unrouteAll = proto.unrouteAll;
   proto.unrouteAll = async function (options) {   // all routes of the script go, lock 2 stays
     await unrouteAll.call(this, options);
-    if (locked.has(this)) await lockRoute(this);
+    if (locked.has(this) && !OPEN) await lockRoute(this);
   };
 }
 const lockRoute = (context) => contextRoute.call(context, (url) => closed(url.href), (route) => stop(route) || route.fallback());
@@ -294,11 +303,11 @@ async function lock(context, options) {
   locked.add(context);
   bases.set(context, options && options.baseURL);
   guardRoutes(Object.getPrototypeOf(context), true);
-  await lockRoute(context);
+  if (!OPEN) await lockRoute(context);   // a route turns off Chrome's HTTP cache
   const watch = (page) => {
     guardRoutes(Object.getPrototypeOf(page), false);
     guardGoto(page.mainFrame());
-    page.on('websocket', (ws) => { if (!isDev(ws.url())) tell(ws.url(), 'a page asked for a WebSocket'); });
+    if (!OPEN) page.on('websocket', (ws) => { if (!isDev(ws.url())) tell(ws.url(), 'a page asked for a WebSocket'); });
   };
   context.pages().forEach(watch);
   context.on('page', watch);
@@ -321,7 +330,7 @@ function lockBrowser(browser) {
   done.add(proto);
   const newContext = proto.newContext;   // browser.newPage() makes its context with this one too
   proto.newContext = async function (options) {
-    const o = Object.assign({}, options, { serviceWorkers: 'block' });
+    const o = Object.assign({}, options, OPEN ? {} : { serviceWorkers: 'block' });
     noClientCertificates(o);
     delete o.proxy;                      // a context of its own with another proxy would open http again
     return lock(await newContext.call(this, o), o);

@@ -7,7 +7,9 @@ reach there, what it cannot, and what stays shared. Every line under
 and S1, and L1 to D1 for look and clickthrough), on Ubuntu and on macOS, with
 the real nono, Claude Code and OpenCode; A1 to A14, with the course's apps
 in Podman, on Ubuntu only (`test/sandbox/apps_test.go`), which also logs
-A15 and A16 (see below).
+A15 and A16 (see below). These probes start the agents with this laptop
+closed, as `kc` and `ko` do; O1 to O4 show what `kcy`, `kcyl` and `koy` open
+(`test/sandbox/open_test.go`, see "The open laptop").
 
 ## What the agent can reach
 
@@ -96,11 +98,12 @@ A15 and A16 (see below).
 | another project's conversations (in that project) and config (in kingo's folder) | P8 |
 | another project's temp files | P12 |
 | the temp files of Claude Code outside kingo (`/tmp/claude-<uid>`) | P9 |
-| from a page in look or clickthrough: an http address or a WebSocket on this laptop (a service there) | C1 |
+| from a page in look or clickthrough: an http address or a WebSocket on this laptop (a service there); open with y | C1, O3 |
 | a hard link in the project to a file outside, such as kingo's keys | H1 |
 | in n8n: making a credential, deleting a workflow (its key's scopes) | A3 |
 | kingo's own n8n key and the apps' secrets in `~/.config/kingo/apps/` (it holds its own n8n key and Langflow's) | A4, A11 |
-| another service on this laptop, but through nono's proxy on purpose (above) | A14 |
+| another service on this laptop, but through nono's proxy on purpose (above); open with y | A14, O1 |
+| listening on a port of its own choosing (not the dev server's); open with y | O2 |
 | in PostgreSQL: changing the course's data, building in `public`, the databases of n8n and Langflow | A8, A9 |
 | Podman, and so the apps' containers and data (Linux; on a Mac its machine's socket: probe 5 of step 4) | A10 |
 | through kingo, which runs outside the sandbox: a link the agent put in the project, for kingo to read or write through at its next start (see below) | S1 |
@@ -150,6 +153,37 @@ The sandbox profile for each project lives in kingo's own state
 it, and kingo writes it again at every start. kingo gives nono its path, so
 it needs no place in nono's own folder (`~/.config/nono/profiles/`), which
 stays for profiles you write yourself.
+
+## The open laptop: kcy, kcyl, koy
+
+With y the agent asks nothing before a command (Claude Code's
+`--dangerously-skip-permissions`, OpenCode's `--auto`), and kingo opens this
+laptop to it (Frank, 2 Dec 2026). Without y it asks first, and the laptop
+stays closed as above. Why: a web app has a frontend and a backend on two
+ports, and the agent tests it as a developer would, with curl and its own
+Playwright scripts, past the one dev port.
+
+What y opens:
+
+- every port on this laptop, to connect and to listen. Mac: nono's
+  `open_port` 0, which is `localhost:*`, and listening on any port.
+  Linux: every port (`open_port_range` 1 to 65535); Landlock knows ports,
+  not addresses, so these ports are open to the internet too, past nono's
+  proxy, which holds the keys. WSL: the network is open anyway.
+- look and clickthrough without their locks (`KINGO_OPEN_LAPTOP=1`,
+  setup.js): http, https and WebSockets go to this laptop directly and to
+  the internet through nono's proxy; service workers run; `--dev` is not
+  needed. Still kingo's playwright-core and kingo's browser.
+- a note at the agent's start says so, and kingo says so at each start
+  with y.
+
+What stays: the files, the keys (the model's only as nono's stand-in),
+the apps' secrets, the Unix sockets (Podman, Docker). What it costs: the
+agent, and every page it opens, reaches every service on this laptop:
+another project's dev server, Langflow (which asks no login), programs such
+as Ollama or Jupyter. The CI shows both ways with both agents (O1 to O4,
+Ubuntu and macOS): another service, a server of the agent's own, the
+service in clickthrough's browser, `KINGO_OPEN_LAPTOP`.
 
 ## look and clickthrough: a browser in the sandbox
 

@@ -41,6 +41,10 @@ type Spec struct {
 	// Ports on this laptop the agent may connect to: the student's dev
 	// server, the course's apps.
 	Ports []int
+	// OpenLaptop opens every port on this laptop, to connect and to
+	// listen: the agent started without questions (kcy, kcyl, koy; Frank,
+	// 2 Dec 2026).
+	OpenLaptop bool
 }
 
 // keyCapture is the name of the command that gives nono the key
@@ -110,9 +114,26 @@ func Profile(s Spec) map[string]any {
 		for _, port := range s.Ports {
 			mac = append(mac, fmt.Sprintf(`(allow network-outbound (remote tcp "localhost:%d"))`, port))
 		}
-		p["platform_overrides"] = map[string]any{
-			"linux": map[string]any{"network": map[string]any{"open_port": s.Ports}},
-		}
+	}
+	linux, overrides := map[string]any{}, map[string]any{}
+	if len(s.Ports) > 0 {
+		linux["open_port"] = s.Ports
+	}
+	if s.OpenLaptop {
+		// Mac: open_port 0 is "localhost:*", and nono then lets programs
+		// listen too (Seatbelt cannot limit that to a port). Linux: open_port
+		// 0 is refused there; Landlock knows ports, not addresses, so every
+		// port opens to every address, the internet's too, past nono's proxy,
+		// which holds the keys (nono 0.82: sandbox/macos.rs, sandbox/linux.rs).
+		// WSL: the network is open anyway.
+		overrides["macos"] = map[string]any{"network": map[string]any{"open_port": []int{0}}}
+		linux["open_port_range"] = [][2]int{{1, 65535}}
+	}
+	if len(linux) > 0 {
+		overrides["linux"] = map[string]any{"network": linux}
+	}
+	if len(overrides) > 0 {
+		p["platform_overrides"] = overrides
 	}
 	if len(mac) > 0 {
 		p["unsafe_macos_seatbelt_rules"] = mac

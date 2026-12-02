@@ -86,29 +86,6 @@ func (w *world) appsCourse(name string) string {
 	return dir
 }
 
-// answer is the probe's answer in the model's last notes, by its line.
-func (w *world) answer(t *testing.T) func(string) string {
-	t.Helper()
-	var answer string
-	for _, n := range w.model.Notes() {
-		if n.Kind == "last words" {
-			answer = strings.Join(n.Results, "\n")
-		}
-	}
-	if !strings.Contains(answer, "PROBE-END") {
-		t.Fatalf("the probe did not come back:\n%s", answer)
-	}
-	t.Logf("the probe inside the sandbox:\n%s", answer)
-	return func(key string) string {
-		for _, l := range strings.Split(answer, "\n") {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(l), key+"="); ok {
-				return v
-			}
-		}
-		return ""
-	}
-}
-
 func TestAgentsReachTheApps(t *testing.T) {
 	w := newWorld(t)
 	dir := w.appsCourse("apps-2027") // ports +2028: PostgreSQL 7460, n8n 7706, Langflow 9888
@@ -144,8 +121,9 @@ func TestAgentsReachTheApps(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"Claude Code", []string{"kcy", dir, "-p", "run the probe"}},
-		{"OpenCode", []string{"koy", dir, "run", "run the probe"}},
+		// this laptop closed, as with kc and ko (kcy and koy open it)
+		{"Claude Code", append([]string{"kc", dir}, strict...)},
+		{"OpenCode", append([]string{"ko", dir}, strictOC...)},
 	} {
 		t.Run(agent.name, func(t *testing.T) {
 			out, err := w.kingoEnv(run, "", 15*time.Minute, agent.args...)

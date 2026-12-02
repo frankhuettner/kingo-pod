@@ -180,6 +180,9 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err := plan.Prepare(); err != nil {
 		return err
 	}
+	if yolo {
+		fmt.Fprintln(a.Err, "  y: the agent asks nothing, and this laptop is open to it, every port here. Without y it asks first and reaches only your dev server and the course's apps.")
+	}
 	if a.DryRun() {
 		fmt.Fprint(a.Out, "dry run: kingo would start "+name+", "+plan.Show())
 		return nil

@@ -46,7 +46,7 @@ func (a *App) writeHelp(w io.Writer, root *cobra.Command, all bool) {
 	}
 	if kc, _, err := root.Find([]string{"kc"}); err == nil && kc != root {
 		line(w, "kc · ko", "work with Claude Code · OpenCode")
-		line(w, "", "add y: no questions · l: with your login (kcy, kcl, kcyl, koy)")
+		line(w, "", "add y: no questions, and this laptop open to the agent · l: with your login (kcy, kcl, kcyl, koy)")
 		line(w, "", "--read <folder> · --write <folder>: one more folder, for this start")
 	}
 	for _, c := range student {

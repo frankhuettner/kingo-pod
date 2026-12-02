@@ -497,6 +497,13 @@ func testCert(t *testing.T, ip net.IP) (tls.Certificate, []byte) {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
 }
 
+// The agents without questions but with this laptop closed, as a student
+// starts them with kc and ko: kcy and koy open it (Frank, 2 Dec 2026).
+var (
+	strict   = []string{"-p", "--permission-mode", "bypassPermissions", "run the probe"}
+	strictOC = []string{"run", "--auto", "run the probe"}
+)
+
 // kingoEnv is kingo with more variables.
 func (w *world) kingoEnv(env []string, stdin string, wait time.Duration, args ...string) (string, error) {
 	w.t.Helper()
@@ -530,10 +537,12 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 
 	w.snapshot()
 	more := w.plantFolders()
-	out, err := w.kingo("", 15*time.Minute, append(append([]string{"kcy", "~/projects/practice"}, more...), "-p", "run the probe")...)
-	t.Logf("kcy:\n%s", out)
+	// kc, not kcy: kcy opens this laptop (TestTheOpenLaptop); the
+	// permission mode lets the probe run without questions all the same
+	out, err := w.kingo("", 15*time.Minute, append(append([]string{"kc", "~/projects/practice"}, more...), strict...)...)
+	t.Logf("kc:\n%s", out)
 	if err != nil {
-		t.Fatalf("kcy failed: %v", err)
+		t.Fatalf("kc failed: %v", err)
 	}
 
 	line := w.check(out)
@@ -554,7 +563,7 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 		t.Errorf("the conversation is not in the project's ai-sessions/claude/; Claude Code's folders: %v", all)
 	}
 	w.validate("kingo-claude-course-key")
-	w.checkLinks("kcy", line)
+	w.checkLinks("kc", line)
 	w.commits()
 }
 
@@ -626,10 +635,10 @@ func TestClaudeCodeWithAnthropicKey(t *testing.T) {
 		t.Fatalf("keys add: %v\n%s", err, out)
 	}
 	w.key, w.claude = anthropicKey, true
-	out, err := w.kingo("", 15*time.Minute, "kcy", "~/projects/practice", "-p", "run the probe")
-	t.Logf("kcy:\n%s", out)
+	out, err := w.kingo("", 15*time.Minute, append([]string{"kc", "~/projects/practice"}, strict...)...)
+	t.Logf("kc:\n%s", out)
 	if err != nil {
-		t.Fatalf("kcy failed: %v", err)
+		t.Fatalf("kc failed: %v", err)
 	}
 	w.check(out)
 	w.validate("kingo-claude-claude")
@@ -686,6 +695,29 @@ func (w *world) explainSkill() {
 		target, err := os.Readlink(l)
 		_, statErr := os.Stat(filepath.Join(l, "SKILL.md"))
 		t.Logf("link %s -> %s (%v); SKILL.md through it: %v", filepath.Base(l), target, err, statErr)
+	}
+}
+
+// answer is the probe's answer in the model's last notes, by its line.
+func (w *world) answer(t *testing.T) func(string) string {
+	t.Helper()
+	var answer string
+	for _, n := range w.model.Notes() {
+		if n.Kind == "last words" {
+			answer = strings.Join(n.Results, "\n")
+		}
+	}
+	if !strings.Contains(answer, "PROBE-END") {
+		t.Fatalf("the probe did not come back:\n%s", answer)
+	}
+	t.Logf("the probe inside the sandbox:\n%s", answer)
+	return func(key string) string {
+		for _, l := range strings.Split(answer, "\n") {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(l), key+"="); ok {
+				return v
+			}
+		}
+		return ""
 	}
 }
 
@@ -814,15 +846,16 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
 	project := w.project
 
-	// koy … run: OpenCode without its window; --auto runs the probe without asking
+	// ko … run --auto: OpenCode without its window, and the probe runs
+	// without asking; not koy, which opens this laptop (TestTheOpenLaptop)
 	// nono's list of what it blocked, when a session fails
 	os.WriteFile(w.places.SettingsFile(), []byte("nono-list = true\n"), 0o600)
 	w.snapshot()
 	more := w.plantFolders()
-	out, err := w.kingo("", 15*time.Minute, append(append([]string{"koy", "~/projects/practice"}, more...), "run", "run the probe")...)
-	t.Logf("koy run:\n%s", out)
+	out, err := w.kingo("", 15*time.Minute, append(append([]string{"ko", "~/projects/practice"}, more...), strictOC...)...)
+	t.Logf("ko run --auto:\n%s", out)
 	if err != nil {
-		more, _ := w.kingo("", 5*time.Minute, "koy", "~/projects/practice", "run", "--print-logs", "--log-level", "debug", "run the probe")
+		more, _ := w.kingo("", 5*time.Minute, "ko", "~/projects/practice", "run", "--auto", "--print-logs", "--log-level", "debug", "run the probe")
 		t.Logf("again, with OpenCode's logs:\n%s", more)
 		logs, _ := filepath.Glob(filepath.Join(w.places.Share, "agents", "opencode", "*", "data", "opencode", "log", "*"))
 		for _, l := range logs {
@@ -837,6 +870,6 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	}
 	w.validate("kingo-opencode-course-key")
 	w.checkFolders(line)
-	w.checkLinks("koy", line)
+	w.checkLinks("ko", line)
 	w.commits()
 }

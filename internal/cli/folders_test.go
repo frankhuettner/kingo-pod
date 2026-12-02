@@ -69,10 +69,10 @@ func TestKcMoreFolders(t *testing.T) {
 	}
 	cfg := agentDir(t, l, "opencode")
 	conf := readJSON(t, filepath.Join(cfg, "opencode.json"))
-	if ins := conf["instructions"].([]any); !slices.Contains(ins, any(filepath.Join(cfg, "kingo-folders.md"))) {
+	if ins := conf["instructions"].([]any); !slices.Contains(ins, any(filepath.Join(cfg, "kingo-start.md"))) {
 		t.Errorf("instructions %v", ins)
 	}
-	note, _ := os.ReadFile(filepath.Join(cfg, "kingo-folders.md"))
+	note, _ := os.ReadFile(filepath.Join(cfg, "kingo-start.md"))
 	contains(t, "note", string(note), "To read only: "+notes+".", "To read and change: "+out+". kingo keeps no copy")
 	perms, _ := json.Marshal(conf["permissions"])
 	if !strings.Contains(string(perms), `{"action":"edit","effect":"deny","resource":"`+notes+`/*"}`) {
