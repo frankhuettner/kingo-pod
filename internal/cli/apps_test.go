@@ -31,9 +31,9 @@ type fakePodman struct {
 	onRun func(args []string) // podman run made a container
 	// runFails: podman run fails, as when an image cannot be pulled
 	runFails error
-	version  string            // podman --version says it; "" is 4.9.3
-	machines string            // podman machine list's JSON; "" is one that runs, with 4 GB
-	noImages bool              // no image is here yet, but those pulled
+	version  string // podman --version says it; "" is 4.9.3
+	machines string // podman machine list's JSON; "" is one that runs, with 4 GB
+	noImages bool   // no image is here yet, but those pulled
 	pulled   map[string]bool
 	volumes  map[string]string // name -> course, for volume ls
 }
