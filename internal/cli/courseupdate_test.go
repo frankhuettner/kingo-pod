@@ -312,3 +312,56 @@ func TestUpdateWaitsAndMakesNoProject(t *testing.T) {
 		t.Errorf("update: %d, %d projects: %s", r.code, n, r.err)
 	}
 }
+
+// A version that changes the course's apps waits for kingo update, which
+// takes it and gets their images first (plan of step 4, part 4d).
+func TestKcLetsANewAppsVersionWait(t *testing.T) {
+	l, srv, dir := installedCourse(t)
+	installed(t, l, versions.Names...)
+	spec := filepath.Join(l.places.Home, "courses", "abp-fmba-2027", course.SpecFile)
+	data, _ := os.ReadFile(spec)
+	text := strings.Replace(string(data), "# port-offset = ", "port-offset = ", 1)
+	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", 1)
+	os.WriteFile(spec, []byte(text), 0o644)
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "n8n.", "", nil))
+	r := l.run("", "kc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "! abp-fmba-2027 1.1.0 waits: it brings the app n8n. Get it with: kingo update") {
+		t.Fatalf("kc: %d %s", r.code, r.err)
+	}
+	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.0.0" {
+		t.Errorf("courses.toml %+v", in)
+	}
+
+	f := &fakePodman{noImages: true}
+	l.podman = f
+	r = l.run("", "update", "--programs")
+	if r.code != 0 {
+		t.Fatalf("update: %s %s", r.out, r.err)
+	}
+	contains(t, "update", r.out, "Getting the apps of abp-fmba-2027.", "Got n8n", "✓ The apps of abp-fmba-2027 are here")
+	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.1.0" {
+		t.Errorf("courses.toml after update %+v", in)
+	}
+}
+
+func TestAppsChange(t *testing.T) {
+	with := func(on []string, from string, offset int) course.Spec {
+		return course.Spec{PortOffset: offset, Apps: course.Apps{On: on, From: from}}
+	}
+	for _, c := range []struct {
+		old, new course.Spec
+		want     string
+	}{
+		{course.Spec{}, with([]string{"n8n", "langflow"}, "2.0.0", 2028), "it brings the apps n8n and Langflow"},
+		{with([]string{"n8n"}, "2.0.0", 2028), with([]string{"n8n", "langflow"}, "2.0.0", 2028), "it brings the app Langflow"},
+		{with([]string{"n8n"}, "2.0.0", 2028), with([]string{"n8n"}, "2.1.0", 2028), "it brings other versions of the apps"},
+		{with([]string{"n8n"}, "2.0.0", 2028), with([]string{"n8n"}, "2.0.0", 3028), "it moves the apps to other ports"},
+		{with([]string{"n8n", "langflow"}, "2.0.0", 2028), with([]string{"n8n"}, "2.0.0", 2028), ""},
+		{with([]string{"n8n"}, "2.0.0", 2028), with([]string{"n8n"}, "2.0.0", 2028), ""},
+		{course.Spec{}, course.Spec{}, ""},
+	} {
+		if got := appsChange(c.old, c.new); string(got) != c.want {
+			t.Errorf("%+v → %+v: %q", c.old.Apps, c.new.Apps, got)
+		}
+	}
+}

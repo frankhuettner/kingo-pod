@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
@@ -270,6 +272,7 @@ func (a *App) takeCourse(lk *look) {
 	err = a.putCourse(file, in)
 	var newerKingo *course.NewerError
 	var needs errKeys
+	var changes errApps
 	switch {
 	case err == nil:
 		answered()
@@ -280,6 +283,8 @@ func (a *App) takeCourse(lk *look) {
 		wait("it has a new password")
 	case errors.As(err, &needs):
 		wait(needs.Error())
+	case errors.As(err, &changes):
+		wait(string(changes))
 	case errors.As(err, new(*course.RefusedError)):
 		refuse(h.SHA256, refusedWhy(err))
 	default: // this laptop, not the file (a full disk): the next start tries again
@@ -298,6 +303,39 @@ func (e errKeys) Error() string {
 		names = append(names, keys.KindName(k))
 	}
 	return "it needs a key for " + strings.Join(names, " and ")
+}
+
+// errApps: the new version changes the course's apps: new apps, other
+// versions of them, other ports. It waits for kingo update, which gets the
+// images first; n8n and Langflow change their databases for a new version
+// (plan of step 4, "Kurs-Ordner": a version with new apps waits).
+type errApps string
+
+func (e errApps) Error() string { return string(e) }
+
+// appsChange says how the course's apps change from old to new; "" for
+// none, or only fewer apps.
+func appsChange(old, new course.Spec) errApps {
+	var added []string
+	for _, name := range new.Apps.On {
+		if !slices.Contains(old.Apps.On, name) {
+			app, _ := apps.Lookup(name)
+			added = append(added, cmp.Or(app.Label, name))
+		}
+	}
+	switch {
+	case len(added) == 1:
+		return errApps("it brings the app " + added[0])
+	case len(added) > 1:
+		return errApps("it brings the apps " + strings.Join(added, " and "))
+	case !old.HasApps() || !new.HasApps():
+		return ""
+	case new.Apps.From != old.Apps.From:
+		return "it brings other versions of the apps"
+	case new.PortOffset != old.PortOffset:
+		return "it moves the apps to other ports"
+	}
+	return ""
 }
 
 // putCourse checks the file of a newer version of the course in and puts
@@ -321,9 +359,9 @@ func (a *App) putCourse(file string, in *course.Install) error {
 	if err != nil {
 		return err
 	}
-	var had map[string]course.Use
+	var was course.Spec
 	if old, err := course.Installed(a.Places.Courses(), in.Name); err == nil && old != nil {
-		had = old.Spec.Keys
+		was = old.Spec
 	}
 	err = fsx.ReplaceDir(filepath.Join(a.Places.Course(in.Name), cf.Version), func(tmp string) error {
 		up, err := cf.Unpack(tmp, in.Password)
@@ -332,12 +370,15 @@ func (a *App) putCourse(file string, in *course.Install) error {
 		}
 		var needs errKeys
 		for _, kind := range slices.Sorted(maps.Keys(up.Spec.Keys)) {
-			if _, ok := had[kind]; !ok {
+			if _, ok := was.Keys[kind]; !ok {
 				needs = append(needs, kind)
 			}
 		}
 		if len(needs) > 0 {
 			return needs
+		}
+		if why := appsChange(was, up.Spec); why != "" {
+			return why
 		}
 		return nil
 	})

@@ -364,6 +364,7 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec)
 			}
 		}
 		fmt.Fprintf(a.Out, "✓ Your project for %s: %s. kc puts the course's new files in at its next start.\n", name, a.short(p.Dir))
+		a.getApps(ctx, p)
 		return p, nil
 	}
 	where := "~/" + name
@@ -442,7 +443,7 @@ func (a *App) getApps(ctx context.Context, p *project.Project) {
 		return
 	}
 	have, _, _ := m.Images(ctx, c)
-	fmt.Fprintf(a.Out, "✓ The apps of %s are here (%s).\n", c.Name, size(have, 1e9))
+	fmt.Fprintf(a.Out, "✓ The apps of %s are here (%s). kc starts them with these versions; their data stays.\n", c.Name, size(have, 1e9))
 }
 
 // courseKeys are the student's keys for the kinds of key the course needs
