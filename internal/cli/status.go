@@ -132,6 +132,8 @@ type looked struct {
 	entries  []string // right-click bundles
 	login    bool     // a Claude login for kcl
 
+	apps *appsLook // the apps of p's course; nil for none
+
 	wait func() // until the answer from GitHub (and the size) is in
 }
 
@@ -193,6 +195,7 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) *looked 
 		lk.askHere = a.short(res.Dir)
 	}
 	lk.key, lk.keyChoice = agentKey(lk.keys, lk.p, "claude")
+	wg.Go(func() { lk.apps = a.lookAtApps(ctx, lk.p, wait) })
 	lk.laptop = a.Laptop(ctx)
 	lk.rc, _, lk.rcErr = shell.RC(a.Getenv("SHELL"), a.Places.Home, a.Getenv("ZDOTDIR"), a.GOOS)
 	if lk.rcErr == nil {
@@ -239,6 +242,7 @@ func (a *App) problems(lk *looked) []finding {
 	}
 	add(a.keyFinding(lk))
 	add(a.courseFinding(lk.p))
+	add(a.appsFinding(lk.apps))
 	add(a.roomFinding(lk.laptop))
 	switch {
 	case lk.settingsBroken:
@@ -377,6 +381,9 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		for _, r := range a.courseRows(lk.p, false) {
 			row(r[0], r[1])
 		}
+		if lk.apps != nil {
+			row("Apps", a.appsText(lk.apps))
+		}
 		if len(lk.p.Folders) > 0 {
 			row("Folders", a.foldersLine(*lk.p))
 		}
@@ -442,12 +449,17 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 	fmt.Fprintln(w, "Stuck? Send your teacher: kingo status --all")
 }
 
-// kingoUses is the room of the agents and their files.
+// kingoUses is the room of the agents and their files, and of the apps'
+// images.
 func (a *App) kingoUses(lk *looked) string {
-	if lk.kingoSize < 1e6 {
-		return ""
+	s := ""
+	if lk.kingoSize >= 1e6 {
+		s = " · kingo uses " + size(uint64(lk.kingoSize), 1e9)
 	}
-	return " · kingo uses " + size(uint64(lk.kingoSize), 1e9)
+	if lk.apps != nil && lk.apps.size >= 1e6 {
+		s += " · the apps " + size(lk.apps.size, 1e9)
+	}
+	return s
 }
 
 func (a *App) opensNothing(lk *looked) string {
@@ -552,6 +564,7 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 		for _, r := range a.courseRows(lk.p, true) {
 			row(r[0], r[1])
 		}
+		rows("Apps", a.appsRows(lk.apps))
 	} else if lk.hereErr != nil {
 		row("kc opens", "nothing: "+lk.hereErr.Error())
 	} else {

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -158,6 +159,7 @@ func TestLangflowArgs(t *testing.T) {
 
 // fake is a Podman that only records what kingo asks of it.
 type fake struct {
+	mu       sync.Mutex // Pull asks in parallel
 	calls    [][]string
 	stdin    []string
 	envFiles []string // what each --env-file held when podman run read it
@@ -202,6 +204,8 @@ func (e exitErr) Error() string { return "exit status " + strconv.Itoa(int(e)) }
 func (e exitErr) ExitCode() int { return int(e) }
 
 func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args ...string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, args)
 	if in != nil {
 		b, _ := io.ReadAll(in)
@@ -212,6 +216,8 @@ func (f *fake) Run(_ context.Context, in io.Reader, out, errOut io.Writer, args 
 		return exitErr(125)
 	}
 	switch {
+	case args[0] == "pull":
+		delete(f.missing, "image "+args[len(args)-1])
 	case args[0] == "ps" && f.live:
 		io.WriteString(out, f.livePS())
 	case args[0] == "ps":

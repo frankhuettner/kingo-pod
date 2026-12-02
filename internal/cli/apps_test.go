@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,6 +31,9 @@ type fakePodman struct {
 	onRun func(args []string) // podman run made a container
 	// runFails: podman run fails, as when an image cannot be pulled
 	runFails error
+	version  string // podman --version says it; "" is 4.9.3
+	machines string // podman machine list's JSON; "" is none
+	noImages bool   // no image is here yet
 }
 
 func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args ...string) error {
@@ -50,6 +54,19 @@ func (f *fakePodman) Run(_ context.Context, in io.Reader, out, _ io.Writer, args
 			ps = "[]"
 		}
 		io.WriteString(out, ps)
+	case "--version":
+		io.WriteString(out, "podman version "+cmp.Or(f.version, "4.9.3")+"\n")
+	case "machine":
+		io.WriteString(out, cmp.Or(f.machines, "[]"))
+	case "pull":
+		f.noImages = false
+	case "image":
+		if f.noImages && args[1] == "exists" {
+			return exitError(1)
+		}
+		if args[1] == "inspect" {
+			io.WriteString(out, "1400000000\n")
+		}
 	case "run":
 		if f.runFails != nil {
 			return f.runFails
@@ -457,5 +474,126 @@ func TestKcStartsTheApps(t *testing.T) {
 	l.env["KINGO_DRY_RUN"] = "1"
 	if r := l.run("", "kc"); r.code != 0 || len(f.calls) != 0 {
 		t.Errorf("a dry run: %d %v", r.code, f.calls)
+	}
+}
+
+// exitError is a podman that ended with code.
+type exitError int
+
+func (e exitError) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+func (e exitError) ExitCode() int { return int(e) }
+
+// status shows the apps of the project's course; --all their versions;
+// without Podman it is a thing that needs the student (plan of step 4, part
+// 4d).
+func TestStatusWithApps(t *testing.T) {
+	l := newLaptop(t)
+	dir, _, serve := appsCoursePreview(t, l, "abp-fmba-2027")
+	l.cwd = dir
+	course := "abp-fmba-2027-preview"
+
+	r := l.run("", "status")
+	if !strings.Contains(r.out, "need Podman, which is not on this laptop") || !strings.Contains(r.out, "The apps of "+course+" need Podman") {
+		t.Errorf("without Podman:\n%s", r.out)
+	}
+
+	l.podman = &fakePodman{noImages: true}
+	r = l.run("", "status")
+	if !strings.Contains(r.out, "not started yet: kc starts them") {
+		t.Errorf("not started:\n%s", r.out)
+	}
+
+	serve()
+	l.podman = &fakePodman{ps: `[{"Names":["kingo-` + course + `-postgres"],"State":"running","Labels":{"io.kingo.course":"` + course + `"}},` +
+		`{"Names":["kingo-` + course + `-n8n"],"State":"running","Labels":{"io.kingo.course":"` + course + `"}}]`}
+	r = l.run("", "status")
+	if !strings.Contains(r.out, "PostgreSQL runs · n8n runs · kingo apps") || !strings.Contains(r.out, "the apps 2.8 GB") {
+		t.Errorf("running:\n%s", r.out)
+	}
+	r = l.run("", "status", "--all")
+	if !strings.Contains(r.out, "the versions of kingo 2.0.0 · Podman 4.9.3") || !strings.Contains(r.out, "n8n: docker.io/n8nio/n8n") {
+		t.Errorf("--all:\n%s", r.out)
+	}
+}
+
+// doctor checks what the apps need: Podman, new enough; under Linux the
+// IDs of rootless Podman; on a Mac its machine; room for the images.
+func TestDoctorWithApps(t *testing.T) {
+	l := newLaptop(t)
+	dir, _, _ := appsCoursePreview(t, l, "abp-fmba-2027")
+	l.cwd = dir
+	course := "abp-fmba-2027-preview"
+	doctor := func() string { return l.run("", "doctor").out }
+
+	if out := doctor(); !strings.Contains(out, "The apps of "+course+" need Podman, which is not on this laptop") {
+		t.Errorf("without Podman:\n%s", out)
+	}
+	l.podman = &fakePodman{version: "4.3.1"}
+	if out := doctor(); !strings.Contains(out, "Podman 4.3.1 is older than 4.9.3") {
+		t.Errorf("an old Podman:\n%s", out)
+	}
+
+	// Linux: the IDs of rootless Podman
+	l.goos = "linux"
+	l.env["USER"] = "mina"
+	ids := filepath.Join(t.TempDir(), "subuid")
+	defer func(f []string) { subIDFiles = f }(subIDFiles)
+	subIDFiles = []string{ids, ids}
+	l.podman = &fakePodman{noImages: true}
+	os.WriteFile(ids, []byte("other:100000:65536\n"), 0o644)
+	if out := doctor(); !strings.Contains(out, "none for mina") || !strings.Contains(out, "not downloaded yet") {
+		t.Errorf("no IDs, no images:\n%s", out)
+	}
+	os.WriteFile(ids, []byte("other:100000:65536\nmina:165536:65536\n"), 0o644)
+	if out := doctor(); !strings.Contains(out, "Podman 4.9.3 runs the apps") || !strings.Contains(out, "Your containers have their IDs") {
+		t.Errorf("Linux:\n%s", out)
+	}
+
+	// a Mac: its machine
+	l.goos = "darwin"
+	l.podman = &fakePodman{}
+	if out := doctor(); !strings.Contains(out, "Podman has no machine yet") {
+		t.Errorf("no machine:\n%s", out)
+	}
+	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":false,"Memory":"2147483648"}]`}
+	if out := doctor(); !strings.Contains(out, "machine podman-machine-default does not run") {
+		t.Errorf("a machine that does not run:\n%s", out)
+	}
+	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":true,"Memory":2147483648}]`}
+	if out := doctor(); !strings.Contains(out, "Podman's machine runs") {
+		t.Errorf("a machine that runs:\n%s", out)
+	}
+}
+
+// install gets the images of a course's apps; without Podman it says how to
+// get it, and goes on (plan of step 4, part 4d).
+func TestInstallGetsTheApps(t *testing.T) {
+	l := newLaptop(t)
+	dir, _, _ := appsCoursePreview(t, l, "abp-fmba-2027")
+	list, _ := project.Load(l.places.ProjectsFile())
+	p, _ := list.Find(dir, l.places.Home)
+	a, out := l.app()
+	a.getApps(context.Background(), p)
+	if !strings.Contains(out.String(), "need Podman, which is not on this laptop") {
+		t.Errorf("without Podman:\n%s", out)
+	}
+	f := &fakePodman{noImages: true}
+	l.podman = f
+	a, out = l.app()
+	a.getApps(context.Background(), p)
+	pulls := 0
+	for _, c := range f.calls {
+		if c[0] == "pull" {
+			pulls++
+		}
+	}
+	if pulls != 2 || !strings.Contains(out.String(), "Got n8n") || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are here (2.8 GB)") {
+		t.Errorf("%d pulls:\n%s", pulls, out)
+	}
+	// they are here: nothing to say
+	a, out = l.app()
+	a.getApps(context.Background(), p)
+	if out.Len() != 0 {
+		t.Errorf("again:\n%s", out)
 	}
 }

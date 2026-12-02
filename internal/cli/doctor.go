@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,10 +45,11 @@ func (a *App) doctor(ctx context.Context) error {
 	lk := a.look(ctx, 10*time.Second, false)
 	// the slow ones at once, next to the question to GitHub
 	var sandbox, key, disk finding
-	var courses []finding
+	var courses, appsF []finding
 	var wg sync.WaitGroup
 	wg.Go(func() { sandbox = a.sandboxFinding(ctx) })
 	wg.Go(func() { courses = a.courseFindings(ctx) })
+	wg.Go(func() { appsF = a.appsFindings(ctx, lk) })
 	wg.Go(func() { key = a.liveKeyFinding(ctx, lk) })
 	wg.Go(func() { disk = a.diskFinding(ctx) })
 	wg.Wait()
@@ -80,7 +82,7 @@ func (a *App) doctor(ctx context.Context) error {
 	}
 	show(a.packagesFinding(ctx))
 	show(key)
-	for _, f := range courses {
+	for _, f := range slices.Concat(courses, appsF) {
 		show(f)
 	}
 	show(a.roomFinding(lk.laptop))

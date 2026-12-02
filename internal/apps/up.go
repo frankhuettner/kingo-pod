@@ -106,11 +106,20 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 		return &OtherCourseError{Courses: others}
 	}
 	// every port first, so that a taken one shows before a long download
+	stopped := false
 	for _, a := range c.Apps() {
 		if k := find(have, c.Container(a.Name)); k == nil || k.State != "running" {
+			stopped = true
 			if err := freePort(a, c.HostPort(a)); err != nil {
 				return err
 			}
+		}
+	}
+	// the images of all apps at once, before any starts (start gets one
+	// that a running app lacks after an update)
+	if stopped {
+		if err := m.Pull(ctx, c); err != nil {
+			return err
 		}
 	}
 	sec, err := EnsureSecrets(m.Secrets)

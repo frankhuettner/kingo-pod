@@ -408,8 +408,41 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec)
 		return nil, err
 	}
 	a.setLast(p.ID)
+	a.getApps(ctx, p)
 	fmt.Fprintf(a.Out, "\nOpen it with: kc %s\n", quoteArg(a.short(p.Dir)))
 	return p, nil
+}
+
+// getApps downloads the images of the apps of p's course, if it has any,
+// so that kc starts them soon (plan of step 4, part 4d). Without Podman it
+// says how to get it; the rest goes on, and kc starts the agent without
+// the apps until then.
+func (a *App) getApps(ctx context.Context, p *project.Project) {
+	c, err := a.projectApps(p)
+	if err != nil {
+		return
+	}
+	m, err := a.manager(c.Name)
+	if err != nil {
+		fmt.Fprintf(a.Out, "! The apps of %s need Podman, which is not on this laptop. Get it with %s; kc gets and starts them then.\n", c.Name, a.podmanHow())
+		return
+	}
+	_, missing, err := m.Images(ctx, c)
+	if err != nil {
+		fmt.Fprintf(a.Err, "! Podman did not answer: %v. kc gets the apps at its next start.\n", err)
+		return
+	}
+	if len(missing) == 0 {
+		return
+	}
+	fmt.Fprintf(a.Out, "Getting the apps of %s. The first time that is a few GB, and it takes a while …\n", c.Name)
+	m.Say = func(format string, args ...any) { fmt.Fprintf(a.Out, "  "+format+"\n", args...) }
+	if err := m.Pull(ctx, c); err != nil {
+		fmt.Fprintf(a.Err, "! %v. kc tries again at its next start.\n", err)
+		return
+	}
+	have, _, _ := m.Images(ctx, c)
+	fmt.Fprintf(a.Out, "✓ The apps of %s are here (%s).\n", c.Name, size(have, 1e9))
 }
 
 // courseKeys are the student's keys for the kinds of key the course needs

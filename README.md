@@ -88,6 +88,10 @@ from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
   also when they do not (without Podman, with another course's apps that
   stay, an app that fails), with a line that says why and what to do. The
   apps run on after the session.
+- `kingo install`, `kingo setup --course` and a course that comes with
+  `kingo update` get the apps' images at once, all at the same time
+  (a few GB the first time); without Podman they say how to get it and go
+  on. `kingo up` and `kc` get what is still missing the same way.
 - `kingo up` starts them by hand, for the course of the project you are
   in; `kingo down` stops them, and their data stays; `kingo logs [<app>]`
   shows what they wrote last.
@@ -114,17 +118,22 @@ from = "2.0.0"       # the app versions as kingo 2.0.0 runs them
 everything ready (and if not, what to do, worst first, each with its
 command), what `kc` opens and why, the folder, the model and the key with
 what it may still spend (as OpenRouter said at the last check), the laptop
-with bars for memory and storage, the other projects, and whether a newer
+with bars for memory and storage, the apps of the course and how they are
+(and the room their images take), the other projects, and whether a newer
 kingo is out. `kingo status --all` adds the technology for the teacher:
 versions, places, settings, the projects with their IDs, the key names
-(never the keys), the last error from the log.
+(never the keys), the apps' images and Podman's version, the last error
+from the log.
 
 `kingo doctor` checks more, and slower: GitHub and the laptop's clock
 (certificates fail when it is off by more than 5 minutes), the terminal's
 lines, the sandbox (`nono setup --check-only`), Claude Code and OpenCode,
 the key at OpenRouter now, free room, disk encryption, the projects'
-folders, the right-click entries. It says what to do, and ends with 1 when
-something does not work.
+folders, the right-click entries, and for courses with apps: Podman (4.9.3
+or newer, as Ubuntu 24.04 has it), under Linux the IDs that rootless
+Podman gives its containers (`/etc/subuid`, `/etc/subgid`), on a Mac
+Podman's machine, and room for images not downloaded yet. It says what to
+do, and ends with 1 when something does not work.
 
 `kingo update` reads the version and the SHA-256 of the programs from the
 `install.sh` of the line above, so it always agrees with a fresh install.
