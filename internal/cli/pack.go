@@ -247,14 +247,21 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 	}
 	var failed []string
 	for _, app := range apps.ItemApps {
+		var raws [][]byte
 		for _, e := range pk.Items[app] {
 			raw, err := e.Read()
-			if err == nil {
-				err = u.m.PutItem(ctx, *u.c, app, bytes.NewReader(raw))
-			}
 			if err != nil {
 				failed = append(failed, fmt.Sprintf("the %s %s: %v", apps.ItemWord(app), nameOf(raw, e.Name), err))
+				continue
 			}
+			raws = append(raws, raw)
+		}
+		if len(raws) == 0 {
+			continue
+		}
+		// all at once: n8n starts its command line once for them
+		if err := u.m.PutItems(ctx, *u.c, app, raws); err != nil {
+			failed = append(failed, fmt.Sprintf("%s: %v", partWords[app], err))
 		}
 	}
 	fmt.Fprintf(a.Out, "✓ Loaded %s into %s: %s.\n", filepath.Base(file), p.Name, packedWords(len(taken.Wrote), len(pk.Items["n8n"]), len(pk.Items["langflow"])))

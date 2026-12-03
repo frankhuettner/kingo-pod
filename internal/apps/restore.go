@@ -248,34 +248,70 @@ func ownCredentials(raw []byte, have []n8nListed) ([]byte, error) {
 func readItem(r io.Reader) ([]byte, error) { return io.ReadAll(io.LimitReader(r, MaxItems)) }
 
 // PutItem puts the workflow or flow r gives, as its app's API gave it,
-// back into the app app (see PutWorkflow and PutFlow).
+// back into the app app (see PutItems).
 func (m *Manager) PutItem(ctx context.Context, c Course, app string, r io.Reader) error {
+	raw, err := readItem(r)
+	if err != nil {
+		return err
+	}
+	return m.PutItems(ctx, c, app, [][]byte{raw})
+}
+
+// PutItems puts the workflows or flows raws, as the app's API gave them,
+// back into the app app: n8n's with one import (see PutWorkflows),
+// Langflow's one by one (PutFlow). What it could not put, its error says,
+// by ID; the rest goes in.
+func (m *Manager) PutItems(ctx context.Context, c Course, app string, raws [][]byte) error {
 	release, err := m.Hold()
 	if err != nil {
 		return err
 	}
 	defer release()
-	if app == "langflow" {
-		return m.PutFlow(ctx, c, r)
+	if app != "langflow" {
+		return m.PutWorkflows(ctx, c, raws)
 	}
-	return m.PutWorkflow(ctx, c, r)
+	var errs []error
+	for _, raw := range raws {
+		errs = append(errs, m.PutFlow(ctx, c, bytes.NewReader(raw)))
+	}
+	return errors.Join(errs...)
 }
 
 // PutWorkflow puts the workflow r gives, as n8n's API gave it, back into
-// n8n with its ID: in place of the one with that ID, or anew. n8n's own
-// import keeps the ID (probe 2 of step 4); it leaves the workflow
-// inactive, so kingo activates one that was active.
+// n8n (see PutWorkflows).
 func (m *Manager) PutWorkflow(ctx context.Context, c Course, r io.Reader) error {
 	raw, err := readItem(r)
 	if err != nil {
 		return err
 	}
-	var w struct {
+	return m.PutWorkflows(ctx, c, [][]byte{raw})
+}
+
+// PutWorkflows puts the workflows raws, as n8n's API gave them, back into
+// n8n with their IDs: in place of the ones with those IDs, or anew. n8n's
+// own import keeps the IDs (probe 2 of step 4) and takes a list of them in
+// one file, as its export writes it: one start of n8n's command line,
+// which takes seconds, for all of them (code review of step 4). It leaves
+// them inactive, so kingo activates those that were active. A file that
+// is damaged stays out; its error names it.
+func (m *Manager) PutWorkflows(ctx context.Context, c Course, raws [][]byte) error {
+	type workflow struct {
 		ID     string `json:"id"`
 		Active bool   `json:"active"`
 	}
-	if err := json.Unmarshal(raw, &w); err != nil || !safeID(w.ID) {
-		return errors.New("the backup's file of the workflow is damaged")
+	var ws []workflow
+	var good [][]byte
+	var errs []error
+	for _, raw := range raws {
+		var w workflow
+		if err := json.Unmarshal(raw, &w); err != nil || !safeID(w.ID) {
+			errs = append(errs, errors.New("the backup's file of the workflow is damaged"))
+			continue
+		}
+		ws, good = append(ws, w), append(good, raw)
+	}
+	if len(good) == 0 {
+		return errors.Join(errs...)
 	}
 	key, err := m.itemAPI(c, "n8n")
 	if err != nil {
@@ -285,20 +321,30 @@ func (m *Manager) PutWorkflow(ctx context.Context, c Course, r io.Reader) error 
 	if err != nil {
 		return err
 	}
-	if raw, err = ownCredentials(raw, have); err != nil {
-		return errors.New("the backup's file of the workflow is damaged")
+	for i, raw := range good {
+		if good[i], err = ownCredentials(raw, have); err != nil {
+			return fmt.Errorf("the workflow %s: the backup's file is damaged", ws[i].ID)
+		}
+		// the running n8n does not see the import: the triggers of the
+		// workflow there now go first (code review of 4g)
+		if err := key.do(ctx, "POST", "/api/v1/workflows/"+ws[i].ID+"/deactivate", nil, nil); err != nil && status(err) != http.StatusNotFound {
+			return err
+		}
 	}
-	// the running n8n does not see the import: the triggers of the
-	// workflow there now go first (code review of 4g)
-	if err := key.do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/deactivate", nil, nil); err != nil && status(err) != http.StatusNotFound {
-		return err
-	}
-	_, err = output(ctx, m.Podman, bytes.NewReader(raw), "exec", "-i", c.Container("n8n"), "sh", "-c",
+	list := slices.Concat([]byte("["), bytes.Join(good, []byte(",")), []byte("]"))
+	_, err = output(ctx, m.Podman, bytes.NewReader(list), "exec", "-i", c.Container("n8n"), "sh", "-c",
 		`f=$(mktemp) && cat >"$f" && n8n import:workflow --input="$f"; r=$?; rm -f "$f"; exit $r`)
-	if err != nil || !w.Active {
+	if err != nil {
 		return err
 	}
-	return key.do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/activate", nil, nil)
+	for _, w := range ws {
+		if w.Active {
+			if err := key.do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/activate", nil, nil); err != nil {
+				errs = append(errs, fmt.Errorf("the workflow %s: %w", w.ID, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // flowFields are what kingo puts back of a flow that is there: what the

@@ -760,6 +760,17 @@ func TestAppsInPodman(t *testing.T) {
 		if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
 			t.Fatalf("workflow: %d %.300s", code, out)
 		}
+		// two more: all go back with one import (step 5, part 5a)
+		var more []string
+		for _, name := range []string{"Packed 2", "Packed 3"} {
+			code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", `{"name":"`+name+`","nodes":[{"parameters":{},"id":"0f6c1d2e-0000-4000-8000-00000000000`+name[len(name)-1:]+
+				`","name":"Start","type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]}],"connections":{},"settings":{}}`, key...)
+			var w struct{ ID string }
+			if json.Unmarshal([]byte(out), &w); code != 200 || w.ID == "" {
+				t.Fatalf("%s: %d %.300s", name, code, out)
+			}
+			more = append(more, w.ID)
+		}
 		code, out = call(http.DefaultClient, "POST", langflowURL+"/api/v1/flows/", `{"name":"Packed flow","data":{"nodes":[],"edges":[]}}`, "x-api-key", sec.Langflow.APIKey)
 		var flow struct{ ID string }
 		if json.Unmarshal([]byte(out), &flow); code/100 != 2 || flow.ID == "" {
@@ -781,9 +792,16 @@ func TestAppsInPodman(t *testing.T) {
 		call(http.DefaultClient, "DELETE", langflowURL+"/api/v1/flows/"+flow.ID, "", "x-api-key", sec.Langflow.APIKey)
 		os.WriteFile(filepath.Join(dir, "packed.md"), []byte("changed"), 0o644)
 
+		began := time.Now()
 		code, out, errOut = w.kingo(dir, "projects", "load", file, dir)
 		if code != 0 || !strings.Contains(out, "✓ Loaded ") {
 			t.Fatalf("load: %d %s %s", code, out, errOut)
+		}
+		t.Logf("the load took %s", time.Since(began).Round(time.Second))
+		for i, id := range more {
+			if code, out := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+id, "", key...); code != 200 || !strings.Contains(out, fmt.Sprintf(`"name":"Packed %d"`, i+2)) {
+				t.Errorf("workflow %s: %d %.300s", id, code, out)
+			}
 		}
 		code, out = call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
 		if want := `"postgres":{"id":"` + credID() + `"`; code != 200 || !strings.Contains(out, `"name":"Packed"`) || !strings.Contains(out, want) {

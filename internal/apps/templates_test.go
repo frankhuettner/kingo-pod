@@ -38,6 +38,9 @@ func TestTemplates(t *testing.T) {
 	if n8n.Workflow("tpl1")["name"] != "Triage" || n8n.Workflow("tpl2") == nil || lf.Flow(flowID)["name"] != "Reply" {
 		t.Fatalf("not put in: %v %v", n8n.Workflow("tpl1"), lf.Flow(flowID))
 	}
+	if n8n.Imports != 1 {
+		t.Errorf("two templates in %d imports, not one", n8n.Imports)
+	}
 	// again: nothing to ask the apps
 	gets := n8n.Called("GET /api/v1/workflows/tpl1")
 	if err := m.Up(ctx, c); err != nil {

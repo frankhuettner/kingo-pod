@@ -344,8 +344,12 @@ func TestRestoreClassroomAnew(t *testing.T) {
 func TestPutWorkflow(t *testing.T) {
 	c, f, m, n8n, _ := upWithApps(t)
 	f.imported = func(raw string) {
-		if id, _, _ := strings.Cut(strings.TrimPrefix(raw, `{"id":"`), `"`); n8n.Workflow(id)["active"] == true {
-			t.Errorf("%s was active at the import: the running n8n keeps its triggers", id)
+		var list []struct{ ID string }
+		json.Unmarshal([]byte(raw), &list)
+		for _, w := range list {
+			if n8n.Workflow(w.ID)["active"] == true {
+				t.Errorf("%s was active at the import: the running n8n keeps its triggers", w.ID)
+			}
 		}
 		n8n.Import(raw)
 	}
@@ -387,6 +391,30 @@ func TestPutWorkflow(t *testing.T) {
 	}
 	if err := m.PutFlow(ctx, c, strings.NewReader(`{"name":"no ID"}`)); err == nil {
 		t.Error("a flow without an ID")
+	}
+}
+
+// Many workflows go in with one import: n8n starts its command line once
+// for them (code review of step 4); the active ones run again, a damaged
+// one stays out, the rest come in.
+func TestPutWorkflows(t *testing.T) {
+	c, f, m, n8n, _ := upWithApps(t)
+	f.imported = func(raw string) { n8n.Import(raw) }
+	err := m.PutItems(context.Background(), c, "n8n", [][]byte{
+		[]byte(`{"id":"wa","name":"A","active":true,"nodes":[]}`),
+		[]byte(`{"id":"../x"}`),
+		[]byte(`{"id":"wb","name":"B","active":false,"nodes":[{"name":"N","credentials":{"openRouterApi":{"id":"elsewhere","name":"openrouter"}}}]}`),
+		[]byte(`{"id":"wc","name":"C","active":false,"nodes":[]}`),
+	})
+	if err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Errorf("a damaged workflow: %v", err)
+	}
+	if n8n.Imports != 1 || n8n.Workflow("wa")["active"] != true || n8n.Workflow("wb") == nil || n8n.Workflow("wc")["active"] != false {
+		t.Errorf("%d imports: %v", n8n.Imports, n8n.Workflows())
+	}
+	i := slices.IndexFunc(n8n.Creds(), func(cr fakeapps.Cred) bool { return cr.Name == "openrouter" })
+	if got := fmt.Sprint(n8n.Workflow("wb")["nodes"]); i < 0 || !strings.Contains(got, "id:"+n8n.Creds()[i].ID+" ") {
+		t.Errorf("wb's credential: %s", got)
 	}
 }
 

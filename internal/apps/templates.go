@@ -1,7 +1,6 @@
 package apps
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -50,7 +49,9 @@ func TemplateID(app string, data []byte) (string, error) {
 	return t.ID, nil
 }
 
-// putTemplates puts the course's templates for the app app into it.
+// putTemplates puts the course's templates for the app app into it: first
+// what each needs, then all that go in at once (n8n starts its command
+// line once for them; code review of step 4), then the notes.
 func (m *Manager) putTemplates(ctx context.Context, c Course, app string, sec *Secrets, save func() error) error {
 	if c.Templates == "" {
 		return nil
@@ -63,6 +64,9 @@ func (m *Manager) putTemplates(ctx context.Context, c Course, app string, sec *S
 	if err != nil {
 		return err
 	}
+	key := m.kingoAPI(c, app, *sec)
+	key.limit = MaxItems
+	var puts []templatePut
 	for _, e := range entries {
 		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
@@ -71,61 +75,86 @@ func (m *Manager) putTemplates(ctx context.Context, c Course, app string, sec *S
 		if err != nil {
 			return err
 		}
-		if err := m.putTemplate(ctx, c, app, raw, sec, save); err != nil {
+		p, err := m.template(ctx, key, c, app, raw, sec, save)
+		if err != nil {
 			return fmt.Errorf("the template %s: %w", e.Name(), err)
+		}
+		if p != nil {
+			puts = append(puts, *p)
+		}
+	}
+	if len(puts) == 0 {
+		return nil
+	}
+	raws := make([][]byte, len(puts))
+	for i, p := range puts {
+		raws[i] = p.raw
+	}
+	if err := m.PutItems(ctx, c, app, raws); err != nil {
+		return fmt.Errorf("the templates: %w", err)
+	}
+	for _, p := range puts {
+		mark := p.mark
+		if mark == "" { // as kingo put it: the mark of the copy now
+			now, err := getItem(ctx, key, app, p.id)
+			if err != nil || now == nil {
+				return cmp.Or(err, fmt.Errorf("the template %s is not there after kingo put it in", p.id))
+			}
+			mark = markOf(app, now)
+		}
+		if err := sec.note(p.at, p.want+" "+mark, save); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// putTemplate puts one template into the app app. kingo notes, in slot
-// "<app> template <id>", the template's sum and the sum of the copy in the
-// app as kingo put it there: a copy with another sum now is the student's.
-func (m *Manager) putTemplate(ctx context.Context, c Course, app string, raw []byte, sec *Secrets, save func() error) error {
+// templatePut is a template that goes into its app: raw, in slot at with
+// the sum want; mark is the mark to note, or "" for the copy's as it is
+// then.
+type templatePut struct {
+	id, at, want, mark string
+	raw                []byte
+}
+
+// template says what the template raw needs in the app app. kingo notes,
+// in slot "<app> template <id>", the template's sum and the mark of the
+// copy in the app as kingo put it there: a copy with another mark now is
+// the student's. What needs no put it notes at once; what does, it
+// returns.
+func (m *Manager) template(ctx context.Context, key api, c Course, app string, raw []byte, sec *Secrets, save func() error) (*templatePut, error) {
 	id, err := TemplateID(app, raw)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	at := slot(app, "template "+id)
 	want := sumOf(json.RawMessage(raw))
 	hadSum, hadMark, _ := strings.Cut(sec.Sums[at], " ")
 	if hadSum == want {
-		return nil // as the course has it now: nothing to do, nothing to ask
+		return nil, nil // as the course has it now: nothing to do, nothing to ask
 	}
-	key := m.kingoAPI(c, app, *sec)
-	key.limit = MaxItems
 	cur, err := getItem(ctx, key, app, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	switch {
 	case cur == nil && hadSum != "":
 		// the student deleted it: it stays gone
-		return sec.note(at, want+" "+hadMark, save)
+		return nil, sec.note(at, want+" "+hadMark, save)
 	case cur != nil && hadSum == "":
 		// there already, not from kingo (a packed file, a backup): the
 		// student's as it is now
-		return sec.note(at, want+" "+mark(app, cur), save)
-	case cur != nil && mark(app, cur) != hadMark:
+		return nil, sec.note(at, want+" "+markOf(app, cur), save)
+	case cur != nil && markOf(app, cur) != hadMark:
 		// the student changed it: the new version comes beside it
 		beside, err := besideOf(app, raw, c.Version)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if err := m.PutItem(ctx, c, app, bytes.NewReader(beside)); err != nil {
-			return err
-		}
-		return sec.note(at, want+" "+hadMark, save)
+		return &templatePut{id: id, at: at, want: want, mark: hadMark, raw: beside}, nil
 	}
 	// new, or as kingo put it: the course's version
-	if err := m.PutItem(ctx, c, app, bytes.NewReader(raw)); err != nil {
-		return err
-	}
-	now, err := getItem(ctx, key, app, id)
-	if err != nil || now == nil {
-		return cmp.Or(err, fmt.Errorf("%s is not there after kingo put it in", id))
-	}
-	return sec.note(at, want+" "+mark(app, now), save)
+	return &templatePut{id: id, at: at, want: want, raw: raw}, nil
 }
 
 // getItem is the workflow or flow id of the app app, as its API key gives
@@ -147,9 +176,9 @@ func itemPath(app, id string) string {
 	return "/api/v1/workflows/" + id
 }
 
-// mark is the sum of what the student makes of a workflow or flow, as the
-// app's API gives it: its name and what it does.
-func mark(app string, got map[string]any) string {
+// markOf is the sum of what the student makes of a workflow or flow, as
+// the app's API gives it: its name and what it does.
+func markOf(app string, got map[string]any) string {
 	if app == "langflow" {
 		return sumOf(got["name"], got["description"], got["data"])
 	}

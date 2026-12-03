@@ -58,6 +58,8 @@ type N8n struct {
 	n     int
 	// NoKeys: n8n fails to make API keys, as when kingo stops halfway
 	NoKeys bool
+	// Imports counts the runs of n8n import:workflow (see Import)
+	Imports int
 	// NotReady: the next requests to its APIs answer 503 "Database is not
 	// ready!", as n8n does for a moment after its PostgreSQL was made anew
 	// (CI run 46815551971)
@@ -159,17 +161,25 @@ func cloneMaps(list []map[string]any) []map[string]any {
 }
 
 // Import puts the workflow raw in as n8n import:workflow does: with its ID,
-// in place of one with the same, inactive.
+// in place of one with the same, inactive; raw may be a list of them, as
+// n8n's export writes it. Imports counts the imports.
 func (n *N8n) Import(raw string) error {
-	var w map[string]any
-	if err := json.Unmarshal([]byte(raw), &w); err != nil {
-		return err
+	var list []map[string]any
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		var w map[string]any
+		if err := json.Unmarshal([]byte(raw), &w); err != nil {
+			return err
+		}
+		list = []map[string]any{w}
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	w["active"] = false
-	n.flows = slices.DeleteFunc(n.flows, func(f map[string]any) bool { return f["id"] == w["id"] })
-	n.flows = append(n.flows, w)
+	n.Imports++
+	for _, w := range list {
+		w["active"] = false
+		n.flows = slices.DeleteFunc(n.flows, func(f map[string]any) bool { return f["id"] == w["id"] })
+		n.flows = append(n.flows, w)
+	}
 	return nil
 }
 
