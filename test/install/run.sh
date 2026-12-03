@@ -35,9 +35,6 @@ scripts/stamp-install.sh "$next" install.sh "$next/install.sh"
 
 export HOME="$work/home"
 mkdir -p "$HOME"
-# the list of courses: one of this laptop's, never huettner.io's
-export KINGO_COURSE_LIST="file://$work/courses.toml"
-printf 'format = 1\n' >"$work/courses.toml"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME ZDOTDIR
 case "$(uname -s)" in
 Darwin)
@@ -111,12 +108,13 @@ if ls "$HOME/.local/bin"/.kingo-download.* >/dev/null 2>&1; then fail "a half do
 
 echo "== the line with a course"
 # The teacher's file on a server on this laptop (kingo takes http only
-# there), as the line a teacher shares: install.sh <name>, from the list of
-# courses; then kingo install <address> finds it there already.
+# there), as the line a teacher shares, which kingo course build gives:
+# install.sh <address>; then kingo install <address> finds it there already.
 courses=$work/courses
 mkdir -p "$courses"
 "$kingo" course new "$courses/ci-course" >/dev/null
 "$kingo" course build "$courses/ci-course" </dev/null >"$work/build"
+grep -q "^  curl -fsSL .* | sh -s -- https://<where you upload it>/ci-course.kingo$" "$work/build" || fail "kingo course build gave no line: $(cat "$work/build")"
 port=8765
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$courses/ci-course" >"$work/http.log" 2>&1 &
 server=$!
@@ -126,16 +124,9 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 	sleep 1
 done
 address=http://127.0.0.1:$port/ci-course.kingo
-# the course in the list of courses, with the lines kingo course build
-# gives the teacher, and the line with its name (step 5, part 5c)
-{
-	printf 'format = 1\n\n'
-	sed -n '/^\[courses.ci-course\]$/,$p' "$work/build" | sed "s|https://<where you upload it>|http://127.0.0.1:$port|"
-} >"$work/courses.toml"
-grep -q '^key = ' "$work/courses.toml" || fail "kingo course build gave no lines for the list: $(cat "$work/build")"
-KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" $next_flag ci-course </dev/null | tee "$work/out"
+KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" $next_flag "$address" </dev/null | tee "$work/out"
 grep -q "^✓ ci-course is a kingo project now (~/ci-course).$" "$work/out" || fail "the line with a course"
-grep -q "which the list of courses names for it" "$work/out" || fail "the course's key, not by the list"
+grep -q "^The course ci-course is signed with the key " "$work/out" || fail "the course's key"
 "$kingo" install "$address" </dev/null | tee "$work/out"
 grep -q "^✓ ci-course 1.0.0 is installed already.$" "$work/out" || fail "kingo install <address>"
 [ -f "$HOME/ci-course/course-material/welcome.md" ] || fail "no course material"

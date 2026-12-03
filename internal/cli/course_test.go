@@ -155,7 +155,7 @@ func TestCourseBuild(t *testing.T) {
 		"✓ kingo built abp-fmba-2027.kingo: version 1.0.0, 4 files, ",
 		"KB, without a password.\n  In ~/courses/abp-fmba-2027. Signed with your key, fingerprint ",
 		"kingo opened it as your students' kingo will: it is good.",
-		"Next: upload abp-fmba-2027.kingo to your website, always to the same address.",
+		"Next: upload abp-fmba-2027.kingo to your website or to GitHub, always to the same address.",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("out lacks %q:\n%s", want, r.out)

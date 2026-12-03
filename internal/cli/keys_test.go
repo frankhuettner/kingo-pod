@@ -86,11 +86,8 @@ func newLaptop(t *testing.T) *laptop {
 		fmt.Fprint(w, `{"data":{"usage":2.6,"effective_budget":{"limit_usd":10,"remaining_usd":7.4,"reset_interval":"weekly","spend_usd":2.6}}}`)
 	}))
 	t.Cleanup(srv.Close)
-	// no question to GitHub: nothing answers here (TestStatus… name their own);
-	// the list of courses is an empty one here (tests of the list write it)
-	list := filepath.Join(t.TempDir(), "courses.toml")
-	os.WriteFile(list, []byte("format = 1\n"), 0o644)
-	env := map[string]string{"KINGO_UPDATE_FROM": "http://127.0.0.1:1/install.sh", "KINGO_COURSE_LIST": "file://" + list}
+	// no question to GitHub: nothing answers here (TestStatus… name their own)
+	env := map[string]string{"KINGO_UPDATE_FROM": "http://127.0.0.1:1/install.sh"}
 	return &laptop{t: t, places: p, srv: srv, encrypted: true, env: env, goos: "darwin", cwd: p.Home,
 		machine: machine.Info{Kind: "Mac", System: "macOS 27.2.1", Chip: "Apple M3", Cores: 8,
 			MemTotal: 16 << 30, MemUsed: 8 << 30, DiskTotal: 500e9, DiskFree: 200e9}}

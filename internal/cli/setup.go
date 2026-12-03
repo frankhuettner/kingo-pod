@@ -25,13 +25,13 @@ func (a *App) setupCmds() []*cobra.Command {
 	var yes bool
 	var courseSrc string
 	setup := &cobra.Command{
-		Use:   "setup [--yes] [--course <name or address>]",
+		Use:   "setup [--yes] [--course <address>]",
 		Short: "set up kingo: shortcuts, right-click, Tab completion, commits, your course",
 		Args:  cobra.NoArgs,
 		RunE:  func(c *cobra.Command, _ []string) error { return a.setup(c.Context(), yes, courseSrc) },
 	}
 	setup.Flags().BoolVar(&yes, "yes", false, "no questions: keep the choices as they are")
-	setup.Flags().StringVar(&courseSrc, "course", "", "install this course: its name in the list of courses, or its address (the installer's line passes it)")
+	setup.Flags().StringVar(&courseSrc, "course", "", "install the course at this address (the installer's line passes it)")
 
 	var sure, all bool
 	uninstall := &cobra.Command{
@@ -82,7 +82,7 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 		fmt.Fprintln(a.Out, "kingo setup: what kingo sets up on this laptop. Enter takes what is shown.")
 		if courseSrc == "" {
 			// Plan of step 3, "Installieren": without an address, setup asks.
-			v, err := a.askText("Course: its name or address from your teacher, or press Enter for none", "", nil)
+			v, err := a.askText("Course: paste its address from your teacher, or press Enter for none", "", nil)
 			if err != nil {
 				return err
 			}
@@ -153,7 +153,7 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 		}
 	}
 	if courseSrc != "" {
-		if _, err := a.installCourse(ctx, courseSrc, nil, false); err != nil {
+		if _, err := a.installCourse(ctx, courseSrc, false); err != nil {
 			fmt.Fprintf(a.Err, "! %v\n  Install the course later: kingo install %s\n", err, quoteArg(courseSrc))
 		}
 		if f, _, err := a.loadKeys(); err == nil {

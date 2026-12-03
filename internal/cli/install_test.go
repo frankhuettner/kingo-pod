@@ -2,9 +2,7 @@ package cli
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/update"
 )
 
 // courseServer serves course files with https, as a teacher's website
@@ -232,109 +231,18 @@ func TestInstallFromAddress(t *testing.T) {
 	}
 }
 
-// writeList writes the list of courses of the laptop (KINGO_COURSE_LIST).
-func writeList(t *testing.T, l *laptop, text string) {
-	t.Helper()
-	if err := os.WriteFile(strings.TrimPrefix(l.env["KINGO_COURSE_LIST"], "file://"), []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// publicOf is the public key of the teacher's key for the course name, as
-// the list names it.
-func publicOf(t *testing.T, l *laptop, name string) string {
-	t.Helper()
-	k, err := course.LoadKey(l.places.CourseKey(name), name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return base64.StdEncoding.EncodeToString(k.Public)
-}
-
-// A course by its name in the list of courses (step 5, part 5c): kingo
-// takes it only with the key the list names, also from its address
-// (Frank, 3 Dec 2026: "Liste nennt den Schlüssel").
-func TestInstallByName(t *testing.T) {
-	l := newLaptop(t)
-	srv := tlsServer(t, l)
-	l.run(goodKey+"\n", "keys", "add", "course key")
-	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil))
-	srv.put("/xyz-2027.kingo", buildCourse(t, l, "xyz-2027", "1.0.0", "First version.", "", nil))
-	addr := l.tls.URL + "/abp-fmba-2027.kingo"
-	other, _, _ := ed25519.GenerateKey(nil)
-	writeList(t, l, "format = 1\n\n"+
-		course.Entry("abp-fmba-2027", "Applied Business Project", addr, publicOf(t, l, "abp-fmba-2027"))+"\n"+
-		course.Entry("xyz-2027", "Another", l.tls.URL+"/xyz-2027.kingo", base64.StdEncoding.EncodeToString(other)))
-
-	// without a terminal, the list
-	if r := l.run("", "install"); r.code != 0 || !strings.Contains(r.out, "abp-fmba-2027            Applied Business Project\n") ||
-		!strings.Contains(r.out, "Install one: kingo install <its name>") {
-		t.Errorf("the list: %d %s %s", r.code, r.out, r.err)
-	}
-	// an entry kingo cannot take: the list says so, the others stay
-	data, _ := os.ReadFile(strings.TrimPrefix(l.env["KINGO_COURSE_LIST"], "file://"))
-	writeList(t, l, string(data)+"\n[courses.slip-2027]\ntitle = 'Slip'\naddress = 'https://<where you upload it>/slip-2027.kingo'\nkey = 'AAAA'\n")
-	if r := l.run("", "install"); r.code != 0 || !strings.Contains(r.out, "abp-fmba-2027") ||
-		!strings.Contains(r.err, "! The list of courses has an entry kingo cannot take: the address of slip-2027") {
-		t.Errorf("a slip in the list: %d %s %s", r.code, r.out, r.err)
-	}
-	writeList(t, l, string(data))
-	r := l.run("", "install", "abp-fmba-2027")
-	if r.code != 0 || !strings.Contains(r.out, "is signed with the key ") || !strings.Contains(r.out, ", which the list of courses names for it.") {
-		t.Fatalf("by name: %d %s %s", r.code, r.out, r.err)
-	}
-	if in := installs(t, l).Find("abp-fmba-2027"); in == nil || in.Address != addr {
-		t.Errorf("courses.toml: %+v", in)
-	}
-	// another key than the list's: by name, and by address
-	for _, src := range []string{"xyz-2027", l.tls.URL + "/xyz-2027.kingo"} {
-		if r := l.run("", "install", src); r.code != 1 || !strings.Contains(r.err, "the list of courses names another key for xyz-2027") {
-			t.Errorf("%s: %d %s", src, r.code, r.err)
-		}
-	}
-	if r := l.run("", "install", "nothere-2027"); r.code != 1 || !strings.Contains(r.err, "nothere-2027 is not in the list of courses. Ask your teacher for its address") {
-		t.Errorf("not listed: %d %s", r.code, r.err)
-	}
-	// a name whose address holds another course
-	writeList(t, l, "format = 1\n"+course.Entry("wrong-2027", "Wrong", l.tls.URL+"/xyz-2027.kingo", base64.StdEncoding.EncodeToString(other)))
-	if r := l.run("", "install", "wrong-2027"); r.code != 1 || !strings.Contains(r.err, "but the file there holds the course xyz-2027") {
-		t.Errorf("another course at the address: %d %s", r.code, r.err)
-	}
-	// also when that other course is here already
-	writeList(t, l, "format = 1\n"+course.Entry("wrong-2027", "Wrong", addr, publicOf(t, l, "abp-fmba-2027")))
-	if r := l.run("", "install", "wrong-2027"); r.code != 1 || !strings.Contains(r.err, "but the file there holds the course abp-fmba-2027") {
-		t.Errorf("another course at the address, installed: %d %s %s", r.code, r.out, r.err)
-	}
-	writeList(t, l, "format = 2\n")
-	if r := l.run("", "install", "abp-fmba-2027"); r.code != 1 || !strings.Contains(r.err, "the list of courses needs a newer kingo") {
-		t.Errorf("format 2: %d %s", r.code, r.err)
-	}
-	// without the list, an address as before, and kingo says so
-	l.env["KINGO_COURSE_LIST"] = "file:///nothing/here.toml"
-	if r := l.run("", "install", l.tls.URL+"/xyz-2027.kingo"); r.code != 0 || !strings.Contains(r.err, "! kingo could not read the list of courses (") {
-		t.Errorf("no list: %d %s %s", r.code, r.out, r.err)
-	}
-}
-
-// kingo course build says how the course gets into the list of courses;
-// when the list has its name with another key, that students would not
-// take the file (step 5, part 5c).
-func TestCourseBuildSaysTheListEntry(t *testing.T) {
+// kingo course build ends with the line the students paste; there is no
+// list of courses (Frank, 3 Dec 2026: "ich möchte eigentlich keine
+// bibliothek pflegen").
+func TestCourseBuildSaysTheLine(t *testing.T) {
 	l := newLaptop(t)
 	buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil)
 	dir := filepath.Join(l.places.Home, "courses", "abp-fmba-2027")
 	setVersion(t, dir, "1.0.1", "Second.")
 	r := l.run("", "course", "build", dir)
-	want := course.Entry("abp-fmba-2027", "abp-fmba-2027", "https://<where you upload it>/abp-fmba-2027.kingo", publicOf(t, l, "abp-fmba-2027"))
-	if r.code != 0 || !strings.Contains(r.out, "install it by its name (kingo install abp-fmba-2027)") || !strings.Contains(r.out, want) {
+	want := "  curl -fsSL " + update.Source + " | sh -s -- https://<where you upload it>/abp-fmba-2027.kingo\n"
+	if r.code != 0 || !strings.Contains(r.out, want) || strings.Contains(r.out+r.err, "list") {
 		t.Errorf("%d %s %s\nwant %s", r.code, r.out, r.err, want)
-	}
-	other, _, _ := ed25519.GenerateKey(nil)
-	writeList(t, l, "format = 1\n"+course.Entry("abp-fmba-2027", "Theirs", "https://elsewhere.edu/abp-fmba-2027.kingo", base64.StdEncoding.EncodeToString(other)))
-	setVersion(t, dir, "1.0.2", "Third.")
-	r = l.run("", "course", "build", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! The list of courses has abp-fmba-2027 with another key") || strings.Contains(r.out, "To list it") {
-		t.Errorf("listed with another key: %d %s %s", r.code, r.out, r.err)
 	}
 }
 

@@ -57,7 +57,7 @@ type answer struct {
 // askFile asks addr for the course file and reads its head. With st, it
 // asks only for a file that changed since the one st names (304: none).
 func (a *App) askFile(ctx context.Context, addr string, st *course.State) (*answer, error) {
-	addr, err := course.CheckAddress(addr, true)
+	addr, err := course.CheckAddress(addr)
 	if err != nil {
 		return nil, err
 	}
@@ -476,7 +476,7 @@ func (a *App) updateCourses(ctx context.Context) error {
 			continue
 		}
 		fmt.Fprintf(a.Out, "\nThe course %s:\n", in.Name)
-		name, spec, newData, err := a.install(ctx, in.Address, nil, false)
+		name, spec, newData, err := a.install(ctx, in.Address, false)
 		if err == nil && spec != nil {
 			err = a.updateProject(ctx, name, spec, newData, in.Address)
 		}

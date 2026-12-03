@@ -16,8 +16,8 @@ The build goes step by step:
    the signed course file, `kingo install`, new versions at `kc`
 4. a course with apps (done): n8n, Langflow and PostgreSQL in Podman,
    backups, `kingo undo`, Pack into one file, the course's commands
-5. **releases** (now): pre-releases only for those who test them, the list
-   of courses on huettner.io, Podman under Ubuntu (WSL)
+5. **releases** (now): pre-releases only for those who test them, Podman
+   under Ubuntu (WSL), courses at any address (no list of courses)
 
 ## Install
 
@@ -68,16 +68,12 @@ the file first, changes nothing outside its two marked lines, and asks
 before it takes a name that means something in your terminal already.
 `kingo setup` asks it all again later.
 
-With a course, its name goes at the end of the line, or its address
-(`… | sh -s -- abp-fmba-2027`); later, `kingo install abp-fmba-2027`. A
-name comes from the list of courses on huettner.io
-(`https://huettner.io/kingo/courses.toml`), which names each course's
-title, the address of its file and its teacher's key: kingo takes a listed
-course only with that key, also from its address. `kingo install` alone
-shows the list. Before the yes, kingo shows where the course comes from,
-its apps, the keys it needs and its commands. A teacher gets the lines for
-the list from `kingo course build`. A course that is not in the list goes
-by its address (see "Your course on GitHub").
+With a course, its address goes at the end of the line, as the teacher
+gives it (`… | sh -s -- https://example.edu/abp-fmba-2027.kingo`); later,
+`kingo install <address>`. Before the yes, kingo shows where the course
+comes from, its teacher's key, its apps, the keys it needs and its
+commands. A teacher gets the line from `kingo course build` (see "Your
+course on GitHub").
 
 `kingo uninstall` takes out kingo, its lines, its right-click entries and
 the agents it got, and stops the courses' apps. Your projects always stay;
@@ -89,9 +85,9 @@ its project. Without a terminal it stays, in Podman's volumes
 
 ## Your course on GitHub
 
-A teacher can keep the course file at any https address, for example on
-GitHub. The list on huettner.io names only the courses of its keeper; a
-course elsewhere goes by its address, without a short name.
+A teacher can keep the course file at any https address: on a website,
+or on GitHub. There is no list of courses; each course goes by its
+address.
 
 1. Build the course: `kingo course build`. It writes `<course>.kingo`
    into the course folder.
@@ -100,8 +96,9 @@ course elsewhere goes by its address, without a short name.
    `<course>.kingo`. Leave "This is a pre-release" unticked: the address
    below leads to the latest release, and GitHub never counts a
    pre-release as the latest.
-3. Give your students the line with the address of that file in the
-   latest release (GitHub Docs, "Linking to releases"):
+3. Give your students the line `kingo course build` shows, with the
+   address of that file in the latest release at the end (GitHub Docs,
+   "Linking to releases"):
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh | sh -s -- https://github.com/<you>/<repo>/releases/latest/download/<course>.kingo
@@ -117,17 +114,14 @@ the students' kingo finds the new version, at the next `kc` or with
 - **The file's address, not a page's.** For the page of a release
   (`…/releases/tag/v1.0.0`) or of a file (`…/blob/…`), kingo says "it is
   no kingo course file".
-- **The key.** At the first install of a course outside the list, kingo
-  takes the key the file is signed with and shows its fingerprint; after
+- **The key.** At the first install of a course, kingo takes the key the file is signed with and shows its fingerprint; after
   that, it takes new versions only with that key. Tell your students the
   fingerprint `kingo course build` shows, so that they can compare. Keep
   your signing key (`~/.config/kingo/course-keys/<course>.key`) in a safe
   place and never upload it: without it, no new version reaches your
   students.
-- **The name.** Choose one that the list on huettner.io does not have:
-  kingo takes a listed name only with the key the list names, also from
-  another address. `kingo course build` warns when the list has it with
-  another key.
+- **The name.** A student's kingo keeps one course per name, so give
+  yours its program and year (`abp-fmba-2027`).
 - **A public repository.** Anyone can download its files. For material
   that is not for everyone, lock the course: `kingo course build
   --password`. Your students type the password once, when they install;
