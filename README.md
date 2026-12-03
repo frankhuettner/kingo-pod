@@ -116,7 +116,9 @@ the students' kingo finds the new version, at the next `kc` or with
   no kingo course file".
 - **The key.** At the first install of a course, kingo remembers the
   key the file is signed with; after that, it takes new versions only
-  with that key. Keep your signing key (`~/.config/kingo/course-keys/<course>.key`) in a safe
+  with that key. `kingo course build` shows the key's fingerprint, and
+  your students' kingo shows the same at the first install, so that
+  they can compare. Keep your signing key (`~/.config/kingo/course-keys/<course>.key`) in a safe
   place and never upload it: without it, no new version reaches your
   students.
 - **The name.** A student's kingo keeps one course per name, so give

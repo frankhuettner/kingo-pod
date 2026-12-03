@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/update"
 )
 
 // courseServer serves course files with https, as a teacher's website
@@ -162,7 +161,8 @@ func TestInstallFromAddress(t *testing.T) {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
 	contains(t, "out", r.out,
-		"The course abp-fmba-2027 is signed. kingo remembers its signature and takes new versions only with the same one.\n",
+		"The course abp-fmba-2027 is signed, with the fingerprint ",
+		"Your teacher sees the same fingerprint when building the course, so you can compare.\nkingo remembers the signature and takes new versions only with the same one.\n",
 		"abp-fmba-2027, version 1.0.0\n  from "+addr+"\n  It needs a key for OpenRouter.\n  It opens nothing outside its project.",
 		"✓ abp-fmba-2027 is a kingo project now (~/abp-fmba-2027).",
 		"Open it with: kc ~/abp-fmba-2027")
@@ -230,17 +230,18 @@ func TestInstallFromAddress(t *testing.T) {
 	}
 }
 
-// kingo course build ends with the line the students paste; there is no
+// kingo course build ends with the line the students type; there is no
 // list of courses (Frank, 3 Dec 2026: "ich möchte eigentlich keine
-// bibliothek pflegen"), and the example is example.com (4 Dec 2026).
+// bibliothek pflegen"); the line is kingo install with example.com, not
+// the installer's (4 Dec 2026).
 func TestCourseBuildSaysTheLine(t *testing.T) {
 	l := newLaptop(t)
 	buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil)
 	dir := filepath.Join(l.places.Home, "courses", "abp-fmba-2027")
 	setVersion(t, dir, "1.0.1", "Second.")
 	r := l.run("", "course", "build", dir)
-	want := "with that address in place of the example at the end:\n\n  curl -fsSL " + update.Source + " | sh -s -- https://example.com/abp-fmba-2027.kingo\n"
-	if r.code != 0 || !strings.Contains(r.out, want) || strings.Contains(r.out+r.err, "list") || strings.Contains(r.out, "ingerprint") {
+	want := "  2. Your students can install it with kingo install and its address, for example:\n       kingo install https://example.com/abp-fmba-2027.kingo\n"
+	if r.code != 0 || !strings.Contains(r.out, want) || strings.Contains(r.out+r.err, "list") || strings.Contains(r.out, "curl") {
 		t.Errorf("%d %s %s\nwant %s", r.code, r.out, r.err, want)
 	}
 }

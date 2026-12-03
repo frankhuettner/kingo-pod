@@ -114,7 +114,7 @@ courses=$work/courses
 mkdir -p "$courses"
 "$kingo" course new "$courses/ci-course" >/dev/null
 "$kingo" course build "$courses/ci-course" </dev/null >"$work/build"
-grep -q "^  curl -fsSL .* | sh -s -- https://example.com/ci-course.kingo$" "$work/build" || fail "kingo course build gave no line: $(cat "$work/build")"
+grep -q "^       kingo install https://example.com/ci-course.kingo$" "$work/build" || fail "kingo course build gave no line: $(cat "$work/build")"
 port=8765
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$courses/ci-course" >"$work/http.log" 2>&1 &
 server=$!
@@ -126,7 +126,7 @@ done
 address=http://127.0.0.1:$port/ci-course.kingo
 KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" $next_flag "$address" </dev/null | tee "$work/out"
 grep -q "^✓ ci-course is a kingo project now (~/ci-course).$" "$work/out" || fail "the line with a course"
-grep -q "^The course ci-course is signed. kingo remembers its signature" "$work/out" || fail "the course's key"
+grep -q "^The course ci-course is signed, with the fingerprint " "$work/out" || fail "the course's key"
 "$kingo" install "$address" </dev/null | tee "$work/out"
 grep -q "^✓ ci-course 1.0.0 is installed already.$" "$work/out" || fail "kingo install <address>"
 [ -f "$HOME/ci-course/course-material/welcome.md" ] || fail "no course material"

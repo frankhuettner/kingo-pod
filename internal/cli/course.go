@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/update"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
@@ -174,15 +173,27 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 		return fmt.Errorf("kingo built %s, but cannot note it in %s: %w", a.short(out), course.BuiltFile, err)
 	}
 
-	// plain sentences, without the key's fingerprint (Frank, 4 Dec 2026:
-	// "sagt nichttechnischen nix")
-	lock := "has no password"
+	// as Frank sketched it (4 Dec 2026: "kingo buidl the course package
+	// abp-fmba-2027.kingo / version: 1"): what the signature is for ("mit
+	// dem hinweis das andere das paket nicht verandern konnen ohne
+	// schlussel"), and the fingerprint to compare ("fingerprint zum
+	// vergleich kannst du auch ausgeben")
+	lock := "none"
 	if head.Encrypted {
-		lock = "has a password"
+		lock = "yes"
 	}
-	fmt.Fprintf(a.Out, "✓ kingo built %s.kingo, version %s, in the folder %s.\n", c.Name, head.Version, a.short(dir))
-	fmt.Fprintf(a.Out, "  It holds %d files (%s), %s and is signed with your signing key.\n", len(c.Files), fileSize(head.Size), lock)
-	fmt.Fprintln(a.Out, "  kingo checked it: your students can install it.")
+	fmt.Fprintf(a.Out, "✓ kingo built the course package %s.kingo\n", c.Name)
+	for _, row := range [][2]string{
+		{"Version:", head.Version},
+		{"Folder:", a.short(dir)},
+		{"Files:", fmt.Sprintf("%d (%s)", len(c.Files), fileSize(head.Size))},
+		{"Password:", lock},
+		{"Signed:", "with your signing key: without it, no one can change the package unnoticed"},
+		{"Fingerprint:", course.Fingerprint(key.Public)},
+		{"", "to compare: your students' kingo shows it when they install the course"},
+	} {
+		fmt.Fprintf(a.Out, "  %-13s %s\n", row[0], row[1])
+	}
 	if version.Pre(version.Version) {
 		// a student on a release does not get a pre-release (step 5, part 5b)
 		fmt.Fprintf(a.Err, "! This kingo (%s) is a pre-release, a version for testing. If your course uses something that only this version has, students with a release of kingo can install the course only once the next release is out.\n", version.Version)
@@ -191,11 +202,16 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 		fmt.Fprintln(a.Out)
 		a.sayNewKey(c.Name, keyPath)
 	}
-	fmt.Fprintf(a.Out, "\nNext: upload %s.kingo to your website or to GitHub, always to the same address.\n", c.Name)
-	// the line the students paste, as the README says it (there is no
-	// list of courses: Frank, 3 Dec 2026), with example.com in it (Frank,
-	// 4 Dec 2026: "nimm example.com/..."); kingo refuses that address
-	fmt.Fprintf(a.Out, "Then give your students this line, with that address in place of the example at the end:\n\n  curl -fsSL %s | sh -s -- %s\n", update.Source, course.ExampleAddress(c.Name))
+	// the steps after the build (Frank, 4 Dec 2026): kingo install with
+	// example.com ("nimm example.com/...", which kingo refuses), not the
+	// installer's line; and why the address stays the same
+	fmt.Fprintf(a.Out, "\nNext:\n  1. Upload %s.kingo to your website or to GitHub.\n", c.Name)
+	fmt.Fprintf(a.Out, "  2. Your students can install it with kingo install and its address, for example:\n       kingo install %s\n", course.ExampleAddress(c.Name))
+	fmt.Fprint(a.Out, `  3. For a new version: build again and upload the new package to the
+     same place, in place of the old one (on GitHub: a new release, with
+     a package of the same name). Your students' kingo looks at that
+     address and gets the new version by itself.
+`)
 	return nil
 }
 

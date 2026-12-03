@@ -148,12 +148,14 @@ func TestCourseBuild(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("code %d: %s %s", r.code, r.out, r.err)
 	}
+	key, _ := course.LoadKey(l.places.CourseKey("abp-fmba-2027"), "abp-fmba-2027")
 	for _, want := range []string{
 		"abp-fmba-2027 1.0.0, the first version, with these 4 files:\n  ai-briefing/about-the-course.md\n",
 		"Not for your students: README.md, course-material/.env. Only kingo-course.toml and the three folders go to them",
-		"✓ kingo built abp-fmba-2027.kingo, version 1.0.0, in the folder ~/courses/abp-fmba-2027.\n  It holds 4 files (",
-		"KB), has no password and is signed with your signing key.\n  kingo checked it: your students can install it.\n",
-		"Next: upload abp-fmba-2027.kingo to your website or to GitHub, always to the same address.",
+		"✓ kingo built the course package abp-fmba-2027.kingo\n  Version:      1.0.0\n  Folder:       ~/courses/abp-fmba-2027\n  Files:        4 (",
+		" KB)\n  Password:     none\n  Signed:       with your signing key: without it, no one can change the package unnoticed\n  Fingerprint:  " + course.Fingerprint(key.Public) + "\n                to compare: your students' kingo shows it when they install the course\n",
+		"Next:\n  1. Upload abp-fmba-2027.kingo to your website or to GitHub.\n",
+		"  3. For a new version: build again and upload the new package to the\n     same place",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("out lacks %q:\n%s", want, r.out)
@@ -167,7 +169,6 @@ func TestCourseBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, _ := course.LoadKey(l.places.CourseKey("abp-fmba-2027"), "abp-fmba-2027")
 	f, err := course.Check(bytes.NewReader(data), int64(len(data)), course.Want{Course: "abp-fmba-2027", Public: key.Public})
 	if err != nil || f.Encrypted {
 		t.Fatalf("%+v %v", f, err)
@@ -196,7 +197,7 @@ func TestCourseBuild(t *testing.T) {
 		"  New      course-material/workbook-1.md\n",
 		"  Changed  course-material/welcome.md\n  Changed  kingo-course.toml\n",
 		"! The files of abp-fmba-2027 you built before have no password; whoever has one keeps it.",
-		"It holds 5 files (", "KB), has a password and is signed",
+		"  Files:        5 (", "  Password:     yes\n",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("out lacks %q:\n%s", want, r.out)
@@ -222,7 +223,7 @@ func TestCourseBuild(t *testing.T) {
 	}
 	r = l.run("k7mq-x2pd-9hfa-3rtw\n", "course", "build")
 	if r.code != 0 || !strings.Contains(r.out, "No file changed since 1.1.0.") && !strings.Contains(r.out, "Changed  kingo-course.toml") ||
-		!strings.Contains(r.out, "has a password and is signed") {
+		!strings.Contains(r.out, "  Password:     yes\n") {
 		t.Errorf("right password: %d %s %s", r.code, r.out, r.err)
 	}
 	data, _ = os.ReadFile(file)
