@@ -271,6 +271,14 @@ func TestInstallByName(t *testing.T) {
 		!strings.Contains(r.out, "Install one: kingo install <its name>") {
 		t.Errorf("the list: %d %s %s", r.code, r.out, r.err)
 	}
+	// an entry kingo cannot take: the list says so, the others stay
+	data, _ := os.ReadFile(strings.TrimPrefix(l.env["KINGO_COURSE_LIST"], "file://"))
+	writeList(t, l, string(data)+"\n[courses.slip-2027]\ntitle = 'Slip'\naddress = 'https://<where you upload it>/slip-2027.kingo'\nkey = 'AAAA'\n")
+	if r := l.run("", "install"); r.code != 0 || !strings.Contains(r.out, "abp-fmba-2027") ||
+		!strings.Contains(r.err, "! The list of courses has an entry kingo cannot take: the address of slip-2027") {
+		t.Errorf("a slip in the list: %d %s %s", r.code, r.out, r.err)
+	}
+	writeList(t, l, string(data))
 	r := l.run("", "install", "abp-fmba-2027")
 	if r.code != 0 || !strings.Contains(r.out, "is signed with the key ") || !strings.Contains(r.out, ", which the list of courses names for it.") {
 		t.Fatalf("by name: %d %s %s", r.code, r.out, r.err)
@@ -291,6 +299,11 @@ func TestInstallByName(t *testing.T) {
 	writeList(t, l, "format = 1\n"+course.Entry("wrong-2027", "Wrong", l.tls.URL+"/xyz-2027.kingo", base64.StdEncoding.EncodeToString(other)))
 	if r := l.run("", "install", "wrong-2027"); r.code != 1 || !strings.Contains(r.err, "but the file there holds the course xyz-2027") {
 		t.Errorf("another course at the address: %d %s", r.code, r.err)
+	}
+	// also when that other course is here already
+	writeList(t, l, "format = 1\n"+course.Entry("wrong-2027", "Wrong", addr, publicOf(t, l, "abp-fmba-2027")))
+	if r := l.run("", "install", "wrong-2027"); r.code != 1 || !strings.Contains(r.err, "but the file there holds the course abp-fmba-2027") {
+		t.Errorf("another course at the address, installed: %d %s %s", r.code, r.out, r.err)
 	}
 	writeList(t, l, "format = 2\n")
 	if r := l.run("", "install", "abp-fmba-2027"); r.code != 1 || !strings.Contains(r.err, "the list of courses needs a newer kingo") {

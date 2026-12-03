@@ -1,7 +1,6 @@
 package apps
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -87,31 +86,38 @@ func (m *Manager) putTemplates(ctx context.Context, c Course, app string, sec *S
 	if len(raws) == 0 {
 		return nil
 	}
-	if err := m.PutItems(ctx, c, app, raws); err != nil {
-		return fmt.Errorf("the templates: %w", err)
-	}
+	// each that is in now kingo notes, also when another failed; one that
+	// is not, the next start puts in again (code review of step 5)
+	putErr := m.PutItems(ctx, c, app, raws)
 	for _, p := range puts {
+		now, err := getItem(ctx, key, app, p.putID)
+		if err != nil {
+			return err
+		}
+		if now == nil {
+			continue
+		}
 		mark := p.mark
 		if mark == "" { // as kingo put it: the mark of the copy now
-			now, err := getItem(ctx, key, app, p.id)
-			if err != nil || now == nil {
-				return cmp.Or(err, fmt.Errorf("the template %s is not there after kingo put it in", p.id))
-			}
 			mark = markOf(app, now)
 		}
 		if err := sec.note(p.at, p.want+" "+mark, save); err != nil {
 			return err
 		}
 	}
+	if putErr != nil {
+		return fmt.Errorf("the templates: %w", putErr)
+	}
 	return nil
 }
 
-// templatePut is a template that goes into its app: raw, in slot at with
-// the sum want; mark is the mark to note, or "" for the copy's as it is
-// then.
+// templatePut is a template that goes into its app: raw, with the ID
+// putID (the template's, or its copy's beside the student's), in slot at
+// with the sum want; mark is the mark to note, or "" for the copy's as it
+// is then.
 type templatePut struct {
-	id, at, want, mark string
-	raw                []byte
+	putID, at, want, mark string
+	raw                   []byte
 }
 
 // template says what the template raw needs in the app app. kingo notes,
@@ -148,10 +154,14 @@ func (m *Manager) template(ctx context.Context, key api, c Course, app string, r
 		if err != nil {
 			return nil, err
 		}
-		return &templatePut{id: id, at: at, want: want, mark: hadMark, raw: beside}, nil
+		besideID, err := TemplateID(app, beside)
+		if err != nil {
+			return nil, err
+		}
+		return &templatePut{putID: besideID, at: at, want: want, mark: hadMark, raw: beside}, nil
 	}
 	// new, or as kingo put it: the course's version
-	return &templatePut{id: id, at: at, want: want, raw: raw}, nil
+	return &templatePut{putID: id, at: at, want: want, raw: raw}, nil
 }
 
 // getItem is the workflow or flow id of the app app, as its API key gives

@@ -139,3 +139,31 @@ func TestTemplateID(t *testing.T) {
 		}
 	}
 }
+
+// A template n8n refuses fails alone: the other is noted, so that the next
+// start puts no copy beside it, and the refused one comes in then (code
+// review of step 5).
+func TestTemplatesNotedOneByOne(t *testing.T) {
+	c, f, n8n, _ := withApps(t)
+	c.Templates, c.Version = filepath.Join(t.TempDir(), "app-templates"), "1.0.0"
+	f.imported = func(raw string) { n8n.Import(raw) }
+	template(t, c, "n8n", "one.json", `{"id":"tpl1","name":"One","nodes":[],"connections":{}}`)
+	template(t, c, "n8n", "two.json", `{"id":"tpl9","name":"REFUSED","nodes":[],"connections":{}}`)
+	m := newManager(t, f)
+	ctx := context.Background()
+	f.refuse = "REFUSED"
+	if err := m.Up(ctx, c); err == nil || !strings.Contains(err.Error(), "the workflow tpl9") {
+		t.Fatalf("up: %v", err)
+	}
+	sec, _ := LoadSecrets(m.Secrets)
+	if sec.Sums["n8n template tpl1"] == "" || sec.Sums["n8n template tpl9"] != "" {
+		t.Errorf("notes: %v", sec.Sums)
+	}
+	f.refuse = ""
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if n8n.Workflow("tpl9") == nil || len(n8n.Workflows()) != 2 {
+		t.Errorf("after the second start: %v", n8n.Workflows())
+	}
+}

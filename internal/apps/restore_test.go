@@ -385,7 +385,7 @@ func TestPutWorkflow(t *testing.T) {
 		t.Error("an inactive workflow came back active, or not at all")
 	}
 	for _, raw := range []string{`{"id":"../x"}`, `{"name":"no ID"}`} {
-		if err := m.PutItem(ctx, c, "n8n", strings.NewReader(raw)); err == nil || err.Error() != "the backup's file of the workflow is damaged" {
+		if err := m.PutItem(ctx, c, "n8n", strings.NewReader(raw)); err == nil || err.Error() != "workflow 1 of 1: its file is damaged" {
 			t.Errorf("%s: %v", raw, err)
 		}
 	}
@@ -415,6 +415,20 @@ func TestPutWorkflows(t *testing.T) {
 	i := slices.IndexFunc(n8n.Creds(), func(cr fakeapps.Cred) bool { return cr.Name == "openrouter" })
 	if got := fmt.Sprint(n8n.Workflow("wb")["nodes"]); i < 0 || !strings.Contains(got, "id:"+n8n.Creds()[i].ID+" ") {
 		t.Errorf("wb's credential: %s", got)
+	}
+
+	// n8n refuses one: the list goes in one by one, and only that one
+	// stays out; the running ones run again (code review of step 5)
+	f.refuse = "REFUSED"
+	err = m.PutItems(context.Background(), c, "n8n", [][]byte{
+		[]byte(`{"id":"wa","name":"A2","active":true,"nodes":[]}`),
+		[]byte(`{"id":"wd","name":"REFUSED","active":true,"nodes":[]}`),
+	})
+	if err == nil || !strings.Contains(err.Error(), "the workflow wd: ") || strings.Contains(err.Error(), "wa") {
+		t.Errorf("one refused: %v", err)
+	}
+	if w := n8n.Workflow("wa"); w["name"] != "A2" || w["active"] != true || n8n.Workflow("wd") != nil {
+		t.Errorf("after one refused: %v %v", w, n8n.Workflow("wd"))
 	}
 }
 

@@ -68,6 +68,19 @@ func (a *App) lookAtApps(ctx context.Context, p *project.Project, wait time.Dura
 	return al
 }
 
+// newerPodmanHow says how to get a Podman new enough for the apps. Under
+// Linux, apt-get gives the one of the Ubuntu: 22.04 has 3.4, 24.04 has
+// 4.9.3 (code review of step 5).
+func (a *App) newerPodmanHow() string {
+	switch {
+	case a.GOOS != "linux":
+		return "Get a newer one with " + a.podmanHow()
+	case a.WSL:
+		return "Ubuntu 24.04 has it: in Windows' PowerShell, wsl --install -d Ubuntu-24.04, then paste kingo's line there"
+	}
+	return "Ubuntu 24.04 has it (sudo apt-get install podman there); for another Linux, see podman.io/docs/installation"
+}
+
 // podmanHow says how to get Podman on this laptop.
 func (a *App) podmanHow() string {
 	if a.GOOS == "darwin" {
@@ -190,14 +203,7 @@ func (a *App) appsFindings(ctx context.Context, lk *looked) []finding {
 		return []finding{{bad, "Podman does not answer: " + err.Error()}}
 	}
 	if c, err := version.Compare(v, apps.MinPodman); err == nil && c < 0 {
-		how := "Get a newer one with " + a.podmanHow()
-		if a.GOOS == "linux" { // apt-get gives what the Ubuntu has: 22.04 has 3.4
-			how = "Ubuntu 24.04 has it"
-			if a.WSL {
-				how += ": in Windows' PowerShell, wsl --install -d Ubuntu-24.04, then paste kingo's line there"
-			}
-		}
-		return []finding{{bad, fmt.Sprintf("Podman %s is older than %s, which %s need. %s", v, apps.MinPodman, strings.ToLower(who[:1])+who[1:], how)}}
+		return []finding{{bad, fmt.Sprintf("Podman %s is older than %s, which %s need. %s", v, apps.MinPodman, strings.ToLower(who[:1])+who[1:], a.newerPodmanHow())}}
 	}
 	out := []finding{{good, "Podman " + v + " runs the apps"}}
 	switch a.GOOS {
@@ -241,7 +247,7 @@ func (a *App) systemdFinding() finding {
 	if fi, err := os.Stat(systemdDir); err == nil && fi.IsDir() {
 		return finding{}
 	}
-	how := "Start Linux with it"
+	how := "Start this Linux with systemd, as most Linux start; your Linux's help says how"
 	if a.WSL {
 		how = "Add these two lines to /etc/wsl.conf (sudo nano /etc/wsl.conf): [boot] and systemd=true; then, in Windows' PowerShell: wsl --shutdown, and open Ubuntu again"
 	}

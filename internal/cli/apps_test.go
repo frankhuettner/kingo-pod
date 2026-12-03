@@ -702,6 +702,13 @@ func TestDoctorWithApps(t *testing.T) {
 		t.Errorf("an old Podman in WSL:\n%s", out)
 	}
 	l.wsl = false
+	if out := doctor(); !strings.Contains(out, "Ubuntu 24.04 has it (sudo apt-get install podman there); for another Linux, see podman.io") {
+		t.Errorf("an old Podman, not in WSL:\n%s", out)
+	}
+	l.podman = &fakePodman{noImages: true}
+	if out := doctor(); !strings.Contains(out, "Start this Linux with systemd") {
+		t.Errorf("no systemd, not in WSL:\n%s", out)
+	}
 
 	// a Mac: its machine, which kingo makes and starts itself
 	l.goos = "darwin"

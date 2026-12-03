@@ -15,15 +15,33 @@ in=$2
 out=$3
 version=$(cat "$dist/VERSION")
 first=$(sed -n 's/^version="\(.*\)"$/\1/p' "$in")
+next=$(sed -n 's/^next="\(.*\)"$/\1/p' "$in")
+# not_after a b: a's 1.2.3 (without what follows a -) is not after b's
+not_after() {
+	awk -v a="${1%%-*}" -v b="${2%%-*}" 'BEGIN {
+		split(a, x, "."); split(b, y, ".")
+		for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+		exit 0
+	}'
+}
 # the block: the name of its version's line, the start of its sums' lines;
-# and what a release empties: an older pre-release is no next
+# and what a release empties: a pre-release it passed is no next (code
+# review of step 5: a next newer than the release stays)
 name=version block= clear=
 case $version in
 *-*) case $first in
 	"" | *-*) ;;
-	*) name=next block=next_ ;;
+	*)
+		if not_after "$version" "$first"; then
+			echo "stamp-install: $version is not newer than the release $first in $in" >&2
+			exit 1
+		fi
+		name=next block=next_
+		;;
 	esac ;;
-*) clear='s/^next=.*/next=""/;s/^next_sha256_\([a-z0-9_]*\)=.*/next_sha256_\1=""/' ;;
+*) if [ -n "$next" ] && not_after "$next" "$version"; then
+	clear='s/^next=.*/next=""/;s/^next_sha256_\([a-z0-9_]*\)=.*/next_sha256_\1=""/'
+fi ;;
 esac
 sum() {
 	s=$(awk -v f="kingo-$1" '$2 == f || $2 == "*" f { print $1 }' "$dist/SHA256SUMS")

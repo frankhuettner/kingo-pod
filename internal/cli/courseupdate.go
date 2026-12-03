@@ -57,7 +57,7 @@ type answer struct {
 // askFile asks addr for the course file and reads its head. With st, it
 // asks only for a file that changed since the one st names (304: none).
 func (a *App) askFile(ctx context.Context, addr string, st *course.State) (*answer, error) {
-	addr, err := courseAddress(addr)
+	addr, err := course.CheckAddress(addr, true)
 	if err != nil {
 		return nil, err
 	}

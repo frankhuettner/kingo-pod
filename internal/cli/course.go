@@ -199,7 +199,10 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 // that students install it by its name; or, when the list has it with
 // another key, that they would not take this file (step 5, part 5c).
 func (a *App) sayListEntry(name, title, public string) {
-	l, err := a.courseList(context.Background())
+	// a short wait: the course is built, and a build may be offline
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	l, err := a.courseList(ctx)
 	if err != nil {
 		return // no list now: the next build says it
 	}

@@ -48,6 +48,8 @@ for arg in "$@"; do
 		if [ -n "$next" ]; then
 			version=$next
 			sums=next_sha256
+		else
+			printf 'There is no kingo before its release now, so this is the release.\n'
 		fi
 		;;
 	*) course=$arg ;;

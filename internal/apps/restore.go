@@ -286,47 +286,70 @@ func (m *Manager) PutItems(ctx context.Context, c Course, app string, raws [][]b
 // of step 4) and takes a list of them in one file, as its export writes
 // it: one start of n8n's command line, which takes seconds, for all of
 // them (code review of step 4). It leaves them inactive, so kingo
-// activates those that were active.
+// activates those that were active. What goes wrong with one workflow
+// stays with it, by its ID: a damaged one stays out, and when n8n refuses
+// the list, each goes in alone (code review of step 5).
 func (m *Manager) putWorkflows(ctx context.Context, c Course, key api, raws [][]byte) error {
 	type workflow struct {
 		ID     string `json:"id"`
 		Active bool   `json:"active"`
+		raw    []byte
 	}
 	var ws []workflow
-	var good [][]byte
 	var errs []error
-	for _, raw := range raws {
-		var w workflow
+	for i, raw := range raws {
+		w := workflow{raw: raw}
 		if err := json.Unmarshal(raw, &w); err != nil || !safeID(w.ID) {
-			errs = append(errs, errors.New("the backup's file of the workflow is damaged"))
+			errs = append(errs, fmt.Errorf("workflow %d of %d: its file is damaged", i+1, len(raws)))
 			continue
 		}
-		ws, good = append(ws, w), append(good, raw)
+		ws = append(ws, w)
 	}
-	if len(good) == 0 {
+	if len(ws) == 0 {
 		return errors.Join(errs...)
 	}
 	have, err := n8nCredentialList(ctx, key)
 	if err != nil {
 		return err
 	}
-	for i, raw := range good {
-		if good[i], err = ownCredentials(raw, have); err != nil {
-			return err
+	var ready []workflow
+	for _, w := range ws {
+		raw, err := ownCredentials(w.raw, have)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("the workflow %s: its file is damaged", w.ID))
+			continue
 		}
 		// the running n8n does not see the import: the triggers of the
 		// workflow there now go first (code review of 4g)
-		if err := key.do(ctx, "POST", "/api/v1/workflows/"+ws[i].ID+"/deactivate", nil, nil); err != nil && status(err) != http.StatusNotFound {
-			return err
+		if err := key.do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/deactivate", nil, nil); err != nil && status(err) != http.StatusNotFound {
+			errs = append(errs, fmt.Errorf("the workflow %s: %w", w.ID, err))
+			continue
 		}
+		w.raw = raw
+		ready = append(ready, w)
 	}
-	list := slices.Concat([]byte("["), bytes.Join(good, []byte(",")), []byte("]"))
-	_, err = output(ctx, m.Podman, bytes.NewReader(list), "exec", "-i", c.Container("n8n"), "sh", "-c",
-		`f=$(mktemp) && cat >"$f" && n8n import:workflow --input="$f"; r=$?; rm -f "$f"; exit $r`)
-	if err != nil {
+	importAll := func(ws []workflow) error {
+		raws := make([][]byte, len(ws))
+		for i, w := range ws {
+			raws[i] = w.raw
+		}
+		list := slices.Concat([]byte("["), bytes.Join(raws, []byte(",")), []byte("]"))
+		_, err := output(ctx, m.Podman, bytes.NewReader(list), "exec", "-i", c.Container("n8n"), "sh", "-c",
+			`f=$(mktemp) && cat >"$f" && n8n import:workflow --input="$f"; r=$?; rm -f "$f"; exit $r`)
 		return err
 	}
-	for _, w := range ws {
+	if len(ready) > 0 && importAll(ready) != nil {
+		var in []workflow
+		for _, w := range ready {
+			if err := importAll([]workflow{w}); err != nil {
+				errs = append(errs, fmt.Errorf("the workflow %s: %w", w.ID, err))
+			} else {
+				in = append(in, w)
+			}
+		}
+		ready = in
+	}
+	for _, w := range ready {
 		if w.Active {
 			if err := key.do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/activate", nil, nil); err != nil {
 				errs = append(errs, fmt.Errorf("the workflow %s: %w", w.ID, err))
@@ -349,9 +372,17 @@ func putFlow(ctx context.Context, key api, raw []byte) error {
 	err := json.Unmarshal(raw, &f)
 	id, _ := f["id"].(string) // f may be nil: no id then
 	if err != nil || !safeID(id) {
-		return errors.New("the backup's file of the flow is damaged")
+		return errors.New("the file of a flow is damaged")
 	}
-	err = key.do(ctx, "GET", itemPath("langflow", id), nil, nil)
+	if err := putFlowAs(ctx, key, id, f); err != nil {
+		return fmt.Errorf("the flow %s: %w", id, err)
+	}
+	return nil
+}
+
+// putFlowAs puts the flow f, with the ID id, into Langflow (putFlow).
+func putFlowAs(ctx context.Context, key api, id string, f map[string]any) error {
+	err := key.do(ctx, "GET", itemPath("langflow", id), nil, nil)
 	switch {
 	case err == nil:
 		patch := map[string]any{}

@@ -193,8 +193,10 @@ type fake struct {
 	sql     []string
 	onSQL   func(db, sql string)
 	failSQL string
-	// imported sees what n8n import:workflow reads
+	// imported sees what n8n import:workflow reads; an import that reads
+	// refuse fails, as n8n's does for a workflow it cannot take
 	imported func(raw string)
+	refuse   string
 }
 
 var (
@@ -376,6 +378,10 @@ func (f *fake) Run(ctx context.Context, in io.Reader, out, errOut io.Writer, arg
 	case slices.Contains(args, "psql"):
 		return f.psql(args, stdin, out, errOut)
 	case args[0] == "exec" && strings.Contains(strings.Join(args, " "), "n8n import:workflow"):
+		if f.refuse != "" && strings.Contains(stdin, f.refuse) {
+			fmt.Fprintln(errOut, "Error: an error occurred while importing workflows")
+			return exitErr(1)
+		}
 		if f.imported != nil {
 			f.imported(stdin)
 		}

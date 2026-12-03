@@ -61,11 +61,13 @@ func (a *App) installCmd() *cobra.Command {
 func (a *App) courseList(ctx context.Context) (course.List, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	data, _, err := fetch.ReadSmall(ctx, a.courseClient(), cmp.Or(a.localEnv("KINGO_COURSE_LIST"), course.ListAddress))
+	local := a.localEnv("KINGO_COURSE_LIST")
+	data, _, err := fetch.ReadSmall(ctx, a.courseClient(), cmp.Or(local, course.ListAddress))
 	if err != nil {
 		return course.List{}, err
 	}
-	return course.ParseList(data)
+	// courses on this laptop only in a list on it: the tests'
+	return course.ParseList(data, local != "")
 }
 
 // courseName reports whether src is the name of a course, which the list
@@ -99,6 +101,9 @@ func (a *App) pickListed(ctx context.Context) (*course.Listed, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kingo could not read the list of courses: %w. Name the course's address (https://…) or file: kingo install <it>", err)
 	}
+	for _, why := range l.Bad { // for whoever keeps the list
+		fmt.Fprintf(a.Err, "! The list of courses has an entry kingo cannot take: %s\n", why)
+	}
 	if len(l.Courses) == 0 {
 		return nil, errors.New("the list of courses is empty. Name the course's address (https://…) or file: kingo install <it>")
 	}
@@ -122,17 +127,14 @@ func (a *App) pickListed(ctx context.Context) (*course.Listed, error) {
 	return l.Find(name), nil
 }
 
-// courseAddress checks the address of a course file (course.CheckAddress).
-func courseAddress(s string) (string, error) { return course.CheckAddress(s) }
-
 // courseClient is kingo's client for course files: it follows a redirect
-// only to an address courseAddress takes. Go follows one from https to
+// only to an address course.CheckAddress takes. Go follows one from https to
 // http by itself.
 func (a *App) courseClient() *http.Client {
 	c := *a.HTTP
 	next := c.CheckRedirect
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if _, err := courseAddress(req.URL.String()); err != nil {
+		if _, err := course.CheckAddress(req.URL.String(), true); err != nil {
 			return fmt.Errorf("the server sends kingo on to another address, which kingo does not take: %w", err)
 		}
 		if len(via) >= 10 {
@@ -159,7 +161,7 @@ func (a *App) courseFile(ctx context.Context, src string, list *course.Installs)
 		}
 		return file, "", func() {}, nil
 	}
-	if addr, err = courseAddress(src); err != nil {
+	if addr, err = course.CheckAddress(src, true); err != nil {
 		return "", "", nil, err
 	}
 	fmt.Fprintf(a.Err, "Getting %s …\n", addr)
@@ -189,6 +191,12 @@ func (a *App) courseFile(ctx context.Context, src string, list *course.Installs)
 		return "", "", nil, err
 	}
 	return file, addr, func() { os.Remove(file) }, nil
+}
+
+// wrongCourse: the list names listed at src, and the file there holds the
+// course other.
+func wrongCourse(listed *course.Listed, src, other string) error {
+	return fmt.Errorf("the list of courses names %s at %s, but the file there holds the course %s, so kingo does not take it. Tell your teacher", listed.Name, src, other)
 }
 
 // haveError: the file holds the version of the course kingo has.
@@ -231,6 +239,9 @@ func (a *App) install(ctx context.Context, src string, listed *course.Listed, ne
 	file, addr, done, err := a.courseFile(ctx, src, list)
 	var have *haveError
 	if errors.As(err, &have) {
+		if listed != nil && have.name != listed.Name { // also here (code review of step 5)
+			return "", nil, false, wrongCourse(listed, src, have.name)
+		}
 		name, spec, err := a.haveCourse(have.name, have.version)
 		return name, spec, false, err
 	}
@@ -280,7 +291,7 @@ func (a *App) install(ctx context.Context, src string, listed *course.Listed, ne
 	}
 	if listed != nil {
 		if head.Course != listed.Name {
-			return "", nil, false, fmt.Errorf("the list of courses names %s at %s, but the file there holds the course %s, so kingo does not take it. Tell your teacher", listed.Name, src, head.Course)
+			return "", nil, false, wrongCourse(listed, src, head.Course)
 		}
 		if head.Public != listed.Key {
 			return "", nil, false, fmt.Errorf("the list of courses names another key for %s (%s) than this file has (%s), so kingo does not take it. Tell your teacher",

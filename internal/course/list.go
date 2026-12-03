@@ -36,9 +36,10 @@ type Listed struct {
 
 // CheckAddress checks the address of a course file: https only, and
 // without a name before an @ (https://uni.edu@evil.com/ goes to evil.com);
-// http only on this laptop (127.0.0.1 with a port), for the tests (plan of
-// step 3, "Adressen"). It returns the address as kingo uses it.
-func CheckAddress(s string) (string, error) {
+// with local, also http on this laptop (127.0.0.1 with a port), for the
+// tests (plan of step 3, "Adressen"). It returns the address as kingo uses
+// it.
+func CheckAddress(s string, local bool) (string, error) {
 	u, err := url.Parse(s)
 	switch {
 	case err != nil || u.Host == "" || u.Opaque != "" || strings.ContainsFunc(s, unicode.IsControl) || strings.ContainsAny(s, " \\"):
@@ -46,7 +47,7 @@ func CheckAddress(s string) (string, error) {
 	case u.User != nil:
 		return "", fmt.Errorf("%s has a name and an @ before the server; kingo takes no such address, as it can lead elsewhere than it seems", u.Redacted())
 	case u.Scheme == "https":
-	case u.Scheme == "http" && u.Hostname() == "127.0.0.1" && u.Port() != "":
+	case local && u.Scheme == "http" && u.Hostname() == "127.0.0.1" && u.Port() != "":
 	default:
 		return "", fmt.Errorf("%s does not start with https://. kingo gets courses over https only", s)
 	}
@@ -57,26 +58,22 @@ func CheckAddress(s string) (string, error) {
 type List struct {
 	Format  int               `toml:"format"`
 	Courses map[string]Listed `toml:"courses"`
+	// Bad says why an entry is not in Courses: kingo cannot take it.
+	Bad []string `toml:"-"`
 }
 
 // ErrNewerList: the list needs a newer kingo.
 var ErrNewerList = errors.New("the list of courses needs a newer kingo. Get it with: kingo update")
 
-// ParseList reads the list data. A course in it that is not right (a
-// name, address or key kingo cannot take) makes the whole list wrong:
-// whoever keeps it sees that at once.
-func ParseList(data []byte) (List, error) {
+// ParseList reads the list data; local: the list is on this laptop (the
+// tests), and so may name courses there. Fields this kingo does not know
+// it skips: a later kingo may add some, and the format rises only for what
+// an older kingo must not read (code review of step 5). An entry kingo
+// cannot take (a name, address, title or key) goes, and Bad says why: one
+// slip of whoever keeps the list does not take the others with it.
+func ParseList(data []byte, local bool) (List, error) {
 	var l List
-	if err := decodeStrict(data, &l); err != nil {
-		var strict *toml.StrictMissingError
-		if errors.As(err, &strict) {
-			var newer struct {
-				Format int `toml:"format"`
-			}
-			if toml.Unmarshal(data, &newer) == nil && newer.Format > ListFormat {
-				return List{}, ErrNewerList
-			}
-		}
+	if err := toml.Unmarshal(data, &l); err != nil {
 		return List{}, fmt.Errorf("the list of courses is damaged: %w", err)
 	}
 	switch {
@@ -87,17 +84,20 @@ func ParseList(data []byte) (List, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(l.Courses)) {
 		c := l.Courses[name]
-		if CheckName(name) != nil {
-			return List{}, fmt.Errorf("the list of courses is damaged: %q is no name of a course", name)
+		var why error
+		if err := CheckName(name); err != nil {
+			why = fmt.Errorf("%q is no name of a course", name)
+		} else if _, err := CheckAddress(c.Address, local); err != nil {
+			why = fmt.Errorf("the address of %s: %w", name, err)
+		} else if err := CheckText(c.Title, 80); err != nil {
+			why = fmt.Errorf("the title of %s: %w", name, err)
+		} else if _, err := PublicKey(c.Key); err != nil {
+			why = fmt.Errorf("the key of %s: %w", name, err)
 		}
-		if _, err := CheckAddress(c.Address); err != nil {
-			return List{}, fmt.Errorf("the list of courses is damaged: the address of %s: %w", name, err)
-		}
-		if err := CheckText(c.Title, 80); err != nil {
-			return List{}, fmt.Errorf("the list of courses is damaged: the title of %s: %w", name, err)
-		}
-		if _, err := PublicKey(c.Key); err != nil {
-			return List{}, fmt.Errorf("the list of courses is damaged: the key of %s: %w", name, err)
+		if why != nil {
+			l.Bad = append(l.Bad, why.Error())
+			delete(l.Courses, name)
+			continue
 		}
 		c.Name = name
 		l.Courses[name] = c

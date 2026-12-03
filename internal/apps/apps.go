@@ -46,9 +46,11 @@ var table = []App{
 		Logs:   []string{ExecutionTables, "insights_raw", "insights_by_period"},
 		// what n8n 2.47.7 wrote by itself between two backups (CI run
 		// 46858599710): the account's updatedAt, its own trusted source's
-		// timestamp; and the last use of an API key, kingo's own at each
-		// start (CI run 47027506059)
-		Noise: []string{"workflow_statistics", "processed_data", "invalid_auth_token", "user", "trusted_source", "user_api_keys"}},
+		// timestamp; and when an API key was last used, kingo's own at each
+		// start (CI run 47027506059): those columns only, so that a key
+		// the student makes still counts (code review of step 5)
+		Noise: []string{"workflow_statistics", "processed_data", "invalid_auth_token", "user", "trusted_source",
+			"user_api_keys.updatedAt", "user_api_keys.lastUsedAt"}},
 	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", Item: "flow", KeepID: true,
 		Memory: 1536,
 		Logs:   []string{"vertex_build", "transaction"},

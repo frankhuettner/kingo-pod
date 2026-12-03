@@ -23,6 +23,10 @@ if HOME="$work/nobody" sh "$work/unreleased.sh" >"$work/out" 2>&1; then fail "in
 grep -q "has no release yet" "$work/out" || fail "$(cat "$work/out")"
 
 scripts/stamp-install.sh "$dist" install.sh "$work/install.sh"
+# after a release, the CI's pre-release goes into next: the line takes it
+# with --next (step 5, part 5b)
+next_flag=
+if grep -q "^next=\"$(cat "$dist/VERSION")\"\$" "$work/install.sh"; then next_flag=--next; fi
 
 # a newer kingo for kingo update, built as a release is, as version 99.0.0
 next=$work/next
@@ -51,7 +55,7 @@ export SHELL
 version=$(cat "$dist/VERSION")
 
 echo "== the line"
-KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" </dev/null | tee "$work/out"
+KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" $next_flag </dev/null | tee "$work/out"
 kingo=$HOME/.local/bin/kingo
 [ "$("$kingo" --version)" = "kingo $version" ] || fail "kingo --version: $("$kingo" --version)"
 grep -q "✓ kingo is set up" "$work/out" || fail "no setup"
@@ -100,14 +104,15 @@ echo "== a damaged download"
 mkdir "$work/bad"
 cp "$dist"/kingo-* "$work/bad/"
 for f in "$work/bad"/kingo-*; do printf x >>"$f"; done
-if KINGO_INSTALL_FROM="file://$work/bad" sh "$work/install.sh" </dev/null >"$work/out" 2>&1; then fail "a damaged kingo was installed"; fi
+if KINGO_INSTALL_FROM="file://$work/bad" sh "$work/install.sh" $next_flag </dev/null >"$work/out" 2>&1; then fail "a damaged kingo was installed"; fi
 grep -q "is not the kingo $version it should be" "$work/out" || fail "$(cat "$work/out")"
 [ "$("$kingo" --version)" = "kingo $version" ] || fail "the damaged download replaced kingo"
 if ls "$HOME/.local/bin"/.kingo-download.* >/dev/null 2>&1; then fail "a half download stayed"; fi
 
 echo "== the line with a course"
 # The teacher's file on a server on this laptop (kingo takes http only
-# there), as the line a teacher shares: install.sh <address>.
+# there), as the line a teacher shares: install.sh <name>, from the list of
+# courses; then kingo install <address> finds it there already.
 courses=$work/courses
 mkdir -p "$courses"
 "$kingo" course new "$courses/ci-course" >/dev/null
@@ -128,9 +133,11 @@ address=http://127.0.0.1:$port/ci-course.kingo
 	sed -n '/^\[courses.ci-course\]$/,$p' "$work/build" | sed "s|https://<where you upload it>|http://127.0.0.1:$port|"
 } >"$work/courses.toml"
 grep -q '^key = ' "$work/courses.toml" || fail "kingo course build gave no lines for the list: $(cat "$work/build")"
-KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" ci-course </dev/null | tee "$work/out"
+KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" $next_flag ci-course </dev/null | tee "$work/out"
 grep -q "^✓ ci-course is a kingo project now (~/ci-course).$" "$work/out" || fail "the line with a course"
 grep -q "which the list of courses names for it" "$work/out" || fail "the course's key, not by the list"
+"$kingo" install "$address" </dev/null | tee "$work/out"
+grep -q "^✓ ci-course 1.0.0 is installed already.$" "$work/out" || fail "kingo install <address>"
 [ -f "$HOME/ci-course/course-material/welcome.md" ] || fail "no course material"
 grep -qF "$address" "$HOME/.config/kingo/courses.toml" || fail "courses.toml: $(cat "$HOME/.config/kingo/courses.toml")"
 

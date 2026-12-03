@@ -22,6 +22,7 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
 // The apps of a course: PostgreSQL, n8n and Langflow in Podman (plan of
@@ -309,6 +310,16 @@ func (a *App) offerPodman(course string) bool {
 	}
 	if !a.aptGet(fmt.Sprintf("The apps of %s need Podman, which is not on this laptop. Install it now?", course), []string{"podman"}, need) {
 		return false
+	}
+	// apt-get gives the Podman of this Ubuntu, which may be too old
+	if m, err := a.manager(course); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		v, err := m.Version(ctx)
+		if c, cerr := version.Compare(v, apps.MinPodman); err == nil && cerr == nil && c < 0 {
+			fmt.Fprintf(a.Err, "! Installed: Podman %s, which is older than %s, which the apps need. %s\n", v, apps.MinPodman, a.newerPodmanHow())
+			return true
+		}
 	}
 	fmt.Fprintln(a.Out, "✓ Installed: Podman, which runs the apps.")
 	return true
