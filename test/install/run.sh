@@ -31,6 +31,9 @@ scripts/stamp-install.sh "$next" install.sh "$next/install.sh"
 
 export HOME="$work/home"
 mkdir -p "$HOME"
+# the list of courses: one of this laptop's, never huettner.io's
+export KINGO_COURSE_LIST="file://$work/courses.toml"
+printf 'format = 1\n' >"$work/courses.toml"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME ZDOTDIR
 case "$(uname -s)" in
 Darwin)
@@ -108,7 +111,7 @@ echo "== the line with a course"
 courses=$work/courses
 mkdir -p "$courses"
 "$kingo" course new "$courses/ci-course" >/dev/null
-"$kingo" course build "$courses/ci-course" </dev/null >/dev/null
+"$kingo" course build "$courses/ci-course" </dev/null >"$work/build"
 port=8765
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$courses/ci-course" >"$work/http.log" 2>&1 &
 server=$!
@@ -118,8 +121,16 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 	sleep 1
 done
 address=http://127.0.0.1:$port/ci-course.kingo
-KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" "$address" </dev/null | tee "$work/out"
+# the course in the list of courses, with the lines kingo course build
+# gives the teacher, and the line with its name (step 5, part 5c)
+{
+	printf 'format = 1\n\n'
+	sed -n '/^\[courses.ci-course\]$/,$p' "$work/build" | sed "s|https://<where you upload it>|http://127.0.0.1:$port|"
+} >"$work/courses.toml"
+grep -q '^key = ' "$work/courses.toml" || fail "kingo course build gave no lines for the list: $(cat "$work/build")"
+KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" ci-course </dev/null | tee "$work/out"
 grep -q "^✓ ci-course is a kingo project now (~/ci-course).$" "$work/out" || fail "the line with a course"
+grep -q "which the list of courses names for it" "$work/out" || fail "the course's key, not by the list"
 [ -f "$HOME/ci-course/course-material/welcome.md" ] || fail "no course material"
 grep -qF "$address" "$HOME/.config/kingo/courses.toml" || fail "courses.toml: $(cat "$HOME/.config/kingo/courses.toml")"
 

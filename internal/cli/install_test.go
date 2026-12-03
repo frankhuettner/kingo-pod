@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
@@ -163,7 +165,7 @@ func TestInstallFromAddress(t *testing.T) {
 	contains(t, "out", r.out,
 		"The course abp-fmba-2027 is signed with the key ",
 		"kingo remembers it: its new versions must carry the same signature.",
-		"abp-fmba-2027, version 1.0.0\n  from "+addr+"\n  It opens nothing outside its project.",
+		"abp-fmba-2027, version 1.0.0\n  from "+addr+"\n  It needs a key for OpenRouter.\n  It opens nothing outside its project.",
 		"✓ abp-fmba-2027 is a kingo project now (~/abp-fmba-2027).",
 		"Open it with: kc ~/abp-fmba-2027")
 	contains(t, "err", r.err, "Getting "+addr+" …", "✓ The course abp-fmba-2027 1.0.0 is in abp-fmba-2027 now.")
@@ -228,6 +230,111 @@ func TestInstallFromAddress(t *testing.T) {
 	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.1.0" {
 		t.Errorf("courses.toml changed: %+v", in)
 	}
+}
+
+// writeList writes the list of courses of the laptop (KINGO_COURSE_LIST).
+func writeList(t *testing.T, l *laptop, text string) {
+	t.Helper()
+	if err := os.WriteFile(strings.TrimPrefix(l.env["KINGO_COURSE_LIST"], "file://"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// publicOf is the public key of the teacher's key for the course name, as
+// the list names it.
+func publicOf(t *testing.T, l *laptop, name string) string {
+	t.Helper()
+	k, err := course.LoadKey(l.places.CourseKey(name), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(k.Public)
+}
+
+// A course by its name in the list of courses (step 5, part 5c): kingo
+// takes it only with the key the list names, also from its address
+// (Frank, 3 Dec 2026: "Liste nennt den Schlüssel").
+func TestInstallByName(t *testing.T) {
+	l := newLaptop(t)
+	srv := tlsServer(t, l)
+	l.run(goodKey+"\n", "keys", "add", "course key")
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil))
+	srv.put("/xyz-2027.kingo", buildCourse(t, l, "xyz-2027", "1.0.0", "First version.", "", nil))
+	addr := l.tls.URL + "/abp-fmba-2027.kingo"
+	other, _, _ := ed25519.GenerateKey(nil)
+	writeList(t, l, "format = 1\n\n"+
+		course.Entry("abp-fmba-2027", "Applied Business Project", addr, publicOf(t, l, "abp-fmba-2027"))+"\n"+
+		course.Entry("xyz-2027", "Another", l.tls.URL+"/xyz-2027.kingo", base64.StdEncoding.EncodeToString(other)))
+
+	// without a terminal, the list
+	if r := l.run("", "install"); r.code != 0 || !strings.Contains(r.out, "abp-fmba-2027            Applied Business Project\n") ||
+		!strings.Contains(r.out, "Install one: kingo install <its name>") {
+		t.Errorf("the list: %d %s %s", r.code, r.out, r.err)
+	}
+	r := l.run("", "install", "abp-fmba-2027")
+	if r.code != 0 || !strings.Contains(r.out, "is signed with the key ") || !strings.Contains(r.out, ", which the list of courses names for it.") {
+		t.Fatalf("by name: %d %s %s", r.code, r.out, r.err)
+	}
+	if in := installs(t, l).Find("abp-fmba-2027"); in == nil || in.Address != addr {
+		t.Errorf("courses.toml: %+v", in)
+	}
+	// another key than the list's: by name, and by address
+	for _, src := range []string{"xyz-2027", l.tls.URL + "/xyz-2027.kingo"} {
+		if r := l.run("", "install", src); r.code != 1 || !strings.Contains(r.err, "the list of courses names another key for xyz-2027") {
+			t.Errorf("%s: %d %s", src, r.code, r.err)
+		}
+	}
+	if r := l.run("", "install", "nothere-2027"); r.code != 1 || !strings.Contains(r.err, "nothere-2027 is not in the list of courses. Ask your teacher for its address") {
+		t.Errorf("not listed: %d %s", r.code, r.err)
+	}
+	writeList(t, l, "format = 2\n")
+	if r := l.run("", "install", "abp-fmba-2027"); r.code != 1 || !strings.Contains(r.err, "the list of courses needs a newer kingo") {
+		t.Errorf("format 2: %d %s", r.code, r.err)
+	}
+	// without the list, an address as before, and kingo says so
+	l.env["KINGO_COURSE_LIST"] = "file:///nothing/here.toml"
+	if r := l.run("", "install", l.tls.URL+"/xyz-2027.kingo"); r.code != 0 || !strings.Contains(r.err, "! kingo could not read the list of courses (") {
+		t.Errorf("no list: %d %s %s", r.code, r.out, r.err)
+	}
+}
+
+// kingo course build says how the course gets into the list of courses;
+// when the list has its name with another key, that students would not
+// take the file (step 5, part 5c).
+func TestCourseBuildSaysTheListEntry(t *testing.T) {
+	l := newLaptop(t)
+	buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil)
+	dir := filepath.Join(l.places.Home, "courses", "abp-fmba-2027")
+	setVersion(t, dir, "1.0.1", "Second.")
+	r := l.run("", "course", "build", dir)
+	want := course.Entry("abp-fmba-2027", "abp-fmba-2027", "https://<where you upload it>/abp-fmba-2027.kingo", publicOf(t, l, "abp-fmba-2027"))
+	if r.code != 0 || !strings.Contains(r.out, "install it by its name (kingo install abp-fmba-2027)") || !strings.Contains(r.out, want) {
+		t.Errorf("%d %s %s\nwant %s", r.code, r.out, r.err, want)
+	}
+	other, _, _ := ed25519.GenerateKey(nil)
+	writeList(t, l, "format = 1\n"+course.Entry("abp-fmba-2027", "Theirs", "https://elsewhere.edu/abp-fmba-2027.kingo", base64.StdEncoding.EncodeToString(other)))
+	setVersion(t, dir, "1.0.2", "Third.")
+	r = l.run("", "course", "build", dir)
+	if r.code != 0 || !strings.Contains(r.err, "! The list of courses has abp-fmba-2027 with another key") || strings.Contains(r.out, "To list it") {
+		t.Errorf("listed with another key: %d %s %s", r.code, r.out, r.err)
+	}
+}
+
+// Before the yes, kingo says what the course brings: its apps and the
+// keys it needs (Skizze, Runde 25).
+func TestInstallSaysWhatItBrings(t *testing.T) {
+	l := newLaptop(t)
+	srv := tlsServer(t, l)
+	buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil)
+	spec := filepath.Join(l.places.Home, "courses", "abp-fmba-2027", course.SpecFile)
+	data, _ := os.ReadFile(spec)
+	text := strings.Replace(string(data), "# port-offset = ", "port-offset = ", 1)
+	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\non = [\"n8n\", \"langflow\"]\nfrom = \"2.0.0\"\n", 1)
+	os.WriteFile(spec, []byte(text), 0o644)
+	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.0.1", "Apps.", "", nil))
+	r := l.run("", "install", l.tls.URL+"/abp-fmba-2027.kingo")
+	contains(t, "install", r.out,
+		"  Its apps: PostgreSQL, n8n and Langflow, which kingo gets next (a few GB the first time) and runs in Podman.\n  It needs a key for OpenRouter.\n  It opens nothing outside its project.\n")
 }
 
 // Only https, no name before an @, and no redirect to http.

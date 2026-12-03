@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,24 +27,102 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
 
-// installCmd installs a course (plan of step 3, 3e): from the address the
-// teacher gives, as the installer's line does, or from a file.
+// installCmd installs a course (plan of step 3, 3e): by its name in the
+// list of courses (step 5, part 5c), from the address the teacher gives,
+// as the installer's line does, or from a file. Without one, it shows the
+// list.
 func (a *App) installCmd() *cobra.Command {
 	var newKey bool
 	c := &cobra.Command{
-		Use:   "install <address or file>",
-		Short: "install a course from its address (https://…/<course>.kingo) or a file",
-		Long: "Installs a course from the address your teacher gave you, or from a file you downloaded.\n" +
+		Use:   "install [<name, address or file>]",
+		Short: "install a course by its name, from its address (https://…/<course>.kingo) or a file",
+		Long: "Installs a course by its name in the list of courses on huettner.io (kingo install\n" +
+			"abp-fmba-2027), from the address your teacher gave you, or from a file you downloaded.\n" +
 			"kingo checks the teacher's signature, asks for the password if the course has one,\n" +
-			"and makes the course's project. A course from an address gets its new versions by itself.",
-		Args: cobra.ExactArgs(1),
+			"and makes the course's project. A course from an address gets its new versions by itself.\n" +
+			"Without a name, kingo shows the list.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			_, err := a.installCourse(c.Context(), args[0], newKey)
+			src := firstArg(args)
+			if src == "" {
+				var err error
+				if src, err = a.pickListed(c.Context()); err != nil || src == "" {
+					return err
+				}
+			}
+			_, err := a.installCourse(c.Context(), src, newKey)
 			return err
 		},
 	}
 	c.Flags().BoolVar(&newKey, "new-key", false, "take a file signed with a new key of your teacher's")
 	return c
+}
+
+// courseList is the list of courses (course.ListAddress); a test names its
+// own on this laptop (KINGO_COURSE_LIST=file:///… or http://127.0.0.1:…).
+func (a *App) courseList(ctx context.Context) (course.List, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	body, _, err := fetch.Open(ctx, a.courseClient(), cmp.Or(a.localEnv("KINGO_COURSE_LIST"), course.ListAddress))
+	if err != nil {
+		return course.List{}, err
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, 1<<20))
+	if err != nil {
+		return course.List{}, err
+	}
+	return course.ParseList(data)
+}
+
+// courseName reports whether src is the name of a course, which the list
+// has: no address, no path, and no file of that name here (a folder of
+// that name is often there: the course's project, ~/abp-fmba-2027).
+func (a *App) courseName(src string) bool {
+	if strings.ContainsAny(src, "/.:\\") || course.CheckName(src) != nil {
+		return false
+	}
+	fi, err := os.Stat(a.full(src))
+	return err != nil || !fi.Mode().IsRegular()
+}
+
+// listed is the course name in the list, and its address.
+func (a *App) listed(ctx context.Context, name string) (*course.Listed, error) {
+	l, err := a.courseList(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("kingo could not read the list of courses: %w. Ask your teacher for the course's address (https://…)", err)
+	}
+	c := l.Find(name)
+	if c == nil {
+		return nil, fmt.Errorf("%s is not in the list of courses. Ask your teacher for its address (https://…)", name)
+	}
+	return c, nil
+}
+
+// pickListed is the course the student picks from the list; without a
+// terminal kingo shows the list, and the student picks none.
+func (a *App) pickListed(ctx context.Context) (string, error) {
+	l, err := a.courseList(ctx)
+	if err != nil {
+		return "", fmt.Errorf("kingo could not read the list of courses: %w. Name the course's address (https://…) or file: kingo install <it>", err)
+	}
+	if len(l.Courses) == 0 {
+		return "", errors.New("the list of courses is empty. Name the course's address (https://…) or file: kingo install <it>")
+	}
+	names := slices.Sorted(maps.Keys(l.Courses))
+	if !a.interactive() {
+		fmt.Fprintln(a.Out, "The courses in the list:")
+		for _, n := range names {
+			fmt.Fprintf(a.Out, "  %-24s %s\n", n, l.Courses[n].Title)
+		}
+		fmt.Fprintln(a.Out, "Install one: kingo install <its name>")
+		return "", nil
+	}
+	var menu []choice
+	for _, n := range names {
+		menu = append(menu, choice{n + "  " + l.Courses[n].Title, n})
+	}
+	return a.choose("Which course?  (/ to search)", menu)
 }
 
 // courseAddress checks the address of a course file: https only, and
@@ -152,6 +231,14 @@ func (a *App) installCourse(ctx context.Context, src string, newKey bool) (*proj
 // It returns the course's name and kingo-course.toml (nil: the student
 // said no), and whether a new version brings other course data.
 func (a *App) install(ctx context.Context, src string, newKey bool) (string, *course.Spec, bool, error) {
+	var listed *course.Listed // the course in the list, which says its key
+	if a.courseName(src) {
+		var err error
+		if listed, err = a.listed(ctx, src); err != nil {
+			return "", nil, false, err
+		}
+		src = listed.Address
+	}
 	list, err := course.LoadInstalls(a.Places.CoursesFile())
 	if err != nil {
 		return "", nil, false, err
@@ -196,6 +283,25 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 		prev = &c
 	}
 	want := course.Want{Course: name}
+	if prev == nil && listed == nil {
+		// from an address or a file: if the list has the course, its key
+		// counts, not the first file's (Frank, 3 Dec 2026: "Liste nennt den
+		// Schlüssel")
+		if l, err := a.courseList(ctx); err != nil {
+			fmt.Fprintf(a.Err, "! kingo could not read the list of courses (%v), so it takes the key in the file, which it shows below.\n", err)
+		} else {
+			listed = l.Find(name)
+		}
+	}
+	if listed != nil {
+		if head.Public != listed.Key {
+			return "", nil, false, fmt.Errorf("the list of courses names another key for %s (%s) than this file has (%s), so kingo does not take it. Tell your teacher",
+				name, course.FingerprintOf(listed.Key), course.FingerprintOf(head.Public))
+		}
+		if pub, err := course.PublicKey(listed.Key); err == nil && prev == nil {
+			want.Public = pub
+		}
+	}
 	if prev != nil {
 		if !newKey && head.Public != prev.Public {
 			return "", nil, false, fmt.Errorf("this file of %s is signed with another key than the one kingo knows: %s, not %s. "+
@@ -217,6 +323,8 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 		return "", nil, false, err
 	}
 	switch {
+	case prev == nil && listed != nil:
+		fmt.Fprintf(a.Out, "The course %s is signed with the key %s, which the list of courses names for it.\nkingo remembers it: its new versions must carry the same signature.\n", name, course.Fingerprint(cf.Key))
 	case prev == nil:
 		fmt.Fprintf(a.Out, "The course %s is signed with the key %s.\nkingo remembers it: its new versions must carry the same signature.\n", name, course.Fingerprint(cf.Key))
 	case cf.Public != prev.Public:
@@ -250,7 +358,25 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	if from == "" {
 		from = a.short(file) + "; a course from a file gets no new versions by itself"
 	}
-	fmt.Fprintf(a.Out, "\n%s, version %s\n  from %s\n  It opens nothing outside its project.\n", spec.Title, spec.Version, from)
+	fmt.Fprintf(a.Out, "\n%s, version %s\n  from %s\n", spec.Title, spec.Version, from)
+	// what it brings, before the yes (Skizze, Runde 25: "Vor der
+	// Installation zeigt kingo die Adresse, die Apps und was die Sandbox
+	// öffnet")
+	if spec.HasApps() {
+		var labels []string
+		for _, app := range specApps(name, &spec).Apps() {
+			labels = append(labels, app.Label)
+		}
+		fmt.Fprintf(a.Out, "  Its apps: %s, which kingo gets next (a few GB the first time) and runs in Podman.\n", andList(labels))
+	}
+	if len(spec.Keys) > 0 {
+		var kinds []string
+		for _, kind := range slices.Sorted(maps.Keys(spec.Keys)) {
+			kinds = append(kinds, keys.KindName(kind))
+		}
+		fmt.Fprintf(a.Out, "  It needs a key for %s.\n", andList(kinds))
+	}
+	fmt.Fprintln(a.Out, "  It opens nothing outside its project.")
 	news, err := commandNews(was, oldDir, spec, dir)
 	if err != nil {
 		os.RemoveAll(dir)

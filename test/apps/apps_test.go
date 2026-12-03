@@ -58,7 +58,8 @@ func newWorld(t *testing.T) *world {
 }
 
 func (w *world) env() []string {
-	return []string{"HOME=" + w.home, "PATH=" + os.Getenv("PATH"), "XDG_RUNTIME_DIR=" + os.Getenv("XDG_RUNTIME_DIR"), "TZ=Asia/Seoul"}
+	return []string{"HOME=" + w.home, "PATH=" + os.Getenv("PATH"), "XDG_RUNTIME_DIR=" + os.Getenv("XDG_RUNTIME_DIR"), "TZ=Asia/Seoul",
+		"KINGO_COURSE_LIST=file://" + filepath.Join(w.home, "no-list-of-courses.toml")} // never huettner.io's
 }
 
 // kingo runs kingo in dir, without a terminal.

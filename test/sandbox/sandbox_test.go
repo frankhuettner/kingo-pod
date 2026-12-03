@@ -549,6 +549,8 @@ func (w *world) kingoEnv(env []string, stdin string, wait time.Duration, args ..
 		"KINGO_ANTHROPIC_URL=" + w.url + "/v1/models",
 		"KINGO_MODEL_UPSTREAM=" + w.url,
 		"KINGO_DEV_PORT=" + w.devPort,
+		// the list of courses: none here, and never huettner.io's
+		"KINGO_COURSE_LIST=file://" + filepath.Join(w.home, "no-list-of-courses.toml"),
 		// Chrome never as one program here: on a Mac the probes then show
 		// that the profile's Mach rule lets it start (setup.js)
 		"KINGO_BROWSER_MODE=multi",

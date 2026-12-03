@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -190,7 +191,26 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 		a.sayNewKey(c.Name, keyPath)
 	}
 	fmt.Fprintf(a.Out, "\nNext: upload %s.kingo to your website, always to the same address.\n", c.Name)
+	a.sayListEntry(c.Name, c.Spec.Title, head.Public)
 	return nil
+}
+
+// sayListEntry says how the course name gets into the list of courses, so
+// that students install it by its name; or, when the list has it with
+// another key, that they would not take this file (step 5, part 5c).
+func (a *App) sayListEntry(name, title, public string) {
+	l, err := a.courseList(context.Background())
+	if err != nil {
+		return // no list now: the next build says it
+	}
+	switch in := l.Find(name); {
+	case in == nil:
+		entry := course.Entry(name, title, "https://<where you upload it>/"+name+".kingo", public)
+		fmt.Fprintf(a.Out, "\nTo list it, so that your students can install it by its name (kingo install %s), send these lines\nto the keeper of the list of courses on huettner.io, with the address of your file:\n\n%s", name, entry)
+	case in.Key != public:
+		fmt.Fprintf(a.Err, "! The list of courses has %s with another key (%s), so students who install it by its name do not take this file.\n"+
+			"  Name your course another way, or send your new key to the keeper of the list.\n", name, course.FingerprintOf(in.Key))
+	}
 }
 
 // courseDir is the course folder build works on: the one named, else the
