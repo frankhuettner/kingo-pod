@@ -32,6 +32,11 @@ import (
 // Langflow keep there the keys that lock their credentials and variables
 // (Skizze, Runde 9: "N8N_ENCRYPTION_KEY … bleibt").
 func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.Reader) error {
+	release, err := m.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	sec, err := LoadSecrets(m.Secrets)
 	if err != nil {
 		return err
@@ -84,7 +89,11 @@ func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.
 			err = m.roles(ctx, c, sec)
 		}
 		if isApp { // also when the database stayed as it was
-			if _, serr := output(ctx, m.Podman, nil, "start", c.Container(db)); serr != nil {
+			serr := m.filesForApps(c) // as before each start
+			if serr == nil {
+				_, serr = output(ctx, m.Podman, nil, "start", c.Container(db))
+			}
+			if serr != nil {
 				err = errors.Join(err, serr)
 			}
 		}
@@ -241,6 +250,11 @@ func readItem(r io.Reader) ([]byte, error) { return io.ReadAll(io.LimitReader(r,
 // PutItem puts the workflow or flow r gives, as its app's API gave it,
 // back into the app app (see PutWorkflow and PutFlow).
 func (m *Manager) PutItem(ctx context.Context, c Course, app string, r io.Reader) error {
+	release, err := m.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	if app == "langflow" {
 		return m.PutFlow(ctx, c, r)
 	}

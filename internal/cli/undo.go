@@ -17,7 +17,6 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
@@ -479,11 +478,20 @@ func andList(words []string) string {
 
 // saveFirst saves how it is now, before kingo undo changes sel (why: the
 // occasion of that backup), and keeps the backup spare, which the undo
-// reads. If sel needs the apps, it starts them first and then holds the
-// apps' lock until unlock. before says how to go back to now.
+// reads. If sel needs the apps, it holds the apps' lock from their start
+// until unlock, so that no other kingo changes them in between. before
+// says how to go back to now.
 func (a *App) saveFirst(ctx context.Context, u *undoing, sel undoSel, why, spare string) (before string, unlock func(), err error) {
+	unlock = func() {}
 	if sel.apps() {
+		if u.m == nil {
+			return "", nil, fmt.Errorf("%w. Nothing changed", a.appsReady(ctx, u))
+		}
+		if unlock, err = u.m.Hold(); err != nil {
+			return "", nil, err
+		}
 		if err := a.appsReady(ctx, u); err != nil {
+			unlock()
 			return "", nil, fmt.Errorf("%w. Nothing changed", err)
 		}
 	}
@@ -495,13 +503,8 @@ func (a *App) saveFirst(ctx context.Context, u *undoing, sel undoSel, why, spare
 		err = covers(now, sel)
 	}
 	if err != nil {
+		unlock()
 		return "", nil, fmt.Errorf("kingo changed nothing, because it could not save how it is now first: %w", err)
-	}
-	unlock = func() {}
-	if sel.apps() {
-		if unlock, err = fsx.Lock(a.Places.AppsLock()); err != nil {
-			return "", nil, err
-		}
 	}
 	return fmt.Sprintf("How it was before: kingo undo, then %s (%s)", a.day(now.When), whyWords[now.Why]), unlock, nil
 }

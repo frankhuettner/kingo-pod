@@ -144,8 +144,15 @@ func TestRestore(t *testing.T) {
 		}
 	}
 	f.sql, f.calls = nil, nil
+	// a link in place of files-for-apps/ goes before n8n starts again
+	dir := filepath.Join(c.Dir, FilesForApps)
+	os.RemoveAll(dir)
+	os.Symlink(t.TempDir(), dir)
 	if err := m.Restore(ctx, c, "n8n", strings.NewReader("the dump"), strings.NewReader("the executions")); err != nil {
 		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
+		t.Errorf("files-for-apps after the restore: %v", err)
 	}
 	for slot := range atSwap.Sums {
 		if strings.HasPrefix(slot, "n8n ") {

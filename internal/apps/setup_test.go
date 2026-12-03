@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -269,6 +270,28 @@ func TestRestart(t *testing.T) {
 	if len(f.called("restart", "-t", "10", c.Container("n8n"))) != 1 || len(said) != 1 || !strings.HasPrefix(said[0], "✓ n8n: http://localhost:") {
 		t.Errorf("%v %v", f.calls, said)
 	}
+
+	// a link the agent put in place of files-for-apps/ goes first: Podman
+	// would mount what it points to (code review of step 4)
+	dir := filepath.Join(c.Dir, FilesForApps)
+	os.RemoveAll(dir)
+	os.Symlink(t.TempDir(), dir)
+	if err := m.Restart(context.Background(), c, "langflow"); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
+		t.Errorf("files-for-apps after a restart: %v", err)
+	}
+
+	// PostgreSQL: it answers first, then the apps on it start again
+	f.calls = nil
+	if err := m.Restart(context.Background(), c, "postgres"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.called("exec", c.Container("postgres"), "pg_isready")) == 0 ||
+		len(f.called("restart", "-t", "10", c.Container("n8n"))) != 1 || len(f.called("restart", "-t", "10", c.Container("langflow"))) != 1 {
+		t.Errorf("restart of PostgreSQL: %v", f.calls)
+	}
 }
 
 // PostgreSQL made anew under running apps: they start again, so that they
@@ -311,9 +334,19 @@ func TestSetUpWhileTheDatabaseComesBack(t *testing.T) {
 	if sec, _ := LoadSecrets(m.Secrets); sec.N8n.AgentKey == "" {
 		t.Error("no key for the agent")
 	}
-	// it gives up in time
+	// it gives up in time; kingo's key, which n8n did not refuse, stays,
+	// and the agent's too (code review of step 4)
 	defer func(d time.Duration) { unavailable = d }(unavailable)
 	unavailable = 0
+	n8n.NotReady = 1 // only the first request
+	before, _ := LoadSecrets(m.Secrets)
+	made := n8n.Called("POST /rest/api-keys")
+	if err := m.Up(context.Background(), c); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Errorf("up: %v", err)
+	}
+	if after, _ := LoadSecrets(m.Secrets); after.N8n.AgentKey != before.N8n.AgentKey || n8n.Called("POST /rest/api-keys") != made {
+		t.Error("new keys, though n8n only did not answer")
+	}
 	n8n.NotReady = 1000
 	sec, _ := LoadSecrets(m.Secrets)
 	sec.N8n.KingoKey = ""

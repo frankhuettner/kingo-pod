@@ -104,6 +104,11 @@ var answerWait = 30 * time.Second
 // it when it runs but does not answer, as after the Mac slept (kingo 1.x
 // saw that, and only named the commands).
 func (m *Manager) Ready(ctx context.Context, c Course) error {
+	release, err := m.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	if m.GOOS != "darwin" {
 		return nil
 	}
@@ -210,6 +215,11 @@ var ErrNoMachine = errors.New("Podman has no machine yet. kingo makes it when th
 // stop for a moment. When it does not start with mib, it gets its memory
 // back (kingo 1.x, resize_machine).
 func (m *Manager) SetMemory(ctx context.Context, mib int) error {
+	release, err := m.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	list, err := m.Machines(ctx)
 	if err != nil {
 		return err

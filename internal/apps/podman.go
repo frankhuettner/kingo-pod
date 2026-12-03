@@ -118,6 +118,7 @@ type container struct {
 	Course string
 	Config string // the label with the sum of how kingo made it
 	Image  string // as podman run named it: "docker.io/n8nio/n8n@sha256:…"
+	Port   int    // the first port it publishes on the laptop; 0: none
 }
 
 // Labels kingo puts on what it makes, to find its own things.
@@ -162,8 +163,11 @@ func containers(ctx context.Context, r Runner) ([]container, error) {
 	}
 	var list []container
 	for _, c := range rows {
-		list = append(list, container{Name: c.Names[0], State: c.State,
-			Course: c.Labels[labelCourse], Config: c.Labels[labelConfig], Image: c.Image})
+		k := container{Name: c.Names[0], State: c.State, Course: c.Labels[labelCourse], Config: c.Labels[labelConfig], Image: c.Image}
+		if len(c.Ports) > 0 {
+			k.Port = c.Ports[0].HostPort
+		}
+		list = append(list, k)
 	}
 	return list, nil
 }

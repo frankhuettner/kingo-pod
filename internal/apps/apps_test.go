@@ -264,13 +264,20 @@ func (f *fake) livePS() string {
 	var list []string
 	for _, run := range f.made {
 		labels := map[string]string{}
+		var ports []map[string]int
 		for i, a := range run {
-			if a == "--label" {
+			switch a {
+			case "--label":
 				k, v, _ := strings.Cut(run[i+1], "=")
 				labels[k] = v
+			case "-p": // 127.0.0.1:7706:5678
+				parts := strings.Split(run[i+1], ":")
+				host, _ := strconv.Atoi(parts[1])
+				inside, _ := strconv.Atoi(parts[2])
+				ports = append(ports, map[string]int{"host_port": host, "container_port": inside, "range": 1})
 			}
 		}
-		data, _ := json.Marshal(map[string]any{"Names": []string{runName(run)}, "State": "running", "Labels": labels, "Image": run[len(run)-1]})
+		data, _ := json.Marshal(map[string]any{"Names": []string{runName(run)}, "State": "running", "Labels": labels, "Image": run[len(run)-1], "Ports": ports})
 		list = append(list, string(data))
 	}
 	return "[" + strings.Join(list, ",") + "]"

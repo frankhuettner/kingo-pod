@@ -140,6 +140,11 @@ func TestKcBacksUp(t *testing.T) {
 	if err := a.backupBeforeNewVersions(t.Context(), c, m); err == nil || !strings.Contains(err.Error(), "the database n8n") {
 		t.Errorf("a database not saved: %v", err)
 	}
+	// also when it fails after it began (code review of step 4)
+	f.dumpFails, f.dumpFailsLate = false, true
+	if err := a.backupBeforeNewVersions(t.Context(), c, m); err == nil || !strings.Contains(err.Error(), "the database n8n") {
+		t.Errorf("a database that failed halfway: %v", err)
+	}
 }
 
 // A project without a course has no backups: its files are in git.

@@ -42,9 +42,10 @@ type fakePodman struct {
 	live bool
 	made [][]string
 	// pg_dump writes a line, then waits for dumpHold (nil: does not wait);
-	// dumpFails: it fails
-	dumpHold  chan struct{}
-	dumpFails bool
+	// dumpFails: it fails; dumpFailsLate: after its first line
+	dumpHold      chan struct{}
+	dumpFails     bool
+	dumpFailsLate bool
 	// dumpSlow: pg_dump takes a while before its first line, as when it
 	// waits for a lock; begun counts the dumps at their first line
 	dumpSlow bool
@@ -86,7 +87,7 @@ func (f *fakePodman) Run(ctx context.Context, in io.Reader, out, _ io.Writer, ar
 		switch args[1] {
 		case "list":
 			io.WriteString(out, cmp.Or(f.machines, runningMachine))
-		case "init":
+		case "init", "start":
 			f.machines = runningMachine
 		}
 	case "pull":
@@ -139,7 +140,7 @@ func (f *fakePodman) livePS() string {
 func (f *fakePodman) pgDump(ctx context.Context, out io.Writer, args []string) error {
 	f.mu.Lock()
 	f.calls = append(f.calls, args)
-	hold, fails, slow := f.dumpHold, f.dumpFails, f.dumpSlow
+	hold, fails, late, slow := f.dumpHold, f.dumpFails, f.dumpFailsLate, f.dumpSlow
 	f.mu.Unlock()
 	if fails {
 		return exitError(1)
@@ -152,6 +153,10 @@ func (f *fakePodman) pgDump(ctx context.Context, out io.Writer, args []string) e
 	f.begun++ // before the line: kingo may start the agent the moment it reads it
 	f.mu.Unlock()
 	io.WriteString(out, "-- PostgreSQL database dump\n")
+	if late {
+		time.Sleep(300 * time.Millisecond) // after kingo took the workflows and flows
+		return exitError(1)
+	}
 	if hold != nil {
 		select {
 		case <-hold:
@@ -613,6 +618,12 @@ func TestStatusWithApps(t *testing.T) {
 	if r = l.run("", "status"); !strings.Contains(r.out, more) {
 		t.Errorf("too little memory:\n%s", r.out)
 	}
+	// it could spare 2.5 GB, but kingo apps offers whole GB: no advice
+	// that its menu does not keep (code review of step 4)
+	l.machine.MemTotal = (2560 + apps.MacKeeps) << 20
+	if r = l.run("", "status"); strings.Contains(r.out, "Give it more") {
+		t.Errorf("advice the menu does not keep:\n%s", r.out)
+	}
 	l.machine.MemTotal = 5 << 30 // all this Mac can spare: doctor says so, status not
 	if r = l.run("", "status"); strings.Contains(r.out, "want 2.5 GB") {
 		t.Errorf("a Mac that cannot spare more:\n%s", r.out)
@@ -741,6 +752,14 @@ func TestInstallGetsTheApps(t *testing.T) {
 	if !strings.HasPrefix(out.String(), making) || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are here") ||
 		f.called("machine", "init", "--memory", "2560", "--now") != 1 {
 		t.Errorf("no machine:\n%s\n%v", out, f.calls)
+	}
+	// one that stands still: started, then asked (code review of step 4)
+	f = &fakePodman{noImages: true, machines: `[{"Name":"podman-machine-default*","Default":true,"Running":false,"Memory":"4294967296"}]`}
+	l.podman = f
+	a, out = l.app()
+	a.getApps(context.Background(), p)
+	if f.called("machine", "start") != 1 || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are here") {
+		t.Errorf("a machine that stood still:\n%s\n%v", out, f.calls)
 	}
 }
 

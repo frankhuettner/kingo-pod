@@ -51,7 +51,16 @@ func (m *Manager) setUpN8n(ctx context.Context, c Course, sec *Secrets, save fun
 	if sec.N8n.KingoKey != "" {
 		var err error
 		have, err = n8nCredentialList(ctx, key) // and whether kingo's key still works
-		works = err == nil
+		switch status(err) {
+		case http.StatusUnauthorized, http.StatusForbidden: // the key is gone
+		case 0:
+			works = err == nil
+			if !works {
+				return err // n8n did not answer: the keys stay, the agent's too
+			}
+		default:
+			return err
+		}
 	}
 	if !works {
 		if err := m.n8nKeys(ctx, c, sec, save); err != nil {

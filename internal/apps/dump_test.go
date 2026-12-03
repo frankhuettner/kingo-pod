@@ -106,7 +106,7 @@ func TestUpSavesBeforeNewVersions(t *testing.T) {
 	m := newManager(t, f)
 	ctx := context.Background()
 	saved := 0
-	m.BeforeNewVersions = func(context.Context) error { saved++; return nil }
+	m.BeforeNewVersions = func(context.Context, Course) error { saved++; return nil }
 	if err := m.Up(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -120,9 +120,18 @@ func TestUpSavesBeforeNewVersions(t *testing.T) {
 	sets["2.9.9"] = newer
 	defer delete(sets, "2.9.9")
 	c.From = "2.9.9"
+	// and other ports: the old versions answer on theirs (code review of
+	// step 4)
+	old := c.Offset
+	c.Offset = freeOffset(t)
+	defer func(w time.Duration) { m.Wait = w }(m.Wait)
+	m.Wait = 2 * time.Second
 
-	m.BeforeNewVersions = func(context.Context) error {
+	m.BeforeNewVersions = func(_ context.Context, was Course) error {
 		saved++
+		if was.Offset != old || was.From != c.From {
+			t.Errorf("the course as it was: offset %d, from %s", was.Offset, was.From)
+		}
 		if len(f.called("rm")) > 0 {
 			t.Error("a container went before the backup")
 		}
@@ -134,7 +143,8 @@ func TestUpSavesBeforeNewVersions(t *testing.T) {
 	if saved != 1 || len(f.called("rm")) > 0 {
 		t.Fatalf("saved %d, rm %v", saved, f.called("rm"))
 	}
-	m.BeforeNewVersions = func(context.Context) error { saved++; return nil }
+	c.Offset = old // the fake apps answer on the old ports only
+	m.BeforeNewVersions = func(context.Context, Course) error { saved++; return nil }
 	if err := m.Up(ctx, c); err != nil {
 		t.Fatal(err)
 	}

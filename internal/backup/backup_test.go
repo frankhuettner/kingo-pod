@@ -160,6 +160,40 @@ func TestMaking(t *testing.T) {
 	}
 }
 
+// A part the newest backup lists but lacks (deleted by hand) is written
+// anew, not lost; one before an undo stays its own though nothing changed
+// (code review of step 4).
+func TestPartWithoutTheNewest(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "abp")
+	when := time.Date(2027, 3, 20, 10, 0, 0, 0, time.UTC)
+	first, _ := making(t, dir, Session, when, map[string]string{Files: "files", "n8n/w1.json": "{}"})
+	os.Remove(filepath.Join(first.Dir, Files))
+	os.Remove(filepath.Join(first.Dir, "n8n", "w1.json"))
+	m, err := Begin(dir, About{When: when.Add(time.Hour), Why: Saved, Course: "abp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Part(Files, Plain(), func(w io.Writer) error { _, err := io.WriteString(w, "files"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.PartSummed("n8n/w1.json", SumOf([]byte("{}")), func(w io.Writer) error { _, err := io.WriteString(w, "{}"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := m.Finish(when.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{Files, "n8n/w1.json"} {
+		if fi, err := os.Stat(filepath.Join(b.Dir, name)); err != nil || fi.Size() == 0 || b.Parts[name] == "" {
+			t.Errorf("%s: %v %v", name, err, b.Parts)
+		}
+	}
+	undo, kept := making(t, dir, Undo, when.Add(2*time.Hour), map[string]string{Files: "files", "n8n/w1.json": "{}"})
+	if !kept || undo.Dir == b.Dir || undo.Why != Undo {
+		t.Errorf("before an undo: %v %+v", kept, undo)
+	}
+}
+
 // Ctrl-C leaves no half backup: what Abort, or a stopped kingo, left is
 // not listed, and the next backup clears it (Skizze: "Ctrl-C hinterlässt
 // keine halbe").

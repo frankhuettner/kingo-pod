@@ -41,9 +41,12 @@ type Manager struct {
 	MemTotal func() uint64
 	// BeforeNewVersions saves the apps' data before Up starts them in new
 	// versions, which change their databases (Skizze: "Langflow und n8n
-	// migrieren ihre Datenbank"); the apps run in their old versions then.
-	// nil: Up saves nothing.
-	BeforeNewVersions func(ctx context.Context) error
+	// migrieren ihre Datenbank"); the apps run in their old versions then,
+	// as the course was (its ports may have been others). nil: Up saves
+	// nothing.
+	BeforeNewVersions func(ctx context.Context, was Course) error
+	// Lock is the file of the lock of all apps (see Hold); "": none.
+	Lock string
 }
 
 // sayMu lets one line through Say at a time: the apps start, answer and
@@ -93,6 +96,11 @@ func others(list []container, c Course) []string {
 
 // StopAll stops the apps of every course.
 func (m *Manager) StopAll(ctx context.Context) error {
+	release, err := m.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	if down, err := m.machineState(ctx); err != nil || down != "" {
 		return err // without the machine nothing runs
 	}
@@ -118,6 +126,11 @@ func (m *Manager) StopAll(ctx context.Context) error {
 // another way than now (a new image, a new port) is made anew; its data
 // stays in its volume. Up returns when every app answers, or after Wait.
 func (m *Manager) Up(ctx context.Context, c Course) error {
+	release, err := m.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := m.Ready(ctx, c); err != nil {
 		return err
 	}
@@ -145,11 +158,16 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 			return err
 		}
 	}
+	// before any container starts, also the old ones (code review of step 4)
+	if err := m.filesForApps(c); err != nil {
+		return err
+	}
 	if m.changing(c, have) && m.BeforeNewVersions != nil {
-		if err := m.startAsWere(ctx, c); err != nil {
+		was := wasCourse(c, have)
+		if err := m.startAsWere(ctx, was); err != nil {
 			return fmt.Errorf("the apps did not start in their old versions, to save their data before the new ones: %w", err)
 		}
-		if err := m.BeforeNewVersions(ctx); err != nil {
+		if err := m.BeforeNewVersions(ctx, was); err != nil {
 			return fmt.Errorf("kingo did not start the new versions of the apps, because it could not save their data first: %w", err)
 		}
 		if have, err = containers(ctx, m.Podman); err != nil { // they run now
@@ -158,9 +176,6 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	}
 	sec, err := EnsureSecrets(m.Secrets)
 	if err != nil {
-		return err
-	}
-	if err := m.filesForApps(c); err != nil {
 		return err
 	}
 	// rootless Podman, as every student's on Linux: kingo runs as no root
@@ -236,7 +251,8 @@ func (m *Manager) setUpApp(ctx context.Context, c Course, a App, sec *Secrets) e
 // filesForApps makes files-for-apps/ in the project a real folder. The
 // agent can write in the project: a link there would hand the apps
 // whatever it points to, such as the student's home folder, since Podman
-// follows it when it mounts the folder.
+// follows it when it mounts the folder, at each start of n8n and Langflow:
+// so before each.
 func (m *Manager) filesForApps(c Course) error {
 	root, err := os.OpenRoot(c.Dir)
 	if err != nil {
@@ -501,6 +517,16 @@ func (m *Manager) changing(c Course, have []container) bool {
 	return false
 }
 
+// wasCourse is c as its containers in have were made: on the ports they
+// publish, which a new version may have changed (code review of step 4).
+func wasCourse(c Course, have []container) Course {
+	pg, _ := Lookup("postgres")
+	if k := find(have, c.Container(pg.Name)); k != nil && k.Port != 0 {
+		c.Offset = k.Port - pg.Port
+	}
+	return c
+}
+
 // startAsWere starts the course's containers as they are, in their old
 // versions, and waits until they answer, so that a backup can read them.
 func (m *Manager) startAsWere(ctx context.Context, c Course) error {
@@ -731,23 +757,50 @@ func (m *Manager) States(ctx context.Context, c Course) ([]AppState, error) {
 
 // Restart restarts the app called name and waits until it answers.
 func (m *Manager) Restart(ctx context.Context, c Course, name string) error {
+	release, err := m.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	a, _ := Lookup(name)
+	if err := m.filesForApps(c); err != nil {
+		return err
+	}
 	if _, err := output(ctx, m.Podman, nil, "restart", "-t", "10", c.Container(name)); err != nil {
 		return err
 	}
-	if a.Health == "" {
-		return nil
+	if name != "postgres" {
+		return m.waitFor(ctx, c, []App{a}, true)
 	}
-	if !poll(ctx, m.Wait, func() bool { return m.answers(ctx, c, a) }) {
-		return fmt.Errorf("%s did not answer in %s. See: kingo logs %s", a.Label, m.Wait, name)
+	if err := m.pgReady(ctx, c); err != nil {
+		return err
 	}
-	m.say("✓ %s: http://localhost:%d", a.Label, c.HostPort(a))
-	return nil
+	// the apps that run on it hold a connection to the one that went: they
+	// start again too (CI run 47006015644)
+	have, err := containers(ctx, m.Podman)
+	if err != nil {
+		return err
+	}
+	var on []App
+	for _, b := range c.Apps() {
+		if k := find(have, c.Container(b.Name)); b.Name != name && k != nil && k.State == "running" {
+			if _, err := output(ctx, m.Podman, nil, "restart", "-t", "10", k.Name); err != nil {
+				return err
+			}
+			on = append(on, b)
+		}
+	}
+	return m.waitFor(ctx, c, on, true)
 }
 
 // ResetLogin gives n8n's account a new password (Frank, 1 Dec: in n8n's
 // table) and returns the login. PostgreSQL must run.
 func (m *Manager) ResetLogin(ctx context.Context, c Course) (email, password string, err error) {
+	release, err := m.Hold()
+	if err != nil {
+		return "", "", err
+	}
+	defer release()
 	list, err := containers(ctx, m.Podman)
 	if err != nil {
 		return "", "", err

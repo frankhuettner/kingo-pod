@@ -450,17 +450,19 @@ func (a *App) getApps(ctx context.Context, p *project.Project) {
 		fmt.Fprintf(a.Out, "! The apps of %s need Podman, which is not on this laptop. Get it with %s; kc gets and starts them then.\n", c.Name, a.podmanHow())
 		return
 	}
+	// a Mac's machine first: one that stands still cannot say which images
+	// it has (code review of step 4)
+	m.Say = func(format string, args ...any) { fmt.Fprintf(a.Out, format+"\n", args...) }
+	if err := m.Ready(ctx, c); err != nil {
+		fmt.Fprintf(a.Err, "! %v. kc tries again at its next start.\n", err)
+		return
+	}
 	_, missing, err := m.Images(ctx, c)
 	if err != nil {
 		fmt.Fprintf(a.Err, "! Podman did not answer: %v. kc gets the apps at its next start.\n", err)
 		return
 	}
 	if len(missing) == 0 {
-		return
-	}
-	m.Say = func(format string, args ...any) { fmt.Fprintf(a.Out, format+"\n", args...) }
-	if err := m.Ready(ctx, c); err != nil { // a Mac's machine
-		fmt.Fprintf(a.Err, "! %v. kc tries again at its next start.\n", err)
 		return
 	}
 	fmt.Fprintf(a.Out, "Getting the apps of %s. The first time that is a few GB, and it takes a while …\n", c.Name)

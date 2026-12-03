@@ -73,6 +73,11 @@ func (m *Manager) Images(ctx context.Context, c Course) (size uint64, missing []
 // Pull downloads the images of c's apps that are not here yet, all at
 // once; Say names each app before and when its image is in.
 func (m *Manager) Pull(ctx context.Context, c Course) error {
+	release, err := m.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var errs []error
@@ -128,6 +133,11 @@ func (m *Manager) Leftovers(ctx context.Context, name string) (names, volumes []
 // containers, its volumes (workflows, flows, its database), its network,
 // and kingo's file with their passwords. What is not there is no error.
 func (m *Manager) Remove(ctx context.Context, name string) error {
+	release, err := m.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	ks, vs, err := m.Leftovers(ctx, name)
 	if err != nil {
 		return err

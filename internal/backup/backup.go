@@ -300,7 +300,9 @@ func (m *Making) Part(name string, sum Summer, fill func(io.Writer) error) error
 		os.Remove(path)
 		return err
 	}
-	m.reuse(name, path, sum.Sum())
+	if s := sum.Sum(); !m.reuse(name, path, s) {
+		m.note(name, s)
+	}
 	return nil
 }
 
@@ -317,20 +319,34 @@ func (m *Making) PartSummed(name, sum string, fill func(io.Writer) error) error 
 	return m.Part(name, known(sum), fill)
 }
 
-// reuse puts the newest backup's part name in path, when it has the same
-// sum, and notes the part; it reports whether it did.
+// reuse puts the newest backup's part name in path, in place of what is
+// there, when it has the same sum, and notes the part; it reports whether
+// it did. When it cannot (the newest lacks the file, or the disk has no
+// links), path stays as it was: the part is written there, or will be.
 func (m *Making) reuse(name, path, sum string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.about.Parts[name] = sum
 	if m.prev == nil || m.prev.Parts[name] != sum {
 		return false
 	}
-	os.Remove(path)
-	if err := os.Link(filepath.Join(m.prev.Dir, filepath.FromSlash(name)), path); err != nil {
-		return false // the newest is gone, or a disk without links: then a copy of its own
+	link := path + ".link"
+	os.Remove(link)
+	if err := os.Link(filepath.Join(m.prev.Dir, filepath.FromSlash(name)), link); err != nil {
+		return false
 	}
+	if err := os.Rename(link, path); err != nil {
+		os.Remove(link)
+		return false
+	}
+	m.about.Parts[name] = sum
 	return true
+}
+
+// note notes the part name, written to the backup, with its sum.
+func (m *Making) note(name, sum string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.about.Parts[name] = sum
 }
 
 // path is where the part name goes, with its folder.
@@ -365,7 +381,10 @@ func (m *Making) Finish(now time.Time, spare ...string) (b About, kept bool, err
 	b.Same = same(b)
 	b.Executions = b.Parts[Executions] != ""
 	slices.Sort(b.Missing) // the parts are made at once
-	if m.prev != nil && m.prev.Same == b.Same && b.Why != Saved {
+	// one the student made, or from before kingo changed something, is
+	// kept by its own rule, even when it holds what the newest holds: the
+	// newest may go sooner (code review of step 4)
+	if m.prev != nil && m.prev.Same == b.Same && !slices.Contains([]string{Saved, Undo, Load}, b.Why) {
 		return *m.prev, false, nil
 	}
 	if err := b.write(m.tmp); err != nil {

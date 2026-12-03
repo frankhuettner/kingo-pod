@@ -20,7 +20,6 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
@@ -241,13 +240,8 @@ func (a *App) moreMemory(ctx context.Context, m *apps.Manager, c apps.Course, ru
 	return a.appsUp(ctx, c.Dir)
 }
 
-// setMemory gives the machine mib of memory, under the lock of all apps.
+// setMemory gives the machine mib of memory.
 func (a *App) setMemory(ctx context.Context, m *apps.Manager, mib int) error {
-	unlock, err := fsx.Lock(a.Places.AppsLock())
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	return m.SetMemory(ctx, mib)
 }
 
@@ -289,7 +283,7 @@ func (a *App) manager(name string) (*apps.Manager, error) {
 	}
 	return &apps.Manager{
 		Podman: runner, GOOS: a.GOOS,
-		Secrets: a.Places.AppsSecrets(name), Temp: a.Places.AppsTemp(),
+		Secrets: a.Places.AppsSecrets(name), Temp: a.Places.AppsTemp(), Lock: a.Places.AppsLock(),
 		TZ:       timeZone(a.Getenv),
 		Say:      func(format string, args ...any) { fmt.Fprintf(a.Err, format+"\n", args...) },
 		HTTP:     a.HTTP,
@@ -421,14 +415,10 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 	return nil
 }
 
-// upLocked starts c's apps under the lock of all apps (up and down).
+// upLocked starts c's apps, with a backup before new versions; Up takes
+// the lock of all apps (up and down).
 func (a *App) upLocked(ctx context.Context, m *apps.Manager, c apps.Course) error {
-	unlock, err := fsx.Lock(a.Places.AppsLock())
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	m.BeforeNewVersions = func(ctx context.Context) error { return a.backupBeforeNewVersions(ctx, c, m) }
+	m.BeforeNewVersions = func(ctx context.Context, was apps.Course) error { return a.backupBeforeNewVersions(ctx, was, m) }
 	return m.Up(ctx, c)
 }
 
@@ -546,11 +536,6 @@ func (a *App) appsDown(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	unlock, err := fsx.Lock(a.Places.AppsLock())
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	if err := m.StopAll(ctx); err != nil {
 		return err
 	}
@@ -638,11 +623,6 @@ func (a *App) removeApps(ctx context.Context, name string) error {
 		fmt.Fprintf(a.Out, "  The apps of %s keep their data in Podman, in the volumes %s-….\n", name, apps.Course{Name: name}.Network())
 		return nil
 	}
-	unlock, err := fsx.Lock(a.Places.AppsLock())
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	if err := m.Remove(ctx, name); err != nil {
 		return err
 	}

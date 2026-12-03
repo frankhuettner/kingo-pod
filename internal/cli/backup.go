@@ -41,7 +41,7 @@ type backingUp struct {
 	about  backup.About
 	kept   bool
 	err    error
-	dbErr  error // a database could not be saved
+	dbErr  error // a database could not be saved; known once done is closed
 }
 
 // backupWait is how long a backup may take, from start to end.
@@ -64,6 +64,7 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 	ctx, cancel := context.WithTimeout(ctx, backupWait)
 	b := &backingUp{done: make(chan struct{}), cancel: cancel}
 	var dumps, files sync.WaitGroup
+	dbErr := func() error { return nil }
 	if t.dir != "" { // beside the apps' part: the agent waits for the longer, not for both
 		files.Go(func() {
 			snap, err := project.Snap(t.dir, t.outOfGit...)
@@ -76,13 +77,14 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 		})
 	}
 	if t.apps != nil {
-		b.dbErr = a.backUpApps(ctx, mk, *t.apps, t.m.Alone(), t.executions, &dumps)
+		dbErr = a.backUpApps(ctx, mk, *t.apps, t.m.Alone(), t.executions, &dumps)
 	}
 	files.Wait()
 	go func() {
 		defer close(b.done)
 		defer cancel()
 		dumps.Wait()
+		b.dbErr = dbErr() // also a dump that failed after it began (code review of step 4)
 		if err := ctx.Err(); err != nil {
 			mk.Abort()
 			b.err = err
@@ -95,16 +97,16 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 
 // backUpApps starts the dumps of the course's databases (each in dumps)
 // and returns once each has begun; then it takes the workflows and flows.
-// Its error says which databases it could not save.
-func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, m *apps.Manager, executions bool, dumps *sync.WaitGroup) error {
+// dbErr says which databases it could not save, once dumps are done.
+func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, m *apps.Manager, executions bool, dumps *sync.WaitGroup) (dbErr func() error) {
 	running, err := m.Running(ctx, c)
 	if err != nil {
 		mk.Miss("the apps' data: Podman did not answer")
-		return err
+		return func() error { return err }
 	}
 	if !running["postgres"] {
 		mk.Miss("the apps' data: they do not run")
-		return nil // nothing changed since they stopped
+		return func() error { return nil } // nothing changed since they stopped
 	}
 	var begun sync.WaitGroup
 	var mu sync.Mutex
@@ -160,9 +162,11 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 		})
 	}
 	items.Wait()
-	mu.Lock()
-	defer mu.Unlock()
-	return failed
+	return func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		return failed
+	}
 }
 
 // wait waits for the backup to end, and says what went wrong; what names

@@ -120,9 +120,9 @@ func memoryFinding(c apps.Course, mc apps.Machine, total uint64, onlyIfMore bool
 	switch {
 	case mc.Memory == 0 || have >= want:
 		return finding{}
-	case limit == 0 || have < limit:
+	case len(memorySizes(have, limit, want, c.Name)) > 0: // what kingo apps offers
 		return finding{warn, fmt.Sprintf("The apps of %s want %s of memory, and Podman's machine has %s. Give it more: kingo apps, then Give the apps more memory", c.Name, apps.GiB(want), apps.GiB(have))}
-	case onlyIfMore:
+	case onlyIfMore || limit == 0: // the Mac's memory unknown: kingo cannot say
 		return finding{}
 	}
 	return finding{warn, fmt.Sprintf("The apps of %s want %s of memory, and Podman's machine has %s, all this Mac can spare: macOS keeps %s. They may be slow; close what you do not need", c.Name, apps.GiB(want), apps.GiB(have), apps.GiB(apps.MacKeeps))}
