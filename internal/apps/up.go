@@ -467,6 +467,18 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 		if had, err = m.hasDatabase(ctx, c, "classroom"); err != nil {
 			return fmt.Errorf("PostgreSQL: %w", err)
 		}
+		cut := false
+		if had {
+			if cut, err = m.cutOff(ctx, c, "classroom"); err != nil {
+				return fmt.Errorf("PostgreSQL: %w", err)
+			}
+		}
+		if cut { // half the course data, and nothing of the student's yet
+			if err := m.dropDatabase(ctx, c, "classroom"); err != nil {
+				return fmt.Errorf("PostgreSQL: %w", err)
+			}
+			had = false
+		}
 	}
 	if err := m.roles(ctx, c, sec); err != nil {
 		return err
@@ -478,8 +490,9 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 	// keep them down at each start (code review of 4g)
 	if err := m.loadCourseData(ctx, c, "classroom"); err != nil {
 		m.say("! The course data did not load: %v. kingo tries again at the next start; if it fails again, tell your teacher.", err)
+		return nil
 	}
-	return nil
+	return m.roles(ctx, c, sec) // the rights in the schemas the course data made
 }
 
 // roles makes PostgreSQL's roles and databases and sets the passwords.
@@ -562,6 +575,8 @@ func (m *Manager) startAsWere(ctx context.Context, c Course) error {
 //     that a new row gets its serial id.
 //   - agent: the coding agent reads classroom and builds only in its schema
 //     project (Skizze, "Agenten": "eigene Rolle").
+//   - the schemas the course data makes (mail.inbox) as public (code review
+//     of step 4): student reads and writes, agent reads.
 //
 // The passwords are hex, so they go into the SQL as they are.
 func initSQL(sec Secrets) string {
@@ -594,6 +609,14 @@ ALTER DEFAULT PRIVILEGES FOR ROLE agent IN SCHEMA project GRANT SELECT, INSERT, 
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO student;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO student;
 ALTER DEFAULT PRIVILEGES FOR ROLE agent IN SCHEMA project GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO student;
+DO $$ DECLARE s name; BEGIN
+  FOR s IN SELECT nspname FROM pg_namespace WHERE nspowner = 'kingo'::regrole AND nspname NOT IN ('public', 'project', 'information_schema') AND nspname NOT LIKE 'pg\_%%' LOOP
+    EXECUTE format('GRANT USAGE ON SCHEMA %%I TO student, agent', s);
+    EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %%I TO agent', s);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %%I TO student', s);
+    EXECUTE format('GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA %%I TO student', s);
+  END LOOP;
+END $$;
 `, p.Kingo, p.N8n, p.Langflow, p.Student, p.Agent)
 }
 

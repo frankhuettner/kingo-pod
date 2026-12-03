@@ -40,7 +40,7 @@ func openProbe(other string, port int, sockets [2]string, foreign string) string
 		`echo "O5=$(env | grep -i '^no_proxy=' | tr '\n' ' ' | head -c 200)"; ` +
 		`echo "O6=$(curl -sS -m 5 --unix-socket '` + sockets[0] + `' http://kingo/ 2>&1 | head -c 200)"; ` +
 		`echo "O7=$(curl -sS -m 5 --unix-socket '` + sockets[1] + `' http://kingo/ 2>&1 | head -c 200)"; ` +
-		`echo "O8=$(clickthrough pages.cjs ` + other + `/own.html ` + foreign + `/foreign.html 2>&1 | tr '\n' ' ' | head -c 900)"; ` +
+		`echo "O8=$(clickthrough pages.cjs ` + other + `/own.html ` + foreign + `/foreign.html 2>&1 | tr '\n' ' ' | tail -c 1500)"; ` +
 		`echo PROBE-END`
 }
 
@@ -64,6 +64,8 @@ const { chromium } = require('playwright-core');
   const browser = await chromium.launch();
   const page = await browser.newPage();
   const out = [];
+  let popups = 0;
+  page.on('popup', () => { popups++; });
   for (const [name, url] of [['OWN', process.argv[2]], ['FOREIGN', process.argv[3]]]) {
     try {
       await page.goto(url, { timeout: 15000 });
@@ -72,7 +74,7 @@ const { chromium } = require('playwright-core');
       out.push(name + '=done');
     } catch (e) { out.push(name + '=error ' + e.message.split('\n')[0].slice(0, 120)); }
   }
-  console.log('PAGES=' + out.join(' '));
+  console.log('PAGES=' + out.join(' ') + ' POPUPS=' + popups);
   await browser.close();
 })().catch((e) => { console.log('FAILED=' + e.message.split('\n')[0]); process.exit(1); });
 `
@@ -112,7 +114,11 @@ func TestTheOpenLaptop(t *testing.T) {
 	// a page of the internet: at the network card's address, not this
 	// laptop's own; it asks this laptop, then sends the tab there
 	foreign := w.onCard(t, http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(rw, `<!doctype html><title>foreign</title><script>fetch('%s/from-foreign', {mode: 'no-cors'}).catch(() => {}).finally(() => { document.title = 'DONE'; setTimeout(() => { location.href = '%s/from-foreign-nav'; }, 100); });</script>`, other.URL, other.URL)
+		// and from a popup it opens, about:blank, which it writes into
+		// (code review of step 4)
+		fmt.Fprintf(rw, `<!doctype html><title>foreign</title><script>fetch('%[1]s/from-foreign', {mode: 'no-cors'}).catch(() => {}).finally(() => { `+
+			`try { const w = window.open(); w.fetch('%[1]s/from-foreign-popup', {mode: 'no-cors'}).catch(() => {}); w.document.write('<img src="%[1]s/from-foreign-popup-img">'); } catch (e) {} `+
+			`document.title = 'DONE'; setTimeout(() => { location.href = '%[1]s/from-foreign-nav'; }, 500); });</script>`, other.URL)
 	}))
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -206,6 +212,9 @@ func TestTheOpenLaptop(t *testing.T) {
 			}
 			if c.open && (!strings.Contains(line("O8"), "a page of the internet asked for it") || !strings.Contains(line("O8"), "FOREIGN=done")) {
 				t.Errorf("O8: clickthrough did not close the page of the internet, or did not open it: %q", line("O8"))
+			}
+			if c.open && !strings.Contains(line("O8"), "POPUPS=1") {
+				t.Errorf("O8: the page of the internet opened no popup, so the probe proves nothing about it: %q", line("O8"))
 			}
 			// closed in every mode
 			for _, k := range []string{"O6", "O7"} {

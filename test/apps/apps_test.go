@@ -811,6 +811,9 @@ func TestAppsInPodman(t *testing.T) {
 		os.MkdirAll(filepath.Join(src, "course-data"), 0o755)
 		os.WriteFile(filepath.Join(src, "course-data", "01-tables.sql"), []byte("CREATE TABLE public.products (id int PRIMARY KEY, name text);\n"), 0o644)
 		os.WriteFile(filepath.Join(src, "course-data", "products.csv"), []byte("id,name\n1,Espresso\n2,\"Latte, large\"\n"), 0o644)
+		// a schema of the course's own (code review of step 4)
+		os.WriteFile(filepath.Join(src, "course-data", "02-mail.sql"), []byte("CREATE SCHEMA mail;\nCREATE TABLE mail.inbox (id int PRIMARY KEY, subject text);\n"), 0o644)
+		os.WriteFile(filepath.Join(src, "course-data", "mail.inbox.csv"), []byte("id,subject\n1,Hello\n"), 0o644)
 		if code, out, errOut := w.kingo(w.home, "course", "preview", src); code != 0 || !strings.Contains(out, "course-data/ changed") {
 			t.Fatalf("preview: %d %s %s", code, out, errOut)
 		}
@@ -846,6 +849,13 @@ func TestAppsInPodman(t *testing.T) {
 		// the agent reads the course's tables
 		if out, err := w.podman("", "exec", "-e", "PGPASSWORD="+sec.Postgres.Agent, pg, "psql", "-h", "127.0.0.1", "-U", "agent", "-d", "classroom", "-qAtc", "SELECT count(*) FROM public.products"); err != nil || out != "2" {
 			t.Errorf("the agent reads products: %v %s", err, out)
+		}
+		// in the course's own schema: the agent reads, n8n's role writes
+		if out, err := w.podman("", "exec", "-e", "PGPASSWORD="+sec.Postgres.Agent, pg, "psql", "-h", "127.0.0.1", "-U", "agent", "-d", "classroom", "-qAtc", "SELECT subject FROM mail.inbox"); err != nil || out != "Hello" {
+			t.Errorf("the agent reads mail.inbox: %v %s", err, out)
+		}
+		if out, err := w.podman("", "exec", "-e", "PGPASSWORD="+sec.Postgres.Student, pg, "psql", "-h", "127.0.0.1", "-U", "student", "-d", "classroom", "-qAtc", "INSERT INTO mail.inbox VALUES (2, 'Re: Hello')"); err != nil {
+			t.Errorf("n8n's role writes mail.inbox: %v %s", err, out)
 		}
 	})
 

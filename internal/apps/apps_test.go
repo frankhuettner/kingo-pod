@@ -189,6 +189,7 @@ type fake struct {
 	// that SQL, "<database>: <-c commands> < <input>"; onSQL sees each; a
 	// psql whose SQL holds failSQL fails
 	dbs     map[string]bool
+	marks   map[string]string // the comments on them
 	sql     []string
 	onSQL   func(db, sql string)
 	failSQL string
@@ -201,6 +202,7 @@ var (
 	createDB = regexp.MustCompile(`^CREATE DATABASE "([^"]+)"`)
 	renameDB = regexp.MustCompile(`^ALTER DATABASE "([^"]+)" RENAME TO "([^"]+)"`)
 	hasDB    = regexp.MustCompile(`datname = '([^']+)'`)
+	markDB   = regexp.MustCompile(`^COMMENT ON DATABASE "([^"]+)" IS (NULL|'.*')$`)
 )
 
 // psql is PostgreSQL as far as kingo's SQL makes and deletes databases.
@@ -234,6 +236,16 @@ func (f *fake) psql(args []string, stdin string, out, errOut io.Writer) error {
 	for _, c := range stmts {
 		if m := dropDB.FindStringSubmatch(c); m != nil {
 			delete(f.dbs, m[1])
+			delete(f.marks, m[1])
+		} else if m := markDB.FindStringSubmatch(c); m != nil {
+			if f.marks == nil {
+				f.marks = map[string]string{}
+			}
+			f.marks[m[1]] = strings.Trim(m[2], "'")
+		} else if m := hasDB.FindStringSubmatch(c); m != nil && strings.Contains(c, "shobj_description") {
+			if f.dbs[m[1]] && f.marks[m[1]] == loadingMark {
+				fmt.Fprintln(out, "1")
+			}
 		} else if m := createDB.FindStringSubmatch(c); m != nil {
 			f.dbs[m[1]] = true
 		} else if m := renameDB.FindStringSubmatch(c); m != nil {

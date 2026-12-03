@@ -117,12 +117,20 @@ func (m *Manager) hasDatabase(ctx context.Context, c Course, db string) (bool, e
 	return strings.TrimSpace(string(out)) == "1", err
 }
 
+// loadingMark is the comment on a database while kingo loads the course
+// data into it. One that still has it was cut off (Ctrl-C, a kingo that
+// stopped): the next start loads it anew (code review of step 4).
+const loadingMark = "kingo: loading the course data"
+
 // loadCourseData loads the course data into the database db, which is
 // new: classroom, or the one that takes its place. If a file fails, db
 // goes again: a new start loads it anew rather than into half of it.
 func (m *Manager) loadCourseData(ctx context.Context, c Course, db string) error {
 	files, err := DataFiles(c.Data)
 	if err != nil || len(files) == 0 {
+		return err
+	}
+	if err := m.markDatabase(ctx, c, db, quoteLiteral(loadingMark)); err != nil {
 		return err
 	}
 	m.say("Loading the course data into classroom …")
@@ -132,7 +140,21 @@ func (m *Manager) loadCourseData(ctx context.Context, c Course, db string) error
 			return fmt.Errorf("%s/%s: %w", filepath.Base(c.Data), f, err)
 		}
 	}
-	return nil
+	return m.markDatabase(ctx, c, db, "NULL")
+}
+
+// markDatabase sets the comment on the database db to the SQL value v.
+func (m *Manager) markDatabase(ctx context.Context, c Course, db, v string) error {
+	_, err := m.psql(ctx, c, "postgres", nil, "-c", "COMMENT ON DATABASE "+quoteIdent(db)+" IS "+v)
+	return err
+}
+
+// cutOff reports whether a load of the course data into db was cut off:
+// its mark is still on it.
+func (m *Manager) cutOff(ctx context.Context, c Course, db string) (bool, error) {
+	out, err := m.psql(ctx, c, "postgres", nil, "-At", "-c",
+		"SELECT 1 FROM pg_database WHERE shobj_description(oid, 'pg_database') = "+quoteLiteral(loadingMark)+" AND datname = "+quoteLiteral(db))
+	return strings.TrimSpace(string(out)) == "1", err
 }
 
 // PsqlCommand is the first line of the SQL in r that starts with a

@@ -67,6 +67,20 @@ func TestCourseData(t *testing.T) {
 	if got := classroomSQL(f); len(got) != 0 {
 		t.Errorf("loaded again: %q", got)
 	}
+	// a load that was cut off (Ctrl-C, a stopped kingo) left its mark on
+	// classroom: the next start loads it anew (code review of step 4)
+	f.marks["classroom"] = loadingMark
+	f.sql = nil
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if got := classroomSQL(f); !slices.Equal(got, want) || f.marks["classroom"] == loadingMark {
+		t.Errorf("after a cut-off load: %q %q", got, f.marks)
+	}
+	// and the course's schemas get their rights after a load, too
+	if n := len(slices.DeleteFunc(slices.Clone(f.sql), func(l string) bool { return !strings.Contains(l, "GRANT USAGE ON SCHEMA %I TO student, agent") })); n != 2 {
+		t.Errorf("rights in the course's schemas %d times: %q", n, f.sql)
+	}
 	if sum, err := DataSum(c.Data); err != nil || len(sum) != 64 {
 		t.Errorf("sum: %q %v", sum, err)
 	}

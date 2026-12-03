@@ -207,14 +207,19 @@ function isDev(url) {   // http or ws to the dev server's port on this laptop
   try { u = new URL(String(url)); } catch (e) { return false; }
   return (u.protocol === 'http:' || u.protocol === 'ws:') && DEV_HOSTS.includes(u.hostname) && u.port === DEV;
 }
-// A page of this laptop, for the open laptop: http or https on its own addresses, a file, or a page that the script
-// opened itself (about:blank, data:, which a page cannot open on top); a blob: is as the page that made it.
-function ownPage(url) {
+// A page of this laptop, for the open laptop: http or https on its own addresses, a file, or about:blank and data: in
+// a tab (page) that the script opened itself and that never showed a page of the internet. Not in a popup: a page
+// of the internet opens one, about:blank, and writes into it; nor after a page of the internet, which can send its
+// own tab to about:blank (code review of step 4). A blob: is as the page that made it.
+const made = new WeakSet();      // the tabs the script opened
+const foreign = new WeakSet();   // the tabs that showed a page of the internet
+function ownPage(url, page) {
   let u;
   try { u = new URL(String(url)); } catch (e) { return false; }
-  if (u.protocol === 'blob:') return ownPage(u.pathname);
+  if (u.protocol === 'blob:') return ownPage(u.pathname, page);
   if (u.protocol === 'http:' || u.protocol === 'https:') return DEV_HOSTS.includes(u.hostname);
-  return u.protocol === 'file:' || u.protocol === 'about:' || u.protocol === 'data:';
+  if (u.protocol === 'about:' || u.protocol === 'data:') return made.has(page) && !foreign.has(page);
+  return u.protocol === 'file:';
 }
 const going = new WeakMap();   // a frame -> the address that page.goto of the script sends it to, while it goes there
 const bases = new WeakMap();   // a context -> its baseURL, against which page.goto takes an address such as '/'
@@ -226,8 +231,9 @@ const bare = (url) => String(url).split('#')[0];
 function fromOwn(request, own) {
   try {
     const frame = request.frame();
-    const top = frame.page().mainFrame();
-    if (own(top.url())) return !OPEN || request.isNavigationRequest() || own(frame.url());
+    const page = frame.page();
+    const top = page.mainFrame();
+    if (own(top.url(), page)) return !OPEN || request.isNavigationRequest() || own(frame.url(), page);
     if (frame !== top || !request.isNavigationRequest()) return false;
     let first = request;
     while (first.redirectedFrom()) first = first.redirectedFrom();
@@ -286,6 +292,12 @@ function guardRoutes(proto, context) {
   proto.unroute = function (url, handler) { return unroute.call(this, url, guards.has(handler) ? guards.get(handler) : handler); };
   if (!context) return;
   contextRoute = route;
+  const newPage = proto.newPage;   // browser.newPage() makes its page with this one too
+  proto.newPage = async function () {
+    const page = await newPage.apply(this, arguments);
+    made.add(page);
+    return page;
+  };
   const unrouteAll = proto.unrouteAll;
   proto.unrouteAll = async function (options) {   // all routes of the script go, lock 2 stays
     await unrouteAll.call(this, options);
@@ -324,9 +336,16 @@ async function lock(context, options) {
   bases.set(context, options && options.baseURL);
   guardRoutes(Object.getPrototypeOf(context), true);
   await lockRoute(context);
+  context.pages().forEach((page) => made.add(page));   // a persistent context's first tab
   const watch = (page) => {
     guardRoutes(Object.getPrototypeOf(page), false);
     guardGoto(page.mainFrame());
+    page.on('framenavigated', (frame) => {
+      if (frame !== page.mainFrame()) return;
+      let u;
+      try { u = new URL(frame.url()); } catch (e) { return; }
+      if ((u.protocol === 'http:' || u.protocol === 'https:') && !DEV_HOSTS.includes(u.hostname)) foreign.add(page);
+    });
     if (!OPEN) page.on('websocket', (ws) => { if (!isDev(ws.url())) tell(ws.url(), 'a page asked for a WebSocket'); });
   };
   context.pages().forEach(watch);
