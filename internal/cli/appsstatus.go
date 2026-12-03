@@ -202,10 +202,7 @@ func (a *App) appsFindings(ctx context.Context, lk *looked) []finding {
 	out := []finding{{good, "Podman " + v + " runs the apps"}}
 	switch a.GOOS {
 	case "linux":
-		out = append(out, a.subIDsFinding())
-		if f := a.systemdFinding(); f.text != "" {
-			out = append(out, f)
-		}
+		out = append(out, a.subIDsFinding(), a.systemdFinding()) // doctor leaves out an empty one
 	case "darwin":
 		out = append(out, a.machineFindings(ctx, m, cs, lk.laptop.MemTotal)...)
 	}

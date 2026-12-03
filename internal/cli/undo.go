@@ -71,7 +71,7 @@ func (a *App) undoingFor(p *project.Project) *undoing {
 	}
 	c, err := a.projectApps(p)
 	if err == nil {
-		u.m, err = a.courseManager(c)
+		u.m, err = a.courseManager(c, false)
 	}
 	if err != nil {
 		u.appsErr = err

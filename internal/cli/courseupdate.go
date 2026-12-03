@@ -476,7 +476,7 @@ func (a *App) updateCourses(ctx context.Context) error {
 			continue
 		}
 		fmt.Fprintf(a.Out, "\nThe course %s:\n", in.Name)
-		name, spec, newData, err := a.install(ctx, in.Address, false)
+		name, spec, newData, err := a.install(ctx, in.Address, nil, false)
 		if err == nil && spec != nil {
 			err = a.updateProject(ctx, name, spec, newData, in.Address)
 		}

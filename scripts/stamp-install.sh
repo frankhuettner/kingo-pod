@@ -15,12 +15,15 @@ in=$2
 out=$3
 version=$(cat "$dist/VERSION")
 first=$(sed -n 's/^version="\(.*\)"$/\1/p' "$in")
-block=
+# the block: the name of its version's line, the start of its sums' lines;
+# and what a release empties: an older pre-release is no next
+name=version block= clear=
 case $version in
 *-*) case $first in
 	"" | *-*) ;;
-	*) block=next_ ;;
+	*) name=next block=next_ ;;
 	esac ;;
+*) clear='s/^next=.*/next=""/;s/^next_sha256_\([a-z0-9_]*\)=.*/next_sha256_\1=""/' ;;
 esac
 sum() {
 	s=$(awk -v f="kingo-$1" '$2 == f || $2 == "*" f { print $1 }' "$dist/SHA256SUMS")
@@ -35,11 +38,6 @@ da=$(sum darwin-arm64)
 dx=$(sum darwin-amd64)
 la=$(sum linux-arm64)
 lx=$(sum linux-amd64)
-if [ -n "$block" ]; then
-	name=next
-else
-	name=version
-fi
 tmp=$(mktemp "$out.XXXXXX")
 sed \
 	-e "s/^$name=.*/$name=\"$version\"/" \
@@ -47,14 +45,7 @@ sed \
 	-e "s/^${block}sha256_darwin_amd64=.*/${block}sha256_darwin_amd64=\"$dx\"/" \
 	-e "s/^${block}sha256_linux_arm64=.*/${block}sha256_linux_arm64=\"$la\"/" \
 	-e "s/^${block}sha256_linux_amd64=.*/${block}sha256_linux_amd64=\"$lx\"/" \
+	-e "$clear" \
 	"$in" >"$tmp"
-# a release empties next: an older pre-release is no next
-case $version in
-*-*) ;;
-*)
-	sed -e 's/^next=.*/next=""/' -e 's/^next_sha256_\([a-z0-9_]*\)=.*/next_sha256_\1=""/' "$tmp" >"$tmp.next"
-	mv -f "$tmp.next" "$tmp"
-	;;
-esac
 chmod 755 "$tmp"
 mv -f "$tmp" "$out"

@@ -25,9 +25,9 @@ func TestList(t *testing.T) {
 	}
 	for text, want := range map[string]string{
 		"format = 1\n[courses.Bad]\ntitle = \"x\"\naddress = \"https://a.b/c.kingo\"\nkey = \"" + key + "\"\n":   "no name of a course",
-		"format = 1\n[courses.abc]\ntitle = \"x\"\naddress = \"http://a.b/c.kingo\"\nkey = \"" + key + "\"\n":    "not one with https://",
-		"format = 1\n[courses.abc]\ntitle = \"x\"\naddress = \"https://u@a.b/c.kingo\"\nkey = \"" + key + "\"\n": "not one with https://",
-		"format = 1\n[courses.abc]\ntitle = \" \"\naddress = \"https://a.b/c.kingo\"\nkey = \"" + key + "\"\n":   "has no title",
+		"format = 1\n[courses.abc]\ntitle = \"x\"\naddress = \"http://a.b/c.kingo\"\nkey = \"" + key + "\"\n":    "does not start with https://",
+		"format = 1\n[courses.abc]\ntitle = \"x\"\naddress = \"https://u@a.b/c.kingo\"\nkey = \"" + key + "\"\n": "a name and an @ before the server",
+		"format = 1\n[courses.abc]\ntitle = \" \"\naddress = \"https://a.b/c.kingo\"\nkey = \"" + key + "\"\n":   "the title of abc",
 		"format = 1\n[courses.abc]\ntitle = \"x\"\naddress = \"https://a.b/c.kingo\"\nkey = \"AAAA\"\n":          "the key of abc",
 		"format = 1\n[courses.abc]\ntitle = \"x\"\nwhat = 1\n":                                                   "damaged",
 		"[courses.abc]\ntitle = \"x\"\n": "names no format",

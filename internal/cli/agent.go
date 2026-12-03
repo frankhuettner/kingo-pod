@@ -383,24 +383,20 @@ func (a *App) offerPackages(ctx context.Context, ask bool) {
 		return
 	}
 	if ask && a.aptGet("look and clickthrough need a few packages of your Linux: "+strings.Join(pkgs, " ")+". Install them now?",
-		func() []string { pkgs = a.browserNeeds(ctx); return pkgs }) {
+		pkgs, func() []string { pkgs = a.browserNeeds(ctx); return pkgs }) {
 		fmt.Fprintln(a.Out, "✓ Installed: look can show pages now.")
 		return
 	}
 	fmt.Fprintln(a.Err, "! "+lacksPackages(pkgs))
 }
 
-// aptGet installs what need says Linux lacks with sudo apt-get, after the
-// student's yes to question; it reports whether nothing is missing then.
-// A fresh Ubuntu may lack the lists of packages; without them kingo cannot
-// tell the new names (…t64) from the old either, so after a failure it
-// runs apt-get update and asks need again. Not in a dry run, and not
+// aptGet installs pkgs, which Linux lacks, with sudo apt-get, after the
+// student's yes to question; it reports whether need finds nothing missing
+// then. A fresh Ubuntu may lack the lists of packages; without them kingo
+// cannot tell the new names (…t64) from the old either, so after a failure
+// it runs apt-get update and asks need again. Not in a dry run, and not
 // without apt-get and sudo.
-func (a *App) aptGet(question string, need func() []string) bool {
-	pkgs := need()
-	if len(pkgs) == 0 {
-		return true
-	}
+func (a *App) aptGet(question string, pkgs []string, need func() []string) bool {
 	if a.DryRun() || !browser.CanInstall() {
 		return false
 	}

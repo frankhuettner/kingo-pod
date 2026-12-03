@@ -19,7 +19,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -104,12 +103,7 @@ func sums(re *regexp.Regexp, script []byte) map[string]string {
 // fetch.Open), also with an error: kingo doctor compares it with the
 // laptop's.
 func Newest(ctx context.Context, client *http.Client, src string) (s Script, serverTime time.Time, err error) {
-	body, date, err := fetch.Open(ctx, client, src)
-	if err != nil {
-		return Script{}, date, err
-	}
-	defer body.Close()
-	data, err := io.ReadAll(io.LimitReader(body, 1<<20))
+	data, date, err := fetch.ReadSmall(ctx, client, src)
 	if err != nil {
 		return Script{}, date, err
 	}

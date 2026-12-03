@@ -287,6 +287,11 @@ func TestInstallByName(t *testing.T) {
 	if r := l.run("", "install", "nothere-2027"); r.code != 1 || !strings.Contains(r.err, "nothere-2027 is not in the list of courses. Ask your teacher for its address") {
 		t.Errorf("not listed: %d %s", r.code, r.err)
 	}
+	// a name whose address holds another course
+	writeList(t, l, "format = 1\n"+course.Entry("wrong-2027", "Wrong", l.tls.URL+"/xyz-2027.kingo", base64.StdEncoding.EncodeToString(other)))
+	if r := l.run("", "install", "wrong-2027"); r.code != 1 || !strings.Contains(r.err, "but the file there holds the course xyz-2027") {
+		t.Errorf("another course at the address: %d %s", r.code, r.err)
+	}
 	writeList(t, l, "format = 2\n")
 	if r := l.run("", "install", "abp-fmba-2027"); r.code != 1 || !strings.Contains(r.err, "the list of courses needs a newer kingo") {
 		t.Errorf("format 2: %d %s", r.code, r.err)

@@ -258,43 +258,36 @@ func (m *Manager) PutItem(ctx context.Context, c Course, app string, r io.Reader
 }
 
 // PutItems puts the workflows or flows raws, as the app's API gave them,
-// back into the app app: n8n's with one import (see PutWorkflows),
-// Langflow's one by one (PutFlow). What it could not put, its error says,
-// by ID; the rest goes in.
+// back into the app app with their IDs: n8n's with one import
+// (putWorkflows), Langflow's one by one (putFlow). A damaged one stays out,
+// and the error says so; the rest goes in.
 func (m *Manager) PutItems(ctx context.Context, c Course, app string, raws [][]byte) error {
 	release, err := m.Hold()
 	if err != nil {
 		return err
 	}
 	defer release()
+	key, err := m.itemAPI(c, app)
+	if err != nil {
+		return err
+	}
 	if app != "langflow" {
-		return m.PutWorkflows(ctx, c, raws)
+		return m.putWorkflows(ctx, c, key, raws)
 	}
 	var errs []error
 	for _, raw := range raws {
-		errs = append(errs, m.PutFlow(ctx, c, bytes.NewReader(raw)))
+		errs = append(errs, putFlow(ctx, key, raw))
 	}
 	return errors.Join(errs...)
 }
 
-// PutWorkflow puts the workflow r gives, as n8n's API gave it, back into
-// n8n (see PutWorkflows).
-func (m *Manager) PutWorkflow(ctx context.Context, c Course, r io.Reader) error {
-	raw, err := readItem(r)
-	if err != nil {
-		return err
-	}
-	return m.PutWorkflows(ctx, c, [][]byte{raw})
-}
-
-// PutWorkflows puts the workflows raws, as n8n's API gave them, back into
-// n8n with their IDs: in place of the ones with those IDs, or anew. n8n's
-// own import keeps the IDs (probe 2 of step 4) and takes a list of them in
-// one file, as its export writes it: one start of n8n's command line,
-// which takes seconds, for all of them (code review of step 4). It leaves
-// them inactive, so kingo activates those that were active. A file that
-// is damaged stays out; its error names it.
-func (m *Manager) PutWorkflows(ctx context.Context, c Course, raws [][]byte) error {
+// putWorkflows puts the workflows raws into n8n with their IDs: in place of
+// the ones with those IDs, or anew. n8n's own import keeps the IDs (probe 2
+// of step 4) and takes a list of them in one file, as its export writes
+// it: one start of n8n's command line, which takes seconds, for all of
+// them (code review of step 4). It leaves them inactive, so kingo
+// activates those that were active.
+func (m *Manager) putWorkflows(ctx context.Context, c Course, key api, raws [][]byte) error {
 	type workflow struct {
 		ID     string `json:"id"`
 		Active bool   `json:"active"`
@@ -313,17 +306,13 @@ func (m *Manager) PutWorkflows(ctx context.Context, c Course, raws [][]byte) err
 	if len(good) == 0 {
 		return errors.Join(errs...)
 	}
-	key, err := m.itemAPI(c, "n8n")
-	if err != nil {
-		return err
-	}
 	have, err := n8nCredentialList(ctx, key)
 	if err != nil {
 		return err
 	}
 	for i, raw := range good {
 		if good[i], err = ownCredentials(raw, have); err != nil {
-			return fmt.Errorf("the workflow %s: the backup's file is damaged", ws[i].ID)
+			return err
 		}
 		// the running n8n does not see the import: the triggers of the
 		// workflow there now go first (code review of 4g)
@@ -351,24 +340,16 @@ func (m *Manager) PutWorkflows(ctx context.Context, c Course, raws [][]byte) err
 // student made, not where it lies or whose it is.
 var flowFields = []string{"name", "description", "data", "icon", "icon_bg_color", "gradient", "endpoint_name", "locked", "tags"}
 
-// PutFlow puts the flow r gives, as Langflow's API gave it, back into
-// Langflow with its ID: in place of the one with that ID, or anew (probe 3
-// of step 4: a flow keeps its ID through POST /flows/), in its folder if
-// that is still there, else in the first.
-func (m *Manager) PutFlow(ctx context.Context, c Course, r io.Reader) error {
-	raw, err := readItem(r)
-	if err != nil {
-		return err
-	}
+// putFlow puts the flow raw, as Langflow's API gave it, back into Langflow
+// with its ID: in place of the one with that ID, or anew (probe 3 of step
+// 4: a flow keeps its ID through POST /flows/), in its folder if that is
+// still there, else in the first.
+func putFlow(ctx context.Context, key api, raw []byte) error {
 	var f map[string]any
-	err = json.Unmarshal(raw, &f)
+	err := json.Unmarshal(raw, &f)
 	id, _ := f["id"].(string) // f may be nil: no id then
 	if err != nil || !safeID(id) {
 		return errors.New("the backup's file of the flow is damaged")
-	}
-	key, err := m.itemAPI(c, "langflow")
-	if err != nil {
-		return err
 	}
 	err = key.do(ctx, "GET", itemPath("langflow", id), nil, nil)
 	switch {

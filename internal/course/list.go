@@ -1,13 +1,13 @@
 package course
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"maps"
 	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -28,9 +28,29 @@ const ListFormat = 1
 
 // Listed is a course in the list.
 type Listed struct {
+	Name    string `toml:"-"` // its name, the key of its table
 	Title   string `toml:"title"`
 	Address string `toml:"address"` // of its file: https://…/abp-fmba-2027.kingo
 	Key     string `toml:"key"`     // its teacher's public key, in base64, as kingo keeps it
+}
+
+// CheckAddress checks the address of a course file: https only, and
+// without a name before an @ (https://uni.edu@evil.com/ goes to evil.com);
+// http only on this laptop (127.0.0.1 with a port), for the tests (plan of
+// step 3, "Adressen"). It returns the address as kingo uses it.
+func CheckAddress(s string) (string, error) {
+	u, err := url.Parse(s)
+	switch {
+	case err != nil || u.Host == "" || u.Opaque != "" || strings.ContainsFunc(s, unicode.IsControl) || strings.ContainsAny(s, " \\"):
+		return "", fmt.Errorf("%q is no address kingo can read. A course's address looks like https://example.edu/abp-fmba-2027.kingo", s)
+	case u.User != nil:
+		return "", fmt.Errorf("%s has a name and an @ before the server; kingo takes no such address, as it can lead elsewhere than it seems", u.Redacted())
+	case u.Scheme == "https":
+	case u.Scheme == "http" && u.Hostname() == "127.0.0.1" && u.Port() != "":
+	default:
+		return "", fmt.Errorf("%s does not start with https://. kingo gets courses over https only", s)
+	}
+	return u.String(), nil
 }
 
 // List is the list of courses, by name.
@@ -47,9 +67,7 @@ var ErrNewerList = errors.New("the list of courses needs a newer kingo. Get it w
 // whoever keeps it sees that at once.
 func ParseList(data []byte) (List, error) {
 	var l List
-	d := toml.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&l); err != nil {
+	if err := decodeStrict(data, &l); err != nil {
 		var strict *toml.StrictMissingError
 		if errors.As(err, &strict) {
 			var newer struct {
@@ -69,19 +87,20 @@ func ParseList(data []byte) (List, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(l.Courses)) {
 		c := l.Courses[name]
-		u, err := url.Parse(c.Address)
-		switch {
-		case CheckName(name) != nil:
+		if CheckName(name) != nil {
 			return List{}, fmt.Errorf("the list of courses is damaged: %q is no name of a course", name)
-		case err != nil || u.Host == "" || u.User != nil || !(u.Scheme == "https" || u.Scheme == "http" && u.Hostname() == "127.0.0.1" && u.Port() != ""):
-			// http only on this laptop, as for any course file (the tests)
-			return List{}, fmt.Errorf("the list of courses is damaged: %s has the address %q, not one with https://", name, c.Address)
-		case strings.TrimSpace(c.Title) == "":
-			return List{}, fmt.Errorf("the list of courses is damaged: %s has no title", name)
+		}
+		if _, err := CheckAddress(c.Address); err != nil {
+			return List{}, fmt.Errorf("the list of courses is damaged: the address of %s: %w", name, err)
+		}
+		if err := CheckText(c.Title, 80); err != nil {
+			return List{}, fmt.Errorf("the list of courses is damaged: the title of %s: %w", name, err)
 		}
 		if _, err := PublicKey(c.Key); err != nil {
 			return List{}, fmt.Errorf("the list of courses is damaged: the key of %s: %w", name, err)
 		}
+		c.Name = name
+		l.Courses[name] = c
 	}
 	return l, nil
 }

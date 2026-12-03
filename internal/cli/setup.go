@@ -153,7 +153,7 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 		}
 	}
 	if courseSrc != "" {
-		if _, err := a.installCourse(ctx, courseSrc, false); err != nil {
+		if _, err := a.installCourse(ctx, courseSrc, nil, false); err != nil {
 			fmt.Fprintf(a.Err, "! %v\n  Install the course later: kingo install %s\n", err, quoteArg(courseSrc))
 		}
 		if f, _, err := a.loadKeys(); err == nil {

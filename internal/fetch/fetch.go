@@ -229,6 +229,18 @@ func saveBody(body io.Reader, quiet *time.Timer, name, dir string, stalled func(
 	return f.Name(), hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// ReadSmall reads a small file, up to 1 MB, as Open does: install.sh, the
+// list of courses.
+func ReadSmall(ctx context.Context, client *http.Client, src string) (data []byte, date time.Time, err error) {
+	body, date, err := Open(ctx, client, src)
+	if err != nil {
+		return nil, date, err
+	}
+	defer body.Close()
+	data, err = io.ReadAll(io.LimitReader(body, 1<<20))
+	return data, date, err
+}
+
 // Open reads an http(s) address, or a file:/// one on this laptop (the
 // CI's own build). date is the server's clock when it answered (its Date
 // header, plus Age for an answer from a cache); zero for a file or a

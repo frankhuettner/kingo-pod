@@ -67,6 +67,7 @@ func (m *Manager) putTemplates(ctx context.Context, c Course, app string, sec *S
 	key := m.kingoAPI(c, app, *sec)
 	key.limit = MaxItems
 	var puts []templatePut
+	var raws [][]byte
 	for _, e := range entries {
 		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
@@ -80,15 +81,11 @@ func (m *Manager) putTemplates(ctx context.Context, c Course, app string, sec *S
 			return fmt.Errorf("the template %s: %w", e.Name(), err)
 		}
 		if p != nil {
-			puts = append(puts, *p)
+			puts, raws = append(puts, *p), append(raws, p.raw)
 		}
 	}
-	if len(puts) == 0 {
+	if len(raws) == 0 {
 		return nil
-	}
-	raws := make([][]byte, len(puts))
-	for i, p := range puts {
-		raws[i] = p.raw
 	}
 	if err := m.PutItems(ctx, c, app, raws); err != nil {
 		return fmt.Errorf("the templates: %w", err)

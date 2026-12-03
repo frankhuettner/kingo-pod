@@ -126,7 +126,7 @@ func TestKcBacksUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, _ := a.courseManager(c)
+	m, _ := a.courseManager(c, false)
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("before the update"), 0o644)
 	if err := a.backupBeforeNewVersions(t.Context(), c, m); err != nil {
 		t.Fatalf("%v\n%s", err, out)

@@ -354,42 +354,42 @@ func TestPutWorkflow(t *testing.T) {
 		n8n.Import(raw)
 	}
 	ctx := context.Background()
-	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"wf1","name":"Triage","active":true,"nodes":[]}`)); err != nil {
+	if err := m.PutItem(ctx, c, "n8n", strings.NewReader(`{"id":"wf1","name":"Triage","active":true,"nodes":[]}`)); err != nil {
 		t.Fatal(err)
 	}
 	// active now, inactive in the backup
-	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"wf1","name":"Triage v0","active":false,"nodes":[]}`)); err != nil {
+	if err := m.PutItem(ctx, c, "n8n", strings.NewReader(`{"id":"wf1","name":"Triage v0","active":false,"nodes":[]}`)); err != nil {
 		t.Fatal(err)
 	}
 	if w := n8n.Workflow("wf1"); w["name"] != "Triage v0" || w["active"] != false {
 		t.Errorf("wf1 back: %v", w)
 	}
-	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"wf1","name":"Triage","active":true,"nodes":[]}`)); err != nil {
+	if err := m.PutItem(ctx, c, "n8n", strings.NewReader(`{"id":"wf1","name":"Triage","active":true,"nodes":[]}`)); err != nil {
 		t.Fatal(err)
 	}
 	if w := n8n.Workflow("wf1"); w["name"] != "Triage" || w["active"] != true {
 		t.Errorf("wf1: %v", w)
 	}
 	// from another laptop: its credential has another ID there
-	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"wf3","name":"Other","active":false,"nodes":[{"name":"A","credentials":{"openRouterApi":{"id":"elsewhere","name":"openrouter"}}}]}`)); err != nil {
+	if err := m.PutItem(ctx, c, "n8n", strings.NewReader(`{"id":"wf3","name":"Other","active":false,"nodes":[{"name":"A","credentials":{"openRouterApi":{"id":"elsewhere","name":"openrouter"}}}]}`)); err != nil {
 		t.Fatal(err)
 	}
 	i := slices.IndexFunc(n8n.Creds(), func(cr fakeapps.Cred) bool { return cr.Name == "openrouter" })
 	if got := fmt.Sprint(n8n.Workflow("wf3")["nodes"]); i < 0 || !strings.Contains(got, "id:"+n8n.Creds()[i].ID+" ") {
 		t.Errorf("wf3's credential: %s", got)
 	}
-	if err := m.PutWorkflow(ctx, c, strings.NewReader(`{"id":"wf2","name":"Draft","active":false}`)); err != nil {
+	if err := m.PutItem(ctx, c, "n8n", strings.NewReader(`{"id":"wf2","name":"Draft","active":false}`)); err != nil {
 		t.Fatal(err)
 	}
 	if n8n.Called("POST /api/v1/workflows/wf2/activate") != 0 || n8n.Workflow("wf2") == nil {
 		t.Error("an inactive workflow came back active, or not at all")
 	}
 	for _, raw := range []string{`{"id":"../x"}`, `{"name":"no ID"}`} {
-		if err := m.PutWorkflow(ctx, c, strings.NewReader(raw)); err == nil || err.Error() != "the backup's file of the workflow is damaged" {
+		if err := m.PutItem(ctx, c, "n8n", strings.NewReader(raw)); err == nil || err.Error() != "the backup's file of the workflow is damaged" {
 			t.Errorf("%s: %v", raw, err)
 		}
 	}
-	if err := m.PutFlow(ctx, c, strings.NewReader(`{"name":"no ID"}`)); err == nil {
+	if err := m.PutItem(ctx, c, "langflow", strings.NewReader(`{"name":"no ID"}`)); err == nil {
 		t.Error("a flow without an ID")
 	}
 }
@@ -422,14 +422,14 @@ func TestPutFlow(t *testing.T) {
 	c, _, m, _, lf := upWithApps(t)
 	ctx := context.Background()
 	lf.AddFlow("f1", "Reply", false)
-	if err := m.PutFlow(ctx, c, strings.NewReader(`{"id":"f1","name":"Reply v1","data":{"nodes":[1]},"user_id":"u9","folder_id":"x"}`)); err != nil {
+	if err := m.PutItem(ctx, c, "langflow", strings.NewReader(`{"id":"f1","name":"Reply v1","data":{"nodes":[1]},"user_id":"u9","folder_id":"x"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if f := lf.Flow("f1"); f["name"] != "Reply v1" || f["user_id"] != nil || f["folder_id"] != nil {
 		t.Errorf("f1: %v", f)
 	}
 	// gone, and its folder too: anew, with its ID, in the first folder
-	if err := m.PutFlow(ctx, c, strings.NewReader(`{"id":"f2","name":"Old","user_id":"u9","folder_id":"gone"}`)); err != nil {
+	if err := m.PutItem(ctx, c, "langflow", strings.NewReader(`{"id":"f2","name":"Old","user_id":"u9","folder_id":"gone"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if f := lf.Flow("f2"); f["name"] != "Old" || f["user_id"] != nil || f["folder_id"] != nil {
@@ -437,7 +437,7 @@ func TestPutFlow(t *testing.T) {
 	}
 	// its folder is there: it goes back in
 	lf.Folders = []string{"mine"}
-	if err := m.PutFlow(ctx, c, strings.NewReader(`{"id":"f3","name":"Kept","folder_id":"mine"}`)); err != nil {
+	if err := m.PutItem(ctx, c, "langflow", strings.NewReader(`{"id":"f3","name":"Kept","folder_id":"mine"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if f := lf.Flow("f3"); f["folder_id"] != "mine" {

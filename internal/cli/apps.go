@@ -108,7 +108,7 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 	if err != nil {
 		return err
 	}
-	m, err := a.courseManager(c)
+	m, err := a.courseManager(c, false)
 	if err != nil {
 		return err
 	}
@@ -307,7 +307,7 @@ func (a *App) offerPodman(course string) bool {
 		}
 		return nil
 	}
-	if !a.aptGet(fmt.Sprintf("The apps of %s need Podman, which is not on this laptop. Install it now?", course), need) {
+	if !a.aptGet(fmt.Sprintf("The apps of %s need Podman, which is not on this laptop. Install it now?", course), []string{"podman"}, need) {
 		return false
 	}
 	fmt.Fprintln(a.Out, "✓ Installed: Podman, which runs the apps.")
@@ -315,9 +315,15 @@ func (a *App) offerPodman(course string) bool {
 }
 
 // courseManager is the manager of the apps of c; without Podman, its error
-// says how to get it (Skizze, "Weg der Studierenden", step 0).
-func (a *App) courseManager(c apps.Course) (*apps.Manager, error) {
+// says how to get it (Skizze, "Weg der Studierenden", step 0). offer: under
+// Linux, in a terminal, kingo first offers to install Podman (offerPodman):
+// in kingo up and kingo install, not in kc, whose apps start beside its
+// questions.
+func (a *App) courseManager(c apps.Course, offer bool) (*apps.Manager, error) {
 	m, err := a.manager(c.Name)
+	if offer && errors.Is(err, apps.ErrNoPodman) && a.offerPodman(c.Name) {
+		m, err = a.manager(c.Name)
+	}
 	if !errors.Is(err, apps.ErrNoPodman) {
 		return m, err
 	}
@@ -418,10 +424,7 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := a.manager(c.Name); errors.Is(err, apps.ErrNoPodman) {
-		a.offerPodman(c.Name)
-	}
-	m, err := a.courseManager(c)
+	m, err := a.courseManager(c, true)
 	if err != nil {
 		return err
 	}
@@ -505,7 +508,7 @@ func (a *App) startApps(ctx context.Context, p *project.Project) *startingApps {
 	if err != nil {
 		return nil // no course, or one without apps
 	}
-	m, err := a.courseManager(c)
+	m, err := a.courseManager(c, false)
 	if err != nil {
 		fmt.Fprintf(a.Err, "! %s. The agent starts without them.\n", upper(err.Error()))
 		return nil
@@ -585,7 +588,7 @@ func (a *App) appsLogs(ctx context.Context, args []string) error {
 		}
 		names = args
 	}
-	m, err := a.courseManager(c)
+	m, err := a.courseManager(c, false)
 	if err != nil {
 		return err
 	}
