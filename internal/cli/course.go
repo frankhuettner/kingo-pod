@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
 // courseCmd is for teachers: a course folder becomes one signed file for
@@ -180,6 +181,10 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 		c.Name, head.Version, len(c.Files), fileSize(head.Size), lock)
 	fmt.Fprintf(a.Out, "  In %s. Signed with your key, fingerprint %s.\n", a.short(dir), course.Fingerprint(key.Public))
 	fmt.Fprintln(a.Out, "  kingo opened it as your students' kingo will: it is good.")
+	if version.Pre(version.Version) {
+		// a student on a release does not get a pre-release (step 5, part 5b)
+		fmt.Fprintf(a.Err, "! This kingo, %s, is not a release yet. If the course uses something new in it, students who have a release of kingo can take it only once that comes out.\n", version.Version)
+	}
 	if made {
 		fmt.Fprintln(a.Out)
 		a.sayNewKey(c.Name, keyPath)

@@ -7,6 +7,12 @@
 // students when its install.sh reaches the branch (scripts/release.sh).
 // Should the line move to another address one day, the install.sh at the
 // old one names a kingo that knows the new one.
+//
+// install.sh names two: the newest release, and a pre-release newer than
+// it for those who test (next=; Frank, 3 Dec 2026: "Die Version
+// entscheidet"). A kingo that is a release gets releases only; a
+// pre-release gets the newer of both (Script.For). kingo 2.0.0-rc.1 to
+// rc.6 read only the first: their lines start with version= and sha256_.
 package update
 
 import (
@@ -31,52 +37,84 @@ const Source = "https://raw.githubusercontent.com/frankhuettner/kingo-pod/featur
 // Releases is where the programs of each release are (as in install.sh).
 const Releases = "https://github.com/frankhuettner/kingo-pod/releases/download"
 
-// Release is what install.sh names.
+// Release is a kingo install.sh names.
 type Release struct {
 	Version string
 	SHA256  map[string]string // by platform: "darwin-arm64" → hex
 }
 
+// Script is what install.sh names: the newest release, and a pre-release
+// newer than it; Next.Version is "" when there is none.
+type Script struct {
+	Release, Next Release
+}
+
+// For is the kingo that own, the version of this kingo, gets: the release,
+// or for a pre-release (or with next: kingo update --next) the newer of
+// the release and the pre-release.
+func (s Script) For(own string, next bool) Release {
+	if (next || version.Pre(own)) && s.Next.Version != "" {
+		if c, _ := version.Compare(s.Next.Version, s.Release.Version); c > 0 { // Parse let only versions through
+			return s.Next
+		}
+	}
+	return s.Release
+}
+
 var (
 	versionLine = regexp.MustCompile(`(?m)^version="([^"\n]*)"$`)
 	sumLine     = regexp.MustCompile(`(?m)^sha256_(darwin|linux)_(arm64|amd64)="([0-9a-f]{64})"$`)
+	nextLine    = regexp.MustCompile(`(?m)^next="([^"\n]*)"$`)
+	nextSumLine = regexp.MustCompile(`(?m)^next_sha256_(darwin|linux)_(arm64|amd64)="([0-9a-f]{64})"$`)
 )
 
-// Parse reads the version and the sums from install.sh.
-func Parse(script []byte) (Release, error) {
+// Parse reads the versions and the sums from install.sh.
+func Parse(script []byte) (Script, error) {
 	m := versionLine.FindSubmatch(script)
 	if m == nil {
-		return Release{}, errors.New("install.sh names no version")
+		return Script{}, errors.New("install.sh names no version")
 	}
-	r := Release{Version: string(m[1]), SHA256: map[string]string{}}
-	if r.Version == "" {
-		return Release{}, errors.New("install.sh names no release yet")
+	s := Script{Release: Release{Version: string(m[1]), SHA256: sums(sumLine, script)}}
+	if s.Release.Version == "" {
+		return Script{}, errors.New("install.sh names no release yet")
 	}
-	if !version.Valid(r.Version) {
-		return Release{}, fmt.Errorf("install.sh names %q, which is no version", r.Version)
+	if !version.Valid(s.Release.Version) {
+		return Script{}, fmt.Errorf("install.sh names %q, which is no version", s.Release.Version)
 	}
-	for _, s := range sumLine.FindAllSubmatch(script, -1) {
-		r.SHA256[string(s[1])+"-"+string(s[2])] = string(s[3])
+	if m := nextLine.FindSubmatch(script); m != nil && len(m[1]) > 0 {
+		if !version.Valid(string(m[1])) {
+			return Script{}, fmt.Errorf("install.sh names %q as the next, which is no version", m[1])
+		}
+		s.Next = Release{Version: string(m[1]), SHA256: sums(nextSumLine, script)}
 	}
-	return r, nil
+	return s, nil
+}
+
+// sums are the SHA-256 that the lines re finds in script, by platform.
+func sums(re *regexp.Regexp, script []byte) map[string]string {
+	out := map[string]string{}
+	for _, s := range re.FindAllSubmatch(script, -1) {
+		out[string(s[1])+"-"+string(s[2])] = string(s[3])
+	}
+	return out
 }
 
 // Newest reads install.sh from src (Source, or a file:// or local address
 // in tests). serverTime is the server's clock when it answered (see
 // fetch.Open), also with an error: kingo doctor compares it with the
 // laptop's.
-func Newest(ctx context.Context, client *http.Client, src string) (r Release, serverTime time.Time, err error) {
+func Newest(ctx context.Context, client *http.Client, src string) (s Script, serverTime time.Time, err error) {
 	body, date, err := fetch.Open(ctx, client, src)
 	if err != nil {
-		return Release{}, date, err
+		return Script{}, date, err
 	}
 	defer body.Close()
 	data, err := io.ReadAll(io.LimitReader(body, 1<<20))
 	if err != nil {
-		return Release{}, date, err
+		return Script{}, date, err
 	}
-	r, err = Parse(data)
-	return r, date, err
+	s, err = Parse(data)
+	return s, date, err
 }
 
 // From is the folder of a release's programs: on GitHub, or from (a

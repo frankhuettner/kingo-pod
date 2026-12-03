@@ -149,7 +149,9 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) *looked 
 	wg.Go(func() {
 		ctx, cancel := context.WithTimeout(ctx, wait)
 		defer cancel()
-		lk.newest, lk.serverTime, lk.newestErr = update.Newest(ctx, a.HTTP, a.updateSource())
+		var s update.Script
+		s, lk.serverTime, lk.newestErr = update.Newest(ctx, a.HTTP, a.updateSource())
+		lk.newest = s.For(version.Version, false) // what kingo update gets
 		lk.answered = time.Now()
 		lk.newer = newerState(lk)
 	})

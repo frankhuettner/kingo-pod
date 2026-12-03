@@ -24,17 +24,17 @@ func TestParseTheRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{"darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64"} {
-		if len(r.SHA256[p]) != 64 {
-			t.Errorf("%s: %q", p, r.SHA256[p])
+		if len(r.Release.SHA256[p]) != 64 {
+			t.Errorf("%s: %q", p, r.Release.SHA256[p])
 		}
 	}
-	t.Logf("%s", r.Version)
+	t.Logf("%s", r.Release.Version)
 }
 
 func TestParse(t *testing.T) {
 	sum := strings.Repeat("ab", 32)
 	r, err := Parse([]byte("#!/bin/sh\nversion=\"2.0.0-rc.2\"\nsha256_darwin_arm64=\"" + sum + "\"\nsha256_linux_amd64=\"\"\n"))
-	if err != nil || r.Version != "2.0.0-rc.2" || r.SHA256["darwin-arm64"] != sum || r.SHA256["linux-amd64"] != "" {
+	if err != nil || r.Release.Version != "2.0.0-rc.2" || r.Release.SHA256["darwin-arm64"] != sum || r.Release.SHA256["linux-amd64"] != "" {
 		t.Errorf("%+v %v", r, err)
 	}
 	for script, want := range map[string]string{
@@ -75,7 +75,7 @@ func TestNewestAndReplace(t *testing.T) {
 	ctx := context.Background()
 
 	r, date, err := Newest(ctx, srv.Client(), srv.URL+"/install.sh")
-	if err != nil || r.Version != "9.9.9" || r.SHA256["linux-amd64"] != sum {
+	if err != nil || r.Release.Version != "9.9.9" || r.Release.SHA256["linux-amd64"] != sum {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if time.Since(date) > time.Minute {
@@ -118,7 +118,7 @@ func TestNewestAndReplace(t *testing.T) {
 	}
 
 	os.WriteFile(filepath.Join(dir, "install.sh"), []byte("version=\"9.9.10\"\n"), 0o644)
-	if r, _, err := Newest(ctx, srv.Client(), "file://"+filepath.Join(dir, "install.sh")); err != nil || r.Version != "9.9.10" {
+	if r, _, err := Newest(ctx, srv.Client(), "file://"+filepath.Join(dir, "install.sh")); err != nil || r.Release.Version != "9.9.10" {
 		t.Errorf("file: %+v %v", r, err)
 	}
 	if From("", "2.0.0") != Releases+"/v2.0.0" {

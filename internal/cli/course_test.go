@@ -120,6 +120,20 @@ func setVersion(t *testing.T, dir, v, changes string) {
 	os.WriteFile(p, []byte(s), 0o644)
 }
 
+// A pre-release of kingo says so when it builds: students on a release do
+// not get it (step 5, part 5b).
+func TestCourseBuildWithAPreRelease(t *testing.T) {
+	l := newLaptop(t)
+	released(t, "2.0.1-rc.1")
+	if r := l.run("", "course", "new", "~/courses/abp-fmba-2027"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	r := l.run("", "course", "build", "~/courses/abp-fmba-2027")
+	if r.code != 0 || !strings.Contains(r.err, "! This kingo, 2.0.1-rc.1, is not a release yet.") {
+		t.Errorf("%d %s %s", r.code, r.out, r.err)
+	}
+}
+
 func TestCourseBuild(t *testing.T) {
 	l := newLaptop(t)
 	dir := filepath.Join(l.places.Home, "courses", "abp-fmba-2027")

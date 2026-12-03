@@ -40,7 +40,7 @@ func (a *App) localEnv(name string) string {
 }
 
 func (a *App) updateCmd() *cobra.Command {
-	var programs bool
+	var programs, next bool
 	cmd := &cobra.Command{
 		Use:         "update",
 		Short:       "get the newest kingo, the agents it works with, and your course's newest version",
@@ -48,7 +48,7 @@ func (a *App) updateCmd() *cobra.Command {
 		Args:        cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			if !programs {
-				done, err := a.updateSelf(c.Context())
+				done, err := a.updateSelf(c.Context(), next)
 				if err != nil {
 					return err
 				}
@@ -66,11 +66,14 @@ func (a *App) updateCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&programs, "programs", false, "only the agents and kingo's lines (the new kingo runs this)")
 	cmd.Flags().MarkHidden("programs")
+	cmd.Flags().BoolVar(&next, "next", false, "the next kingo before its release, to test it; it then gets each one until a release passes it")
 	return cmd
 }
 
 // updateSelf puts the newest kingo in place of this one; done means it did.
-func (a *App) updateSelf(ctx context.Context) (done bool, err error) {
+// A release gets releases only; a pre-release, or one that asks for next,
+// the next pre-release too (Frank, 3 Dec 2026: "Die Version entscheidet").
+func (a *App) updateSelf(ctx context.Context, next bool) (done bool, err error) {
 	v := version.Version
 	if !version.Valid(v) {
 		fmt.Fprintf(a.Out, "This kingo is a build of its own (%s), so kingo update leaves it as it is.\n", v)
@@ -79,7 +82,7 @@ func (a *App) updateSelf(ctx context.Context) (done bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	ask, cancelAsk := context.WithTimeout(ctx, 20*time.Second)
-	r, answered, err := update.Newest(ask, a.HTTP, a.updateSource())
+	s, answered, err := update.Newest(ask, a.HTTP, a.updateSource())
 	cancelAsk()
 	switch {
 	case err != nil && answered.IsZero():
@@ -87,11 +90,15 @@ func (a *App) updateSelf(ctx context.Context) (done bool, err error) {
 	case err != nil:
 		return false, fmt.Errorf("GitHub answered, but kingo could not read which kingo is the newest (%v). Try again later; if it stays so, tell your teacher", err)
 	}
+	r := s.For(v, next)
 	c, err := version.Compare(r.Version, v)
 	if err != nil {
 		return false, err
 	}
 	if c <= 0 {
+		if next && s.Next.Version == "" {
+			fmt.Fprintf(a.Out, "There is no kingo before its release now. ")
+		}
 		fmt.Fprintf(a.Out, "✓ kingo %s is the newest.\n", v)
 		return false, nil
 	}

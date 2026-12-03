@@ -32,6 +32,7 @@ type releases struct {
 	damaged bool
 	missing bool // install.sh answers 404
 	clock   time.Time
+	next    string // a pre-release in install.sh's second block, with the same program
 }
 
 func newReleases(t *testing.T, l *laptop, v string) *releases {
@@ -45,8 +46,9 @@ func newReleases(t *testing.T, l *laptop, v string) *releases {
 		case req.URL.Path == "/install.sh" && r.missing:
 			http.NotFound(w, req)
 		case req.URL.Path == "/install.sh":
-			fmt.Fprintf(w, "#!/bin/sh\nversion=\"%s\"\nsha256_%s=\"%s\"\n", r.version,
-				strings.Replace(versions.Platform(), "-", "_", 1), hex.EncodeToString(h[:]))
+			p := strings.Replace(versions.Platform(), "-", "_", 1)
+			fmt.Fprintf(w, "#!/bin/sh\nversion=\"%s\"\nsha256_%s=\"%s\"\nnext=\"%s\"\nnext_sha256_%s=\"%s\"\n",
+				r.version, p, hex.EncodeToString(h[:]), r.next, p, hex.EncodeToString(h[:]))
 		case req.URL.Path == "/dl/kingo-"+versions.Platform():
 			w.Write(r.program)
 			if r.damaged {
@@ -377,6 +379,38 @@ func TestUpdate(t *testing.T) {
 		if r.code != 0 || !strings.Contains(r.out, "✓ kingo 2.0.0-rc.1 is the newest.\n") || len(l.restarts) != 0 {
 			t.Errorf("%s: %d %q %q %v", v, r.code, r.out, r.err, l.restarts)
 		}
+	}
+}
+
+// A release gets releases only; with --next, or as a pre-release, the next
+// pre-release too (Frank, 3 Dec 2026: "Die Version entscheidet").
+func TestUpdateNext(t *testing.T) {
+	l := setupLaptop(t)
+	released(t, "2.0.0")
+	rel := newReleases(t, l, "2.0.0")
+	rel.next = "2.0.1-rc.1"
+	if r := l.run("", "setup", "--yes"); r.code != 0 {
+		t.Fatalf("setup: %q %q", r.out, r.err)
+	}
+	if r := l.run("", "update"); r.code != 0 || !strings.Contains(r.out, "✓ kingo 2.0.0 is the newest.\n") || len(l.restarts) != 0 {
+		t.Errorf("a release took the pre-release: %d %q %q", r.code, r.out, r.err)
+	}
+	if r := l.run("", "status", "--all"); !strings.Contains(r.out, "newest: 2.0.0") {
+		t.Errorf("status of a release:\n%s", r.out)
+	}
+	if r := l.run("", "update", "--next"); r.code != 0 || !strings.Contains(r.out, "✓ kingo 2.0.1-rc.1, in place of 2.0.0.\n") {
+		t.Errorf("--next: %d %q %q", r.code, r.out, r.err)
+	}
+	// a pre-release gets the next one without asking
+	version.Version = "2.0.1-rc.0"
+	l.restarts = nil
+	if r := l.run("", "update"); r.code != 0 || !strings.Contains(r.out, "✓ kingo 2.0.1-rc.1, in place of 2.0.1-rc.0.\n") {
+		t.Errorf("a pre-release: %d %q %q", r.code, r.out, r.err)
+	}
+	version.Version = "2.0.0"
+	rel.next = ""
+	if r := l.run("", "update", "--next"); r.code != 0 || !strings.Contains(r.out, "There is no kingo before its release now. ✓ kingo 2.0.0 is the newest.\n") {
+		t.Errorf("no next: %d %q %q", r.code, r.out, r.err)
 	}
 }
 

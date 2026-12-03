@@ -45,6 +45,12 @@ func Compare(a, b string) (int, error) {
 	return cmp.Compare(len(pa.pre), len(pb.pre)), nil
 }
 
+// Pre reports whether v is a pre-release, such as 2.0.0-rc.6.
+func Pre(v string) bool {
+	p, err := parse(v)
+	return err == nil && len(p.pre) > 0
+}
+
 // Valid reports whether v is a version Compare understands.
 func Valid(v string) bool {
 	_, err := parse(v)

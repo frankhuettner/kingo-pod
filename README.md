@@ -283,7 +283,13 @@ its place in one step; a download that does not match changes nothing.
 Then the new kingo gets its own fixed copies of the agents, removes the
 old ones, and writes its lines and right-click entries again, with the
 names chosen before. kingo never goes back to an older version, and a
-build of its own (`dev`) stays as it is. `KINGO_UPDATE_FROM` and
+build of its own (`dev`) stays as it is.
+
+`install.sh` names two kingos: the newest release, and the next one
+before its release (`next`), for those who test it. A release of kingo
+gets releases only; a pre-release (`2.0.1-rc.1`) gets the next pre-release
+and each release. `kingo update --next` and `… | sh -s -- --next` take the
+next one once, and from then on that kingo is a pre-release. `KINGO_UPDATE_FROM` and
 `KINGO_INSTALL_FROM` (only `file:///…` or `http://127.0.0.1:…`) point
 tests at their own build.
 
@@ -304,7 +310,9 @@ folder on Ubuntu and macOS (`test/install/run.sh`), then `kingo status`,
 `kingo doctor` with the real nono, and `kingo update` to a newer build.
 
 A release (only on the instructor's word): `scripts/release.sh` builds the
-programs and writes their SHA-256 into `install.sh`; then commit, tag
+programs and writes their SHA-256 into `install.sh` (a release into the
+first block, emptying `next`; a pre-release into `next` once there is a
+release, before that into the first); then commit, tag
 `v<version>`, push. The workflow "kingo 2.0 release" builds again from the
 tag, checks that the programs match `install.sh`, and publishes them.
 Push the branch after that: `kingo update` reads `install.sh` from it, so

@@ -7,13 +7,19 @@
 #
 #   curl -fsSL …/install.sh | sh -s -- https://example.edu/abp-fmba-2027.kingo
 #
+# --next installs the next kingo before its release, to test it:
+#
+#   curl -fsSL …/install.sh | sh -s -- --next
+#
 # It puts kingo into ~/.local/bin, checks it against the SHA-256 below, and
 # starts `kingo setup`, which asks a few questions. No admin password, and
 # nothing outside your home folder. On Windows, run it in Ubuntu (WSL).
 #
 # scripts/stamp-install.sh writes the version and the sums of each release
-# (scripts/release.sh). KINGO_INSTALL_FROM takes the files from elsewhere
-# (the CI's own build); the sums below still decide.
+# (scripts/release.sh): a release (until the first one, the newest
+# pre-release) in the first block, a pre-release newer than it in the second
+# (next). KINGO_INSTALL_FROM takes the files from elsewhere (the CI's own
+# build); the sums below still decide.
 set -eu
 
 version="2.0.0-rc.6"
@@ -21,11 +27,32 @@ sha256_darwin_arm64="5e5697283f8f374a1f12892586346a120364404378209c1cb8ab7b14cda
 sha256_darwin_amd64="8504f6052244c86334f187880943f23fed07e5f35cbad27a9ffc85ad9ac7088a"
 sha256_linux_arm64="c2b9aff360ff348fe1e4a74e0a31ab050e5d918919adb4571cceb4c33a479364"
 sha256_linux_amd64="24bed9f9f192e3d9a1ebd1d92d9027eb06f24d12523b02315fc575a442aa3dcc"
+next=""
+next_sha256_darwin_arm64=""
+next_sha256_darwin_amd64=""
+next_sha256_linux_arm64=""
+next_sha256_linux_amd64=""
 
 die() {
 	printf 'kingo installer: %s\n' "$*" >&2
 	exit 1
 }
+
+# The course's address, if the line has one (curl … | sh -s -- <address>):
+# kingo setup gets it as one argument and checks it; nothing here runs it.
+course=
+sums=sha256
+for arg in "$@"; do
+	case $arg in
+	--next)
+		if [ -n "$next" ]; then
+			version=$next
+			sums=next_sha256
+		fi
+		;;
+	*) course=$arg ;;
+	esac
+done
 
 [ -n "$version" ] || die "this kingo has no release yet; nothing was installed. Ask your teacher for the line to use."
 # With sudo, kingo's files in your home folder would belong to root, and
@@ -46,7 +73,7 @@ esac
 if [ "$os" = darwin ] && [ "$arch" = amd64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
 	arch=arm64
 fi
-eval "want=\$sha256_${os}_${arch}"
+eval "want=\$${sums}_${os}_${arch}"
 from=${KINGO_INSTALL_FROM:-https://github.com/frankhuettner/kingo-pod/releases/download/v$version}
 
 bin="$HOME/.local/bin"
@@ -76,10 +103,6 @@ chmod 755 "$tmp"
 mv -f "$tmp" "$bin/kingo"
 trap - EXIT
 printf '✓ kingo %s is in ~/.local/bin.\n\n' "$version"
-
-# The course's address, if the line has one (curl … | sh -s -- <address>):
-# kingo setup gets it as one argument and checks it; nothing here runs it.
-course=${1-}
 
 # kingo setup asks in the terminal, also when this script came through a
 # pipe (curl … | sh), whose input is the script itself.
