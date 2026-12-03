@@ -50,10 +50,10 @@ var Parts = append(slices.Clone(Folders), DataFolder, TemplatesFolder, CommandsF
 // and n8n, which come with the apps (step 4 of the build).
 var Targets = []string{"agents", "langflow", "n8n"}
 
-// later are the parts of kingo-course.toml that come with later parts of
-// step 4: this kingo cannot do them yet (Skizze, "Kurs machen").
+// later are the parts of kingo-course.toml that a later kingo brings: this
+// kingo cannot do them yet (Skizze, "Kurs machen").
 var later = map[string]string{
-	"apps.more": "[apps] more", // with kingo apps (part 4b)
+	"apps.more": "[apps] more", // with "+ Choose apps" in kingo apps, put off in part 4b (Frank, 1 Dec)
 }
 
 // Spec is what kingo-course.toml says.

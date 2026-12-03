@@ -42,22 +42,8 @@ const ExecutionTables = "execution*"
 func (c Course) Databases() []Database {
 	out := []Database{{Name: "classroom"}}
 	for _, a := range c.Apps() {
-		switch a.Name {
-		case "n8n":
-			out = append(out, Database{Name: "n8n",
-				Logs: []string{ExecutionTables, "insights_raw", "insights_by_period"},
-				// what n8n 2.47.7 wrote by itself between two backups (CI
-				// run 46858599710): the account's updatedAt, its own trusted
-				// source's timestamp
-				Noise: []string{"workflow_statistics", "processed_data", "invalid_auth_token", "user", "trusted_source"}})
-		case "langflow":
-			out = append(out, Database{Name: "langflow",
-				Logs: []string{"vertex_build", "transaction"},
-				// Langflow 1.13.2 (CI runs 46858599710, 46860816784): its
-				// key's last use, its scheduler's leases, and its examples,
-				// which it makes anew at each start, with new IDs; they
-				// belong to no user. A flow's time alone does not count.
-				Noise: []string{"apikey", "user", "trigger_lease", `flow.user_id=\N`, "flow.updated_at"}})
+		if a.Name != "postgres" { // its own database is no app's
+			out = append(out, Database{Name: a.Name, Logs: a.Logs, Noise: a.Noise})
 		}
 	}
 	return out
@@ -110,18 +96,17 @@ func (m *Manager) Running(ctx context.Context, c Course) (map[string]bool, error
 	return out, nil
 }
 
-// backupRead is how much of an app's answer a backup reads: all the
-// workflows or flows, with their pinned data.
-const backupRead = 512 << 20
+// MaxItems is how much of an app's answer kingo reads where it may hold
+// all the workflows or flows, with their pinned data: for a backup, and
+// one workflow or flow of a packed file.
+const MaxItems = 512 << 20
 
 // Workflows are n8n's workflows as its API gives them, by ID.
 func (m *Manager) Workflows(ctx context.Context, c Course) (map[string][]byte, error) {
-	sec, err := LoadSecrets(m.Secrets)
+	key, err := m.itemAPI(c, "n8n")
 	if err != nil {
 		return nil, err
 	}
-	key := m.n8nKingo(c, sec)
-	key.limit = backupRead
 	out := map[string][]byte{}
 	cursor := ""
 	for {
@@ -149,12 +134,10 @@ func (m *Manager) Workflows(ctx context.Context, c Course) (map[string][]byte, e
 // Flows are the student's flows and components in Langflow, as its API
 // gives them, by ID; without Langflow's examples.
 func (m *Manager) Flows(ctx context.Context, c Course) (map[string][]byte, error) {
-	sec, err := LoadSecrets(m.Secrets)
+	key, err := m.itemAPI(c, "langflow")
 	if err != nil {
 		return nil, err
 	}
-	key := m.langflowKingo(c, sec)
-	key.limit = backupRead
 	var list []json.RawMessage
 	if err := key.do(ctx, "GET", "/api/v1/flows/?get_all=true&remove_example_flows=true", nil, &list); err != nil {
 		return nil, err
@@ -164,6 +147,15 @@ func (m *Manager) Flows(ctx context.Context, c Course) (map[string][]byte, error
 		return nil, fmt.Errorf("Langflow's flows: %w", err)
 	}
 	return out, nil
+}
+
+// Items are the workflows or flows of the app app (see App.Item), as its
+// API gives them, by ID.
+func (m *Manager) Items(ctx context.Context, c Course, app string) (map[string][]byte, error) {
+	if app == "langflow" {
+		return m.Flows(ctx, c)
+	}
+	return m.Workflows(ctx, c)
 }
 
 // byID puts each object of list into out by its "id".

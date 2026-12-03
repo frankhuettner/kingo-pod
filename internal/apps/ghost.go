@@ -62,7 +62,7 @@ func (m *Manager) healGhost(ctx context.Context, name string) (bool, error) {
 	// finds, while the name may still be taken
 	still, lerr := output(ctx, m.Podman, nil, "ps", "-a", "--external", "--format", "{{.Names}}")
 	if lerr == nil && !slices.Contains(strings.Fields(string(still)), name) {
-		m.Say("Cleared what an unclean shutdown had left of %s.", name)
+		m.say("Cleared what an unclean shutdown had left of %s.", name)
 		return true, nil
 	}
 	said := "it is still there"

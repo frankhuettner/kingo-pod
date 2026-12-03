@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -49,18 +50,12 @@ var unavailable = time.Minute
 // skipped). Any answer but 2xx is an *APIError. path holds no secret, so
 // errors may show it.
 func (p api) do(ctx context.Context, method, path string, body, out any) error {
-	until := time.Now().Add(unavailable)
-	for {
-		err := p.once(ctx, method, path, body, out)
-		if status(err) != http.StatusServiceUnavailable || time.Now().After(until) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(pollEvery):
-		}
-	}
+	var err error
+	poll(ctx, unavailable, func() bool {
+		err = p.once(ctx, method, path, body, out)
+		return status(err) != http.StatusServiceUnavailable
+	})
+	return err
 }
 
 // once is one request of do.
@@ -141,13 +136,37 @@ func objects(v any, fields ...string) []map[string]string {
 	return out
 }
 
-// headers are the header lines name, value, name, value …
-func headers(kv ...string) http.Header {
+// header is the one header line name: value.
+func header(name, value string) http.Header {
 	h := http.Header{}
-	for i := 0; i+1 < len(kv); i += 2 {
-		h.Set(kv[i], kv[i+1])
-	}
+	h.Set(name, value)
 	return h
+}
+
+// appAPI is the API of the app app on this laptop, sending h.
+func (m *Manager) appAPI(c Course, app string, h http.Header) api {
+	a, _ := Lookup(app)
+	return api{client: m.HTTP, base: "http://127.0.0.1:" + strconv.Itoa(c.HostPort(a)), header: h}
+}
+
+// kingoAPI is the API of n8n or Langflow with kingo's key in sec.
+func (m *Manager) kingoAPI(c Course, app string, sec Secrets) api {
+	if app == "langflow" {
+		return m.appAPI(c, app, header("X-Api-Key", sec.Langflow.APIKey))
+	}
+	return m.appAPI(c, app, header("X-N8N-API-KEY", sec.N8n.KingoKey))
+}
+
+// itemAPI is kingo's API of n8n or Langflow, with the key the secrets file
+// holds now, reading answers as long as all the workflows or flows.
+func (m *Manager) itemAPI(c Course, app string) (api, error) {
+	sec, err := LoadSecrets(m.Secrets)
+	if err != nil {
+		return api{}, err
+	}
+	key := m.kingoAPI(c, app, sec)
+	key.limit = MaxItems
+	return key, nil
 }
 
 // status is the status of err: that of an *APIError, else 0.

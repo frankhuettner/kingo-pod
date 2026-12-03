@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -51,9 +52,9 @@ func zipOf(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	for name, body := range files {
+	for _, name := range slices.Sorted(maps.Keys(files)) { // in one order: Read stops at the first it refuses
 		w, _ := zw.Create(name)
-		w.Write([]byte(body))
+		w.Write([]byte(files[name]))
 	}
 	zw.Close()
 	return buf.Bytes()

@@ -236,7 +236,16 @@ func ownCredentials(raw []byte, have []n8nListed) ([]byte, error) {
 }
 
 // readItem reads a workflow or flow of a backup, as the app's API gave it.
-func readItem(r io.Reader) ([]byte, error) { return io.ReadAll(io.LimitReader(r, backupRead)) }
+func readItem(r io.Reader) ([]byte, error) { return io.ReadAll(io.LimitReader(r, MaxItems)) }
+
+// PutItem puts the workflow or flow r gives, as its app's API gave it,
+// back into the app app (see PutWorkflow and PutFlow).
+func (m *Manager) PutItem(ctx context.Context, c Course, app string, r io.Reader) error {
+	if app == "langflow" {
+		return m.PutFlow(ctx, c, r)
+	}
+	return m.PutWorkflow(ctx, c, r)
+}
 
 // PutWorkflow puts the workflow r gives, as n8n's API gave it, back into
 // n8n with its ID: in place of the one with that ID, or anew. n8n's own
@@ -254,18 +263,15 @@ func (m *Manager) PutWorkflow(ctx context.Context, c Course, r io.Reader) error 
 	if err := json.Unmarshal(raw, &w); err != nil || !safeID(w.ID) {
 		return errors.New("the backup's file of the workflow is damaged")
 	}
-	sec, err := LoadSecrets(m.Secrets)
+	key, err := m.itemAPI(c, "n8n")
 	if err != nil {
 		return err
 	}
-	key := m.n8nKingo(c, sec)
-	var have struct {
-		Data []n8nListed `json:"data"`
-	}
-	if err := key.do(ctx, "GET", "/api/v1/credentials?limit=250", nil, &have); err != nil {
+	have, err := n8nCredentialList(ctx, key)
+	if err != nil {
 		return err
 	}
-	if raw, err = ownCredentials(raw, have.Data); err != nil {
+	if raw, err = ownCredentials(raw, have); err != nil {
 		return errors.New("the backup's file of the workflow is damaged")
 	}
 	// the running n8n does not see the import: the triggers of the
@@ -300,13 +306,11 @@ func (m *Manager) PutFlow(ctx context.Context, c Course, r io.Reader) error {
 	if err != nil || !safeID(id) {
 		return errors.New("the backup's file of the flow is damaged")
 	}
-	sec, err := LoadSecrets(m.Secrets)
+	key, err := m.itemAPI(c, "langflow")
 	if err != nil {
 		return err
 	}
-	key := m.langflowKingo(c, sec)
-	key.limit = backupRead
-	err = key.do(ctx, "GET", "/api/v1/flows/"+id, nil, nil)
+	err = key.do(ctx, "GET", itemPath("langflow", id), nil, nil)
 	switch {
 	case err == nil:
 		patch := map[string]any{}

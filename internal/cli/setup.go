@@ -433,8 +433,8 @@ func (a *App) uninstall(yes, all bool) error {
 		}
 	}
 	if all {
-		os.Remove(filepath.Dir(a.Places.AppsSecrets("x"))) // only when empty
-		os.Remove(a.Places.Config)                         // only when empty
+		os.Remove(a.Places.AppsSecretsDir()) // only when empty
+		os.Remove(a.Places.Config)           // only when empty
 		os.Remove(a.Places.Share)
 	}
 	if fi, err := os.Lstat(a.Places.Program()); err == nil && !fi.IsDir() {

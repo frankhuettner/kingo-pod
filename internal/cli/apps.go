@@ -19,7 +19,6 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
-	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
@@ -38,11 +37,7 @@ func (a *App) appsCmds() []*cobra.Command {
 			"kingo gets them; that takes a while.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			want := ""
-			if len(args) == 1 {
-				want = args[0]
-			}
-			return a.appsUp(c.Context(), want)
+			return a.appsUp(c.Context(), firstArg(args))
 		},
 	}
 	down := &cobra.Command{
@@ -65,11 +60,7 @@ func (a *App) appsCmds() []*cobra.Command {
 		Args:        cobra.MaximumNArgs(1),
 		Annotations: map[string]string{levelKey: Student},
 		RunE: func(c *cobra.Command, args []string) error {
-			want := ""
-			if len(args) == 1 {
-				want = args[0]
-			}
-			return a.appsMenu(c.Context(), want)
+			return a.appsMenu(c.Context(), firstArg(args))
 		},
 	}
 	return []*cobra.Command{menu, up, down, logs}
@@ -314,11 +305,7 @@ func (a *App) courseManager(c apps.Course) (*apps.Manager, error) {
 	if !errors.Is(err, apps.ErrNoPodman) {
 		return m, err
 	}
-	how := browser.InstallLine([]string{"podman"})
-	if a.GOOS == "darwin" {
-		how = "the installer from podman.io (once, with your admin password)"
-	}
-	return nil, fmt.Errorf("the apps of %s need Podman, which is not on this laptop. Get it with %s, then: kingo up", c.Name, how)
+	return nil, fmt.Errorf("the apps of %s need Podman, which is not on this laptop. Get it with %s, then: kingo up", c.Name, a.podmanHow())
 }
 
 // appsCourse is the course of the project want (see pick), with its apps.
@@ -369,8 +356,16 @@ func (a *App) projectApps(p *project.Project) (apps.Course, error) {
 	if err != nil {
 		return apps.Course{}, err
 	}
-	return apps.Course{Name: p.Course, Offset: cur.Spec.PortOffset, On: cur.Spec.Apps.On, From: cur.Spec.Apps.From, Dir: p.Dir, Keys: ks,
-		Data: filepath.Join(cur.Dir, course.DataFolder), Templates: filepath.Join(cur.Dir, course.TemplatesFolder), Version: cur.Spec.Version}, nil
+	c := specApps(p.Course, &cur.Spec)
+	c.Dir, c.Keys, c.Version = p.Dir, ks, cur.Spec.Version
+	c.Data, c.Templates = filepath.Join(cur.Dir, course.DataFolder), filepath.Join(cur.Dir, course.TemplatesFolder)
+	return c, nil
+}
+
+// specApps are the apps of the course name, as its spec has them: where
+// they run, without a project.
+func specApps(name string, spec *course.Spec) apps.Course {
+	return apps.Course{Name: name, Offset: spec.PortOffset, On: spec.Apps.On, From: spec.Apps.From}
 }
 
 // appKeys are the project's keys for the apps, by kind. A key goes to
@@ -426,7 +421,6 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 	return nil
 }
 
-// appsDown stops the apps of every course; only one course's run at a time.
 // upLocked starts c's apps under the lock of all apps (up and down).
 func (a *App) upLocked(ctx context.Context, m *apps.Manager, c apps.Course) error {
 	unlock, err := fsx.Lock(a.Places.AppsLock())
@@ -542,6 +536,7 @@ func (s *startingApps) wait(ctx context.Context, a *App) {
 	}
 }
 
+// appsDown stops the apps of every course; only one course's run at a time.
 func (a *App) appsDown(ctx context.Context) error {
 	m, err := a.manager("")
 	if errors.Is(err, apps.ErrNoPodman) {

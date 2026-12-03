@@ -14,7 +14,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -148,7 +147,7 @@ func (a *App) callEnv(call *courseCall) []string {
 		{"KINGO_PROJECT", call.project.Dir},
 	}
 	if s := call.course.Spec; s.HasApps() {
-		c := apps.Course{Name: call.project.Course, Offset: s.PortOffset, On: s.Apps.On, From: s.Apps.From}
+		c := specApps(call.project.Course, &s)
 		for _, app := range c.Apps() {
 			url := fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(app))
 			if app.Name == "postgres" {

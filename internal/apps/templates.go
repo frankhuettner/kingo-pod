@@ -25,9 +25,6 @@ import (
 // credentials: a template once, a new version of it only into a copy the
 // student did not change.
 
-// TemplateApps are the apps that take templates.
-var TemplateApps = []string{"n8n", "langflow"}
-
 var uuidForm = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // TemplateID is the ID of the template data of the app app, a workflow or
@@ -38,7 +35,7 @@ func TemplateID(app string, data []byte) (string, error) {
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal(data, &t); err != nil {
-		return "", fmt.Errorf("it is no JSON of a %s: %w", map[string]string{"n8n": "workflow", "langflow": "flow"}[app], err)
+		return "", fmt.Errorf("it is no JSON of a %s: %w", ItemWord(app), err)
 	}
 	switch {
 	case t.ID == "":
@@ -89,82 +86,65 @@ func (m *Manager) putTemplate(ctx context.Context, c Course, app string, raw []b
 	if err != nil {
 		return err
 	}
-	key := slot(app, "template "+id)
+	at := slot(app, "template "+id)
 	want := sumOf(json.RawMessage(raw))
-	hadSum, hadMark, _ := strings.Cut(sec.Sums[key], " ")
+	hadSum, hadMark, _ := strings.Cut(sec.Sums[at], " ")
 	if hadSum == want {
 		return nil // as the course has it now: nothing to do, nothing to ask
 	}
-	cur, err := m.getItem(ctx, c, app, id)
+	key := m.kingoAPI(c, app, *sec)
+	key.limit = MaxItems
+	cur, err := getItem(ctx, key, app, id)
 	if err != nil {
 		return err
 	}
 	switch {
 	case cur == nil && hadSum != "":
 		// the student deleted it: it stays gone
-		return m.note(sec, key, want, hadMark, save)
+		return sec.note(at, want+" "+hadMark, save)
 	case cur != nil && hadSum == "":
 		// there already, not from kingo (a packed file, a backup): the
 		// student's as it is now
-		return m.note(sec, key, want, mark(app, cur), save)
+		return sec.note(at, want+" "+mark(app, cur), save)
 	case cur != nil && mark(app, cur) != hadMark:
 		// the student changed it: the new version comes beside it
 		beside, err := besideOf(app, raw, c.Version)
 		if err != nil {
 			return err
 		}
-		if err := m.putItem(ctx, c, app, beside); err != nil {
+		if err := m.PutItem(ctx, c, app, bytes.NewReader(beside)); err != nil {
 			return err
 		}
-		return m.note(sec, key, want, hadMark, save)
+		return sec.note(at, want+" "+hadMark, save)
 	}
 	// new, or as kingo put it: the course's version
-	if err := m.putItem(ctx, c, app, raw); err != nil {
+	if err := m.PutItem(ctx, c, app, bytes.NewReader(raw)); err != nil {
 		return err
 	}
-	now, err := m.getItem(ctx, c, app, id)
+	now, err := getItem(ctx, key, app, id)
 	if err != nil || now == nil {
 		return cmp.Or(err, fmt.Errorf("%s is not there after kingo put it in", id))
 	}
-	return m.note(sec, key, want, mark(app, now), save)
+	return sec.note(at, want+" "+mark(app, now), save)
 }
 
-// note notes the template's sum and the mark of its copy in slot key.
-func (m *Manager) note(sec *Secrets, key, sum, mark string, save func() error) error {
-	if sec.Sums == nil {
-		sec.Sums = map[string]string{}
-	}
-	sec.Sums[key] = sum + " " + mark
-	return save()
-}
-
-// getItem is the workflow or flow id of the app app, as its API gives it;
-// nil when it is not there.
-func (m *Manager) getItem(ctx context.Context, c Course, app, id string) (map[string]any, error) {
-	sec, err := LoadSecrets(m.Secrets)
-	if err != nil {
-		return nil, err
-	}
-	key, path := m.n8nKingo(c, sec), "/api/v1/workflows/"+id
-	if app == "langflow" {
-		key, path = m.langflowKingo(c, sec), "/api/v1/flows/"+id
-	}
-	key.limit = backupRead
+// getItem is the workflow or flow id of the app app, as its API key gives
+// it; nil when it is not there.
+func getItem(ctx context.Context, key api, app, id string) (map[string]any, error) {
 	var got map[string]any
-	err = key.do(ctx, "GET", path, nil, &got)
+	err := key.do(ctx, "GET", itemPath(app, id), nil, &got)
 	if status(err) == http.StatusNotFound {
 		return nil, nil
 	}
 	return got, err
 }
 
-// putItem puts the workflow or flow raw into the app app, as Load a packed
-// file does.
-func (m *Manager) putItem(ctx context.Context, c Course, app string, raw []byte) error {
-	if app == "n8n" {
-		return m.PutWorkflow(ctx, c, bytes.NewReader(raw))
+// itemPath is the path of the workflow or flow id in its app's API.
+func itemPath(app, id string) string {
+	if app == "langflow" {
+		return "/api/v1/flows/" + id
 	}
-	return m.PutFlow(ctx, c, bytes.NewReader(raw))
+	return "/api/v1/workflows/" + id
 }
 
 // mark is the sum of what the student makes of a workflow or flow, as the

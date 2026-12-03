@@ -202,6 +202,23 @@ func lock(file string, how int) (func(), error) {
 	return func() { once.Do(func() { f.Close() }) }, nil // closing lets go of it
 }
 
+// FreeName is the path of base+ext in dir, or, when that is taken,
+// base-2+ext, base-3+ext and on: the first that is free.
+func FreeName(dir, base, ext string) string {
+	name := base + ext
+	for i := 2; ; i++ {
+		if _, err := os.Lstat(filepath.Join(dir, name)); errors.Is(err, fs.ErrNotExist) {
+			return filepath.Join(dir, name)
+		}
+		name = fmt.Sprintf("%s-%d%s", base, i, ext)
+	}
+}
+
+// LinkNote says that RealDir replaced the link name.
+func LinkNote(name string) string {
+	return name + " was a link. kingo made it a folder again; what the link pointed to is untouched."
+}
+
 // RealDir makes the folder name in root, and each folder on its way, a real
 // folder. A link there it removes (only the link: what it points to stays)
 // and returns, by its name in root. kingo makes its folders so where an

@@ -46,6 +46,17 @@ type Manager struct {
 	BeforeNewVersions func(ctx context.Context) error
 }
 
+// sayMu lets one line through Say at a time: the apps start, answer and
+// get their images side by side.
+var sayMu sync.Mutex
+
+// say says a line through Say.
+func (m *Manager) say(format string, args ...any) {
+	sayMu.Lock()
+	defer sayMu.Unlock()
+	m.Say(format, args...)
+}
+
 // FilesForApps is the folder in the project that the apps read and write,
 // as /files-for-apps (Skizze, "Projekt-Ordner").
 const FilesForApps = "files-for-apps"
@@ -173,7 +184,7 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 			}
 		}
 	}
-	if err := m.waitAll(ctx, c); err != nil {
+	if err := m.waitFor(ctx, c, c.Apps(), true); err != nil {
 		return err
 	}
 	return m.setUp(ctx, c, sec)
@@ -223,7 +234,7 @@ func (m *Manager) filesForApps(c Course) error {
 	defer root.Close()
 	links, err := fsx.RealDir(root, FilesForApps, 0o755)
 	for _, l := range links {
-		m.Say("! %s was a link. kingo made it a folder again; what the link pointed to is untouched.", l)
+		m.say("! %s", fsx.LinkNote(l))
 	}
 	return err
 }
@@ -251,7 +262,7 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 	if ok, err := exists(ctx, m.Podman, "image", img.Ref()); err != nil {
 		return err
 	} else if !ok {
-		m.Say("Getting %s %s …", a.Label, img.Tag)
+		m.say("Getting %s %s …", a.Label, img.Tag)
 		if _, err := output(ctx, m.Podman, nil, "pull", "-q", img.Ref()); err != nil {
 			return err
 		}
@@ -438,7 +449,7 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 	// the apps start all the same: one wrong file of the course must not
 	// keep them down at each start (code review of 4g)
 	if err := m.loadCourseData(ctx, c, "classroom"); err != nil {
-		m.Say("! The course data did not load: %v. kingo tries again at the next start; if it fails again, tell your teacher.", err)
+		m.say("! The course data did not load: %v. kingo tries again at the next start; if it fails again, tell your teacher.", err)
 	}
 	return nil
 }
@@ -548,17 +559,12 @@ ALTER DEFAULT PRIVILEGES FOR ROLE agent IN SCHEMA project GRANT USAGE, SELECT, U
 `, p.Kingo, p.N8n, p.Langflow, p.Student, p.Agent)
 }
 
-// stoppedEvery is how often waitAll asks whether an app's container still
+// stoppedEvery is how often waitFor asks whether an app's container still
 // runs: one that stopped never answers.
 var stoppedEvery = 5 * time.Second
 
-// waitAll waits until every app of c answers, and says so. An app whose
+// waitFor waits until each of apps answers; say: and says so. An app whose
 // container stopped it waits for no longer.
-func (m *Manager) waitAll(ctx context.Context, c Course) error {
-	return m.waitFor(ctx, c, c.Apps(), true)
-}
-
-// waitFor waits until each of apps answers; say: and says so.
 func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -580,7 +586,7 @@ func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) e
 				return gone
 			}) && !gone {
 				if say {
-					m.Say("✓ %s: http://localhost:%d", a.Label, c.HostPort(a))
+					m.say("✓ %s: http://localhost:%d", a.Label, c.HostPort(a))
 				}
 				return
 			}
@@ -606,7 +612,7 @@ func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) e
 }
 
 // running reports whether the container name runs; when Podman cannot
-// say, it reports yes, so that waitAll goes on waiting.
+// say, it reports yes, so that waitFor goes on waiting.
 func (m *Manager) running(ctx context.Context, name string) bool {
 	out, err := output(ctx, m.Podman, nil, "container", "inspect", "--format", "{{.State.Running}}", name)
 	return err != nil || strings.TrimSpace(string(out)) != "false"
@@ -723,7 +729,7 @@ func (m *Manager) Restart(ctx context.Context, c Course, name string) error {
 	if !poll(ctx, m.Wait, func() bool { return m.answers(ctx, c, a) }) {
 		return fmt.Errorf("%s did not answer in %s. See: kingo logs %s", a.Label, m.Wait, name)
 	}
-	m.Say("✓ %s: http://localhost:%d", a.Label, c.HostPort(a))
+	m.say("✓ %s: http://localhost:%d", a.Label, c.HostPort(a))
 	return nil
 }
 
@@ -741,7 +747,7 @@ func (m *Manager) ResetLogin(ctx context.Context, c Course) (email, password str
 	if err != nil {
 		return "", "", err
 	}
-	if err := m.ResetN8nLogin(ctx, c, &sec, func() error { return SaveSecrets(m.Secrets, sec) }); err != nil {
+	if err := m.resetN8nLogin(ctx, c, &sec, func() error { return SaveSecrets(m.Secrets, sec) }); err != nil {
 		return "", "", err
 	}
 	return sec.N8n.Email, sec.N8n.Password, nil

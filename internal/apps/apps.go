@@ -22,6 +22,15 @@ type App struct {
 	Port   int    // inside the container, and the standard port on the laptop
 	Health string // the address that answers 200 when the app is ready; "" for PostgreSQL
 	Data   string // where its volume sits inside the container
+	// Item is what the app holds one by one, as the student calls it:
+	// "workflow"; "" for none. kingo backs items up, packs them and puts
+	// them back one by one, and a course's templates are items.
+	Item string
+	// Memory is what the app adds to the memory of Podman's machine, in
+	// MiB (see MachineMemory).
+	Memory int
+	// Logs and Noise are tables of the app's database (see Database).
+	Logs, Noise []string
 	// KeepID: the app runs as user 1000, and under rootless Podman that
 	// user must be the student, so that what it writes in files-for-apps/
 	// belongs to the student (kingo 1.6; probe 1 of step 4).
@@ -31,10 +40,39 @@ type App struct {
 // table holds every app a set may name, PostgreSQL first: the others need
 // it.
 var table = []App{
-	{Name: "postgres", Label: "PostgreSQL", Port: 5432, Data: "/var/lib/postgresql/data"},
-	{Name: "n8n", Label: "n8n", Port: 5678, Health: "/healthz/readiness", Data: "/home/node/.n8n", KeepID: true},
-	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", KeepID: true},
+	{Name: "postgres", Label: "PostgreSQL", Port: 5432, Data: "/var/lib/postgresql/data", Memory: 2048},
+	{Name: "n8n", Label: "n8n", Port: 5678, Health: "/healthz/readiness", Data: "/home/node/.n8n", Item: "workflow", KeepID: true,
+		Memory: 512,
+		Logs:   []string{ExecutionTables, "insights_raw", "insights_by_period"},
+		// what n8n 2.47.7 wrote by itself between two backups (CI run
+		// 46858599710): the account's updatedAt, its own trusted source's
+		// timestamp
+		Noise: []string{"workflow_statistics", "processed_data", "invalid_auth_token", "user", "trusted_source"}},
+	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", Item: "flow", KeepID: true,
+		Memory: 1536,
+		Logs:   []string{"vertex_build", "transaction"},
+		// Langflow 1.13.2 (CI runs 46858599710, 46860816784): its key's
+		// last use, its scheduler's leases, and its examples, which it
+		// makes anew at each start, with new IDs; they belong to no user.
+		// A flow's time alone does not count.
+		Noise: []string{"apikey", "user", "trigger_lease", `flow.user_id=\N`, "flow.updated_at"}},
 }
+
+// ItemApps are the apps that hold items (see App.Item).
+var ItemApps = itemApps()
+
+func itemApps() []string {
+	var out []string
+	for _, a := range table {
+		if a.Item != "" {
+			out = append(out, a.Name)
+		}
+	}
+	return out
+}
+
+// ItemWord is what the app app holds one by one: "workflow".
+func ItemWord(app string) string { a, _ := Lookup(app); return a.Item }
 
 // Lookup is the app called name.
 func Lookup(name string) (App, bool) {

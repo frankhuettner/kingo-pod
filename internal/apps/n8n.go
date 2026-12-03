@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"slices"
-	"strconv"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -43,27 +42,28 @@ func agentScope(s string) bool {
 // letter and a digit.
 func n8nPassword() string { return "Kingo2-" + password()[:16] }
 
-// n8nKingo is n8n's API with kingo's key.
-func (m *Manager) n8nKingo(c Course, sec Secrets) api {
-	return m.n8nAPI(c, headers("X-N8N-API-KEY", sec.N8n.KingoKey))
-}
-
-func (m *Manager) n8nAPI(c Course, header http.Header) api {
-	a, _ := Lookup("n8n")
-	return api{client: m.HTTP, base: "http://127.0.0.1:" + strconv.Itoa(c.HostPort(a)), header: header}
-}
-
 // setUpN8n makes n8n's account and the API keys, unless kingo's key still
 // works, and then the credentials.
 func (m *Manager) setUpN8n(ctx context.Context, c Course, sec *Secrets, save func() error) error {
-	key := m.n8nKingo(c, *sec)
-	if sec.N8n.KingoKey == "" || key.do(ctx, "GET", "/api/v1/credentials?limit=1", nil, nil) != nil {
+	key := m.kingoAPI(c, "n8n", *sec)
+	var have []n8nListed
+	works := false
+	if sec.N8n.KingoKey != "" {
+		var err error
+		have, err = n8nCredentialList(ctx, key) // and whether kingo's key still works
+		works = err == nil
+	}
+	if !works {
 		if err := m.n8nKeys(ctx, c, sec, save); err != nil {
 			return err
 		}
 		key.header.Set("X-N8N-API-KEY", sec.N8n.KingoKey)
+		var err error
+		if have, err = n8nCredentialList(ctx, key); err != nil {
+			return err
+		}
 	}
-	return m.n8nCredentials(ctx, key, c, sec, save)
+	return m.n8nCredentials(ctx, key, have, c, sec, save)
 }
 
 // n8nKeys logs in to n8n, making the account first if there is none, and
@@ -71,7 +71,7 @@ func (m *Manager) setUpN8n(ctx context.Context, c Course, sec *Secrets, save fun
 // file was lost, or the student changed the password) kingo resets.
 func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func() error) error {
 	jar, _ := cookiejar.New(nil)
-	rest := m.n8nAPI(c, headers("Browser-Id", "kingo"))
+	rest := m.appAPI(c, "n8n", header("Browser-Id", "kingo"))
 	rest.client = &http.Client{Transport: m.HTTP.Transport, Jar: jar}
 
 	var settings struct {
@@ -103,7 +103,7 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 	}
 	err := login()
 	if status(err) == http.StatusUnauthorized {
-		if err := m.ResetN8nLogin(ctx, c, sec, save); err != nil {
+		if err := m.resetN8nLogin(ctx, c, sec, save); err != nil {
 			return err
 		}
 		err = login()
@@ -160,11 +160,11 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 	return nil
 }
 
-// ResetN8nLogin gives n8n's account a new password, and turns off its
+// resetN8nLogin gives n8n's account a new password, and turns off its
 // second factor, straight in n8n's database: n8n's own reset leaves no
 // account to log in with (probe 2 of step 4). Workflows and credentials
 // stay. The email stays as it is; kingo notes it.
-func (m *Manager) ResetN8nLogin(ctx context.Context, c Course, sec *Secrets, save func() error) error {
+func (m *Manager) resetN8nLogin(ctx context.Context, c Course, sec *Secrets, save func() error) error {
 	pw := n8nPassword()
 	hash, err := bcrypt.GenerateFromPassword([]byte(pw), 10)
 	if err != nil {
@@ -172,8 +172,7 @@ func (m *Manager) ResetN8nLogin(ctx context.Context, c Course, sec *Secrets, sav
 	}
 	// bcrypt's alphabet has no quote; through stdin, so that ps shows nothing
 	sql := fmt.Sprintf(`UPDATE "user" SET password = '%s', "mfaEnabled" = false WHERE "roleSlug" = 'global:owner' RETURNING email;`, hash)
-	out, err := output(ctx, m.Podman, strings.NewReader(sql),
-		"exec", "-i", c.Container("postgres"), "psql", "-U", "kingo", "-d", "n8n", "-v", "ON_ERROR_STOP=1", "-qAt")
+	out, err := m.psql(ctx, c, "n8n", strings.NewReader(sql), "-At")
 	if err != nil {
 		return fmt.Errorf("a new password: %w", err)
 	}
@@ -219,21 +218,24 @@ type n8nListed struct {
 	Type string `json:"type"`
 }
 
-// n8nCredentials puts each credential into n8n: anew if it is missing,
-// changed in place (workflows find it by its ID) if kingo's part of it
-// changed, else not at all, so that a change the student made stays.
-func (m *Manager) n8nCredentials(ctx context.Context, key api, c Course, sec *Secrets, save func() error) error {
+// n8nCredentialList are the credentials n8n has.
+func n8nCredentialList(ctx context.Context, key api) ([]n8nListed, error) {
 	var have struct {
 		Data []n8nListed `json:"data"`
 	}
-	if err := key.do(ctx, "GET", "/api/v1/credentials?limit=250", nil, &have); err != nil {
-		return err
-	}
+	err := key.do(ctx, "GET", "/api/v1/credentials?limit=250", nil, &have)
+	return have.Data, err
+}
+
+// n8nCredentials puts each credential into n8n: anew if it is missing,
+// changed in place (workflows find it by its ID) if kingo's part of it
+// changed, else not at all, so that a change the student made stays.
+func (m *Manager) n8nCredentials(ctx context.Context, key api, have []n8nListed, c Course, sec *Secrets, save func() error) error {
 	for _, want := range wantedCredentials(c, *sec) {
-		i := slices.IndexFunc(have.Data, func(h n8nListed) bool { return h.Name == want.Name && h.Type == want.Type })
+		i := slices.IndexFunc(have, func(h n8nListed) bool { return h.Name == want.Name && h.Type == want.Type })
 		err := sec.put(slot("n8n", want.Name), sumOf(want), i >= 0,
 			func() error { return key.do(ctx, "POST", "/api/v1/credentials", want, nil) },
-			func() error { return key.do(ctx, "PATCH", "/api/v1/credentials/"+have.Data[i].ID, want, nil) },
+			func() error { return key.do(ctx, "PATCH", "/api/v1/credentials/"+have[i].ID, want, nil) },
 			save)
 		if err != nil {
 			return fmt.Errorf("the credential %s: %w", want.Name, err)

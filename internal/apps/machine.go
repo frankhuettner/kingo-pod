@@ -65,23 +65,16 @@ func TheMachine(list []Machine) *Machine {
 }
 
 // MachineMemory is the memory, in MiB, that Podman's machine wants for c's
-// apps: what kingo 1.x measured for its modes (5 Sep 2026; mode_mem_mb):
-// n8n and Langflow 4096 (mode abp, which had more), Langflow 3584, n8n
-// 2560; PostgreSQL alone gets Podman's 2048 (podman machine init --help,
-// Podman 5.4.1: "Memory in MiB", default 2048).
+// apps, the sum of their Memory: what kingo 1.x measured for its modes (5
+// Sep 2026; mode_mem_mb): n8n and Langflow 4096 (mode abp, which had more),
+// Langflow 3584, n8n 2560; PostgreSQL alone gets Podman's 2048 (podman
+// machine init --help, Podman 5.4.1: "Memory in MiB", default 2048).
 func MachineMemory(c Course) int {
-	has := func(name string) bool {
-		return slices.ContainsFunc(c.Apps(), func(a App) bool { return a.Name == name })
+	mib := 0
+	for _, a := range c.Apps() {
+		mib += a.Memory
 	}
-	switch {
-	case has("n8n") && has("langflow"):
-		return 4096
-	case has("langflow"):
-		return 3584
-	case has("n8n"):
-		return 2560
-	}
-	return 2048
+	return mib
 }
 
 // MacKeeps is the memory, in MiB, that macOS keeps for itself: kingo gives
@@ -124,19 +117,19 @@ func (m *Manager) Ready(ctx context.Context, c Course) error {
 		if limit := MachineCap(m.memTotal()); limit > 0 {
 			mib = max(min(mib, limit), 2048)
 		}
-		m.Say("Making Podman's machine, where the apps run, with %s of memory. Only this once; it takes a few minutes …", GiB(mib))
+		m.say("Making Podman's machine, where the apps run, with %s of memory. Only this once; it takes a few minutes …", GiB(mib))
 		_, err := output(ctx, m.Podman, nil, "machine", "init", "--memory", strconv.Itoa(mib), "--now")
 		return err
 	}
 	if !mc.Running {
-		m.Say("Starting Podman's machine, where the apps run …")
+		m.say("Starting Podman's machine, where the apps run …")
 		_, err := output(ctx, m.Podman, nil, "machine", "start", mc.Name)
 		return err
 	}
 	if m.podmanAnswers(ctx) == nil {
 		return nil
 	}
-	m.Say("Podman's machine runs but does not answer, as after the Mac slept. kingo restarts it …")
+	m.say("Podman's machine runs but does not answer, as after the Mac slept. kingo restarts it …")
 	if err := m.restart(ctx, mc.Name); err != nil {
 		return err
 	}
@@ -195,20 +188,13 @@ func (m *Manager) machineState(ctx context.Context) (string, error) {
 // Foreign are the running containers that are not kingo's: a restart of
 // the machine stops them too.
 func (m *Manager) Foreign(ctx context.Context) ([]string, error) {
-	out, err := output(ctx, m.Podman, nil, "ps", "--format", "json")
+	rows, err := ps(ctx, m.Podman)
 	if err != nil {
 		return nil, err
 	}
-	var raw []struct {
-		Names  []string          `json:"Names"`
-		Labels map[string]string `json:"Labels"`
-	}
-	if err := json.Unmarshal(out, &raw); err != nil {
-		return nil, &PodmanError{Args: []string{"ps"}, Said: err.Error()}
-	}
 	var names []string
-	for _, k := range raw {
-		if _, ours := k.Labels[labelCourse]; !ours && len(k.Names) > 0 {
+	for _, k := range rows {
+		if _, ours := k.Labels[labelCourse]; !ours {
 			names = append(names, k.Names[0])
 		}
 	}

@@ -125,7 +125,7 @@ func (m *Manager) loadCourseData(ctx context.Context, c Course, db string) error
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	m.Say("Loading the course data into classroom …")
+	m.say("Loading the course data into classroom …")
 	for _, f := range files {
 		if err := m.loadOne(ctx, c, db, f); err != nil {
 			m.dropDatabase(ctx, c, db)

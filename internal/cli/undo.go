@@ -41,11 +41,7 @@ func (a *App) undoCmd() *cobra.Command {
 		Args:        cobra.MaximumNArgs(1),
 		Annotations: map[string]string{levelKey: Student},
 		RunE: func(c *cobra.Command, args []string) error {
-			want := ""
-			if len(args) == 1 {
-				want = args[0]
-			}
-			return a.undo(c.Context(), want, to, what, executions)
+			return a.undo(c.Context(), firstArg(args), to, what, executions)
 		},
 	}
 	cmd.Flags().BoolVar(&executions, "executions", false, "+ Save this moment takes n8n's executions too; the newest 3 such moments keep them")
@@ -269,9 +265,6 @@ const (
 // partWords name the parts for the student.
 var partWords = map[string]string{partFiles: "your files", partN8n: "n8n", partLangflow: "Langflow", partClassroom: "classroom"}
 
-// itemWords name the items of the apps that go back one by one.
-var itemWords = map[string]string{partN8n: "workflow", partLangflow: "flow"}
-
 // canGoBack are the parts of b that can go back now, and why the apps'
 // data cannot, if it cannot.
 func (a *App) canGoBack(u *undoing, b backup.About) (parts []string, why string) {
@@ -369,7 +362,7 @@ func (a *App) chooseWhat(u *undoing, b backup.About, parts []string) (string, er
 // now.
 func (a *App) undoItems(u *undoing, b backup.About, parts []string) ([]choice, error) {
 	var out []choice
-	for _, app := range []string{partN8n, partLangflow} {
+	for _, app := range apps.ItemApps {
 		if !slices.Contains(parts, app) {
 			continue
 		}
@@ -450,7 +443,7 @@ func pickWhat(b backup.About, parts []string, what string) (undoSel, error) {
 		return undoSel{parts: []string{what}}, nil
 	}
 	kind, id, _ := strings.Cut(what, "/")
-	switch noun := itemWords[kind]; {
+	switch noun := apps.ItemWord(kind); {
 	case id == "" || !slices.Contains(parts, kind):
 	case noun != "" && b.Parts[backup.Item(kind, id)] == "":
 		return undoSel{}, fmt.Errorf("the moment has no %s %s", noun, id)
@@ -473,7 +466,7 @@ func (a *App) selWords(b backup.About, sel undoSel) string {
 	case partFiles:
 		return "the file " + sel.id
 	}
-	return "the " + itemWords[sel.kind] + " " + itemName(b, sel.kind, sel.id)
+	return "the " + apps.ItemWord(sel.kind) + " " + itemName(b, sel.kind, sel.id)
 }
 
 // andList joins words: "a", "a and b", "a, b and c".
@@ -598,13 +591,10 @@ func (a *App) restoreItem(ctx context.Context, u *undoing, b backup.About, sel u
 		return err
 	}
 	defer r.Close()
-	switch sel.kind {
-	case partFiles:
+	if sel.kind == partFiles {
 		return project.BackFile(u.p.Dir, r, sel.id)
-	case partN8n:
-		return u.m.PutWorkflow(ctx, *u.c, r)
 	}
-	return u.m.PutFlow(ctx, *u.c, r)
+	return u.m.PutItem(ctx, *u.c, sel.kind, r)
 }
 
 // The parts the beginning can start anew, besides everything, with the

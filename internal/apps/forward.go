@@ -45,7 +45,7 @@ func (m *Manager) freePort(ctx context.Context, a App, port int) error {
 		return nil
 	}
 	if m.GOOS == "darwin" && m.releaseForward(ctx, port) && poll(ctx, 2*time.Second, func() bool { return portFree(port) }) {
-		m.Say("Freed port %d, which Podman's machine still held for a container that is gone.", port)
+		m.say("Freed port %d, which Podman's machine still held for a container that is gone.", port)
 		return nil
 	}
 	return &PortError{App: a.Label, Port: port}
@@ -87,21 +87,12 @@ func (m *Manager) releaseForward(ctx context.Context, port int) bool {
 // published are the ports on the laptop that running containers publish,
 // kingo's and any other's.
 func (m *Manager) published(ctx context.Context) (map[int]bool, error) {
-	out, err := output(ctx, m.Podman, nil, "ps", "--format", "json")
+	rows, err := ps(ctx, m.Podman)
 	if err != nil {
 		return nil, err
 	}
-	var raw []struct {
-		Ports []struct {
-			HostPort int `json:"host_port"`
-			Range    int `json:"range"`
-		} `json:"Ports"`
-	}
-	if err := json.Unmarshal(out, &raw); err != nil {
-		return nil, err
-	}
 	used := map[int]bool{}
-	for _, k := range raw {
+	for _, k := range rows {
 		for _, p := range k.Ports {
 			for i := range max(p.Range, 1) {
 				used[p.HostPort+i] = true

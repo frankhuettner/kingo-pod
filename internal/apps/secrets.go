@@ -79,6 +79,17 @@ func EnsureSecrets(path string) (Secrets, error) {
 	return s, SaveSecrets(path, s)
 }
 
+// Named are the passwords and keys in s, by what they are, as the student
+// reads it: "the agent's key for n8n".
+func (s Secrets) Named() map[string]string {
+	return map[string]string{
+		"kingo's key for n8n": s.N8n.KingoKey, "the agent's key for n8n": s.N8n.AgentKey, "your password for n8n": s.N8n.Password,
+		"the key for Langflow": s.Langflow.APIKey, "a password of PostgreSQL": s.Postgres.Student,
+		"the agent's password for PostgreSQL": s.Postgres.Agent, "kingo's password for PostgreSQL": s.Postgres.Kingo,
+		"n8n's password for PostgreSQL": s.Postgres.N8n, "Langflow's password for PostgreSQL": s.Postgres.Langflow,
+	}
+}
+
 // slot names one thing kingo keeps in the app app: "n8n openrouter".
 func slot(app, name string) string { return app + " " + name }
 
@@ -108,10 +119,15 @@ func (s *Secrets) put(slot, sum string, there bool, make, change, save func() er
 	if err != nil {
 		return err
 	}
+	return s.note(slot, sum, save)
+}
+
+// note notes v in slot and saves.
+func (s *Secrets) note(slot, v string, save func() error) error {
 	if s.Sums == nil {
 		s.Sums = map[string]string{}
 	}
-	s.Sums[slot] = sum
+	s.Sums[slot] = v
 	return save()
 }
 

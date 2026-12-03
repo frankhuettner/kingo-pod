@@ -245,10 +245,7 @@ type Making struct {
 // and clears what one left that was stopped. about says what the backup
 // is: its time, occasion, course.
 func Begin(dir string, about About) (*Making, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	unlock, err := fsx.Lock(filepath.Join(dir, ".lock"))
+	unlock, err := fsx.Lock(filepath.Join(dir, ".lock")) // makes dir too
 	if err != nil {
 		return nil, err
 	}
@@ -374,15 +371,7 @@ func (m *Making) Finish(now time.Time, spare ...string) (b About, kept bool, err
 	if err := b.write(m.tmp); err != nil {
 		return b, false, err
 	}
-	base := b.When.Local().Format("2006-01-02-150405") + "-" + b.Why
-	name := base
-	for i := 2; ; i++ {
-		if _, err := os.Lstat(filepath.Join(m.dir, name)); errors.Is(err, fs.ErrNotExist) {
-			break
-		}
-		name = fmt.Sprintf("%s-%d", base, i)
-	}
-	b.Dir = filepath.Join(m.dir, name)
+	b.Dir = fsx.FreeName(m.dir, b.When.Local().Format("2006-01-02-150405")+"-"+b.Why, "")
 	if err := os.Rename(m.tmp, b.Dir); err != nil {
 		return b, false, err
 	}

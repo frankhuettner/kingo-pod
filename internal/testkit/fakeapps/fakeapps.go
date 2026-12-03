@@ -445,13 +445,6 @@ func (l *Langflow) Flows() []map[string]any {
 	return out
 }
 
-// Wipe empties Langflow, as an empty database does.
-func (l *Langflow) Wipe() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.keys, l.vars, l.flows = nil, nil, nil
-}
-
 // Flow is the flow id; nil if there is none.
 func (l *Langflow) Flow(id string) map[string]any {
 	l.mu.Lock()

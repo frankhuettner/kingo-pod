@@ -88,9 +88,7 @@ func (m *Manager) Pull(ctx context.Context, c Course) error {
 		if have {
 			continue
 		}
-		mu.Lock() // an earlier one may say Got … now
-		m.Say("Getting %s %s …", a.Label, img.Tag)
-		mu.Unlock()
+		m.say("Getting %s %s …", a.Label, img.Tag)
 		wg.Go(func() {
 			_, err := output(ctx, m.Podman, nil, "pull", "-q", img.Ref())
 			mu.Lock()
@@ -99,7 +97,7 @@ func (m *Manager) Pull(ctx context.Context, c Course) error {
 				errs = append(errs, fmt.Errorf("%s: %w", a.Label, err))
 				return
 			}
-			m.Say("Got %s %s", a.Label, img.Tag)
+			m.say("Got %s %s", a.Label, img.Tag)
 		})
 	}
 	wg.Wait()

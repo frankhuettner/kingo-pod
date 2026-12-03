@@ -21,6 +21,9 @@ import (
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
 
 // AboutFile says what a packed file is.
@@ -30,7 +33,7 @@ const AboutFile = "kingo-pack.toml"
 const AppsDir = "apps"
 
 // Apps are the apps whose items a packed file holds.
-var Apps = []string{"n8n", "langflow"}
+var Apps = apps.ItemApps
 
 // About is what kingo-pack.toml says.
 type About struct {
@@ -117,12 +120,12 @@ type Packed struct {
 	zr    *zip.Reader
 }
 
-// Limits of what kingo reads of a packed file: a file of the project, and
-// all of them; a workflow or flow, as a backup reads it.
+// Limits of what kingo reads of a packed file: a file of the project, as
+// git takes it, and all of them; a workflow or flow, as a backup reads it.
 var (
-	MaxFile  int64 = 50 << 20
+	MaxFile  int64 = project.MaxFile
 	MaxTotal int64 = 2 << 30
-	MaxItem  int64 = 512 << 20
+	MaxItem  int64 = apps.MaxItems
 )
 
 // ErrNotPacked: the file is no file that "Pack into one file" wrote.
@@ -186,18 +189,6 @@ func validName(name string) bool {
 		return false
 	}
 	return !slices.ContainsFunc(strings.Split(name, "/"), func(p string) bool { return strings.EqualFold(p, ".git") })
-}
-
-// Open opens the entry e.
-func (e Entry) Open() (io.ReadCloser, error) {
-	r, err := e.f.Open()
-	if err != nil {
-		return nil, err
-	}
-	return struct {
-		io.Reader
-		io.Closer
-	}{io.LimitReader(r, int64(e.f.UncompressedSize64)), r}, nil
 }
 
 // Read reads the entry e.

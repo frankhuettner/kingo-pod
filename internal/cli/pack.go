@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/packed"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
@@ -41,15 +41,12 @@ func (a *App) packProject(ctx context.Context, want string) error {
 		if err := a.appsReady(ctx, u); err != nil {
 			return fmt.Errorf("%w. kingo packs nothing without them: your workflows and flows belong in it", err)
 		}
-		for _, app := range []struct {
-			name string
-			get  func(context.Context, apps.Course) (map[string][]byte, error)
-		}{{"n8n", u.m.Workflows}, {"langflow", u.m.Flows}} {
-			if !slices.Contains(u.c.On, app.name) {
+		for _, app := range apps.ItemApps {
+			if !slices.Contains(u.c.On, app) {
 				continue
 			}
-			if items[app.name], err = app.get(ctx, *u.c); err != nil {
-				return fmt.Errorf("%s: %w", partWords[app.name], err)
+			if items[app], err = u.m.Items(ctx, *u.c, app); err != nil {
+				return fmt.Errorf("%s: %w", partWords[app], err)
 			}
 		}
 	}
@@ -93,11 +90,11 @@ func (a *App) packProject(ctx context.Context, want string) error {
 		}
 		nFiles++
 	}
-	for _, app := range packed.Apps {
+	for _, app := range apps.ItemApps {
 		for _, id := range slices.Sorted(maps.Keys(items[app])) {
 			raw := items[app][id]
 			if name := packed.Holds(raw, secrets); name != "" {
-				leaks = append(leaks, fmt.Sprintf("the %s %s holds %s", itemWords[app], nameOf(raw, id), name))
+				leaks = append(leaks, fmt.Sprintf("the %s %s holds %s", apps.ItemWord(app), nameOf(raw, id), name))
 			}
 			if err := w.Item(app, id, now, raw); err != nil {
 				return err
@@ -141,14 +138,7 @@ func (a *App) packPlace(p *project.Project) string {
 	if !isDir(dir) {
 		dir = a.Places.Home
 	}
-	name := packed.Name(p.Name, a.Now())
-	dest := filepath.Join(dir, name)
-	for i := 2; ; i++ {
-		if _, err := os.Lstat(dest); errors.Is(err, os.ErrNotExist) {
-			return dest
-		}
-		dest = filepath.Join(dir, strings.TrimSuffix(name, ".zip")+fmt.Sprintf("-%d.zip", i))
-	}
+	return fsx.FreeName(dir, strings.TrimSuffix(packed.Name(p.Name, a.Now()), ".zip"), ".zip")
 }
 
 // knownSecrets are the keys and passwords kingo knows, by what they are:
@@ -165,14 +155,7 @@ func (a *App) knownSecrets(p *project.Project) map[string]string {
 		return out
 	}
 	if sec, err := apps.LoadSecrets(a.Places.AppsSecrets(p.Course)); err == nil {
-		for name, v := range map[string]string{
-			"kingo's key for n8n": sec.N8n.KingoKey, "the agent's key for n8n": sec.N8n.AgentKey, "your password for n8n": sec.N8n.Password,
-			"the key for Langflow": sec.Langflow.APIKey, "a password of PostgreSQL": sec.Postgres.Student,
-			"the agent's password for PostgreSQL": sec.Postgres.Agent, "kingo's password for PostgreSQL": sec.Postgres.Kingo,
-			"n8n's password for PostgreSQL": sec.Postgres.N8n, "Langflow's password for PostgreSQL": sec.Postgres.Langflow,
-		} {
-			out[name] = v
-		}
+		maps.Copy(out, sec.Named())
 	}
 	return out
 }
@@ -227,12 +210,12 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 	}
 	u := a.undoingFor(p)
 	sel := undoSel{parts: []string{partFiles}}
-	for _, app := range packed.Apps {
+	for _, app := range apps.ItemApps {
 		if len(pk.Items[app]) == 0 {
 			continue
 		}
 		if !u.hasApps() || !slices.Contains(u.spec.Apps.On, app) {
-			return fmt.Errorf("it holds %ss of %s, and the course %s has no %s", itemWords[app], partWords[app], p.Course, partWords[app])
+			return fmt.Errorf("it holds %ss of %s, and the course %s has no %s", apps.ItemWord(app), partWords[app], p.Course, partWords[app])
 		}
 		sel.parts = append(sel.parts, app)
 	}
@@ -263,18 +246,14 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 		return fmt.Errorf("your files did not all come in: %w. %s", err, before)
 	}
 	var failed []string
-	for _, app := range packed.Apps {
+	for _, app := range apps.ItemApps {
 		for _, e := range pk.Items[app] {
 			raw, err := e.Read()
 			if err == nil {
-				put := u.m.PutFlow
-				if app == "n8n" {
-					put = u.m.PutWorkflow
-				}
-				err = put(ctx, *u.c, bytes.NewReader(raw))
+				err = u.m.PutItem(ctx, *u.c, app, bytes.NewReader(raw))
 			}
 			if err != nil {
-				failed = append(failed, fmt.Sprintf("the %s %s: %v", itemWords[app], nameOf(raw, e.Name), err))
+				failed = append(failed, fmt.Sprintf("the %s %s: %v", apps.ItemWord(app), nameOf(raw, e.Name), err))
 			}
 		}
 	}

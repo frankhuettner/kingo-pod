@@ -156,7 +156,7 @@ var (
 func realDir(root *os.Root, name string) (notes []string, err error) {
 	links, err := fsx.RealDir(root, name, 0o755)
 	for _, l := range links {
-		notes = append(notes, l+" was a link. kingo made it a folder again; what the link pointed to is untouched.")
+		notes = append(notes, fsx.LinkNote(l))
 	}
 	return notes, err
 }

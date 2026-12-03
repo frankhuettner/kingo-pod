@@ -556,7 +556,7 @@ func checkTemplate(parts []string, dir bool) string {
 	switch {
 	case len(parts) == 1:
 		return ""
-	case !slices.Contains(apps.TemplateApps, parts[1]):
+	case !slices.Contains(apps.ItemApps, parts[1]):
 		return "is no app kingo puts templates into. " + TemplatesFolder + "/ holds n8n/ and langflow/"
 	case len(parts) == 2 && !dir:
 		return "must be a folder: " + TemplatesFolder + "/n8n/ or " + TemplatesFolder + "/langflow/"

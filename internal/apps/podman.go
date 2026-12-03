@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -126,28 +127,41 @@ const (
 	labelConfig = "io.kingo.config"
 )
 
-// containers are kingo's containers, of every course.
-func containers(ctx context.Context, r Runner) ([]container, error) {
-	out, err := output(ctx, r, nil, "ps", "-a", "--filter", "label="+labelCourse, "--format", "json")
+// psRow is a container as podman ps --format json shows it.
+type psRow struct {
+	Names  []string          `json:"Names"`
+	State  string            `json:"State"`
+	Image  string            `json:"Image"`
+	Labels map[string]string `json:"Labels"`
+	Ports  []struct {
+		HostPort int `json:"host_port"`
+		Range    int `json:"range"`
+	} `json:"Ports"`
+}
+
+// ps are the containers podman ps args shows: those that run, with -a all.
+func ps(ctx context.Context, r Runner, args ...string) ([]psRow, error) {
+	out, err := output(ctx, r, nil, slices.Concat([]string{"ps"}, args, []string{"--format", "json"})...)
 	if err != nil {
 		return nil, err
 	}
-	var raw []struct {
-		Names  []string          `json:"Names"`
-		State  string            `json:"State"`
-		Image  string            `json:"Image"`
-		Labels map[string]string `json:"Labels"`
-	}
+	var rows []psRow
 	if len(bytes.TrimSpace(out)) > 0 {
-		if err := json.Unmarshal(out, &raw); err != nil {
+		if err := json.Unmarshal(out, &rows); err != nil {
 			return nil, fmt.Errorf("podman ps: %w", err)
 		}
 	}
+	return slices.DeleteFunc(rows, func(c psRow) bool { return len(c.Names) == 0 }), nil
+}
+
+// containers are kingo's containers, of every course.
+func containers(ctx context.Context, r Runner) ([]container, error) {
+	rows, err := ps(ctx, r, "-a", "--filter", "label="+labelCourse)
+	if err != nil {
+		return nil, err
+	}
 	var list []container
-	for _, c := range raw {
-		if len(c.Names) == 0 {
-			continue
-		}
+	for _, c := range rows {
 		list = append(list, container{Name: c.Names[0], State: c.State,
 			Course: c.Labels[labelCourse], Config: c.Labels[labelConfig], Image: c.Image})
 	}

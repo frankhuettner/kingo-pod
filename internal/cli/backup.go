@@ -132,28 +132,24 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 		dump(backup.Executions, "n8n", backup.Plain(), []string{"--data-only", "--table=" + apps.ExecutionTables})
 	}
 	begun.Wait()
-	for _, app := range []struct {
-		name, what string
-		get        func(context.Context, apps.Course) (map[string][]byte, error)
-	}{
-		{"n8n", "n8n's workflows", m.Workflows},
-		{"langflow", "Langflow's flows", m.Flows},
-	} {
-		if !slices.Contains(c.On, app.name) {
+	for _, name := range apps.ItemApps {
+		if !slices.Contains(c.On, name) {
 			continue
 		}
-		if !running[app.name] {
-			mk.Miss(app.what + " as files: it does not run")
+		app, _ := apps.Lookup(name)
+		what := fmt.Sprintf("%s's %ss", app.Label, app.Item) // "n8n's workflows"
+		if !running[name] {
+			mk.Miss(what + " as files: it does not run")
 			continue
 		}
-		list, err := app.get(ctx, c)
+		list, err := m.Items(ctx, c, name)
 		for id, raw := range list {
-			if err = mk.Part(backup.Item(app.name, id), backup.Plain(), func(w io.Writer) error { _, err := w.Write(raw); return err }); err != nil {
+			if err = mk.Part(backup.Item(name, id), backup.Plain(), func(w io.Writer) error { _, err := w.Write(raw); return err }); err != nil {
 				break
 			}
 		}
 		if err != nil {
-			mk.Miss(app.what + " as files: " + err.Error())
+			mk.Miss(what + " as files: " + err.Error())
 		}
 	}
 	mu.Lock()
@@ -231,11 +227,7 @@ func (a *App) backupCmd() *cobra.Command {
 		Hidden: true,
 		Args:   cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			want := ""
-			if len(args) == 1 {
-				want = args[0]
-			}
-			return a.backupNow(c.Context(), want, executions)
+			return a.backupNow(c.Context(), firstArg(args), executions)
 		},
 	}
 	cmd.Flags().BoolVar(&executions, "executions", false, "n8n's executions too; the newest 3 such backups keep them")
@@ -247,16 +239,12 @@ func (a *App) backupNow(ctx context.Context, want string, executions bool) error
 	if err != nil {
 		return err
 	}
-	b, err := a.startBackup(ctx, a.undoingFor(p).backUp(backup.Saved, executions))
+	about, err := a.save(ctx, a.undoingFor(p).backUp(backup.Saved, executions))
 	if err != nil {
 		return err
 	}
-	<-b.done
-	if b.err != nil {
-		return b.err
-	}
-	fmt.Fprintf(a.Out, "✓ Saved: %s\n", a.short(b.about.Dir))
-	for _, m := range b.about.Missing {
+	fmt.Fprintf(a.Out, "✓ Saved: %s\n", a.short(about.Dir))
+	for _, m := range about.Missing {
 		fmt.Fprintf(a.Err, "! Not in it: %s\n", m)
 	}
 	return nil

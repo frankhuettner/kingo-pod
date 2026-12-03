@@ -129,8 +129,11 @@ func (p Places) CourseKeys() string { return filepath.Join(p.Config, "course-key
 // made on this laptop: beside the keys, where the sandbox grants nothing
 // (plan of step 4, "Geheimnisse").
 func (p Places) AppsSecrets(name string) string {
-	return filepath.Join(p.Config, "apps", name+".toml")
+	return filepath.Join(p.AppsSecretsDir(), name+".toml")
 }
+
+// AppsSecretsDir holds the secrets of every course's apps.
+func (p Places) AppsSecretsDir() string { return filepath.Join(p.Config, "apps") }
 
 // Backups holds the backups of the course name: under backups/, not
 // directly in Share as the Skizze had it, where a course could share its
