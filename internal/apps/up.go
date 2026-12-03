@@ -169,18 +169,29 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	if err != nil {
 		return err
 	}
+	pgBegan := false // PostgreSQL comes first in the table
 	for _, a := range c.Apps() {
 		img, err := c.Image(a.Name)
 		if err != nil {
 			return err
 		}
 		args, env := m.runArgs(c, a, sec, keepID, ips)
-		if err := m.start(ctx, c, a, img, args, env, find(have, c.Container(a.Name))); err != nil {
+		began, err := m.start(ctx, c, a, img, args, env, find(have, c.Container(a.Name)))
+		if err != nil {
 			return fmt.Errorf("%s: %w", a.Label, err)
 		}
-		if a.Name == "postgres" {
+		switch {
+		case a.Name == "postgres":
+			pgBegan = began
 			if err := m.preparePostgres(ctx, c, sec); err != nil {
 				return err
+			}
+		case pgBegan && !began:
+			// it ran on with its connection to the PostgreSQL that went:
+			// n8n then said "Database is not ready!" for minutes, while its
+			// readiness said 200 (CI run 47006015644)
+			if _, err := output(ctx, m.Podman, nil, "restart", "-t", "10", c.Container(a.Name)); err != nil {
+				return fmt.Errorf("%s: %w", a.Label, err)
 			}
 		}
 	}
@@ -247,47 +258,48 @@ func find(list []container, name string) *container {
 	return nil
 }
 
-// start makes the container of a, or starts now, the one there is.
-func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, env []string, now *container) error {
+// start makes the container of a, or starts now, the one there is. began
+// is false only for one that ran on as it was.
+func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, env []string, now *container) (began bool, err error) {
 	name := c.Container(a.Name)
 	sum := configSum(slices.Concat(args, []string{img.Ref()}, env))
 	if now != nil && now.Config == sum {
 		if now.State == "running" {
-			return nil
+			return false, nil
 		}
 		_, err := output(ctx, m.Podman, nil, "start", name)
-		return err
+		return true, err
 	}
 	// the image first: the old container stays while the download fails
 	if ok, err := exists(ctx, m.Podman, "image", img.Ref()); err != nil {
-		return err
+		return true, err
 	} else if !ok {
 		m.say("Getting %s %s …", a.Label, img.Tag)
 		if _, err := output(ctx, m.Podman, nil, "pull", "-q", img.Ref()); err != nil {
-			return err
+			return true, err
 		}
 	}
 	if now != nil { // made another way: anew, with the same volume
 		if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", "10", name); err != nil {
-			return err
+			return true, err
 		}
 		if now.State == "running" { // it held the port until now
 			if err := m.freePort(ctx, a, c.HostPort(a)); err != nil {
-				return err
+				return true, err
 			}
 		}
 	}
 	// --ignore: one that is there stays as it is
 	if _, err := output(ctx, m.Podman, nil, "volume", "create", "--ignore", "--label", labelCourse+"="+c.Name, c.Volume(a.Name)); err != nil {
-		return err
+		return true, err
 	}
 	// the passwords in a file, not on the command line, where ps shows them
 	if err := os.MkdirAll(m.Temp, 0o700); err != nil {
-		return err
+		return true, err
 	}
 	f, err := os.CreateTemp(m.Temp, "env-")
 	if err != nil {
-		return err
+		return true, err
 	}
 	defer os.Remove(f.Name())
 	_, err = f.WriteString(strings.Join(env, "\n") + "\n")
@@ -295,18 +307,18 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 		err = cerr
 	}
 	if err != nil {
-		return err
+		return true, err
 	}
 	run := slices.Concat(args, []string{"--env-file", f.Name(), "--label", labelConfig + "=" + sum, img.Ref()})
 	if _, err = output(ctx, m.Podman, nil, run...); err == nil {
-		return nil
+		return true, nil
 	}
 	if healed, herr := m.healGhost(ctx, name); herr != nil {
-		return herr
+		return true, herr
 	} else if healed {
 		_, err = output(ctx, m.Podman, nil, run...)
 	}
-	return err
+	return true, err
 }
 
 // network makes the course's network, if it is missing, and gives each

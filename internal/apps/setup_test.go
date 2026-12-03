@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -267,6 +268,34 @@ func TestRestart(t *testing.T) {
 	}
 	if len(f.called("restart", "-t", "10", c.Container("n8n"))) != 1 || len(said) != 1 || !strings.HasPrefix(said[0], "✓ n8n: http://localhost:") {
 		t.Errorf("%v %v", f.calls, said)
+	}
+}
+
+// PostgreSQL made anew under running apps: they start again, so that they
+// do not keep a connection to the one that went (CI run 47006015644); a
+// second start changes nothing.
+func TestUpRestartsAppsOnANewPostgres(t *testing.T) {
+	c, f, _, _ := withApps(t)
+	m := newManager(t, f)
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	f.Run(context.Background(), nil, io.Discard, io.Discard, "rm", "-f", "-t", "10", c.Container("postgres"))
+	f.calls = nil
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	for _, app := range []string{"n8n", "langflow"} {
+		if len(f.called("restart", "-t", "10", c.Container(app))) != 1 {
+			t.Errorf("%s: %v", app, f.calls)
+		}
+	}
+	f.calls = nil
+	if err := m.Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.called("restart")) != 0 {
+		t.Errorf("a second start: %v", f.calls)
 	}
 }
 
