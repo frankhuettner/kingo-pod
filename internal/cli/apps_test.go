@@ -46,7 +46,7 @@ type fakePodman struct {
 	dumpHold  chan struct{}
 	dumpFails bool
 	// dumpSlow: pg_dump takes a while before its first line, as when it
-	// waits for a lock; begun counts the dumps past their first line
+	// waits for a lock; begun counts the dumps at their first line
 	dumpSlow bool
 	begun    int
 	// inputs: each call that read an input, "<args> < <input>"
@@ -148,10 +148,10 @@ func (f *fakePodman) pgDump(ctx context.Context, out io.Writer, args []string) e
 		time.Sleep(300 * time.Millisecond)
 	}
 	db := args[slices.Index(args, "-d")+1]
-	io.WriteString(out, "-- PostgreSQL database dump\n")
 	f.mu.Lock()
-	f.begun++
+	f.begun++ // before the line: kingo may start the agent the moment it reads it
 	f.mu.Unlock()
+	io.WriteString(out, "-- PostgreSQL database dump\n")
 	if hold != nil {
 		select {
 		case <-hold:
