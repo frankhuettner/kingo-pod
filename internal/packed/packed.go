@@ -23,6 +23,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
+	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
 
@@ -55,9 +56,8 @@ func itemOf(name string) (app, id string, ok bool) {
 	if !ok {
 		return "", "", false
 	}
-	app, file, ok := strings.Cut(rest, "/")
-	id, json := strings.CutSuffix(file, ".json")
-	return app, id, ok && json && slices.Contains(Apps, app) && id != "" && !strings.Contains(id, "/")
+	app, id, ok = backup.ItemOf(rest)
+	return app, id, ok && slices.Contains(Apps, app) && !strings.Contains(id, "/")
 }
 
 // IsItem says whether name, a file of a project, would be read as a
@@ -146,7 +146,7 @@ func Read(r io.ReaderAt, size int64) (*Packed, error) {
 		if strings.HasSuffix(name, "/") && f.Mode().IsDir() {
 			continue
 		}
-		if !validName(name) {
+		if !project.ValidName(name) {
 			return nil, fmt.Errorf("it holds %q, which is no file of a project", name)
 		}
 		if !f.Mode().IsRegular() {
@@ -180,15 +180,6 @@ func Read(r io.ReaderAt, size int64) (*Packed, error) {
 		return nil, ErrNotPacked
 	}
 	return p, nil
-}
-
-// validName says whether name can be a file of a project: in it, not in a
-// .git/ folder.
-func validName(name string) bool {
-	if !fs.ValidPath(name) || name == "." || strings.Contains(name, `\`) {
-		return false
-	}
-	return !slices.ContainsFunc(strings.Split(name, "/"), func(p string) bool { return strings.EqualFold(p, ".git") })
 }
 
 // Read reads the entry e.

@@ -36,7 +36,7 @@ func eachPacked(r io.Reader, fn func(h *tar.Header, r io.Reader) error) error {
 		if err != nil {
 			return err
 		}
-		if h.Typeflag != tar.TypeReg || !packedName(h.Name) {
+		if h.Typeflag != tar.TypeReg || !ValidName(h.Name) {
 			continue
 		}
 		if err := fn(h, tr); errors.Is(err, errStop) {
@@ -47,13 +47,14 @@ func eachPacked(r io.Reader, fn func(h *tar.Header, r io.Reader) error) error {
 	}
 }
 
-// packedName says whether name can be a file of the project that Snap
-// takes: in the project, not in a .git/ folder.
-func packedName(name string) bool {
+// ValidName says whether name can be a file of a project, as Snap takes
+// it and a packed file holds it: in the project, not in a .git/ folder,
+// whichever case it is written in (a Mac does not tell .GIT from .git).
+func ValidName(name string) bool {
 	if !fs.ValidPath(name) || name == "." || strings.Contains(name, `\`) {
 		return false
 	}
-	return !slices.Contains(strings.Split(name, "/"), ".git")
+	return !slices.ContainsFunc(strings.Split(name, "/"), func(p string) bool { return strings.EqualFold(p, ".git") })
 }
 
 // Differ are the files of the packed copy r that differ from the files in
@@ -105,7 +106,7 @@ func Back(dir string, open func() (io.ReadCloser, error), since time.Time, outOf
 	if err != nil {
 		return nil, err
 	}
-	now, err := Snap(dir, outOfGit...)
+	now, err := Files(dir, outOfGit...)
 	if err != nil {
 		return nil, err
 	}

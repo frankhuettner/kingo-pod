@@ -63,19 +63,22 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, backupWait)
 	b := &backingUp{done: make(chan struct{}), cancel: cancel}
-	var dumps sync.WaitGroup
+	var dumps, files sync.WaitGroup
+	if t.dir != "" { // beside the apps' part: the agent waits for the longer, not for both
+		files.Go(func() {
+			snap, err := project.Snap(t.dir, t.outOfGit...)
+			if err == nil {
+				err = mk.PartSummed(backup.Files, snap.Sum, func(w io.Writer) error { return snap.Pack(t.dir, w) })
+			}
+			if err != nil {
+				mk.Miss("your files: " + err.Error())
+			}
+		})
+	}
 	if t.apps != nil {
 		b.dbErr = a.backUpApps(ctx, mk, *t.apps, t.m.Alone(), t.executions, &dumps)
 	}
-	if t.dir != "" {
-		snap, err := project.Snap(t.dir, t.outOfGit...)
-		if err == nil {
-			err = mk.PartSummed(backup.Files, snap.Sum, func(w io.Writer) error { return snap.Pack(t.dir, w) })
-		}
-		if err != nil {
-			mk.Miss("your files: " + err.Error())
-		}
-	}
+	files.Wait()
 	go func() {
 		defer close(b.done)
 		defer cancel()
@@ -132,6 +135,7 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 		dump(backup.Executions, "n8n", backup.Plain(), []string{"--data-only", "--table=" + apps.ExecutionTables})
 	}
 	begun.Wait()
+	var items sync.WaitGroup
 	for _, name := range apps.ItemApps {
 		if !slices.Contains(c.On, name) {
 			continue
@@ -142,16 +146,20 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 			mk.Miss(what + " as files: it does not run")
 			continue
 		}
-		list, err := m.Items(ctx, c, name)
-		for id, raw := range list {
-			if err = mk.Part(backup.Item(name, id), backup.Plain(), func(w io.Writer) error { _, err := w.Write(raw); return err }); err != nil {
-				break
+		items.Go(func() {
+			list, err := m.Items(ctx, c, name)
+			for id, raw := range list {
+				// an item as the newest backup has it is linked, not written
+				if err = mk.PartSummed(backup.Item(name, id), backup.SumOf(raw), func(w io.Writer) error { _, err := w.Write(raw); return err }); err != nil {
+					break
+				}
 			}
-		}
-		if err != nil {
-			mk.Miss(what + " as files: " + err.Error())
-		}
+			if err != nil {
+				mk.Miss(what + " as files: " + err.Error())
+			}
+		})
 	}
+	items.Wait()
 	mu.Lock()
 	defer mu.Unlock()
 	return failed

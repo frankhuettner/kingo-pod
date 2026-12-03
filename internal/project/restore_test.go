@@ -131,10 +131,10 @@ func TestBackThroughALink(t *testing.T) {
 	}
 }
 
-func TestPackedName(t *testing.T) {
+func TestValidName(t *testing.T) {
 	for name, want := range map[string]bool{"a.md": true, "sub/b.md": true, ".git/config": false, "sub/.git/HEAD": false,
-		"../x": false, "/etc/passwd": false, ".": false, `a\b`: false, ".gitignore": true} {
-		if packedName(name) != want {
+		"sub/.GIT/hooks/pre-commit": false, "../x": false, "/etc/passwd": false, ".": false, `a\b`: false, ".gitignore": true} {
+		if ValidName(name) != want {
 			t.Errorf("%s: %v", name, !want)
 		}
 	}

@@ -400,6 +400,9 @@ func (k known) Sum() string               { return string(k) }
 // Plain sums the bytes as they are.
 func Plain() Summer { return &plain{h: sha256.New()} }
 
+// SumOf is the sum Plain gives of data.
+func SumOf(data []byte) string { h := sha256.Sum256(data); return hex.EncodeToString(h[:]) }
+
 type plain struct{ h hash.Hash }
 
 func (p *plain) Write(b []byte) (int, error) { return p.h.Write(b) }

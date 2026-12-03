@@ -45,7 +45,12 @@ var ErrTooMany = errors.New("too many files")
 // folder) and .git/info/exclude say, without kingo's own lines and the
 // lines in outOfGit, without .git/, links and other files that are no
 // regular files, and without files over MaxFile.
-func Snap(dir string, outOfGit ...string) (Snapshot, error) {
+func Snap(dir string, outOfGit ...string) (Snapshot, error) { return snap(dir, true, outOfGit) }
+
+// Files is Snap without the sums: only which files git would hold.
+func Files(dir string, outOfGit ...string) (Snapshot, error) { return snap(dir, false, outOfGit) }
+
+func snap(dir string, sums bool, outOfGit []string) (Snapshot, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return Snapshot{}, err
@@ -87,11 +92,12 @@ func Snap(dir string, outOfGit ...string) (Snapshot, error) {
 		if total += fi.Size(); total > MaxCommit {
 			return fmt.Errorf("%w: more than %d MB", ErrTooMany, MaxCommit>>20)
 		}
-		sum, n, err := fsx.HashIn(root, name)
-		if err != nil {
-			return err
+		f := File{Path: name, Exec: fi.Mode()&0o111 != 0, Size: fi.Size()}
+		if sums {
+			if f.Sum, f.Size, err = fsx.HashIn(root, name); err != nil {
+				return err
+			}
 		}
-		f := File{Path: name, Exec: fi.Mode()&0o111 != 0, Size: n, Sum: sum}
 		out.Files = append(out.Files, f)
 		fmt.Fprintf(h, "%s\x00%t\x00%d\x00%s\n", f.Path, f.Exec, f.Size, f.Sum)
 		return nil
@@ -99,7 +105,9 @@ func Snap(dir string, outOfGit ...string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	out.Sum = hex.EncodeToString(h.Sum(nil))
+	if sums {
+		out.Sum = hex.EncodeToString(h.Sum(nil))
+	}
 	return out, nil
 }
 

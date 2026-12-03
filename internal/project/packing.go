@@ -37,7 +37,7 @@ var packOut = gitignore.NewMatcher(func() (ps []gitignore.Pattern) {
 // project.
 func Packable(name string) bool {
 	// a pattern of a folder matches what is in it too
-	return packedName(name) && !packOut.Match(strings.Split(name, "/"), false)
+	return ValidName(name) && !packOut.Match(strings.Split(name, "/"), false)
 }
 
 // Incoming is a file of a packed file, as Take puts it into a project.

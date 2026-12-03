@@ -61,8 +61,8 @@ func (a *App) courseHere(l *project.List) (*course.Course, *project.Project) {
 // kingo's own (root): args[0] of the course of the project kingo picks,
 // else args[1] of the course args[0]. nil and no error: args call none.
 func (a *App) findCall(root *cobra.Command, args []string) (*courseCall, error) {
-	if len(args) == 0 || args[0] == "" || args[0][0] < 'a' || args[0][0] > 'z' {
-		return nil, nil
+	if len(args) == 0 || args[0] == "" || args[0][0] < 'a' || args[0][0] > 'z' || slices.Contains(course.KingoCommands, args[0]) {
+		return nil, nil // such as completion, which each new terminal runs, and which cobra adds only later
 	}
 	if c, _, err := root.Find(args); err == nil && c != root {
 		return nil, nil
@@ -81,8 +81,13 @@ func (a *App) findCall(root *cobra.Command, args []string) (*courseCall, error) 
 			return a.callOf(l, c, args[1:])
 		}
 	}
+	seen := map[string]bool{}
 	for _, p := range l.Projects {
-		if c := a.courseOf(p.Course); p.Course != "" && c != nil && c.Commands[args[0]].Run != "" {
+		if p.Course == "" || seen[p.Course] {
+			continue
+		}
+		seen[p.Course] = true
+		if c := a.courseOf(p.Course); c != nil && c.Commands[args[0]].Run != "" {
 			return nil, fmt.Errorf("kingo %s is a command of the course %s. Run it in the folder of its project, %s, or: kingo %s %s",
 				args[0], p.Course, a.short(p.Dir), p.Course, args[0])
 		}

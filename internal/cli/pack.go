@@ -32,7 +32,7 @@ func (a *App) packProject(ctx context.Context, want string) error {
 		return err
 	}
 	u := a.undoingFor(p)
-	snap, err := project.Snap(p.Dir, u.outOfGit...)
+	snap, err := project.Files(p.Dir, u.outOfGit...)
 	if err != nil {
 		return err
 	}
