@@ -114,10 +114,9 @@ the students' kingo finds the new version, at the next `kc` or with
 - **The file's address, not a page's.** For the page of a release
   (`…/releases/tag/v1.0.0`) or of a file (`…/blob/…`), kingo says "it is
   no kingo course file".
-- **The key.** At the first install of a course, kingo takes the key the file is signed with and shows its fingerprint; after
-  that, it takes new versions only with that key. Tell your students the
-  fingerprint `kingo course build` shows, so that they can compare. Keep
-  your signing key (`~/.config/kingo/course-keys/<course>.key`) in a safe
+- **The key.** At the first install of a course, kingo remembers the
+  key the file is signed with; after that, it takes new versions only
+  with that key. Keep your signing key (`~/.config/kingo/course-keys/<course>.key`) in a safe
   place and never upload it: without it, no new version reaches your
   students.
 - **The name.** A student's kingo keeps one course per name, so give

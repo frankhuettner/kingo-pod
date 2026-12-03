@@ -78,7 +78,7 @@ func (a *App) courseNew(want string) error {
 	if err := course.New(dir, a.Now().Year()); err != nil {
 		return err
 	}
-	key, made, err := course.NewKey(keyPath, name, a.Now())
+	_, made, err := course.NewKey(keyPath, name, a.Now())
 	if err != nil {
 		return fmt.Errorf("kingo made the course folder, but not your signing key: %w", err)
 	}
@@ -99,7 +99,7 @@ func (a *App) courseNew(want string) error {
 		fmt.Fprintf(a.Out, "✓ kingo keeps your signing key for %s: %s\n", name, a.short(keyPath))
 		fmt.Fprintln(a.Out, "  So students who installed the course get your new versions too.")
 	}
-	fmt.Fprintf(a.Out, "  Fingerprint: %s\n\n", course.Fingerprint(key.Public))
+	fmt.Fprintln(a.Out)
 	fmt.Fprintf(a.Out, "Next: open %s and fill the folders.\n", filepath.Join(a.short(dir), course.SpecFile))
 	return nil
 }
@@ -174,17 +174,18 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 		return fmt.Errorf("kingo built %s, but cannot note it in %s: %w", a.short(out), course.BuiltFile, err)
 	}
 
-	lock := "without a password"
+	// plain sentences, without the key's fingerprint (Frank, 4 Dec 2026:
+	// "sagt nichttechnischen nix")
+	lock := "has no password"
 	if head.Encrypted {
-		lock = "with a password"
+		lock = "has a password"
 	}
-	fmt.Fprintf(a.Out, "✓ kingo built %s.kingo: version %s, %d files, %s, %s.\n",
-		c.Name, head.Version, len(c.Files), fileSize(head.Size), lock)
-	fmt.Fprintf(a.Out, "  In %s. Signed with your key, fingerprint %s.\n", a.short(dir), course.Fingerprint(key.Public))
-	fmt.Fprintln(a.Out, "  kingo opened it as your students' kingo will: it is good.")
+	fmt.Fprintf(a.Out, "✓ kingo built %s.kingo, version %s, in the folder %s.\n", c.Name, head.Version, a.short(dir))
+	fmt.Fprintf(a.Out, "  It holds %d files (%s), %s and is signed with your signing key.\n", len(c.Files), fileSize(head.Size), lock)
+	fmt.Fprintln(a.Out, "  kingo checked it: your students can install it.")
 	if version.Pre(version.Version) {
 		// a student on a release does not get a pre-release (step 5, part 5b)
-		fmt.Fprintf(a.Err, "! This kingo, %s, is not a release yet. If the course uses something new in it, students who have a release of kingo can take it only once that comes out.\n", version.Version)
+		fmt.Fprintf(a.Err, "! This kingo (%s) is a pre-release, a version for testing. If your course uses something that only this version has, students with a release of kingo can install the course only once the next release is out.\n", version.Version)
 	}
 	if made {
 		fmt.Fprintln(a.Out)
@@ -192,8 +193,9 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 	}
 	fmt.Fprintf(a.Out, "\nNext: upload %s.kingo to your website or to GitHub, always to the same address.\n", c.Name)
 	// the line the students paste, as the README says it (there is no
-	// list of courses: Frank, 3 Dec 2026)
-	fmt.Fprintf(a.Out, "Your students install it with this line, with its address at the end:\n\n  curl -fsSL %s | sh -s -- https://<where you upload it>/%s.kingo\n", update.Source, c.Name)
+	// list of courses: Frank, 3 Dec 2026), with example.com in it (Frank,
+	// 4 Dec 2026: "nimm example.com/..."); kingo refuses that address
+	fmt.Fprintf(a.Out, "Then give your students this line, with that address in place of the example at the end:\n\n  curl -fsSL %s | sh -s -- %s\n", update.Source, course.ExampleAddress(c.Name))
 	return nil
 }
 
@@ -240,9 +242,9 @@ func (a *App) buildKey(name, keyPath string, last *course.Built) (*course.Key, e
 func (a *App) showBuild(c *course.Contents, last *course.Built) {
 	added, changed, gone := c.Since(last)
 	if last == nil {
-		fmt.Fprintf(a.Out, "%s %s, the first file, with %d files:\n", c.Name, c.Spec.Version, len(c.Files))
+		fmt.Fprintf(a.Out, "%s %s, the first version, with these %d files:\n", c.Name, c.Spec.Version, len(c.Files))
 	} else {
-		fmt.Fprintf(a.Out, "%s %s; the last file was %s (%s):\n", c.Name, c.Spec.Version, last.Version, when(last.When, a.Now()))
+		fmt.Fprintf(a.Out, "%s %s; the version you built before was %s (%s):\n", c.Name, c.Spec.Version, last.Version, when(last.When, a.Now()))
 	}
 	for _, g := range []struct {
 		label string

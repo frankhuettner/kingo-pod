@@ -32,9 +32,8 @@ func TestCourseNew(t *testing.T) {
 			t.Errorf("out lacks %q:\n%s", want, r.out)
 		}
 	}
-	print := regexp.MustCompile(`Fingerprint: ([0-9a-f ]{24})\n`).FindStringSubmatch(r.out)
-	if print == nil {
-		t.Fatalf("no fingerprint:\n%s", r.out)
+	if strings.Contains(r.out, "ingerprint") { // Frank, 4 Dec 2026: "sagt nichttechnischen nix"
+		t.Errorf("a fingerprint:\n%s", r.out)
 	}
 	if _, err := course.Load(dir); err != nil {
 		t.Errorf("the new course: %v", err)
@@ -56,7 +55,7 @@ func TestCourseNew(t *testing.T) {
 	os.MkdirAll(l.cwd, 0o755)
 	r = l.run("", "course", "new", "abp-fmba-2027")
 	if r.code != 0 || !strings.Contains(r.out, "✓ kingo keeps your signing key for abp-fmba-2027") ||
-		!strings.Contains(r.out, "Fingerprint: "+print[1]) || !strings.Contains(r.out, "in ~/Desktop/abp-fmba-2027:") {
+		!strings.Contains(r.out, "in ~/Desktop/abp-fmba-2027:") {
 		t.Errorf("same name: %d\n%s%s", r.code, r.out, r.err)
 	}
 	if now, _ := os.ReadFile(key); string(now) != string(first) {
@@ -129,7 +128,7 @@ func TestCourseBuildWithAPreRelease(t *testing.T) {
 		t.Fatal(r.err)
 	}
 	r := l.run("", "course", "build", "~/courses/abp-fmba-2027")
-	if r.code != 0 || !strings.Contains(r.err, "! This kingo, 2.0.1-rc.1, is not a release yet.") {
+	if r.code != 0 || !strings.Contains(r.err, "! This kingo (2.0.1-rc.1) is a pre-release, a version for testing.") {
 		t.Errorf("%d %s %s", r.code, r.out, r.err)
 	}
 }
@@ -150,11 +149,10 @@ func TestCourseBuild(t *testing.T) {
 		t.Fatalf("code %d: %s %s", r.code, r.out, r.err)
 	}
 	for _, want := range []string{
-		"abp-fmba-2027 1.0.0, the first file, with 4 files:\n  ai-briefing/about-the-course.md\n",
+		"abp-fmba-2027 1.0.0, the first version, with these 4 files:\n  ai-briefing/about-the-course.md\n",
 		"Not for your students: README.md, course-material/.env. Only kingo-course.toml and the three folders go to them",
-		"✓ kingo built abp-fmba-2027.kingo: version 1.0.0, 4 files, ",
-		"KB, without a password.\n  In ~/courses/abp-fmba-2027. Signed with your key, fingerprint ",
-		"kingo opened it as your students' kingo will: it is good.",
+		"✓ kingo built abp-fmba-2027.kingo, version 1.0.0, in the folder ~/courses/abp-fmba-2027.\n  It holds 4 files (",
+		"KB), has no password and is signed with your signing key.\n  kingo checked it: your students can install it.\n",
 		"Next: upload abp-fmba-2027.kingo to your website or to GitHub, always to the same address.",
 	} {
 		if !strings.Contains(r.out, want) {
@@ -181,7 +179,7 @@ func TestCourseBuild(t *testing.T) {
 
 	// the same version again
 	r = l.run("", "course", "build", "~/courses/abp-fmba-2027")
-	if r.code != 1 || !strings.Contains(r.err, "kingo-course.toml says version 1.0.0, and the last file was 1.0.0. Raise it: 1.0.1 for a fix, 1.1.0 for new material") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo-course.toml says version 1.0.0, and the version you built before was 1.0.0. Raise it: 1.0.1 for a fix, 1.1.0 for new material") {
 		t.Errorf("same version: %d %s", r.code, r.err)
 	}
 
@@ -194,11 +192,11 @@ func TestCourseBuild(t *testing.T) {
 		t.Fatalf("code %d: %s %s", r.code, r.out, r.err)
 	}
 	for _, want := range []string{
-		"abp-fmba-2027 1.1.0; the last file was 1.0.0 (today 11:40):\n",
+		"abp-fmba-2027 1.1.0; the version you built before was 1.0.0 (today 11:40):\n",
 		"  New      course-material/workbook-1.md\n",
 		"  Changed  course-material/welcome.md\n  Changed  kingo-course.toml\n",
 		"! The files of abp-fmba-2027 you built before have no password; whoever has one keeps it.",
-		"5 files, ", "with a password.",
+		"It holds 5 files (", "KB), has a password and is signed",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("out lacks %q:\n%s", want, r.out)
@@ -224,7 +222,7 @@ func TestCourseBuild(t *testing.T) {
 	}
 	r = l.run("k7mq-x2pd-9hfa-3rtw\n", "course", "build")
 	if r.code != 0 || !strings.Contains(r.out, "No file changed since 1.1.0.") && !strings.Contains(r.out, "Changed  kingo-course.toml") ||
-		!strings.Contains(r.out, "with a password.") {
+		!strings.Contains(r.out, "has a password and is signed") {
 		t.Errorf("right password: %d %s %s", r.code, r.out, r.err)
 	}
 	data, _ = os.ReadFile(file)

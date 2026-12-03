@@ -258,9 +258,9 @@ func TestBuilt(t *testing.T) {
 	}
 
 	for v, msg := range map[string]string{
-		"1.2.0":      "says version 1.2.0, and the last file was 1.2.0. Raise it: 1.2.1 for a fix, 1.3.0 for new material, then build again",
-		"1.1.9":      "the last file was 1.2.0. Raise it",
-		"1.2.0-rc.1": "the last file was 1.2.0",
+		"1.2.0":      "says version 1.2.0, and the version you built before was 1.2.0. Raise it: 1.2.1 for a fix, 1.3.0 for new material, then build again",
+		"1.1.9":      "the version you built before was 1.2.0. Raise it",
+		"1.2.0-rc.1": "the version you built before was 1.2.0",
 	} {
 		if err := b.CheckVersion(v); err == nil || !strings.Contains(err.Error(), msg) {
 			t.Errorf("%s: %v", v, err)

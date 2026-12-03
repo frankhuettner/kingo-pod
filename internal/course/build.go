@@ -462,7 +462,7 @@ func (b *Built) CheckVersion(v string) error {
 	if n, _ := fmt.Sscanf(b.Version, "%d.%d.%d", &x, &y, &z); n == 3 && fmt.Sprintf("%d.%d.%d", x, y, z) == b.Version {
 		raise = fmt.Sprintf("Raise it: %d.%d.%d for a fix, %d.%d.0 for new material", x, y, z+1, x, y+1)
 	}
-	return fmt.Errorf("%s says version %s, and the last file was %s. %s, then build again", SpecFile, v, b.Version, raise)
+	return fmt.Errorf("%s says version %s, and the version you built before was %s. %s, then build again", SpecFile, v, b.Version, raise)
 }
 
 // NewPasswordCheck makes the PasswordCheck for password.

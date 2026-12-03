@@ -200,7 +200,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	}
 	switch {
 	case prev == nil:
-		fmt.Fprintf(a.Out, "The course %s is signed with the key %s.\nkingo remembers it: its new versions must carry the same signature.\n", name, course.Fingerprint(cf.Key))
+		fmt.Fprintf(a.Out, "The course %s is signed. kingo remembers its signature and takes new versions only with the same one.\n", name)
 	case cf.Public != prev.Public:
 		if !a.interactive() {
 			return "", nil, false, fmt.Errorf("a new key needs your yes: run in a terminal: kingo install %s --new-key", quoteArg(src))

@@ -162,8 +162,7 @@ func TestInstallFromAddress(t *testing.T) {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
 	contains(t, "out", r.out,
-		"The course abp-fmba-2027 is signed with the key ",
-		"kingo remembers it: its new versions must carry the same signature.",
+		"The course abp-fmba-2027 is signed. kingo remembers its signature and takes new versions only with the same one.\n",
 		"abp-fmba-2027, version 1.0.0\n  from "+addr+"\n  It needs a key for OpenRouter.\n  It opens nothing outside its project.",
 		"✓ abp-fmba-2027 is a kingo project now (~/abp-fmba-2027).",
 		"Open it with: kc ~/abp-fmba-2027")
@@ -233,15 +232,15 @@ func TestInstallFromAddress(t *testing.T) {
 
 // kingo course build ends with the line the students paste; there is no
 // list of courses (Frank, 3 Dec 2026: "ich möchte eigentlich keine
-// bibliothek pflegen").
+// bibliothek pflegen"), and the example is example.com (4 Dec 2026).
 func TestCourseBuildSaysTheLine(t *testing.T) {
 	l := newLaptop(t)
 	buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil)
 	dir := filepath.Join(l.places.Home, "courses", "abp-fmba-2027")
 	setVersion(t, dir, "1.0.1", "Second.")
 	r := l.run("", "course", "build", dir)
-	want := "  curl -fsSL " + update.Source + " | sh -s -- https://<where you upload it>/abp-fmba-2027.kingo\n"
-	if r.code != 0 || !strings.Contains(r.out, want) || strings.Contains(r.out+r.err, "list") {
+	want := "with that address in place of the example at the end:\n\n  curl -fsSL " + update.Source + " | sh -s -- https://example.com/abp-fmba-2027.kingo\n"
+	if r.code != 0 || !strings.Contains(r.out, want) || strings.Contains(r.out+r.err, "list") || strings.Contains(r.out, "ingerprint") {
 		t.Errorf("%d %s %s\nwant %s", r.code, r.out, r.err, want)
 	}
 }
