@@ -14,8 +14,10 @@ The build goes step by step:
    `kingo status`, `kingo doctor`, `kingo update`, right-click on the Mac
 3. a course without apps (done): `kingo course new`, `preview`, `build`,
    the signed course file, `kingo install`, new versions at `kc`
-4. **a course with apps** (now): n8n, Langflow and PostgreSQL in Podman
-5. releases
+4. a course with apps (done): n8n, Langflow and PostgreSQL in Podman,
+   backups, `kingo undo`, Pack into one file, the course's commands
+5. **releases** (now): pre-releases only for those who test them, the list
+   of courses on huettner.io, Podman under Ubuntu (WSL)
 
 ## Install
 
