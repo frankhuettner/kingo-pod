@@ -292,6 +292,28 @@ func (a *App) manager(name string) (*apps.Manager, error) {
 	}, nil
 }
 
+// offerPodman offers to install Podman under Linux (Ubuntu, WSL) for the
+// apps of course (Frank, 3 Dec 2026: "kingo fragt und installiert"), as
+// the packages Chrome needs; it reports whether kingo finds Podman then.
+// Only in a terminal; on a Mac, its installer needs the admin password, so
+// kingo names it (podmanHow).
+func (a *App) offerPodman(course string) bool {
+	if a.GOOS != "linux" || !a.interactive() || a.FindPodman == nil {
+		return false
+	}
+	need := func() []string {
+		if _, err := a.FindPodman(); err != nil {
+			return []string{"podman"}
+		}
+		return nil
+	}
+	if !a.aptGet(fmt.Sprintf("The apps of %s need Podman, which is not on this laptop. Install it now?", course), need) {
+		return false
+	}
+	fmt.Fprintln(a.Out, "✓ Installed: Podman, which runs the apps.")
+	return true
+}
+
 // courseManager is the manager of the apps of c; without Podman, its error
 // says how to get it (Skizze, "Weg der Studierenden", step 0).
 func (a *App) courseManager(c apps.Course) (*apps.Manager, error) {
@@ -395,6 +417,9 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 	c, err := a.appsCourse(want)
 	if err != nil {
 		return err
+	}
+	if _, err := a.manager(c.Name); errors.Is(err, apps.ErrNoPodman) {
+		a.offerPodman(c.Name)
 	}
 	m, err := a.courseManager(c)
 	if err != nil {

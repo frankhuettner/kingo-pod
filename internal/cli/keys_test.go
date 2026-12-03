@@ -51,6 +51,7 @@ type laptop struct {
 	machine   machine.Info
 	restarts  [][]string  // kingo update started another kingo
 	terminal  [][]string  // programs run in the terminal (sudo apt-get)
+	wsl       bool        // Linux inside Windows
 	needs     []string    // packages the browser lacks (Linux)
 	podman    apps.Runner // nil: no Podman on this laptop
 }
@@ -142,6 +143,7 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
 		DiskEncrypted: func(context.Context) (bool, bool) { return l.encrypted, true },
 		GOOS:          l.goos,
+		WSL:           l.wsl,
 		Cwd:           func() (string, error) { return l.cwd, nil },
 		Environ:       func() []string { return l.parent },
 		Spawn: func(dir, path string, argv, env []string) (int, error) {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
@@ -572,6 +573,9 @@ func (a *App) getApps(ctx context.Context, p *project.Project) {
 		return
 	}
 	m, err := a.manager(c.Name)
+	if errors.Is(err, apps.ErrNoPodman) && a.offerPodman(c.Name) {
+		m, err = a.manager(c.Name)
+	}
 	if err != nil {
 		fmt.Fprintf(a.Out, "! The apps of %s need Podman, which is not on this laptop. Get it with %s; kc gets and starts them then.\n", c.Name, a.podmanHow())
 		return

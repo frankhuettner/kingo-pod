@@ -685,9 +685,23 @@ func TestDoctorWithApps(t *testing.T) {
 		t.Errorf("no IDs, no images:\n%s", out)
 	}
 	os.WriteFile(ids, []byte("other:100000:65536\nmina:165536:65536\n"), 0o644)
-	if out := doctor(); !strings.Contains(out, "Podman 4.9.3 runs the apps") || !strings.Contains(out, "Your containers have their IDs") {
+	defer func(d string) { systemdDir = d }(systemdDir)
+	systemdDir = t.TempDir()
+	if out := doctor(); !strings.Contains(out, "Podman 4.9.3 runs the apps") || !strings.Contains(out, "Your containers have their IDs") || strings.Contains(out, "systemd") {
 		t.Errorf("Linux:\n%s", out)
 	}
+	// without systemd (step 5, part 5e); in WSL, how to turn it on
+	systemdDir = filepath.Join(t.TempDir(), "none")
+	l.wsl = true
+	if out := doctor(); !strings.Contains(out, "! systemd does not run in this Linux, and Podman leans on it for your apps. Add these two lines to /etc/wsl.conf") {
+		t.Errorf("no systemd:\n%s", out)
+	}
+	// an old Podman: apt-get gives what the Ubuntu has, so: Ubuntu 24.04
+	l.podman = &fakePodman{version: "3.4.4"}
+	if out := doctor(); !strings.Contains(out, "Podman 3.4.4 is older than 4.9.3, which the apps of "+course+" need. Ubuntu 24.04 has it: in Windows' PowerShell, wsl --install -d Ubuntu-24.04") {
+		t.Errorf("an old Podman in WSL:\n%s", out)
+	}
+	l.wsl = false
 
 	// a Mac: its machine, which kingo makes and starts itself
 	l.goos = "darwin"

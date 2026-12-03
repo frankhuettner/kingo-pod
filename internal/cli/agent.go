@@ -382,26 +382,39 @@ func (a *App) offerPackages(ctx context.Context, ask bool) {
 	if len(pkgs) == 0 {
 		return
 	}
-	if ask && !a.DryRun() && browser.CanInstall() {
-		yes, err := a.confirmWith("look and clickthrough need a few packages of your Linux: "+strings.Join(pkgs, " ")+". Install them now?",
-			"It asks for your Linux password (sudo apt-get).")
-		if err == nil && yes {
-			install := func() error { return a.Terminal("sudo", append([]string{"apt-get", "install", "-y"}, pkgs...)...) }
-			// A fresh Ubuntu may lack the lists of packages. Without them
-			// kingo cannot tell the new names (…t64) from the old either, so
-			// it looks again after apt-get update.
-			if install() != nil && a.Terminal("sudo", "apt-get", "update") == nil {
-				if pkgs = a.browserNeeds(ctx); len(pkgs) > 0 {
-					install()
-				}
-			}
-			if pkgs = a.browserNeeds(ctx); len(pkgs) == 0 {
-				fmt.Fprintln(a.Out, "✓ Installed: look can show pages now.")
-				return
-			}
-		}
+	if ask && a.aptGet("look and clickthrough need a few packages of your Linux: "+strings.Join(pkgs, " ")+". Install them now?",
+		func() []string { pkgs = a.browserNeeds(ctx); return pkgs }) {
+		fmt.Fprintln(a.Out, "✓ Installed: look can show pages now.")
+		return
 	}
 	fmt.Fprintln(a.Err, "! "+lacksPackages(pkgs))
+}
+
+// aptGet installs what need says Linux lacks with sudo apt-get, after the
+// student's yes to question; it reports whether nothing is missing then.
+// A fresh Ubuntu may lack the lists of packages; without them kingo cannot
+// tell the new names (…t64) from the old either, so after a failure it
+// runs apt-get update and asks need again. Not in a dry run, and not
+// without apt-get and sudo.
+func (a *App) aptGet(question string, need func() []string) bool {
+	pkgs := need()
+	if len(pkgs) == 0 {
+		return true
+	}
+	if a.DryRun() || !browser.CanInstall() {
+		return false
+	}
+	yes, err := a.confirmWith(question, "It asks for your Linux password (sudo apt-get).")
+	if err != nil || !yes {
+		return false
+	}
+	install := func() error { return a.Terminal("sudo", append([]string{"apt-get", "install", "-y"}, pkgs...)...) }
+	if install() != nil && a.Terminal("sudo", "apt-get", "update") == nil {
+		if pkgs = need(); len(pkgs) > 0 {
+			install()
+		}
+	}
+	return len(need()) == 0
 }
 
 // lacksPackages says which packages look and clickthrough lack, with the

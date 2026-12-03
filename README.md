@@ -25,6 +25,19 @@ Paste this line into a terminal (on Windows: in Ubuntu, WSL):
 curl -fsSL https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh | sh
 ```
 
+On Windows, Ubuntu comes first, once, in PowerShell (it asks to restart
+Windows the first time):
+
+```powershell
+wsl --install -d Ubuntu-24.04
+```
+
+Then open Ubuntu and paste the line above there. For a course with apps,
+kingo asks to install Podman in Ubuntu (sudo apt-get), as it does the
+packages Chrome needs; Ubuntu 24.04 has Podman 4.9.3, which kingo needs.
+On a Mac, Podman comes once from its installer at podman.io, with the
+admin password; kingo makes and starts its machine itself.
+
 `install.sh` puts kingo into `~/.local/bin`, checks it against the SHA-256
 it names, and starts `kingo setup`. No admin password, and nothing outside
 your home folder. curl marks no download for Gatekeeper, and Go signs the
@@ -52,6 +65,16 @@ shortcuts `kc kcy kcl kcyl ko koy`, and Tab completion. It keeps a copy of
 the file first, changes nothing outside its two marked lines, and asks
 before it takes a name that means something in your terminal already.
 `kingo setup` asks it all again later.
+
+With a course, its name goes at the end of the line, or its address
+(`… | sh -s -- abp-fmba-2027`); later, `kingo install abp-fmba-2027`. A
+name comes from the list of courses on huettner.io
+(`https://huettner.io/kingo/courses.toml`), which names each course's
+title, the address of its file and its teacher's key: kingo takes a listed
+course only with that key, also from its address. `kingo install` alone
+shows the list. Before the yes, kingo shows where the course comes from,
+its apps, the keys it needs and its commands. A teacher gets the lines for
+the list from `kingo course build`.
 
 `kingo uninstall` takes out kingo, its lines, its right-click entries and
 the agents it got, and stops the courses' apps. Your projects always stay;

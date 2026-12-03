@@ -190,12 +190,22 @@ func (a *App) appsFindings(ctx context.Context, lk *looked) []finding {
 		return []finding{{bad, "Podman does not answer: " + err.Error()}}
 	}
 	if c, err := version.Compare(v, apps.MinPodman); err == nil && c < 0 {
-		return []finding{{bad, fmt.Sprintf("Podman %s is older than %s, which %s need. Get a newer one with %s", v, apps.MinPodman, strings.ToLower(who[:1])+who[1:], a.podmanHow())}}
+		how := "Get a newer one with " + a.podmanHow()
+		if a.GOOS == "linux" { // apt-get gives what the Ubuntu has: 22.04 has 3.4
+			how = "Ubuntu 24.04 has it"
+			if a.WSL {
+				how += ": in Windows' PowerShell, wsl --install -d Ubuntu-24.04, then paste kingo's line there"
+			}
+		}
+		return []finding{{bad, fmt.Sprintf("Podman %s is older than %s, which %s need. %s", v, apps.MinPodman, strings.ToLower(who[:1])+who[1:], how)}}
 	}
 	out := []finding{{good, "Podman " + v + " runs the apps"}}
 	switch a.GOOS {
 	case "linux":
 		out = append(out, a.subIDsFinding())
+		if f := a.systemdFinding(); f.text != "" {
+			out = append(out, f)
+		}
 	case "darwin":
 		out = append(out, a.machineFindings(ctx, m, cs, lk.laptop.MemTotal)...)
 	}
@@ -225,6 +235,25 @@ func (a *App) subIDsFinding() finding {
 	}
 	return finding{good, "Your containers have their IDs (/etc/subuid, /etc/subgid)"}
 }
+
+// systemdFinding: rootless Podman leans on systemd for the student's
+// session and the containers' cgroups (Gesamtbild, step 0: "doctor prüft
+// zuerst Uhr, systemd, Podman und Speicher"). A WSL that kingo's line went
+// into with wsl --install has it; an older one may not.
+func (a *App) systemdFinding() finding {
+	if fi, err := os.Stat(systemdDir); err == nil && fi.IsDir() {
+		return finding{}
+	}
+	how := "Start Linux with it"
+	if a.WSL {
+		how = "Add these two lines to /etc/wsl.conf (sudo nano /etc/wsl.conf): [boot] and systemd=true; then, in Windows' PowerShell: wsl --shutdown, and open Ubuntu again"
+	}
+	return finding{warn, "systemd does not run in this Linux, and Podman leans on it for your apps. " + how}
+}
+
+// systemdDir is there when systemd runs (sd_booted(3); a test points
+// elsewhere).
+var systemdDir = "/run/systemd/system"
 
 // subIDFiles are where Linux keeps them (a test points elsewhere).
 var subIDFiles = []string{"/etc/subuid", "/etc/subgid"}
