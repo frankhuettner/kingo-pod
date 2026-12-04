@@ -187,8 +187,8 @@ func TestCheckRefuses(t *testing.T) {
 		{"cut short in the payload", data[:len(data)-1024-512], Want{}, "it is cut short"},
 		{"cut short in the head", data[:600], Want{}, "it is cut short"},
 		{"empty", nil, Want{}, "it is cut short"},
-		{"no tar", []byte(strings.Repeat("x", 2048)), Want{}, "kingo pod does not take this course file"},
-		{"a part too many", withPart(t, data, "extra", []byte("x")), Want{}, "it holds more than a course file does"},
+		{"no tar", []byte(strings.Repeat("x", 2048)), Want{}, "kingo pod does not take this course package"},
+		{"a part too many", withPart(t, data, "extra", []byte("x")), Want{}, "it holds more than a course package does"},
 	}
 	for _, c := range cases {
 		_, err := open(t, c.data, c.want, "")
@@ -371,7 +371,7 @@ func TestNewerFormat(t *testing.T) {
 	}
 	// a name that cannot be shown is left out
 	data = craft(t, key, Head{Format: 3, Course: "\x1b[2J", Version: "1.0.0"}, payload(t, false))
-	if _, err := check(data, Want{}); err == nil || err.Error() != "This course file needs a newer kingo pod. Get it with: kp update" {
+	if _, err := check(data, Want{}); err == nil || err.Error() != "This course package needs a newer kingo pod. Get it with: kp update" {
 		t.Errorf("%v", err)
 	}
 }

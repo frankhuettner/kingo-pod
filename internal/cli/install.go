@@ -32,8 +32,8 @@ func (a *App) installCmd() *cobra.Command {
 	var newKey bool
 	c := &cobra.Command{
 		Use:   "install <address or file>",
-		Short: "install a course from its address (https://…/<course>.kp) or a file",
-		Long: "Installs a course from the address your teacher gave you, or from a file you downloaded.\n" +
+		Short: "install a course from its address (https://…/<course>.kp) or a package file",
+		Long: "Installs a course from the address your teacher gave you, or from a package you downloaded.\n" +
 			"kingo pod checks the teacher's signature, asks for the password if the course has one,\n" +
 			"and makes the course's project. A course from an address gets its new versions by itself.",
 		Args: cobra.ExactArgs(1),
@@ -42,7 +42,7 @@ func (a *App) installCmd() *cobra.Command {
 			return err
 		},
 	}
-	c.Flags().BoolVar(&newKey, "new-key", false, "take a file signed with a new key of your teacher's")
+	c.Flags().BoolVar(&newKey, "new-key", false, "take a package signed with a new key of your teacher's")
 	return c
 }
 
@@ -76,7 +76,7 @@ func (a *App) courseFile(ctx context.Context, src string, list *course.Installs)
 	if !strings.Contains(src, "://") {
 		file = a.full(src)
 		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() {
-			return "", "", nil, fmt.Errorf("%s is no file. Name the course file, or the address your teacher gave you (https://…)", src)
+			return "", "", nil, fmt.Errorf("%s is no file. Name the course package, or the address your teacher gave you (https://…)", src)
 		}
 		return file, "", func() {}, nil
 	}
@@ -180,7 +180,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	want := course.Want{Course: name}
 	if prev != nil {
 		if !newKey && head.Public != prev.Public {
-			return "", nil, false, fmt.Errorf("this file of %s is signed with another key than the one kingo pod knows: %s, not %s. "+
+			return "", nil, false, fmt.Errorf("this package of %s is signed with another key than the one kingo pod knows: %s, not %s. "+
 				"Take it only if your teacher told you of a new key: kp install %s --new-key",
 				name, course.FingerprintOf(head.Public), course.FingerprintOf(prev.Public), quoteArg(src))
 		}
@@ -201,7 +201,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	switch {
 	case prev == nil:
 		fmt.Fprintf(a.Out, "The course %s is signed, with the fingerprint %s.\n"+
-			"Your teacher sees the same fingerprint when building the course, so you can compare.\n"+
+			"If your teacher shared the fingerprint, compare: the same one proves the package comes from your teacher.\n"+
 			"kingo pod remembers the signature and takes new versions only with the same one.\n", name, course.Fingerprint(cf.Key))
 	case cf.Public != prev.Public:
 		if !a.interactive() {
@@ -232,7 +232,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	spec := up.Spec
 	from := addr
 	if from == "" {
-		from = a.short(file) + "; a course from a file gets no new versions by itself"
+		from = a.short(file) + "; a course from a package file gets no new versions by itself"
 	}
 	fmt.Fprintf(a.Out, "\n%s, version %s\n  from %s\n", spec.Title, spec.Version, from)
 	// what it brings, before the yes (Skizze, Runde 25: "Vor der

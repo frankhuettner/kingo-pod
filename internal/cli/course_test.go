@@ -12,6 +12,7 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/frankhuettner/kingo-pod/v2/internal/update"
 )
 
 func TestCourseNew(t *testing.T) {
@@ -27,6 +28,7 @@ func TestCourseNew(t *testing.T) {
 		"✓ Your signing key for abp-fmba-2027: ~/.config/kingo-pod/course-keys/abp-fmba-2027.key",
 		"Keep a copy in a safe place",
 		"Next: open ~/courses/abp-fmba-2027/kingo-pod-course.toml",
+		"How to publish the course, step by step, with pictures: open ~/courses/abp-fmba-2027/HOW-TEACHERS-PUBLISH-THIS-COURSE.html in your browser.",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("out lacks %q:\n%s", want, r.out)
@@ -37,6 +39,19 @@ func TestCourseNew(t *testing.T) {
 	}
 	if _, err := course.Load(dir); err != nil {
 		t.Errorf("the new course: %v", err)
+	}
+	// the teacher's page, with the course's name and the installer's line
+	// (Frank, 4 Dec 2026: "vielleicht ist eine gut illustrierte html besser")
+	page, _ := os.ReadFile(filepath.Join(dir, course.HowToFile))
+	for _, want := range []string{"<title>How teachers publish the course abp-fmba-2027</title>",
+		"curl -fsSL " + update.Source + " | sh -s -- https://example.com/abp-fmba-2027.kp",
+		"~/.config/kingo-pod/course-keys/abp-fmba-2027.key"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("%s lacks %q", course.HowToFile, want)
+		}
+	}
+	if strings.Contains(string(page), "{{") {
+		t.Errorf("%s has a mark left", course.HowToFile)
 	}
 	key := l.places.CourseKey("abp-fmba-2027")
 	if fi, err := os.Stat(key); err != nil || fi.Mode().Perm() != 0o600 {
@@ -153,9 +168,13 @@ func TestCourseBuild(t *testing.T) {
 		"abp-fmba-2027 1.0.0, the first version, with these 4 files:\n  ai-briefing/about-the-course.md\n",
 		"Not for your students: README.md, course-material/.env. Only kingo-pod-course.toml and the three folders go to them",
 		"✓ kingo pod built the course package abp-fmba-2027.kp\n  Version:      1.0.0\n  Folder:       ~/courses/abp-fmba-2027\n  Files:        4 (",
-		" KB)\n  Password:     none\n  Signed:       with your signing key: without it, no one can change the package unnoticed\n  Fingerprint:  " + course.Fingerprint(key.Public) + "\n                to compare: your students' kingo pod shows it when they install the course\n",
+		" KB)\n  Password:     none\n  Signed:       with your signing key, ~/.config/kingo-pod/course-keys/abp-fmba-2027.key\n" +
+			"                You need this key to make a legitimate change to this course.\n                Don't share it with others.\n" +
+			"  Fingerprint:  " + course.Fingerprint(key.Public) + "\n                Can be made public: proof that this course package comes from you.\n" +
+			"                Share it with your students: their kingo pod shows it when they\n                install the course, so they can check that the package is yours.\n",
 		"Next:\n  1. Upload abp-fmba-2027.kp to your website or to GitHub.\n",
 		"  3. For a new version: build again and upload the new package to the\n     same place",
+		"Step by step, with pictures: ~/courses/abp-fmba-2027/HOW-TEACHERS-PUBLISH-THIS-COURSE.html\n",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("out lacks %q:\n%s", want, r.out)
@@ -263,7 +282,7 @@ func TestCourseBuildKeepsTheKey(t *testing.T) {
 	os.Rename(keyPath, keyPath+".away")
 	r = l.run("", "course", "build", "~/courses/om-2027")
 	if r.code != 1 || !strings.Contains(r.err, "there is no signing key for the course om-2027") ||
-		!strings.Contains(r.err, "The last file of om-2027 was signed with the key "+course.Fingerprint(first.Public)) {
+		!strings.Contains(r.err, "The last package of om-2027 was signed with the key "+course.Fingerprint(first.Public)) {
 		t.Errorf("no key: %d %s", r.code, r.err)
 	}
 	if _, err := os.Stat(keyPath); err == nil {
@@ -271,7 +290,7 @@ func TestCourseBuildKeepsTheKey(t *testing.T) {
 	}
 	course.NewKey(keyPath, "om-2027", time.Now())
 	r = l.run("", "course", "build", "~/courses/om-2027")
-	if r.code != 1 || !strings.Contains(r.err, "is not the one that signed the last file ("+course.Fingerprint(first.Public)+")") {
+	if r.code != 1 || !strings.Contains(r.err, "is not the one that signed the last package ("+course.Fingerprint(first.Public)+")") {
 		t.Errorf("another key: %d %s", r.code, r.err)
 	}
 	os.Remove(keyPath)

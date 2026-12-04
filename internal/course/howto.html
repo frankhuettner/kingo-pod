@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How teachers publish the course {{COURSE}}</title>
+<style>
+  body { font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1f2937; max-width: 880px; margin: 2.5rem auto; padding: 0 1.2rem 4rem; }
+  h1 { font-size: 1.8rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.3rem; margin-top: 2.6rem; padding-bottom: .3rem; border-bottom: 2px solid #e5e7eb; }
+  h3 { font-size: 1.08rem; margin: 1.6rem 0 .4rem; }
+  .sub { color: #4b5563; margin-top: 0; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88em; background: #f3f4f6; padding: .08rem .35rem; border-radius: 4px; }
+  pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .86rem; background: #111827; color: #f9fafb; padding: .9rem 1rem; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; }
+  .step { border: 1px solid #e5e7eb; border-radius: 12px; padding: .2rem 1.2rem 1rem; margin: 1rem 0; background: #fafafa; }
+  .step h3 { display: flex; align-items: center; gap: .6rem; }
+  .n { display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #1d4ed8; color: #fff; font-weight: 700; flex: none; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; margin: 1rem 0; }
+  .card { border-radius: 12px; padding: .9rem 1rem; }
+  .card h4 { margin: .2rem 0 .3rem; font-size: 1.02rem; }
+  .card p { margin: .3rem 0; }
+  .key { background: #fff7ed; border: 1px solid #c2410c; }
+  .sig { background: #eff6ff; border: 1px solid #1d4ed8; }
+  .fp  { background: #f0fdf4; border: 1px solid #15803d; }
+  .rule { font-weight: 650; }
+  .note { border-left: 4px solid #9ca3af; background: #f9fafb; padding: .4rem 1rem; margin: 1rem 0; }
+  .warn { border-left: 4px solid #c2410c; background: #fff7ed; padding: .4rem 1rem; margin: 1rem 0; }
+  svg { max-width: 100%; height: auto; display: block; margin: 1rem auto; }
+  .who { font-size: .8rem; font-weight: 700; padding: .05rem .5rem; border-radius: 999px; background: #dbeafe; color: #1e3a8a; }
+  .who.s { background: #dcfce7; color: #14532d; }
+</style>
+</head>
+<body>
+
+<h1>How teachers publish the course {{COURSE}}</h1>
+<p class="sub">For you, the teacher, and colleagues who help. This page stays in the course folder; it never goes to the students.</p>
+
+<p>kingo pod brings your course onto your students' laptops: the material, the briefing for their AI, its skills, and the apps the course needs. You build the course into one file, the <b>course package</b> <code>{{COURSE}}.kp</code>, put it on the web, and give your students its address. When you publish a new version, their kingo pod gets it by itself.</p>
+
+<svg viewBox="0 0 860 210" role="img" aria-label="Your laptop builds the package, you upload it, students install it">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker></defs>
+  <rect x="10" y="40" width="220" height="120" rx="14" fill="#eff6ff" stroke="#1d4ed8"/>
+  <text x="120" y="78" text-anchor="middle" font-size="17" font-weight="700" fill="#1e3a8a">Your laptop</text>
+  <text x="120" y="106" text-anchor="middle" font-size="14" fill="#1f2937">the course folder</text>
+  <text x="120" y="132" text-anchor="middle" font-size="14" font-family="Menlo, monospace" fill="#1f2937">kp course build</text>
+  <line x1="232" y1="100" x2="318" y2="100" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="275" y="88" text-anchor="middle" font-size="13" fill="#4b5563">upload</text>
+  <rect x="320" y="40" width="220" height="120" rx="14" fill="#f9fafb" stroke="#6b7280"/>
+  <text x="430" y="78" text-anchor="middle" font-size="17" font-weight="700" fill="#374151">Website or GitHub</text>
+  <rect x="368" y="96" width="124" height="44" rx="6" fill="#fff" stroke="#374151"/>
+  <text x="430" y="123" text-anchor="middle" font-size="13" font-family="Menlo, monospace" fill="#1f2937">{{COURSE}}.kp</text>
+  <circle cx="492" cy="96" r="13" fill="#c2410c"/><text x="492" y="101" text-anchor="middle" font-size="13" fill="#fff" font-weight="700">✓</text>
+  <line x1="542" y1="100" x2="628" y2="100" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="585" y="88" text-anchor="middle" font-size="13" fill="#4b5563">install</text>
+  <rect x="630" y="40" width="220" height="120" rx="14" fill="#f0fdf4" stroke="#15803d"/>
+  <text x="740" y="78" text-anchor="middle" font-size="17" font-weight="700" fill="#14532d">Students' laptops</text>
+  <text x="740" y="106" text-anchor="middle" font-size="14" fill="#1f2937">kingo pod checks the seal</text>
+  <text x="740" y="132" text-anchor="middle" font-size="14" font-family="Menlo, monospace" fill="#1f2937">kp install …</text>
+  <text x="430" y="192" text-anchor="middle" font-size="13" fill="#6b7280">The orange mark is your seal: kingo pod puts it on each package you build.</text>
+</svg>
+
+<h2>Publish the course, step by step</h2>
+
+<div class="step">
+<h3><span class="n">1</span> Fill the course folder</h3>
+<ul>
+  <li><code>kingo-pod-course.toml</code>: the course's title, version, what changed, and which keys and apps it needs. Its comments explain each line.</li>
+  <li><code>course-material/</code>: what your students read and use.</li>
+  <li><code>ai-briefing/</code>: what their AI should know about the course.</li>
+  <li><code>ai-skills/</code>: skills for their AI.</li>
+</ul>
+<p>To see the course as your students will, run <code>kp course preview</code> in the course folder.</p>
+</div>
+
+<div class="step">
+<h3><span class="n">2</span> Build the course package</h3>
+<pre>kp course build</pre>
+<p>kingo pod packs the course into <code>{{COURSE}}.kp</code>, seals it with your signing key (see below), and checks that your students' kingo pod can install it.</p>
+</div>
+
+<div class="step">
+<h3><span class="n">3</span> Upload the package</h3>
+<p>Put <code>{{COURSE}}.kp</code> on your website, or on GitHub:</p>
+<ol>
+  <li>In a repository of yours, open <b>Releases</b>, then <b>Draft a new release</b>.</li>
+  <li>Give it a tag such as <code>v1.0.0</code>, attach <code>{{COURSE}}.kp</code>, and publish it. Leave <b>Set as a pre-release</b> off.</li>
+  <li>The package's address is then, for this and every later release:<br><code>https://github.com/&lt;you&gt;/&lt;repository&gt;/releases/latest/download/{{COURSE}}.kp</code></li>
+</ol>
+<p class="note">Use the address of the package itself. The address of the release page (<code>…/releases/tag/v1.0.0</code>) is no package, and kingo pod says so.</p>
+</div>
+
+<div class="step">
+<h3><span class="n">4</span> Tell your students how to install it</h3>
+<p>Give them one line, with the address of your uploaded package in place of <code>https://example.com/{{COURSE}}.kp</code>:</p>
+<p><span class="who s">Students without kingo pod</span> paste this into a terminal (on Windows: in Ubuntu, WSL). It installs kingo pod and the course:</p>
+<pre>curl -fsSL {{INSTALLER}} | sh -s -- https://example.com/{{COURSE}}.kp</pre>
+<p><span class="who s">Students who have kingo pod</span> type:</p>
+<pre>kp install https://example.com/{{COURSE}}.kp</pre>
+<p>Before they say yes, kingo pod shows them where the course comes from, its fingerprint, its apps and the keys it needs.</p>
+</div>
+
+<div class="step">
+<h3><span class="n">5</span> Publish a new version</h3>
+<ol>
+  <li>Raise the version in <code>kingo-pod-course.toml</code>: <code>1.0.1</code> for a fix, <code>1.1.0</code> for new material. Say what changed in <code>changes</code>.</li>
+  <li>Build again: <code>kp course build</code>.</li>
+  <li>Upload the new package to the same place, in place of the old one. On GitHub: a new release, with a package of the same name.</li>
+</ol>
+<p>Your students' kingo pod looks at that address when they start their AI, and gets the new version by itself. The address must stay the same: an old address leads nowhere new.</p>
+</div>
+
+<h2>The signing key and the fingerprint</h2>
+
+<p>Think of a seal on a letter. Whoever has the signet ring can seal; whoever gets the letter sees from the imprint whom it comes from.</p>
+
+<svg viewBox="0 0 860 150" role="img" aria-label="Signet ring, imprint, description of the imprint">
+  <circle cx="140" cy="70" r="40" fill="none" stroke="#c2410c" stroke-width="10"/><circle cx="140" cy="30" r="18" fill="#c2410c"/>
+  <text x="140" y="138" text-anchor="middle" font-size="15" fill="#9a3412" font-weight="700">signing key = the ring</text>
+  <circle cx="430" cy="70" r="42" fill="#1d4ed8"/><text x="430" y="78" text-anchor="middle" font-size="26" fill="#fff" font-weight="700">✓</text>
+  <text x="430" y="138" text-anchor="middle" font-size="15" fill="#1e3a8a" font-weight="700">signature = the imprint</text>
+  <rect x="640" y="44" width="200" height="52" rx="8" fill="#f0fdf4" stroke="#15803d"/>
+  <text x="740" y="76" text-anchor="middle" font-size="15" font-family="Menlo, monospace" fill="#14532d">3ab7 c9af 6bc1 …</text>
+  <text x="740" y="138" text-anchor="middle" font-size="15" fill="#14532d" font-weight="700">fingerprint = its description</text>
+</svg>
+
+<div class="cards">
+  <div class="card key">
+    <h4>Your signing key</h4>
+    <p>A small file: <code>~/.config/kingo-pod/course-keys/{{COURSE}}.key</code></p>
+    <p>You need this key to make a legitimate change to this course: your students' kingo pod takes a new version only if it carries your seal.</p>
+    <p class="rule">Don't share it with others. Never upload it. Keep a copy in your password manager.</p>
+  </div>
+  <div class="card sig">
+    <h4>The signature</h4>
+    <p>kingo pod seals each package with your key when it builds it. Changed by anyone else, the seal no longer fits, and your students' kingo pod refuses the package.</p>
+    <p class="rule">Nothing for you to do.</p>
+  </div>
+  <div class="card fp">
+    <h4>The fingerprint</h4>
+    <p>A short code of your key, such as <code>3ab7 c9af 6bc1 3f1c 92a7</code>. <code>kp course build</code> shows it.</p>
+    <p>It can be made public: it is proof that a course package comes from you. Share it with your students, on the course page or the first slide. Their kingo pod shows it when they install the course, so they can check that the package is yours.</p>
+  </div>
+</div>
+
+<p class="note">At their first install, your students' kingo pod remembers your seal, and from then on takes new versions only with that seal. The fingerprint is for that first install: it is the one moment a wrong package (from a wrong address, say) could still get in unnoticed.</p>
+
+<h3>Build on another computer</h3>
+<p>The key is not in the course folder, on purpose: whoever has the folder (colleagues in a shared Dropbox folder, anyone who sees a public GitHub repository) would have the key too. So on the other computer you need two things:</p>
+<ol>
+  <li><b>The course folder</b>, with its hidden file <code>.kingo-pod-built</code>: it remembers the versions you built and which key sealed them. Dropbox and git bring it along.</li>
+  <li><b>The key</b>: copy <code>{{COURSE}}.key</code> to the same place on the other computer, <code>~/.config/kingo-pod/course-keys/</code>, for example from your password manager. On a Mac, the Finder shows the hidden folder <code>.config</code> after <b>Cmd + Shift + .</b> (period).</li>
+</ol>
+<p>With the course folder but without the key, <code>kp course build</code> stops and says where the key belongs. It makes no new key then, since your students' kingo pod would not take its packages.</p>
+
+<h3>If the key is lost</h3>
+<p>Then no new version reaches your students. Make a new key: delete the hidden file <code>.kingo-pod-built</code> in the course folder, and build again; kingo pod makes a new key and shows its fingerprint. Tell your students, with the new fingerprint. Each of them takes the new key once:</p>
+<pre>kp install https://example.com/{{COURSE}}.kp --new-key</pre>
+
+<h2>A password for the course (optional)</h2>
+<p>Anyone can download a package from a public place. To keep the material to your students:</p>
+<pre>kp course build --password</pre>
+<p>kingo pod makes a password for you, or takes one of your own, and encrypts the material with it. Keep the password in your password manager and give it to your students; they type it once, when they install the course. The course's name, version and fingerprint stay readable without it.</p>
+
+</body>
+</html>

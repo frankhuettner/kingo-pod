@@ -153,7 +153,7 @@ sed -i.bak 's/^version = .*/version = "1.2.0"/' "$courses/ci-course/kingo-pod-co
 python3 -c 'import sys; p = sys.argv[1]; b = bytearray(open(p, "rb").read()); b[len(b) // 2] ^= 1; open(p, "wb").write(b)' "$courses/ci-course/ci-course.kp"
 KINGO_DRY_RUN=1 "$kingo" kpcl "$HOME/ci-course" >"$work/kc" 2>&1 || fail "kpcl: $(cat "$work/kc")"
 cat "$work/kc"
-grep -q "^! kingo pod did not take the new file of ci-course: " "$work/kc" || fail "kpcl took a changed file"
+grep -q "^! kingo pod did not take the new package of ci-course: " "$work/kc" || fail "kpcl took a changed file"
 grep -q "^version = .1\.1\.0.$" "$HOME/.config/kingo-pod/courses.toml" || fail "courses.toml after the changed file: $(cat "$HOME/.config/kingo-pod/courses.toml")"
 kill $server 2>/dev/null || true
 trap - EXIT

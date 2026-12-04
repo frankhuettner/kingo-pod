@@ -75,7 +75,7 @@ func TestCollectRefuses(t *testing.T) {
 		msg  string
 	}{
 		{"a link to a file", func(dir string) { os.Symlink(outside, filepath.Join(dir, "course-material", "keys.toml")) },
-			"course-material/keys.toml is a link. A course file holds no links"},
+			"course-material/keys.toml is a link. A course package holds no links"},
 		{"a link to a folder", func(dir string) { os.Symlink(filepath.Dir(outside), filepath.Join(dir, "ai-briefing", "more")) },
 			"ai-briefing/more is a link"},
 		{"a folder that is a link", func(dir string) {
@@ -168,7 +168,7 @@ func TestPackSeesAChange(t *testing.T) {
 	c, key := testCourse(t)
 	write(t, c.Dir, "course-material/workbook-1.md", "changed")
 	out := filepath.Join(t.TempDir(), "abp-fmba-2027.kp")
-	if _, err := c.Pack(out, key, ""); err == nil || !strings.Contains(err.Error(), "course-material/workbook-1.md changed while kingo pod built the file") {
+	if _, err := c.Pack(out, key, ""); err == nil || !strings.Contains(err.Error(), "course-material/workbook-1.md changed while kingo pod built the package") {
 		t.Errorf("%v", err)
 	}
 	if _, err := os.Stat(out); err == nil {

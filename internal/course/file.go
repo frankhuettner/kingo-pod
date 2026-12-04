@@ -90,7 +90,7 @@ var (
 type NewerError struct{ Course, Version string }
 
 func (e *NewerError) Error() string {
-	what := "This course file"
+	what := "This course package"
 	if e.Course != "" && e.Version != "" {
 		what = e.Course + " " + e.Version
 	}
@@ -105,7 +105,7 @@ type RefusedError struct {
 }
 
 func (e *RefusedError) Error() string {
-	s := "kingo pod does not take this course file: " + e.Why
+	s := "kingo pod does not take this course package: " + e.Why
 	if e.Again {
 		s += ". Download it again"
 	}
@@ -245,7 +245,7 @@ func Check(r io.ReaderAt, size int64, want Want) (*File, error) {
 		return nil, refusedAgain("its content does not fit its signature")
 	}
 	if _, err := tr.Next(); err != io.EOF {
-		return nil, refused("it holds more than a course file does")
+		return nil, refused("it holds more than a course package does")
 	}
 	return &File{Head: h, Key: pub, r: r, size: size}, nil
 }
@@ -304,7 +304,7 @@ func nextPart(tr *tar.Reader, name string) (*tar.Header, error) {
 	case err == io.EOF || errors.Is(err, io.ErrUnexpectedEOF):
 		return nil, errShort
 	case err != nil || hd.Name != name || hd.Typeflag != tar.TypeReg:
-		return nil, refused("it is no kingo pod course file")
+		return nil, refused("it is no kingo pod course package")
 	}
 	return hd, nil
 }
@@ -315,7 +315,7 @@ func readPart(tr *tar.Reader, name string, max int64) ([]byte, error) {
 		return nil, err
 	}
 	if hd.Size > max {
-		return nil, refused("it is no kingo pod course file")
+		return nil, refused("it is no kingo pod course package")
 	}
 	data, err := io.ReadAll(tr)
 	if err != nil {

@@ -73,7 +73,7 @@ func Collect(dir string) (*Contents, error) {
 	add := func(name string, d fs.DirEntry) error {
 		switch {
 		case d.Type()&fs.ModeSymlink != 0:
-			return fmt.Errorf("%s is a link. A course file holds no links: put the file itself there", name)
+			return fmt.Errorf("%s is a link. A course package holds no links: put the file itself there", name)
 		case d.IsDir():
 			if why := checkPath(name, true); why != "" {
 				return fmt.Errorf("%s %s", name, why)
@@ -133,7 +133,7 @@ func Collect(dir string) (*Contents, error) {
 			if err != nil {
 				return nil, err
 			}
-		case name == BuiltFile || name == c.Name+".kp":
+		case name == BuiltFile || name == c.Name+".kp" || name == HowToFile:
 		default:
 			out.leave(name, e)
 		}
@@ -261,7 +261,7 @@ func (c *Contents) Pack(out string, key *Key, password string) (*Head, error) {
 		return nil, err
 	}
 	if size > fetch.MaxSize {
-		return nil, fmt.Errorf("the course file would be larger than %d MB", fetch.MaxSize>>20)
+		return nil, fmt.Errorf("the course package would be larger than %d MB", fetch.MaxSize>>20)
 	}
 	h := Head{Format: Format, Course: c.Name, Version: c.Spec.Version, Encrypted: password != "",
 		Public: base64.StdEncoding.EncodeToString(key.Public), Size: size, SHA256: hex.EncodeToString(sum.Sum(nil))}
@@ -288,7 +288,7 @@ func (c *Contents) Pack(out string, key *Key, password string) (*Head, error) {
 		return nil, err
 	}
 	if err := c.verify(file, n, key, password); err != nil {
-		return nil, fmt.Errorf("kingo pod built a file it does not take itself: %w", err)
+		return nil, fmt.Errorf("kingo pod built a package it does not take itself: %w", err)
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -358,7 +358,7 @@ func (c *Contents) packFile(tw *tar.Writer, root *os.Root, name string, epoch ti
 		return err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != c.Files[name] {
-		return fmt.Errorf("%s changed while kingo pod built the file. Build again", name)
+		return fmt.Errorf("%s changed while kingo pod built the package. Build again", name)
 	}
 	return nil
 }
@@ -403,7 +403,7 @@ type Built struct {
 	Files         map[string]string `toml:"files"` // path → SHA-256 (hex)
 }
 
-const builtHeader = `# kp course build wrote this file. It remembers the last course file:
+const builtHeader = `# kp course build wrote this file. It remembers the last course package:
 # its version, its key and its files, so that the next build shows what is
 # new. Keep it with the course, also in git; it holds no secret.
 
@@ -432,7 +432,7 @@ func LoadBuilt(dir string) (*Built, error) {
 	}
 	var b Built
 	if err := decodeStrict(data, &b); err != nil || !version.Valid(b.Version) {
-		return nil, fmt.Errorf("%s in %s is damaged. Get it back from git or from the colleague who built the last file", BuiltFile, dir)
+		return nil, fmt.Errorf("%s in %s is damaged. Get it back from git or from the colleague who built the last package", BuiltFile, dir)
 	}
 	return &b, nil
 }

@@ -232,7 +232,7 @@ func (a *App) takeCourse(lk *look) {
 	refuse := func(sum, why string) {
 		answered()
 		st.Refused = sum
-		fmt.Fprintf(a.Err, "! kingo pod did not take the new file of %s: %s. It goes on with %s %s.\n", in.Name, why, in.Name, in.Version)
+		fmt.Fprintf(a.Err, "! kingo pod did not take the new package of %s: %s. It goes on with %s %s.\n", in.Name, why, in.Name, in.Version)
 	}
 	wait := func(why string) {
 		answered()
@@ -469,7 +469,7 @@ func (a *App) updateCourses(ctx context.Context) error {
 	for _, in := range list.Courses {
 		switch {
 		case in.Address == "":
-			fmt.Fprintf(a.Out, "The course %s came from a file: kp install <its new file> brings its next version.\n", in.Name)
+			fmt.Fprintf(a.Out, "The course %s came from a package file: kp install <its new package> brings its next version.\n", in.Name)
 			continue
 		case a.DryRun():
 			fmt.Fprintf(a.Out, "dry run: kingo pod would ask %s for a new version of %s\n", in.Address, in.Name)

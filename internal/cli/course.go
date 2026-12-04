@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/update"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
@@ -77,6 +78,9 @@ func (a *App) courseNew(want string) error {
 	if err := course.New(dir, a.Now().Year()); err != nil {
 		return err
 	}
+	if err := course.WriteHowTo(dir, update.Source); err != nil {
+		return err
+	}
 	_, made, err := course.NewKey(keyPath, name, a.Now())
 	if err != nil {
 		return fmt.Errorf("kingo pod made the course folder, but not your signing key: %w", err)
@@ -89,7 +93,7 @@ func (a *App) courseNew(want string) error {
 		{"ai-briefing/", "what the AI should know about the course"},
 		{"ai-skills/", "skills for the AI"},
 	} {
-		fmt.Fprintf(a.Out, "  %-19s %s\n", row[0], row[1])
+		fmt.Fprintf(a.Out, "  %-22s %s\n", row[0], row[1])
 	}
 	fmt.Fprintln(a.Out)
 	if made {
@@ -100,6 +104,7 @@ func (a *App) courseNew(want string) error {
 	}
 	fmt.Fprintln(a.Out)
 	fmt.Fprintf(a.Out, "Next: open %s and fill the folders.\n", filepath.Join(a.short(dir), course.SpecFile))
+	fmt.Fprintf(a.Out, "How to publish the course, step by step, with pictures: open %s in your browser.\n", filepath.Join(a.short(dir), course.HowToFile))
 	return nil
 }
 
@@ -188,9 +193,18 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 		{"Folder:", a.short(dir)},
 		{"Files:", fmt.Sprintf("%d (%s)", len(c.Files), fileSize(head.Size))},
 		{"Password:", lock},
-		{"Signed:", "with your signing key: without it, no one can change the package unnoticed"},
+		// what the key and the fingerprint are for, in Frank's words (4 Dec
+		// 2026): "you need this key to make a legitmate change to this
+		// course. Don't share it with others."; "Can be made public. proof
+		// that this coursepackage comes from you. share it with the
+		// students so they can verify correctness of the package"
+		{"Signed:", "with your signing key, " + a.short(keyPath)},
+		{"", "You need this key to make a legitimate change to this course."},
+		{"", "Don't share it with others."},
 		{"Fingerprint:", course.Fingerprint(key.Public)},
-		{"", "to compare: your students' kingo pod shows it when they install the course"},
+		{"", "Can be made public: proof that this course package comes from you."},
+		{"", "Share it with your students: their kingo pod shows it when they"},
+		{"", "install the course, so they can check that the package is yours."},
 	} {
 		fmt.Fprintf(a.Out, "  %-13s %s\n", row[0], row[1])
 	}
@@ -212,6 +226,9 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
      a package of the same name). Your students' kingo pod looks at that
      address and gets the new version by itself.
 `)
+	if _, err := os.Stat(filepath.Join(dir, course.HowToFile)); err == nil {
+		fmt.Fprintf(a.Out, "Step by step, with pictures: %s\n", filepath.Join(a.short(dir), course.HowToFile))
+	}
 	return nil
 }
 
@@ -242,12 +259,12 @@ func (a *App) buildKey(name, keyPath string, last *course.Built) (*course.Key, e
 	key, err := course.LoadKey(keyPath, name)
 	switch {
 	case err != nil && last != nil:
-		return nil, fmt.Errorf("%w. The last file of %s was signed with the key %s: the next one must be too, or your students' kingo pod does not take it",
+		return nil, fmt.Errorf("%w. The last package of %s was signed with the key %s: the next one must be too, or your students' kingo pod does not take it",
 			err, name, course.FingerprintOf(last.Public))
 	case err != nil:
 		return nil, err
 	case last != nil && course.FingerprintOf(last.Public) != course.Fingerprint(key.Public):
-		return nil, fmt.Errorf("your signing key for %s (%s) is not the one that signed the last file (%s), so your students' kingo pod would not take the new file. Put a copy of that key at %s",
+		return nil, fmt.Errorf("your signing key for %s (%s) is not the one that signed the last package (%s), so your students' kingo pod would not take the new package. Put a copy of that key at %s",
 			name, course.Fingerprint(key.Public), course.FingerprintOf(last.Public), a.short(keyPath))
 	}
 	return key, nil

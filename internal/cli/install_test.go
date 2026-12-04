@@ -162,7 +162,7 @@ func TestInstallFromAddress(t *testing.T) {
 	}
 	contains(t, "out", r.out,
 		"The course abp-fmba-2027 is signed, with the fingerprint ",
-		"Your teacher sees the same fingerprint when building the course, so you can compare.\nkingo pod remembers the signature and takes new versions only with the same one.\n",
+		"If your teacher shared the fingerprint, compare: the same one proves the package comes from your teacher.\nkingo pod remembers the signature and takes new versions only with the same one.\n",
 		"abp-fmba-2027, version 1.0.0\n  from "+addr+"\n  It needs a key for OpenRouter.\n  It opens nothing outside its project.",
 		"✓ abp-fmba-2027 is a kingo pod project now (~/abp-fmba-2027).",
 		"Open it with: kpc ~/abp-fmba-2027")
@@ -217,7 +217,7 @@ func TestInstallFromAddress(t *testing.T) {
 	os.Remove(filepath.Join(l.places.Home, "courses", "abp-fmba-2027", course.BuiltFile))
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.2.0", "New key.", "", nil))
 	r = l.run("", "install", addr)
-	if r.code != 1 || !strings.Contains(r.err, "this file of abp-fmba-2027 is signed with another key than the one kingo pod knows") ||
+	if r.code != 1 || !strings.Contains(r.err, "this package of abp-fmba-2027 is signed with another key than the one kingo pod knows") ||
 		!strings.Contains(r.err, "kp install "+addr+" --new-key") {
 		t.Errorf("another key: %d %s", r.code, r.err)
 	}
@@ -274,7 +274,7 @@ func TestInstallRefusesAddresses(t *testing.T) {
 		"https://uni.edu:pw@evil.example/a.kp":          "https://uni.edu:xxxxx@evil.example/a.kp has a name and an @",
 		l.tls.URL + "/to-http":                          "the server sends kingo pod on to another address, which kingo pod does not take",
 		l.tls.URL + "/none.kp":                          "answered 404",
-		"huettner.io/abp-fmba-2027.kp":                  "is no file. Name the course file, or the address your teacher gave you",
+		"huettner.io/abp-fmba-2027.kp":                  "is no file. Name the course package, or the address your teacher gave you",
 		"https://exa mple.edu/a.kp":                     "is no address kingo pod can read",
 	} {
 		r := l.run("", "install", src)
@@ -306,7 +306,7 @@ func TestInstallWithPassword(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 	r = l.run("wrong-one\nthe-right-password\n", "install", file)
-	if r.code != 0 || !strings.Contains(r.out, "from ~/courses/om-2027/om-2027.kp; a course from a file gets no new versions by itself") {
+	if r.code != 0 || !strings.Contains(r.out, "from ~/courses/om-2027/om-2027.kp; a course from a package file gets no new versions by itself") {
 		t.Fatalf("second try: %d %s %s", r.code, r.out, r.err)
 	}
 	if in := installs(t, l).Find("om-2027"); in == nil || in.Password != "the-right-password" || in.Address != "" {

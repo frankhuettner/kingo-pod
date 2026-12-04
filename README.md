@@ -13,7 +13,7 @@ The build goes step by step:
    Claude Code and OpenCode in the nono sandbox, keys, `kp projects`,
    `kp status`, `kp doctor`, `kp update`, right-click on the Mac
 3. a course without apps (done): `kp course new`, `preview`, `build`,
-   the signed course file, `kp install`, new versions at `kpc`
+   the signed course package, `kp install`, new versions at `kpc`
 4. a course with apps (done): n8n, Langflow and PostgreSQL in Podman,
    backups, `kp undo`, Pack into one file, the course's commands
 5. **releases** (now): pre-releases only for those who test them, Podman
@@ -85,7 +85,7 @@ its project. Without a terminal it stays, in Podman's volumes
 
 ## Your course on GitHub
 
-A teacher can keep the course file at any https address: on a website,
+A teacher can keep the course package at any https address: on a website,
 or on GitHub. There is no list of courses; each course goes by its
 address.
 
@@ -113,7 +113,7 @@ the students' kingo pod finds the new version, at the next `kpc` or with
 
 - **The file's address, not a page's.** For the page of a release
   (`…/releases/tag/v1.0.0`) or of a file (`…/blob/…`), kingo pod says "it is
-  no kingo pod course file".
+  no kingo pod course package".
 - **The key.** At the first install of a course, kingo pod remembers the
   key the file is signed with; after that, it takes new versions only
   with that key. `kp course build` shows the key's fingerprint, and

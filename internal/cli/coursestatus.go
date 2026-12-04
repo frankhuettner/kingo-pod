@@ -41,7 +41,7 @@ func (a *App) courseRows(p *project.Project, all bool) [][2]string {
 	case in == nil:
 		text += " · not installed on this laptop: kp install <its address>"
 	case in.Address == "":
-		text += " · from a file: kp install <a new file> brings its next version"
+		text += " · from a package file: kp install <its new package> brings its next version"
 	case st.Waits != nil:
 		text += fmt.Sprintf(" · %s waits: %s. Get it: kp update", st.Waits.Version, st.Waits.Why)
 	case st.Checked.IsZero():
