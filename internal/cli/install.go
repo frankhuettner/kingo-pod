@@ -54,10 +54,10 @@ func (a *App) courseClient() *http.Client {
 	next := c.CheckRedirect
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if _, err := course.CheckAddress(req.URL.String()); err != nil {
-			return fmt.Errorf("the server sends kingo-pod on to another address, which kingo-pod does not take: %w", err)
+			return fmt.Errorf("the server sends kingo-pod on to another address, and kingo-pod does not take that address. %w", err)
 		}
 		if len(via) >= 10 {
-			return errors.New("the server sends kingo-pod on and on")
+			return errors.New("the server sent kingo-pod on to other addresses 10 times, so kingo-pod stopped")
 		}
 		if next != nil {
 			return next(req, via)
@@ -83,19 +83,21 @@ func (a *App) courseFile(ctx context.Context, src string, list *course.Installs)
 	if addr, err = course.CheckAddress(src); err != nil {
 		return "", "", nil, err
 	}
-	fmt.Fprintf(a.Err, "Getting %s …\n", addr)
+	fmt.Fprintf(a.Err, "kingo-pod is downloading the course from %s …\n", addr)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	quiet := time.AfterFunc(time.Minute, cancel) // as fetch.Save: a Wi-Fi that hangs
 	ans, err := a.askFile(ctx, addr, nil)
 	if !quiet.Stop() && err != nil {
-		err = errors.New("nothing came for a minute")
+		err = errors.New("the server sent nothing for a minute")
 	}
 	switch {
 	case err != nil:
-		return "", "", nil, fmt.Errorf("cannot download the course: %w", err)
+		return "", "", nil, fmt.Errorf("kingo-pod cannot download the course: %w", err)
+	case ans.status == http.StatusNotFound:
+		return "", "", nil, errors.New("kingo-pod cannot download the course. The server answered with the error 404: there is no file at this address. Check the address with your teacher")
 	case ans.status != http.StatusOK:
-		return "", "", nil, fmt.Errorf("cannot download the course: the server answered %d", ans.status)
+		return "", "", nil, fmt.Errorf("kingo-pod cannot download the course. The server answered with the error %d", ans.status)
 	}
 	defer ans.body.Close()
 	h := ans.head
@@ -115,7 +117,9 @@ func (a *App) courseFile(ctx context.Context, src string, list *course.Installs)
 // haveError: the file holds the version of the course kingo has.
 type haveError struct{ name, version string }
 
-func (e *haveError) Error() string { return e.name + " " + e.version + " is installed already" }
+func (e *haveError) Error() string {
+	return "version " + e.version + " of the course " + e.name + " is installed already"
+}
 
 // installCourse is kingo install: the course, then its project with its
 // keys (plan of step 3, "Installieren"). src is an address or a file.
@@ -180,8 +184,9 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	want := course.Want{Course: name}
 	if prev != nil {
 		if !newKey && head.Public != prev.Public {
-			return "", nil, false, fmt.Errorf("this package of %s is signed with another key than the one kingo-pod knows: %s, not %s. "+
-				"Take it only if your teacher told you of a new key: kp install %s --new-key",
+			return "", nil, false, fmt.Errorf("this package of %s is signed with another key than the one kingo-pod knows. "+
+				"The package has the key %s, and kingo-pod knows the key %s. "+
+				"Take the package only if your teacher told you about a new key. Then run: kp install %s --new-key",
 				name, course.FingerprintOf(head.Public), course.FingerprintOf(prev.Public), quoteArg(src))
 		}
 		if pub, err := decodeKey(prev.Public); err == nil && !newKey {
@@ -200,15 +205,15 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	}
 	switch {
 	case prev == nil:
-		fmt.Fprintf(a.Out, "The course %s is signed, with the fingerprint %s.\n"+
-			"If your teacher shared the fingerprint, compare: the same one proves the package comes from your teacher.\n"+
-			"kingo-pod remembers the signature and takes new versions only with the same one.\n", name, course.Fingerprint(cf.Key))
+		fmt.Fprintf(a.Out, "The course %s carries a signature. Its fingerprint is %s.\n"+
+			"If your teacher shared a fingerprint, compare the two. If they are the same, the package comes from your teacher.\n"+
+			"kingo-pod remembers the signature. It takes new versions of the course only with the same signature.\n", name, course.Fingerprint(cf.Key))
 	case cf.Public != prev.Public:
 		if !a.interactive() {
-			return "", nil, false, fmt.Errorf("a new key needs your yes: run in a terminal: kp install %s --new-key", quoteArg(src))
+			return "", nil, false, fmt.Errorf("kingo-pod needs your yes for the new key, and it can ask for it only in a terminal. Run this in a terminal: kp install %s --new-key", quoteArg(src))
 		}
 		yes, err := a.confirmWith(fmt.Sprintf("Take the new key of %s?", name),
-			fmt.Sprintf("The file is signed with %s; until now %s came with %s. Say yes only if your teacher told you of a new key.",
+			fmt.Sprintf("The package is signed with the key %s. Until now, %s came with the key %s. Say yes only if your teacher told you about a new key.",
 				course.Fingerprint(cf.Key), name, course.FingerprintOf(prev.Public)))
 		if err != nil {
 			return "", nil, false, err
@@ -230,11 +235,12 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 		return "", nil, false, err
 	}
 	spec := up.Spec
-	from := addr
-	if from == "" {
-		from = a.short(file) + "; a course from a package file gets no new versions by itself"
+	fmt.Fprintf(a.Out, "\nYou are about to install the course \"%s\", version %s.\n", spec.Title, spec.Version)
+	if addr != "" {
+		fmt.Fprintf(a.Out, "It comes from %s.\n", addr)
+	} else {
+		fmt.Fprintf(a.Out, "It comes from the file %s. A course from a package file gets no new versions by itself.\n", a.short(file))
 	}
-	fmt.Fprintf(a.Out, "\n%s, version %s\n  from %s\n", spec.Title, spec.Version, from)
 	// what it brings, before the yes (Skizze, Runde 25: "Vor der
 	// Installation zeigt kingo die Adresse, die Apps und was die Sandbox
 	// öffnet")
@@ -243,16 +249,16 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 		for _, app := range specApps(name, &spec).Apps() {
 			labels = append(labels, app.Label)
 		}
-		fmt.Fprintf(a.Out, "  Its apps: %s, which kingo-pod gets next (a few GB the first time) and runs in Podman.\n", andList(labels))
+		fmt.Fprintf(a.Out, "The course uses the apps %s. kingo-pod downloads them next and runs them in Podman. The first download is a few GB.\n", andList(labels))
 	}
 	if len(spec.Keys) > 0 {
 		var kinds []string
 		for _, kind := range slices.Sorted(maps.Keys(spec.Keys)) {
 			kinds = append(kinds, keys.KindName(kind))
 		}
-		fmt.Fprintf(a.Out, "  It needs a key for %s.\n", andList(kinds))
+		fmt.Fprintf(a.Out, "The course needs a key for %s.\n", andList(kinds))
 	}
-	fmt.Fprintln(a.Out, "  It opens nothing outside its project.")
+	fmt.Fprintln(a.Out, "The course opens nothing outside its project folder.")
 	news, err := commandNews(was, oldDir, spec, dir)
 	if err != nil {
 		os.RemoveAll(dir)
@@ -290,7 +296,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 		return "", nil, false, err
 	}
 	if prev != nil {
-		fmt.Fprintf(a.Out, "✓ %s %s is here (before: %s): %s\n", name, spec.Version, prev.Version, spec.Changes)
+		fmt.Fprintf(a.Out, "✓ kingo-pod installed version %s of the course %s. You had version %s.\n  What is new: %s\n", spec.Version, name, prev.Version, spec.Changes)
 	}
 	return name, &spec, newData, nil
 }
@@ -298,14 +304,18 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 // haveCourse is install for a file of the version kingo has: nothing new
 // (its project may still lack a key).
 func (a *App) haveCourse(name, v string) (string, *course.Spec, error) {
-	fmt.Fprintf(a.Out, "✓ %s %s is installed already.\n", name, v)
+	fmt.Fprintf(a.Out, "✓ Version %s of the course %s is installed already.\n", v, name)
 	if unlock, err := a.lockCourse(name); err == nil {
 		a.noteTaken(name, v)
 		unlock()
 	}
 	in, err := course.Installed(a.Places.Courses(), name)
 	if err != nil || in == nil {
-		return "", nil, fmt.Errorf("kingo-pod knows %s %s, but cannot read it on this laptop (%v). Remove it from kingo-pod's courses, then install it again", name, v, err)
+		why := ""
+		if err != nil {
+			why = fmt.Sprintf(" The error was: %v.", err)
+		}
+		return "", nil, fmt.Errorf("kingo-pod knows version %s of the course %s, but it cannot read the course on this laptop.%s Remove the course from kingo-pod's courses, then install it again", v, name, why)
 	}
 	return name, &in.Spec, nil
 }
@@ -327,9 +337,9 @@ func (a *App) unpackCourse(cf *course.File, dir string, prev *course.Install) (s
 	}
 	for try := 0; ; try++ {
 		if cf.Encrypted && password == "" {
-			p, err := a.askSecret(fmt.Sprintf("The password of %s (from your teacher)", cf.Course))
+			p, err := a.askSecret(fmt.Sprintf("Type the password of %s. Your teacher gave it to you", cf.Course))
 			if err != nil {
-				return "", nil, fmt.Errorf("%s has a password, and kingo-pod got none: run kp install in a terminal, where it asks for it", cf.Course)
+				return "", nil, fmt.Errorf("%s has a password, and kingo-pod got none. Run kp install in a terminal, and kingo-pod asks you for the password there", cf.Course)
 			}
 			password = p
 		}
@@ -384,7 +394,7 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec,
 				return nil, err
 			}
 		}
-		fmt.Fprintf(a.Out, "✓ Your project for %s: %s. kpc puts the course's new files in at its next start.\n", name, a.short(p.Dir))
+		fmt.Fprintf(a.Out, "✓ Your project for %s is in %s. The next time you start kpc, it puts the course's new files into the project.\n", name, a.short(p.Dir))
 		a.getApps(ctx, p)
 		if newData {
 			a.offerData(ctx, p)
@@ -412,7 +422,7 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec,
 	p, moved := l.Find(res.Dir, a.Places.Home)
 	switch {
 	case p != nil && p.Course != "" && p.Course != name:
-		return nil, fmt.Errorf("%s is the project of the course %s. Choose another folder for %s: kp install again", a.short(p.Dir), p.Course, name)
+		return nil, fmt.Errorf("%s is the project of the course %s. Run kp install again and choose another folder for %s", a.short(p.Dir), p.Course, name)
 	case p != nil:
 		if moved {
 			fmt.Fprintf(a.Err, "kingo-pod found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
@@ -449,7 +459,7 @@ func (a *App) getApps(ctx context.Context, p *project.Project) {
 	}
 	m, err := a.courseManager(c, true)
 	if err != nil {
-		fmt.Fprintf(a.Out, "! The apps of %s need Podman, which is not on this laptop. Get it with %s; kpc gets and starts them then.\n", c.Name, a.podmanHow())
+		fmt.Fprintf(a.Out, "! The apps of %s need Podman, which is not on this laptop. Get Podman with %s. After that, kpc downloads the apps and starts them.\n", c.Name, a.podmanHow())
 		return
 	}
 	// a Mac's machine first: one that stands still cannot say which images
@@ -467,14 +477,14 @@ func (a *App) getApps(ctx context.Context, p *project.Project) {
 	if len(missing) == 0 {
 		return
 	}
-	fmt.Fprintf(a.Out, "Getting the apps of %s. The first time that is a few GB, and it takes a while …\n", c.Name)
+	fmt.Fprintf(a.Out, "kingo-pod is downloading the apps of %s. The first download is a few GB, and it takes a while …\n", c.Name)
 	m.Say = func(format string, args ...any) { fmt.Fprintf(a.Out, "  "+format+"\n", args...) }
 	if err := m.Pull(ctx, c); err != nil {
 		fmt.Fprintf(a.Err, "! %v. kpc tries again at its next start.\n", err)
 		return
 	}
 	have, _, _ := m.Images(ctx, c)
-	fmt.Fprintf(a.Out, "✓ The apps of %s are here (%s). kpc starts them with these versions; their data stays.\n", c.Name, size(have, 1e9))
+	fmt.Fprintf(a.Out, "✓ The apps of %s are on this laptop now. Together they take %s.\n  kpc starts them in these versions. Your data in the apps stays.\n", c.Name, size(have, 1e9))
 }
 
 // offerData asks whether to load the course's new course data into
@@ -490,13 +500,13 @@ func (a *App) offerData(ctx context.Context, p *project.Project) {
 	if _, volumes, err := u.m.Leftovers(ctx, u.c.Name); err != nil || !slices.Contains(volumes, u.c.Volume("postgres")) {
 		return
 	}
-	later := "To load it later: kp undo, then the beginning, then course data."
+	later := "To load it later, run kp undo and choose the beginning, then course data."
 	if !a.interactive() {
-		fmt.Fprintf(a.Out, "  The new version brings new course data for classroom; kingo-pod did not load it. %s\n", later)
+		fmt.Fprintf(a.Out, "  The new version brings new course data for classroom. kingo-pod did not load it. %s\n", later)
 		return
 	}
 	yes, err := a.confirmWith("Load the new course data into classroom?",
-		"It takes the place of the data there now, also of what your workflows wrote. kingo-pod saves that first; kp undo brings it back.")
+		"The new data takes the place of the data in classroom now. That includes what your workflows wrote. kingo-pod saves the old data first, and kp undo brings it back.")
 	if err != nil || !yes {
 		fmt.Fprintln(a.Out, "  "+later)
 		return
@@ -532,9 +542,9 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 				out = append(out, have[0])
 			}
 		case len(have) > 1 && !a.interactive():
-			fmt.Fprintf(a.Out, "! %s You have %d; kpc asks which one.\n", what, len(have))
+			fmt.Fprintf(a.Out, "! %s You have %d such keys. kpc asks you which one to use.\n", what, len(have))
 		case len(have) > 1:
-			k, err := a.chooseKey(what+" Which of yours?", have)
+			k, err := a.chooseKey(what+" Which of your keys should it use?", have)
 			if err != nil {
 				return nil, err
 			}
@@ -546,20 +556,20 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 				later += " --kind " + kind
 			}
 			if !a.interactive() {
-				fmt.Fprintf(a.Out, "! %s Add it: %s\n", what, later)
+				fmt.Fprintf(a.Out, "! %s Add one with: %s\n", what, later)
 				continue
 			}
-			value, err := a.askSecret(what + " Paste it (it stays hidden), or press Enter to add it later")
+			value, err := a.askSecret(what + " Paste the key here, or press Enter to add it later. The key stays hidden")
 			if err != nil {
 				return nil, err
 			}
 			if value == "" {
-				fmt.Fprintf(a.Out, "Later: %s\n", later)
+				fmt.Fprintf(a.Out, "To add the key later, run: %s\n", later)
 				continue
 			}
 			k := keys.Key{Name: name, Kind: kind, Value: value, Added: a.Now()}
 			if err := a.saveKey(ctx, f, checks, k, false); err != nil {
-				fmt.Fprintf(a.Err, "! %v. Add it later: %s\n", err, later)
+				fmt.Fprintf(a.Err, "! %v. Add the key later with: %s\n", err, later)
 				continue
 			}
 			out = append(out, k)

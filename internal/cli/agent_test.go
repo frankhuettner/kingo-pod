@@ -168,7 +168,7 @@ func TestYoloOpensTheLaptop(t *testing.T) {
 		if got := open(c.profile); got != c.open {
 			t.Errorf("%s: laptop open %v", c.cmd, got)
 		}
-		if strings.Contains(r.out, "KINGO_OPEN_LAPTOP") != c.open || strings.Contains(r.err, "this laptop is open to it") != c.open {
+		if strings.Contains(r.out, "KINGO_OPEN_LAPTOP") != c.open || strings.Contains(r.err, "it can reach every port on this laptop") != c.open {
 			t.Errorf("%s:\n%s\n%s", c.cmd, r.out, r.err)
 		}
 		note := r.out

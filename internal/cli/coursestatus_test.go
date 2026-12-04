@@ -40,19 +40,19 @@ func TestStatusAndUpdateWithCourse(t *testing.T) {
 		"  Course     abp-fmba-2027 1.0.0 · 1.1.0 waits: it needs a key for Anthropic. Get it: kp update\n")
 
 	r = l.run("", "update", "--programs")
-	contains(t, "update", r.out, "The course abp-fmba-2027:", "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Claude too.",
-		`! The course needs a key for Anthropic. Add it: kp keys add "anthropic key"`)
+	contains(t, "update", r.out, "kingo-pod is looking for a new version of the course abp-fmba-2027.", "✓ kingo-pod installed version 1.1.0 of the course abp-fmba-2027. You had version 1.0.0.\n  What is new: Claude too.",
+		`! The course needs a key for Anthropic. Add one with: kp keys add "anthropic key"`)
 	if st := courseState(t, l); st.Waits != nil {
 		t.Errorf("still waits: %+v", st)
 	}
 	l.run(anthropicKey+"\n", "keys", "add", "anthropic key")
 	r = l.run("", "update", "--programs")
-	contains(t, "update again", r.out, "✓ abp-fmba-2027 1.1.0 is installed already.", "✓ Your project for abp-fmba-2027: ~/abp-fmba-2027.")
+	contains(t, "update again", r.out, "✓ Version 1.1.0 of the course abp-fmba-2027 is installed already.", "✓ Your project for abp-fmba-2027 is in ~/abp-fmba-2027.")
 	p := projects(t, l).Projects[0]
 	if p.Keys["anthropic"] != "anthropic-key" || p.Keys["openrouter"] != "course-key" || p.Agents != "" {
 		t.Errorf("project keys %v agents %q", p.Keys, p.Agents)
 	}
-	if r = l.run("", "kpc"); !strings.Contains(r.err, "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Claude too.") {
+	if r = l.run("", "kpc"); !strings.Contains(r.err, "✓ kingo-pod installed version 1.1.0 of the course abp-fmba-2027. You had version 1.0.0.\n  What is new: Claude too.") {
 		t.Errorf("kpc: %s", r.err)
 	}
 }
@@ -72,7 +72,7 @@ func TestUpdateAsksTheNewPassword(t *testing.T) {
 	srv.put("/om-2027.kp", filepath.Join(src, "om-2027.kp"))
 	r := l.run("pass-two-2027\n", "update", "--programs")
 	contains(t, "update", r.err, "! om-2027 has a new password. Ask your teacher for it.")
-	contains(t, "update", r.out, "✓ om-2027 1.1.0 is here (before: 1.0.0): New password.")
+	contains(t, "update", r.out, "✓ kingo-pod installed version 1.1.0 of the course om-2027. You had version 1.0.0.\n  What is new: New password.")
 	if in := installs(t, l).Find("om-2027"); in.Password != "pass-two-2027" || in.Version != "1.1.0" {
 		t.Errorf("courses.toml %+v", in)
 	}

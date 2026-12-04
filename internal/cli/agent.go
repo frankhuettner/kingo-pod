@@ -84,13 +84,13 @@ func (a *App) agentCmds() []*cobra.Command {
 				args = args[1:]
 			}
 			lockFailed := func(err error) error {
-				return fmt.Errorf("the agent was not started, because the sandbox would not hold without this lock: %w. Send these lines and the output of kp status --all to your teacher", err)
+				return fmt.Errorf("kingo-pod could not start the agent with the lock that the sandbox needs. The error was: %w. Send these lines and the output of kp status --all to your teacher", err)
 			}
 			if port == "" {
 				return lockFailed(sandbox.ExecLocked(args, os.Environ()))
 			}
 			if len(args) == 0 {
-				return usageError{"sandbox-exec: no program to start"}
+				return usageError{"sandbox-exec needs a program to start"}
 			}
 			if a.GOOS == "linux" {
 				if err := sandbox.LockUnixSockets(); err != nil {
@@ -180,7 +180,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if name == "opencode" {
 		// as late as can be: until the server takes it, another program could
 		if port, err = freePort(); err != nil {
-			return fmt.Errorf("no free port for OpenCode's server: %w", err)
+			return fmt.Errorf("kingo-pod found no free port for OpenCode's server: %w", err)
 		}
 	}
 	up, upCA := modelUpstream(a.Getenv)
@@ -196,7 +196,8 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		return err
 	}
 	if yolo {
-		fmt.Fprintln(a.Err, "  y: the agent asks nothing, and this laptop is open to it, every port here. Without y it asks first and reaches only your dev server and the course's apps.")
+		fmt.Fprintln(a.Err, "  You started the agent with y. It asks no questions, and it can reach every port on this laptop.\n"+
+			"  Without y, the agent asks before it acts. Then it reaches only your dev server and the apps of the course.")
 	}
 	if a.DryRun() {
 		fmt.Fprint(a.Out, "dry run: kingo-pod would start "+name+", "+plan.Show())
@@ -257,11 +258,11 @@ func (a *App) keyFor(ctx context.Context, p *project.Project, agentName string) 
 	case errors.Is(err, keys.ErrRejected):
 		return keys.Key{}, errors.New(rejected(k))
 	case errors.Is(err, keys.ErrOffline):
-		fmt.Fprintln(a.Err, "! offline, skipped: kingo-pod could not check your key")
+		fmt.Fprintln(a.Err, "! kingo-pod could not check your key, because this laptop seems to be offline. The agent starts anyway.")
 	case err != nil:
-		fmt.Fprintf(a.Err, "! kingo-pod could not check your key: %v\n", err)
+		fmt.Fprintf(a.Err, "! kingo-pod could not check your key: %v. The agent starts anyway.\n", err)
 	case credit.Low():
-		fmt.Fprintf(a.Err, "! Your key %q: %s\n", k.Name, credit)
+		fmt.Fprintf(a.Err, "! Your key %q has only %s.\n", k.Name, credit)
 	}
 	return k, nil
 }
@@ -279,7 +280,7 @@ func (a *App) get(ctx context.Context, it fetch.Item) (string, error) {
 	if it.Have(a.Places.Programs()) || a.DryRun() {
 		return it.Program(a.Places.Programs()), nil
 	}
-	fmt.Fprintf(a.Err, "Getting %s %s …\n", versions.Label(it.Name), it.Version)
+	fmt.Fprintf(a.Err, "kingo-pod is downloading %s %s …\n", versions.Label(it.Name), it.Version)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	return fetch.Get(ctx, a.HTTP, it, a.Places.Programs(), a.Places.Cache)
@@ -303,7 +304,7 @@ func (a *App) writeTools(ctx context.Context) (string, []string) {
 		// student should not wait for the others
 		if !failed {
 			if _, err := a.get(ctx, it); err != nil {
-				fmt.Fprintf(a.Err, "! kingo-pod could not get %s now (%v), so look and clickthrough do not work in this session.\n", versions.Label(name), err)
+				fmt.Fprintf(a.Err, "! kingo-pod could not download %s now, so look and clickthrough do not work in this session.\n  The error was: %v\n", versions.Label(name), err)
 				failed = true
 			}
 		}
@@ -357,7 +358,7 @@ func (a *App) devPort(appPorts []int) int {
 		fmt.Fprintf(a.Err, "! KINGO_DEV_PORT=%s is not a port from 1024 to 65535, so the dev server's port is 5173.\n", v)
 	case slices.Contains(appPorts, n):
 		// the sandbox would open it to every program in it (kingo 1.4)
-		fmt.Fprintf(a.Err, "! KINGO_DEV_PORT=%s is a port of the course's apps (n8n, Langflow and others), which the sandbox never opens, so the dev server's port is 5173.\n", v)
+		fmt.Fprintf(a.Err, "! KINGO_DEV_PORT=%s is a port of the course's apps (n8n, Langflow and others). The sandbox never opens that port for a dev server, so the dev server's port is 5173.\n", v)
 	default:
 		return n
 	}
@@ -384,7 +385,7 @@ func (a *App) offerPackages(ctx context.Context, ask bool) {
 	}
 	if ask && a.aptGet("look and clickthrough need a few packages of your Linux: "+strings.Join(pkgs, " ")+". Install them now?",
 		pkgs, func() []string { pkgs = a.browserNeeds(ctx); return pkgs }) {
-		fmt.Fprintln(a.Out, "✓ Installed: look can show pages now.")
+		fmt.Fprintln(a.Out, "✓ kingo-pod installed the packages, and look can show pages now.")
 		return
 	}
 	fmt.Fprintln(a.Err, "! "+lacksPackages(pkgs))
@@ -400,7 +401,7 @@ func (a *App) aptGet(question string, pkgs []string, need func() []string) bool 
 	if a.DryRun() || !browser.CanInstall() {
 		return false
 	}
-	yes, err := a.confirmWith(question, "It asks for your Linux password (sudo apt-get).")
+	yes, err := a.confirmWith(question, "kingo-pod runs sudo apt-get, which asks for your Linux password.")
 	if err != nil || !yes {
 		return false
 	}
@@ -495,7 +496,7 @@ func (a *App) loginLock() (func(), error) {
 	path := filepath.Join(a.Places.State, "claude-login.lock")
 	if data, err := os.ReadFile(path); err == nil {
 		if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 0 && syscall.Kill(pid, 0) == nil && pid != os.Getpid() {
-			return nil, errors.New("a session with your login is open already. Close it first: two sessions with the same login break each other's login")
+			return nil, errors.New("a session with your login is open already. Close it first, because two sessions with the same login break each other's login")
 		}
 	}
 	if err := os.MkdirAll(a.Places.State, 0o700); err != nil {

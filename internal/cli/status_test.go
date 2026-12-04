@@ -322,7 +322,7 @@ func TestUpdate(t *testing.T) {
 	// a damaged download replaces nothing
 	rel.damaged = true
 	r := l.run("", "update")
-	if r.code != 1 || !strings.Contains(r.err, "kingo-pod stayed at 2.0.0-rc.1: the download of kingo-pod 2.0.0-rc.2 is not the file kingo-pod knows") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod could not update itself and stays at version 2.0.0-rc.1: the download of kingo-pod 2.0.0-rc.2 is not the file that kingo-pod knows") {
 		t.Errorf("damaged: %d %q %q", r.code, r.out, r.err)
 	}
 	if now, _ := os.ReadFile(program); string(now) != string(before) || len(l.restarts) != 0 {
@@ -340,7 +340,7 @@ func TestUpdate(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
-	contains(t, "update", r.out, "Getting kingo-pod 2.0.0-rc.2 …\n", "✓ kingo-pod 2.0.0-rc.2, in place of 2.0.0-rc.1.\n")
+	contains(t, "update", r.out, "kingo-pod is downloading its new version 2.0.0-rc.2 …\n", "✓ kingo-pod is now version 2.0.0-rc.2. Before, it was version 2.0.0-rc.1.\n")
 	if now, _ := os.ReadFile(program); string(now) != string(rel.program) {
 		t.Errorf("kingo-pod is %q", now)
 	}
@@ -360,14 +360,14 @@ func TestUpdate(t *testing.T) {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	contains(t, "update --programs", r.out,
-		"✓ nono "+versions.Version("nono")+"\n",
-		"✓ Claude Code "+versions.Version("claude")+"\n",
-		"✓ OpenCode "+versions.Version("opencode")+"\n",
-		"✓ kingo-pod's lines in ~/.bash_profile are new; they work in a new terminal.\n")
+		"✓ nono "+versions.Version("nono")+" is ready.\n",
+		"✓ Claude Code "+versions.Version("claude")+" is ready.\n",
+		"✓ OpenCode "+versions.Version("opencode")+" is ready.\n",
+		"✓ kingo-pod updated its lines in ~/.bash_profile. They work in every terminal that you open from now on.\n")
 	if have, _ := shell.Have(rc); !slices.Equal(have, shell.Names) {
 		t.Errorf("names after update: %v", have)
 	}
-	if r := l.run("", "update", "--programs"); strings.Contains(r.out, "are new") || strings.Contains(r.out, "right-click") {
+	if r := l.run("", "update", "--programs"); strings.Contains(r.out, "updated its lines") || strings.Contains(r.out, "right-click") {
 		t.Errorf("again: %q", r.out)
 	}
 
@@ -398,18 +398,18 @@ func TestUpdateNext(t *testing.T) {
 	if r := l.run("", "status", "--all"); !strings.Contains(r.out, "newest: 2.0.0") {
 		t.Errorf("status of a release:\n%s", r.out)
 	}
-	if r := l.run("", "update", "--next"); r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod 2.0.1-rc.1, in place of 2.0.0.\n") {
+	if r := l.run("", "update", "--next"); r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod is now version 2.0.1-rc.1. Before, it was version 2.0.0.\n") {
 		t.Errorf("--next: %d %q %q", r.code, r.out, r.err)
 	}
 	// a pre-release gets the next one without asking
 	version.Version = "2.0.1-rc.0"
 	l.restarts = nil
-	if r := l.run("", "update"); r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod 2.0.1-rc.1, in place of 2.0.1-rc.0.\n") {
+	if r := l.run("", "update"); r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod is now version 2.0.1-rc.1. Before, it was version 2.0.1-rc.0.\n") {
 		t.Errorf("a pre-release: %d %q %q", r.code, r.out, r.err)
 	}
 	version.Version = "2.0.0"
 	rel.next = ""
-	if r := l.run("", "update", "--next"); r.code != 0 || !strings.Contains(r.out, "There is no kingo-pod before its release now. ✓ kingo-pod 2.0.0 is the newest.\n") {
+	if r := l.run("", "update", "--next"); r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod 2.0.0 is the newest.\n  There is no test version of a newer kingo-pod now.\n") {
 		t.Errorf("no next: %d %q %q", r.code, r.out, r.err)
 	}
 }
@@ -418,7 +418,7 @@ func TestUpdateNeedsAnAnswer(t *testing.T) {
 	l := setupLaptop(t)
 	released(t, "2.0.0-rc.1")
 	r := l.run("", "update")
-	if r.code != 1 || !strings.Contains(r.err, "kingo-pod could not find out which kingo-pod is the newest (") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod could not find out which kingo-pod is the newest: ") {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)
 	}
 
@@ -534,7 +534,7 @@ func TestStatusBlockWithoutNames(t *testing.T) {
 		t.Errorf("status:\n%s", r.out)
 	}
 	r = l.run("", "update", "--programs")
-	contains(t, "update", r.out, "✓ kingo-pod's lines in ~/.bash_profile are new")
+	contains(t, "update", r.out, "✓ kingo-pod updated its lines in ~/.bash_profile.")
 	if data, _ := os.ReadFile(rc); strings.Contains(string(data), "/old/place") {
 		t.Errorf("the old lines stayed:\n%s", data)
 	}

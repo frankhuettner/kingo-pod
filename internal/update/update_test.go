@@ -81,14 +81,14 @@ func TestNewestAndReplace(t *testing.T) {
 	if time.Since(date) > time.Minute {
 		t.Errorf("server time %v", date)
 	}
-	if _, _, err := Newest(ctx, srv.Client(), srv.URL+"/gone"); err == nil || !strings.Contains(err.Error(), "answered 404") {
+	if _, _, err := Newest(ctx, srv.Client(), srv.URL+"/gone"); err == nil || !strings.Contains(err.Error(), "answered with the error 404") {
 		t.Errorf("gone: %v", err)
 	}
 
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "kingo")
 	os.WriteFile(dest, []byte("old"), 0o755)
-	if err := Replace(ctx, srv.Client(), From(srv.URL+"/bad", "9.9.9")+"/kp-linux-amd64", "9.9.9", sum, dest); err == nil || !strings.Contains(err.Error(), "the download of kingo-pod 9.9.9 is not the file kingo-pod knows") {
+	if err := Replace(ctx, srv.Client(), From(srv.URL+"/bad", "9.9.9")+"/kp-linux-amd64", "9.9.9", sum, dest); err == nil || !strings.Contains(err.Error(), "the download of kingo-pod 9.9.9 is not the file that kingo-pod knows") {
 		t.Errorf("damaged: %v", err)
 	}
 	if data, _ := os.ReadFile(dest); string(data) != "old" {

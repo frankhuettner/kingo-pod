@@ -36,7 +36,7 @@ func courseState(t *testing.T, l *laptop) course.State {
 // it gets and puts in, with the message the students see.
 func TestKcGetsANewVersion(t *testing.T) {
 	l, srv, dir := installedCourse(t)
-	if r := l.run("", "kpc", dir); r.code != 0 || strings.Contains(r.err, "Getting abp-fmba-2027") {
+	if r := l.run("", "kpc", dir); r.code != 0 || strings.Contains(r.err, "is downloading version") {
 		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
 	if r := l.run("", "kpc", dir); r.code != 0 {
@@ -55,8 +55,8 @@ func TestKcGetsANewVersion(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
-	contains(t, "err", r.err, "Getting abp-fmba-2027 1.1.0 …\n",
-		"✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Workbook 2 is new.\n  course-material/workbook-2.md\n")
+	contains(t, "err", r.err, "kingo-pod is downloading version 1.1.0 of the course abp-fmba-2027 …\n",
+		"✓ kingo-pod installed version 1.1.0 of the course abp-fmba-2027. You had version 1.0.0.\n  What is new: Workbook 2 is new.\n  course-material/workbook-2.md\n")
 	if _, err := os.Stat(filepath.Join(dir, "course-material", "workbook-2.md")); err != nil {
 		t.Error(err)
 	}
@@ -79,7 +79,7 @@ func TestKcLetsAVersionWait(t *testing.T) {
 	os.WriteFile(spec, []byte(strings.Replace(string(data), `openrouter = { for = ["agents"] }`, `openrouter = { for = ["agents"] }`+"\nanthropic = { for = [\"agents\"] }", 1)), 0o644)
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "Claude too.", "", nil))
 	r := l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! abp-fmba-2027 1.1.0 waits: it needs a key for Anthropic. Get it with: kp update") {
+	if r.code != 0 || !strings.Contains(r.err, "! Version 1.1.0 of the course abp-fmba-2027 is ready, but it needs a key for Anthropic. Run kp update to get it. kp update asks you for the key.") {
 		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
 	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.0.0" {
@@ -91,13 +91,13 @@ func TestKcLetsAVersionWait(t *testing.T) {
 	if st := courseState(t, l); st.Waits == nil || st.Waits.Version != "1.1.0" || st.Waits.Why != "it needs a key for Anthropic" {
 		t.Errorf("state %+v", st)
 	}
-	if r = l.run("", "kpc", dir); r.code != 0 || strings.Contains(r.err, "waits") {
+	if r = l.run("", "kpc", dir); r.code != 0 || strings.Contains(r.err, "is ready, but") {
 		t.Errorf("again: %d %s", r.code, r.err)
 	}
 	srv.mu.Lock()
 	srv.plain = true // no ETag: kingo reads the head, and knows the file
 	srv.mu.Unlock()
-	if r = l.run("", "kpc", dir); r.code != 0 || strings.Contains(r.err, "waits") || strings.Contains(r.err, "Getting abp-fmba-2027") {
+	if r = l.run("", "kpc", dir); r.code != 0 || strings.Contains(r.err, "is ready, but") || strings.Contains(r.err, "is downloading version") {
 		t.Errorf("without ETag: %d %s", r.code, r.err)
 	}
 }
@@ -110,14 +110,14 @@ func TestKcRefusesAFileOnce(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(l.places.Home, "courses", "abp-fmba-2027", "abp-fmba-2027.kp"))
 	os.WriteFile(first, data, 0o644)
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "More.", "", nil))
-	if r := l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.err, "1.1.0 is here") {
+	if r := l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.err, "installed version 1.1.0") {
 		t.Fatalf("kpc 1.1.0: %d %s", r.code, r.err)
 	}
 
 	// the server goes back to 1.0.0
 	srv.put("/abp-fmba-2027.kp", first)
 	r := l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod did not take the new package of abp-fmba-2027: it holds 1.0.0, not newer than your 1.1.0. It goes on with abp-fmba-2027 1.1.0.") {
+	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod did not take the new package of the course abp-fmba-2027: it holds version 1.0.0, which is not newer than your version 1.1.0. kingo-pod goes on with version 1.1.0.") {
 		t.Fatalf("older: %d %s", r.code, r.err)
 	}
 	if r = l.run("", "kpc", dir); strings.Contains(r.err, "did not take") {
@@ -126,7 +126,7 @@ func TestKcRefusesAFileOnce(t *testing.T) {
 	srv.mu.Lock()
 	srv.plain = true
 	srv.mu.Unlock()
-	if r = l.run("", "kpc", dir); strings.Contains(r.err, "did not take") || strings.Contains(r.err, "Getting abp-fmba-2027") {
+	if r = l.run("", "kpc", dir); strings.Contains(r.err, "did not take") || strings.Contains(r.err, "is downloading version") {
 		t.Errorf("without ETag: %s", r.err)
 	}
 
@@ -134,7 +134,7 @@ func TestKcRefusesAFileOnce(t *testing.T) {
 	os.Remove(filepath.Join(l.places.Home, "courses", "abp-fmba-2027", course.BuiltFile))
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "More.", "", map[string]string{"course-material/x.md": "x\n"}))
 	r = l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "it holds 1.1.0, not newer than your 1.1.0") || strings.Contains(r.err, "Getting abp-fmba-2027") {
+	if r.code != 0 || !strings.Contains(r.err, "it holds version 1.1.0, which is not newer than your version 1.1.0") || strings.Contains(r.err, "is downloading version") {
 		t.Errorf("same version: %d %s", r.code, r.err)
 	}
 
@@ -143,7 +143,7 @@ func TestKcRefusesAFileOnce(t *testing.T) {
 	os.Remove(filepath.Join(l.places.Home, "courses", "abp-fmba-2027", course.BuiltFile))
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.2.0", "Other key.", "", nil))
 	r = l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod did not take the new package of abp-fmba-2027: it is abp-fmba-2027, signed with the key ") {
+	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod did not take the new package of the course abp-fmba-2027: it holds the course abp-fmba-2027 with the key ") {
 		t.Errorf("other key: %d %s", r.code, r.err)
 	}
 	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.1.0" {
@@ -225,7 +225,7 @@ func TestKcNewPasswordWaits(t *testing.T) {
 	}
 	srv.put("/om-2027.kp", filepath.Join(src, "om-2027.kp"))
 	dir := filepath.Join(l.places.Home, "om-2027")
-	if r := l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.err, "! om-2027 1.1.0 waits: it has a new password. Get it with: kp update") {
+	if r := l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.err, "! Version 1.1.0 of the course om-2027 is ready, but it has a new password. Run kp update to get it. kp update asks you for the new password.") {
 		t.Errorf("kpc: %d %s", r.code, r.err)
 	}
 	if in := installs(t, l).Find("om-2027"); in.Version != "1.0.0" || in.Password != "pass-one-2027" {
@@ -253,7 +253,7 @@ func TestOnlyTheHeadOfAFileKingoHas(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("update: %s %s", r.out, r.err)
 	}
-	contains(t, "update", r.out, "✓ abp-fmba-2027 1.0.0 is installed already.")
+	contains(t, "update", r.out, "✓ Version 1.0.0 of the course abp-fmba-2027 is installed already.")
 	if d := time.Since(start); d > 4*time.Second {
 		t.Errorf("kpc and update took %v", d)
 	}
@@ -273,7 +273,7 @@ func TestKcRetriesWhatTheLaptopStopped(t *testing.T) {
 		t.Fatalf("kpc: %d %s %+v", r.code, r.err, st)
 	}
 	os.Chmod(store, 0o755)
-	if r = l.run("", "kpc", dir); !strings.Contains(r.err, "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0)") {
+	if r = l.run("", "kpc", dir); !strings.Contains(r.err, "✓ kingo-pod installed version 1.1.0 of the course abp-fmba-2027. You had version 1.0.0.") {
 		t.Errorf("the next start: %s", r.err)
 	}
 }
@@ -298,7 +298,7 @@ func TestUpdateWaitsAndMakesNoProject(t *testing.T) {
 	unlock()
 	select {
 	case r := <-done:
-		contains(t, "install", r.out, "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): More.")
+		contains(t, "install", r.out, "✓ kingo-pod installed version 1.1.0 of the course abp-fmba-2027. You had version 1.0.0.\n  What is new: More.")
 	case <-time.After(20 * time.Second):
 		t.Fatal("install still waits")
 	}
@@ -307,7 +307,7 @@ func TestUpdateWaitsAndMakesNoProject(t *testing.T) {
 		t.Fatal(r.err)
 	}
 	r := l.run("", "update", "--programs")
-	contains(t, "update", r.out, "✓ abp-fmba-2027 1.1.0 is installed already.", "It has no project now. To make one: kp install "+l.tls.URL+"/abp-fmba-2027.kp")
+	contains(t, "update", r.out, "✓ Version 1.1.0 of the course abp-fmba-2027 is installed already.", "The course has no project now. To make one, run: kp install "+l.tls.URL+"/abp-fmba-2027.kp")
 	if n := len(projects(t, l).Projects); n != 0 || r.code != 0 {
 		t.Errorf("update: %d, %d projects: %s", r.code, n, r.err)
 	}
@@ -325,7 +325,7 @@ func TestKcLetsANewAppsVersionWait(t *testing.T) {
 	os.WriteFile(spec, []byte(text), 0o644)
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "n8n.", "", nil))
 	r := l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! abp-fmba-2027 1.1.0 waits: it brings the app n8n. Get it with: kp update") {
+	if r.code != 0 || !strings.Contains(r.err, "! Version 1.1.0 of the course abp-fmba-2027 is ready, but it brings the app n8n. Run kp update to get it.") {
 		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
 	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.0.0" {
@@ -338,7 +338,7 @@ func TestKcLetsANewAppsVersionWait(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("update: %s %s", r.out, r.err)
 	}
-	contains(t, "update", r.out, "Getting the apps of abp-fmba-2027.", "Got n8n", "✓ The apps of abp-fmba-2027 are here")
+	contains(t, "update", r.out, "kingo-pod is downloading the apps of abp-fmba-2027.", "Got n8n", "✓ The apps of abp-fmba-2027 are on this laptop now.")
 	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.1.0" {
 		t.Errorf("courses.toml after update %+v", in)
 	}

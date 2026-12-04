@@ -754,7 +754,7 @@ func TestInstallGetsTheApps(t *testing.T) {
 			pulls++
 		}
 	}
-	if pulls != 2 || !strings.Contains(out.String(), "Got n8n") || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are here (2.8 GB)") {
+	if pulls != 2 || !strings.Contains(out.String(), "Got n8n") || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are on this laptop now. Together they take 2.8 GB.") {
 		t.Errorf("%d pulls:\n%s", pulls, out)
 	}
 	// they are here: nothing to say
@@ -770,7 +770,7 @@ func TestInstallGetsTheApps(t *testing.T) {
 	a, out = l.app()
 	a.getApps(context.Background(), p)
 	making := "Making Podman's machine, where the apps run, with 2.5 GB of memory. Only this once; it takes a few minutes …\n"
-	if !strings.HasPrefix(out.String(), making) || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are here") ||
+	if !strings.HasPrefix(out.String(), making) || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are on this laptop now.") ||
 		f.called("machine", "init", "--memory", "2560", "--now") != 1 {
 		t.Errorf("no machine:\n%s\n%v", out, f.calls)
 	}
@@ -779,7 +779,7 @@ func TestInstallGetsTheApps(t *testing.T) {
 	l.podman = f
 	a, out = l.app()
 	a.getApps(context.Background(), p)
-	if f.called("machine", "start") != 1 || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are here") {
+	if f.called("machine", "start") != 1 || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are on this laptop now.") {
 		t.Errorf("a machine that stood still:\n%s\n%v", out, f.calls)
 	}
 }

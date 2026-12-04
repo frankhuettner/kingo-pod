@@ -80,7 +80,7 @@ func TestCoursePreview(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
-	contains(t, "err", r.err, "✓ The course abp-fmba-2027-preview 1.0.0 is in abp-fmba-2027-preview now.")
+	contains(t, "err", r.err, "✓ kingo-pod put version 1.0.0 of the course abp-fmba-2027-preview into your project abp-fmba-2027-preview.")
 	contains(t, "out", r.out,
 		"✓ abp-fmba-2027-preview is a kingo-pod project now (~/kingo-pod-preview/abp-fmba-2027).",
 		"Your students do not get this file: README.md.\nThey get only kingo-pod-course.toml and the folders",
@@ -141,7 +141,7 @@ func TestCoursePreview(t *testing.T) {
 		t.Fatalf("1.1.0: %d %s %s", r.code, r.out, r.err)
 	}
 	contains(t, "err", r.err,
-		"✓ abp-fmba-2027-preview 1.1.0 is here (before: 1.0.0): Workbook 2 is new.\n  course-material/welcome.md\n  course-material/workbook-2.md\n",
+		"✓ kingo-pod installed version 1.1.0 of the course abp-fmba-2027-preview. You had version 1.0.0.\n  What is new: Workbook 2 is new.\n  course-material/welcome.md\n  course-material/workbook-2.md\n",
 		"! These files of the course were changed: course-material/welcome.md. kingo-pod kept them in kingo-saved/2027-03-02-114000/")
 	if got := read(t, filepath.Join(dir, "kingo-saved", "2027-03-02-114000", "course-material", "welcome.md")); got != "my notes" {
 		t.Errorf("saved: %q", got)
@@ -167,7 +167,7 @@ func TestCoursePreview(t *testing.T) {
 		t.Fatalf("fresh: %d %s %s", r.code, r.out, r.err)
 	}
 	contains(t, "out", r.out, "✓ kingo-pod deleted the preview project ~/kingo-pod-preview/abp-fmba-2027.")
-	contains(t, "err", r.err, "✓ The course abp-fmba-2027-preview 1.0.5 is in abp-fmba-2027-preview now.")
+	contains(t, "err", r.err, "✓ kingo-pod put version 1.0.5 of the course abp-fmba-2027-preview into your project abp-fmba-2027-preview.")
 	p = previewOf(t, l, "abp-fmba-2027")
 	if p == nil || p.ID == first || p.CourseVersion != "1.0.5" {
 		t.Fatalf("fresh project %+v", p)
@@ -185,7 +185,7 @@ func TestCoursePreview(t *testing.T) {
 	// its folder deleted: preview makes a new one
 	os.RemoveAll(dir)
 	r = l.run("", "course", "preview", "~/courses/abp-fmba-2027")
-	if r.code != 0 || !strings.Contains(r.err, "✓ The course abp-fmba-2027-preview 1.0.5 is in abp-fmba-2027-preview now.") {
+	if r.code != 0 || !strings.Contains(r.err, "✓ kingo-pod put version 1.0.5 of the course abp-fmba-2027-preview into your project abp-fmba-2027-preview.") {
 		t.Errorf("gone: %d %s %s", r.code, r.out, r.err)
 	}
 	if len(projects(t, l).Projects) != 1 {

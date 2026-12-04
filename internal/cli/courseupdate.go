@@ -232,13 +232,16 @@ func (a *App) takeCourse(lk *look) {
 	refuse := func(sum, why string) {
 		answered()
 		st.Refused = sum
-		fmt.Fprintf(a.Err, "! kingo-pod did not take the new package of %s: %s. It goes on with %s %s.\n", in.Name, why, in.Name, in.Version)
+		fmt.Fprintf(a.Err, "! kingo-pod did not take the new package of the course %s: %s. kingo-pod goes on with version %s.\n", in.Name, why, in.Version)
 	}
-	wait := func(why string) {
+	// why goes into the state too, where kingo status shows it: a clause
+	// that starts with "it"; then says what kp update does about it
+	wait := func(why, then string) {
 		answered()
 		st.Waits = &course.Waiting{Version: h.Version, Why: why, SHA256: h.SHA256}
-		fmt.Fprintf(a.Err, "! %s %s waits: %s. Get it with: kp update\n", in.Name, h.Version, why)
+		fmt.Fprintf(a.Err, "! Version %s of the course %s is ready, but %s. %s\n", h.Version, in.Name, why, then)
 	}
+	const getIt = "Run kp update to get it."
 	newer := 0
 	if ans.headErr == nil {
 		newer, _ = version.Compare(h.Version, in.Version)
@@ -251,21 +254,21 @@ func (a *App) takeCourse(lk *look) {
 		answered()
 		return
 	case h.Course != in.Name || h.Public != in.Public:
-		refuse(h.SHA256, fmt.Sprintf("it is %s, signed with the key %s, not your course's", h.Course, course.FingerprintOf(h.Public)))
+		refuse(h.SHA256, fmt.Sprintf("it holds the course %s with the key %s. Your course has another name or another key", h.Course, course.FingerprintOf(h.Public)))
 		return
 	case newer == 0 && h.SHA256 == in.SHA256:
 		answered()
 		return
 	case newer <= 0:
-		refuse(h.SHA256, fmt.Sprintf("it holds %s, not newer than your %s", h.Version, in.Version))
+		refuse(h.SHA256, fmt.Sprintf("it holds version %s, which is not newer than your version %s", h.Version, in.Version))
 		return
 	}
 
-	fmt.Fprintf(a.Err, "Getting %s %s …\n", in.Name, h.Version)
+	fmt.Fprintf(a.Err, "kingo-pod is downloading version %s of the course %s …\n", h.Version, in.Name)
 	file, err := fetch.SaveFrom(io.MultiReader(bytes.NewReader(ans.start), ans.body), lk.cancel, in.Name, a.Places.CourseDownloads())
 	if err != nil {
 		st.Missed = "the download stopped"
-		fmt.Fprintf(a.Err, "! kingo-pod could not get %s %s (%v). It goes on with %s; the next start tries again.\n", in.Name, h.Version, err, in.Version)
+		fmt.Fprintf(a.Err, "! kingo-pod could not download version %s of the course %s: %v. kingo-pod goes on with version %s and tries again at the next start.\n", h.Version, in.Name, err, in.Version)
 		return
 	}
 	defer os.Remove(file)
@@ -278,18 +281,18 @@ func (a *App) takeCourse(lk *look) {
 		answered()
 		st.Waits, st.Refused = nil, ""
 	case errors.As(err, &newerKingo):
-		wait("it needs a newer kingo-pod")
+		wait("it needs a newer kingo-pod", "Run kp update to get both.")
 	case errors.Is(err, course.ErrPassword):
-		wait("it has a new password")
+		wait("it has a new password", getIt+" kp update asks you for the new password.")
 	case errors.As(err, &needs):
-		wait(needs.Error())
+		wait(needs.Error(), getIt+" kp update asks you for the key.")
 	case errors.As(err, &changes):
-		wait(string(changes))
+		wait(string(changes), getIt)
 	case errors.As(err, new(*course.RefusedError)):
 		refuse(h.SHA256, refusedWhy(err))
 	default: // this laptop, not the file (a full disk): the next start tries again
 		st.Missed = "kingo-pod could not put it in"
-		fmt.Fprintf(a.Err, "! kingo-pod could not put in %s %s: %v. It goes on with %s; the next start tries again.\n", in.Name, h.Version, err, in.Version)
+		fmt.Fprintf(a.Err, "! kingo-pod could not install version %s of the course %s: %v. kingo-pod goes on with version %s and tries again at the next start.\n", h.Version, in.Name, err, in.Version)
 	}
 }
 
@@ -450,7 +453,7 @@ func (a *App) updateProject(ctx context.Context, name string, spec *course.Spec,
 		return err
 	}
 	if l.ByCourse(name) == nil {
-		fmt.Fprintf(a.Out, "  It has no project now. To make one: kp install %s\n", quoteArg(addr))
+		fmt.Fprintf(a.Out, "  The course has no project now. To make one, run: kp install %s\n", quoteArg(addr))
 		return nil
 	}
 	_, err = a.courseProject(ctx, name, spec, newData)
@@ -469,13 +472,13 @@ func (a *App) updateCourses(ctx context.Context) error {
 	for _, in := range list.Courses {
 		switch {
 		case in.Address == "":
-			fmt.Fprintf(a.Out, "The course %s came from a package file: kp install <its new package> brings its next version.\n", in.Name)
+			fmt.Fprintf(a.Out, "The course %s came from a package file, so kp update cannot get its next version. To install the next version, run: kp install <its new package>\n", in.Name)
 			continue
 		case a.DryRun():
 			fmt.Fprintf(a.Out, "dry run: kingo-pod would ask %s for a new version of %s\n", in.Address, in.Name)
 			continue
 		}
-		fmt.Fprintf(a.Out, "\nThe course %s:\n", in.Name)
+		fmt.Fprintf(a.Out, "\nkingo-pod is looking for a new version of the course %s.\n", in.Name)
 		name, spec, newData, err := a.install(ctx, in.Address, false)
 		if err == nil && spec != nil {
 			err = a.updateProject(ctx, name, spec, newData, in.Address)
@@ -483,14 +486,14 @@ func (a *App) updateCourses(ctx context.Context) error {
 		if err != nil {
 			var newer *course.NewerError
 			if errors.As(err, &newer) {
-				err = fmt.Errorf("its newest version needs a kingo-pod newer than the newest there is now. Tell your teacher")
+				err = errors.New("the newest version of the course needs a kingo-pod that is newer than the newest kingo-pod there is now. Tell your teacher")
 			}
-			fmt.Fprintf(a.Err, "! %s: %v\n", in.Name, err)
+			fmt.Fprintf(a.Err, "! The update of the course %s did not work: %v\n", in.Name, err)
 			failed = append(failed, in.Name)
 		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("kingo-pod could not update the course %s; kpc starts with the version you have", strings.Join(failed, " and "))
+		return fmt.Errorf("kingo-pod could not update the course %s. kpc starts with the version you have", strings.Join(failed, " and "))
 	}
 	return nil
 }

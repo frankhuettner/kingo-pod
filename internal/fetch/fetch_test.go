@@ -132,7 +132,7 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("%v %v", date, err)
 	}
 	body.Close()
-	if _, date, err := Open(context.Background(), srv.Client(), srv.URL+"/gone"); err == nil || !strings.Contains(err.Error(), "answered 404") || !date.Equal(want) {
+	if _, date, err := Open(context.Background(), srv.Client(), srv.URL+"/gone"); err == nil || !strings.Contains(err.Error(), "answered with the error 404") || !date.Equal(want) {
 		t.Errorf("gone: %v %v", date, err)
 	}
 	file := filepath.Join(t.TempDir(), "a b")
@@ -305,7 +305,7 @@ func TestDownloadStalls(t *testing.T) {
 	t.Cleanup(srv.Close)
 	start := time.Now()
 	_, err := Download(context.Background(), srv.Client(), Item{Name: "x", URL: srv.URL, SHA256: strings.Repeat("0", 64)}, t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "nothing came") || time.Since(start) > 5*time.Second {
+	if err == nil || !strings.Contains(err.Error(), "the server sent nothing for a minute") || time.Since(start) > 5*time.Second {
 		t.Errorf("%v after %v", err, time.Since(start))
 	}
 }

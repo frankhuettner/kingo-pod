@@ -131,7 +131,7 @@ func lock(dir string) (func(), error) {
 // it (a Wi-Fi that hangs), instead of waiting the whole time it allows.
 var stall = time.Minute
 
-var errStalled = errors.New("nothing came for a minute")
+var errStalled = errors.New("the server sent nothing for a minute")
 
 type readFunc func([]byte) (int, error)
 
@@ -147,7 +147,7 @@ func Download(ctx context.Context, client *http.Client, it Item, dir string) (st
 	}
 	if sum != strings.ToLower(it.SHA256) {
 		os.Remove(path)
-		return "", fmt.Errorf("the download of %s %s is not the file kingo-pod knows (SHA-256 %s); kingo-pod threw it away", it.Name, it.Version, sum)
+		return "", fmt.Errorf("the download of %s %s is not the file that kingo-pod knows, so kingo-pod threw it away. Its SHA-256 was %s", it.Name, it.Version, sum)
 	}
 	return path, nil
 }
@@ -190,7 +190,7 @@ func save(ctx context.Context, client *http.Client, src, name, dir string) (path
 	}
 	body, _, err := Open(ctx, client, src)
 	if err != nil {
-		return "", "", fmt.Errorf("cannot download %s: %w", name, stalled(err))
+		return "", "", fmt.Errorf("kingo-pod cannot download %s: %w", name, stalled(err))
 	}
 	defer body.Close()
 	return saveBody(body, quiet, name, dir, stalled)
@@ -269,7 +269,7 @@ func Open(ctx context.Context, client *http.Client, src string) (body io.ReadClo
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, date, fmt.Errorf("%s answered %d", u.Host, resp.StatusCode)
+		return nil, date, fmt.Errorf("%s answered with the error %d", u.Host, resp.StatusCode)
 	}
 	return resp.Body, date, nil
 }
@@ -327,14 +327,14 @@ func walk(file string, it Item, fn func(name string, mode fs.FileMode, link stri
 	fn = func(name string, mode fs.FileMode, link string, r io.Reader) error {
 		clean := path.Clean(strings.TrimPrefix(name, "./"))
 		if !fs.ValidPath(clean) {
-			return fmt.Errorf("the download of %s holds %q, a name that leads out of its folder", it.Name, name)
+			return fmt.Errorf("the download of %s holds %q, which is a name that leads out of its folder", it.Name, name)
 		}
 		return each(clean, mode, link, r)
 	}
 	if strings.HasSuffix(it.URL, ".zip") {
 		zr, err := zip.OpenReader(file)
 		if err != nil {
-			return fmt.Errorf("%s: %w", it.Name, err)
+			return fmt.Errorf("kingo-pod cannot unpack %s: %w", it.Name, err)
 		}
 		defer zr.Close()
 		for _, zf := range zr.File {
@@ -362,7 +362,7 @@ func walk(file string, it Item, fn func(name string, mode fs.FileMode, link stri
 	defer f.Close()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
-		return fmt.Errorf("%s: %w", it.Name, err)
+		return fmt.Errorf("kingo-pod cannot unpack %s: %w", it.Name, err)
 	}
 	tr := tar.NewReader(gz)
 	for {
@@ -371,7 +371,7 @@ func walk(file string, it Item, fn func(name string, mode fs.FileMode, link stri
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", it.Name, err)
+			return fmt.Errorf("kingo-pod cannot unpack %s: %w", it.Name, err)
 		}
 		mode := h.FileInfo().Mode()
 		switch h.Typeflag {

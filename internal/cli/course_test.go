@@ -383,7 +383,7 @@ func TestKcWithCourse(t *testing.T) {
 	installed(t, l, "nono", "claude")
 	installCourse(t, l, dir, "abp-fmba-2027", "1.0.0", "First version.", nil)
 	r := l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "✓ The course abp-fmba-2027 1.0.0 is in practice now.") {
+	if r.code != 0 || !strings.Contains(r.err, "✓ kingo-pod put version 1.0.0 of the course abp-fmba-2027 into your project practice.") {
 		t.Fatalf("%d %s", r.code, r.err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "course-material", "welcome.md")); err != nil {
@@ -405,7 +405,7 @@ func TestKcWithCourse(t *testing.T) {
 
 	installCourse(t, l, dir, "abp-fmba-2027", "1.1.0", "Workbook 2 is new.", map[string]string{"course-material/workbook-2.md": "# Workbook 2\n"})
 	r = l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Workbook 2 is new.\n  course-material/welcome.md\n  course-material/workbook-2.md\n") ||
+	if r.code != 0 || !strings.Contains(r.err, "✓ kingo-pod installed version 1.1.0 of the course abp-fmba-2027. You had version 1.0.0.\n  What is new: Workbook 2 is new.\n  course-material/welcome.md\n  course-material/workbook-2.md\n") ||
 		!strings.Contains(r.err, "! These files of the course were changed: course-material/welcome.md. kingo-pod kept them in kingo-saved/2027-03-02-114000/") {
 		t.Errorf("%d %s", r.code, r.err)
 	}
@@ -415,7 +415,7 @@ func TestKcWithCourse(t *testing.T) {
 
 	os.RemoveAll(l.places.Courses())
 	r = l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! The course abp-fmba-2027 is not on this laptop. practice starts without the course's new files.") {
+	if r.code != 0 || !strings.Contains(r.err, "! The course abp-fmba-2027 is not on this laptop. The project practice starts without the course's new files.") {
 		t.Errorf("%d %s", r.code, r.err)
 	}
 	if v := courseVersion(t, l, dir); v != "1.1.0" {

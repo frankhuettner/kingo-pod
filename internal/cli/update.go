@@ -86,9 +86,9 @@ func (a *App) updateSelf(ctx context.Context, next bool) (done bool, err error) 
 	cancelAsk()
 	switch {
 	case err != nil && answered.IsZero():
-		return false, fmt.Errorf("kingo-pod could not find out which kingo-pod is the newest (%v). Check the internet connection, then try again", err)
+		return false, fmt.Errorf("kingo-pod could not find out which kingo-pod is the newest: %v. Check the internet connection, then try again", err)
 	case err != nil:
-		return false, fmt.Errorf("GitHub answered, but kingo-pod could not read which kingo-pod is the newest (%v). Try again later; if it stays so, tell your teacher", err)
+		return false, fmt.Errorf("GitHub answered, but kingo-pod could not read which kingo-pod is the newest: %v. Try again later. If the error stays, tell your teacher", err)
 	}
 	r := s.For(v, next)
 	c, err := version.Compare(r.Version, v)
@@ -96,10 +96,10 @@ func (a *App) updateSelf(ctx context.Context, next bool) (done bool, err error) 
 		return false, err
 	}
 	if c <= 0 {
-		if next && s.Next.Version == "" {
-			fmt.Fprintf(a.Out, "There is no kingo-pod before its release now. ")
-		}
 		fmt.Fprintf(a.Out, "✓ kingo-pod %s is the newest.\n", v)
+		if next && s.Next.Version == "" {
+			fmt.Fprintln(a.Out, "  There is no test version of a newer kingo-pod now.")
+		}
 		return false, nil
 	}
 	dest := a.Places.Program()
@@ -112,12 +112,12 @@ func (a *App) updateSelf(ctx context.Context, next bool) (done bool, err error) 
 		fmt.Fprintf(a.Out, "dry run: kingo-pod would put kingo-pod %s from %s in place of %s (%s)\n", r.Version, src, a.short(dest), v)
 		return false, nil
 	}
-	fmt.Fprintf(a.Out, "Getting kingo-pod %s …\n", r.Version)
+	fmt.Fprintf(a.Out, "kingo-pod is downloading its new version %s …\n", r.Version)
 	if err := update.Replace(ctx, a.HTTP, src, r.Version, r.SHA256[platform], dest); err != nil {
-		return false, fmt.Errorf("kingo-pod stayed at %s: %w", v, err)
+		return false, fmt.Errorf("kingo-pod could not update itself and stays at version %s: %w", v, err)
 	}
 	a.Log.Info("updated", "from", v, "to", r.Version)
-	fmt.Fprintf(a.Out, "✓ kingo-pod %s, in place of %s.\n", r.Version, v)
+	fmt.Fprintf(a.Out, "✓ kingo-pod is now version %s. Before, it was version %s.\n", r.Version, v)
 	return true, nil
 }
 
@@ -140,13 +140,13 @@ func (a *App) updatePrograms(ctx context.Context) error {
 			failed = append(failed, versions.Label(name))
 			continue
 		}
-		fmt.Fprintf(a.Out, "✓ %s %s\n", versions.Label(name), it.Version)
+		fmt.Fprintf(a.Out, "✓ %s %s is ready.\n", versions.Label(name), it.Version)
 	}
 	if !a.DryRun() {
 		a.refresh()
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("kingo-pod could not get %s. Check the internet connection, then: kp update", strings.Join(failed, " and "))
+		return fmt.Errorf("kingo-pod could not download %s. Check the internet connection, then run kp update again", strings.Join(failed, " and "))
 	}
 	return nil
 }
@@ -171,7 +171,7 @@ func (a *App) refresh() {
 	case err != nil:
 		fmt.Fprintf(a.Err, "! %v\n", err)
 	case changed:
-		fmt.Fprintln(a.Out, "✓ The right-click entries are new.")
+		fmt.Fprintln(a.Out, "✓ kingo-pod updated the right-click entries.")
 	}
 }
 
@@ -192,9 +192,9 @@ func (a *App) refreshBlock(s settings.Settings) {
 	case err != nil:
 		fmt.Fprintf(a.Err, "! kingo-pod could not write %s: %v\n", a.short(rc), err)
 	case res.Changed:
-		fmt.Fprintf(a.Out, "✓ kingo-pod's lines in %s are new; they work in a new terminal.\n", a.short(rc))
+		fmt.Fprintf(a.Out, "✓ kingo-pod updated its lines in %s. They work in every terminal that you open from now on.\n", a.short(rc))
 		if res.Backup != "" {
-			fmt.Fprintf(a.Out, "  The file as it was before: %s\n", a.short(res.Backup))
+			fmt.Fprintf(a.Out, "  kingo-pod saved a copy of the old file: %s\n", a.short(res.Backup))
 		}
 	}
 }

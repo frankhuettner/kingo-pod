@@ -158,19 +158,19 @@ func TestCourseCommandWaits(t *testing.T) {
 			t.Errorf("%s did not wait", v)
 		}
 		r = l.run("", "update", "--programs")
-		contains(t, "update "+v, r.out, update, "✓ abp-fmba-2027 "+v+" is here")
+		contains(t, "update "+v, r.out, update, "✓ kingo-pod installed version "+v+" of the course abp-fmba-2027.")
 	}
 	os.WriteFile(spec, []byte(text), 0o644)
 	step("1.1.0", map[string]string{"commands/hello.sh": "echo hello\n"},
-		"! abp-fmba-2027 1.1.0 waits: it brings the command kp hello. Get it with: kp update",
+		"! Version 1.1.0 of the course abp-fmba-2027 is ready, but it brings the command kp hello. Run kp update to get it.",
 		"  It brings commands for your terminal, which run with your rights, outside the sandbox:\n    kp hello           say hello (new)\n")
 	step("1.2.0", map[string]string{"commands/hello.sh": "echo hi\n"},
-		"! abp-fmba-2027 1.2.0 waits: it changes the command kp hello.", "kp hello           say hello (changed)\n")
+		"! Version 1.2.0 of the course abp-fmba-2027 is ready, but it changes the command kp hello.", "kp hello           say hello (changed)\n")
 	step("1.3.0", map[string]string{"commands/lib.sh": "x=1\n"},
-		"! abp-fmba-2027 1.3.0 waits: it changes the command kp hello.", "kp hello           say hello (changed)\n")
+		"! Version 1.3.0 of the course abp-fmba-2027 is ready, but it changes the command kp hello.", "kp hello           say hello (changed)\n")
 	// only its words: no wait
 	os.WriteFile(spec, []byte(strings.Replace(text, "say hello", "say hello to you", 1)), 0o644)
-	step("1.4.0", nil, "✓ abp-fmba-2027 1.4.0 is here", "")
+	step("1.4.0", nil, "✓ kingo-pod installed version 1.4.0 of the course abp-fmba-2027.", "")
 	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.4.0" {
 		t.Errorf("1.4.0 waited: %+v", in)
 	}
@@ -189,10 +189,10 @@ func TestInstallShowsCommands(t *testing.T) {
 	os.WriteFile(spec, append(data, "\n[commands]\nhello = { run = \"commands/hello.sh\", about = \"say hello\" }\n"...), 0o644)
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First.", "", map[string]string{"commands/hello.sh": "echo hello\n"}))
 	r := l.run("", "install", l.tls.URL+"/abp-fmba-2027.kp")
-	contains(t, "install", r.out, "  It opens nothing outside its project.\n  It brings commands for your terminal, which run with your rights, outside the sandbox:\n    kp hello           say hello\n\n")
+	contains(t, "install", r.out, "The course opens nothing outside its project folder.\n  It brings commands for your terminal, which run with your rights, outside the sandbox:\n    kp hello           say hello\n\n")
 	// an update that leaves them as they are does not list them again
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.0.1", "A fix.", "", nil))
-	if r = l.run("", "update", "--programs"); !strings.Contains(r.out, "✓ abp-fmba-2027 1.0.1 is here") || strings.Contains(r.out, "kp hello") {
+	if r = l.run("", "update", "--programs"); !strings.Contains(r.out, "✓ kingo-pod installed version 1.0.1 of the course abp-fmba-2027.") || strings.Contains(r.out, "kp hello") {
 		t.Errorf("update:\n%s%s", r.out, r.err)
 	}
 }

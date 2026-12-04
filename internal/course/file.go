@@ -81,7 +81,7 @@ var Reserved = []string{"ai-briefing/look-at-pages.md", "ai-skills/write-notes-f
 var (
 	// ErrHave means the file holds the version kingo has, with the same
 	// content: nothing is new.
-	ErrHave = errors.New("this version of the course is here already")
+	ErrHave = errors.New("kingo-pod has this version of the course already")
 	// ErrPassword means the password does not open the file.
 	ErrPassword = errors.New("the password does not open the course")
 )
@@ -90,9 +90,9 @@ var (
 type NewerError struct{ Course, Version string }
 
 func (e *NewerError) Error() string {
-	what := "This course package"
+	what := "this course package"
 	if e.Course != "" && e.Version != "" {
-		what = e.Course + " " + e.Version
+		what = "version " + e.Version + " of the course " + e.Course
 	}
 	return what + " needs a newer kingo-pod. Get it with: kp update"
 }
@@ -198,7 +198,7 @@ func Check(r io.ReaderAt, size int64, want Want) (*File, error) {
 		return nil, refused("its key is damaged")
 	}
 	if want.Public != nil && !bytes.Equal(pub, want.Public) {
-		return nil, refused("it is signed with another key than your course: %s, not %s. If your teacher made a new key, ask how to go on",
+		return nil, refused("it is signed with the key %s, but your course has the key %s. If your teacher made a new key, ask your teacher how to go on",
 			Fingerprint(pub), Fingerprint(want.Public))
 	}
 	if !ed25519.Verify(pub, append([]byte(signedPrefix), raw...), sig) {
@@ -208,7 +208,7 @@ func Check(r io.ReaderAt, size int64, want Want) (*File, error) {
 		return nil, refused("its course name is damaged")
 	}
 	if want.Course != "" && h.Course != want.Course {
-		return nil, refused("it is the course %s, not %s", h.Course, want.Course)
+		return nil, refused("it holds the course %s instead of %s", h.Course, want.Course)
 	}
 	if !validVersion(h.Version) {
 		return nil, refused("its version is damaged")
@@ -222,12 +222,12 @@ func Check(r io.ReaderAt, size int64, want Want) (*File, error) {
 		case err != nil:
 			return nil, refused("its version is damaged")
 		case cmp < 0:
-			return nil, refused("it holds %s %s, older than your %s. kingo-pod never goes back", h.Course, h.Version, want.After)
+			return nil, refused("it holds version %s of %s, which is older than your version %s. kingo-pod never goes back to an older version", h.Version, h.Course, want.After)
 		case cmp == 0 && h.SHA256 == want.AfterSHA256:
 			return nil, ErrHave
 		case cmp == 0:
-			return nil, refused("it holds %s %s again, but not the same as your %s %s. Ask your teacher to raise the version",
-				h.Course, h.Version, h.Course, want.After)
+			return nil, refused("it holds version %s of %s again, but its content is not the same as in your version %s. Ask your teacher to raise the version number",
+				h.Version, h.Course, want.After)
 		}
 	}
 	payload, err := nextPart(tr, partPayload)
@@ -393,7 +393,7 @@ func (f *File) Unpack(dir, password string) (*Unpacked, error) {
 	case err != nil:
 		return nil, refused("%v", err)
 	case spec.Version != f.Version:
-		return nil, refused("its %s says version %s, its head %s", SpecFile, spec.Version, f.Version)
+		return nil, refused("its %s says version %s, but its head says version %s", SpecFile, spec.Version, f.Version)
 	}
 	return &Unpacked{Spec: spec, Files: files}, nil
 }
@@ -431,7 +431,7 @@ func unpackPayload(r io.Reader, dir string) (map[string]string, error) {
 			name = strings.TrimSuffix(name, "/")
 		}
 		if hd.Typeflag != tar.TypeReg && !isDir {
-			return nil, refused("it holds %q, which is no file and no folder (a link?). A course holds only files and folders", name)
+			return nil, refused("it holds %q, which is no file and no folder. It may be a link. A course holds only files and folders", name)
 		}
 		if why := checkPath(name, isDir); why != "" {
 			return nil, refused("it holds %q, which %s", name, why)
@@ -524,7 +524,7 @@ func checkPath(name string, dir bool) string {
 	parts := strings.Split(name, "/")
 	for _, p := range parts {
 		if strings.HasPrefix(p, ".") {
-			return "is hidden (its name starts with a dot)"
+			return "is hidden, because its name starts with a dot"
 		}
 	}
 	switch {
@@ -583,11 +583,11 @@ func checkData(parts []string, dir bool) string {
 		return ""
 	case strings.HasSuffix(name, ".csv"):
 		if _, _, ok := apps.CSVTable(name); !ok {
-			return "names no table. A .csv file goes into the table of its name: mails.csv into mails, or with its schema, mail.inbox.csv into mail.inbox; a to z, 0 to 9 and _"
+			return "names no table. A .csv file goes into the table of its name, for example mails.csv into the table mails, or mail.inbox.csv into the table inbox of the schema mail. A name holds only a to z, 0 to 9 and _"
 		}
 		return ""
 	}
-	return "is neither .sql nor .csv. " + DataFolder + "/ holds the course's tables: .sql files kingo-pod runs, .csv files it loads"
+	return "is neither .sql nor .csv. " + DataFolder + "/ holds the course's tables. kingo-pod runs the .sql files and loads the .csv files"
 }
 
 // remember adds name and each folder on its way to seen. Two names that

@@ -190,17 +190,17 @@ func Build(r Request, e Env) (Plan, error) {
 	case r.Agent != "claude" && r.Agent != "opencode":
 		return Plan{}, fmt.Errorf("kingo-pod knows no agent %q", r.Agent)
 	case r.Login && r.Agent != "claude":
-		return Plan{}, errors.New("OpenCode with a login comes later (kol); start it without l for now")
+		return Plan{}, errors.New("OpenCode with your own login comes in a later version of kingo-pod. Start OpenCode without l for now")
 	case !r.Login && r.KeyID == "":
-		return Plan{}, errors.New("no key for the model")
+		return Plan{}, errors.New("kingo-pod has no key for the model")
 	case r.KeyKind != "" && r.KeyKind != "openrouter" && r.KeyKind != "anthropic":
 		return Plan{}, fmt.Errorf("kingo-pod cannot give the agents a key of the kind %q", r.KeyKind)
 	case r.anthropic() && r.Agent != "claude":
-		return Plan{}, errors.New("OpenCode takes only an OpenRouter key; kingo-pod cannot give it an Anthropic key yet")
+		return Plan{}, errors.New("OpenCode takes only an OpenRouter key. kingo-pod cannot give it an Anthropic key yet")
 	case r.Agent == "opencode" && e.ServerPort == 0:
-		return Plan{}, errors.New("no port for OpenCode's server")
+		return Plan{}, errors.New("kingo-pod has no port for OpenCode's server")
 	case !project.ValidID(r.ID):
-		return Plan{}, errors.New("no project ID")
+		return Plan{}, errors.New("the project has no valid ID")
 	}
 	// Each project has its own folders for the agent: its config, its temp
 	// files, its caches; the sandbox grants only those. Before (and in kingo

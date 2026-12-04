@@ -126,9 +126,9 @@ done
 address=http://127.0.0.1:$port/ci-course.kp
 KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" $next_flag "$address" </dev/null | tee "$work/out"
 grep -q "^✓ ci-course is a kingo-pod project now (~/ci-course).$" "$work/out" || fail "the line with a course"
-grep -q "^The course ci-course is signed, with the fingerprint " "$work/out" || fail "the course's key"
+grep -q "^The course ci-course carries a signature. Its fingerprint is " "$work/out" || fail "the course's key"
 "$kingo" install "$address" </dev/null | tee "$work/out"
-grep -q "^✓ ci-course 1.0.0 is installed already.$" "$work/out" || fail "kp install <address>"
+grep -q "^✓ Version 1.0.0 of the course ci-course is installed already.$" "$work/out" || fail "kp install <address>"
 [ -f "$HOME/ci-course/course-material/welcome.md" ] || fail "no course material"
 grep -qF "$address" "$HOME/.config/kingo-pod/courses.toml" || fail "courses.toml: $(cat "$HOME/.config/kingo-pod/courses.toml")"
 
@@ -140,8 +140,8 @@ echo "# Workbook 2" >"$courses/ci-course/course-material/workbook-2.md"
 # kpcl needs no key; the dry run starts no agent
 KINGO_DRY_RUN=1 "$kingo" kpcl "$HOME/ci-course" >"$work/kc" 2>&1 || fail "kpcl: $(cat "$work/kc")"
 cat "$work/kc"
-grep -q "^Getting ci-course 1.1.0 …$" "$work/kc" || fail "kpcl did not get 1.1.0"
-grep -q "^✓ ci-course 1.1.0 is here (before: 1.0.0): Workbook 2 is new.$" "$work/kc" || fail "kpcl: the message"
+grep -q "^kingo-pod is downloading version 1.1.0 of the course ci-course …$" "$work/kc" || fail "kpcl did not get 1.1.0"
+grep -q "^  What is new: Workbook 2 is new.$" "$work/kc" && grep -q "^✓ kingo-pod installed version 1.1.0 of the course ci-course. You had version 1.0.0.$" "$work/kc" || fail "kpcl: the message"
 [ -f "$HOME/ci-course/course-material/workbook-2.md" ] || fail "no workbook 2"
 
 echo "== a changed file"
@@ -153,7 +153,7 @@ sed -i.bak 's/^version = .*/version = "1.2.0"/' "$courses/ci-course/kingo-pod-co
 python3 -c 'import sys; p = sys.argv[1]; b = bytearray(open(p, "rb").read()); b[len(b) // 2] ^= 1; open(p, "wb").write(b)' "$courses/ci-course/ci-course.kp"
 KINGO_DRY_RUN=1 "$kingo" kpcl "$HOME/ci-course" >"$work/kc" 2>&1 || fail "kpcl: $(cat "$work/kc")"
 cat "$work/kc"
-grep -q "^! kingo-pod did not take the new package of ci-course: " "$work/kc" || fail "kpcl took a changed file"
+grep -q "^! kingo-pod did not take the new package of the course ci-course: " "$work/kc" || fail "kpcl took a changed file"
 grep -q "^version = .1\.1\.0.$" "$HOME/.config/kingo-pod/courses.toml" || fail "courses.toml after the changed file: $(cat "$HOME/.config/kingo-pod/courses.toml")"
 kill $server 2>/dev/null || true
 trap - EXIT
@@ -162,7 +162,7 @@ echo "== kp update"
 export KINGO_UPDATE_FROM="file://$next/install.sh"
 KINGO_INSTALL_FROM="file://$next" "$kingo" update | tee "$work/update"
 [ "$("$kingo" --version)" = "kingo-pod 99.0.0" ] || fail "kp update: $("$kingo" --version)"
-grep -q "^✓ kingo-pod 99.0.0, in place of $version.$" "$work/update" || fail "kingo update: the line"
+grep -q "^✓ kingo-pod is now version 99.0.0. Before, it was version $version.$" "$work/update" || fail "kingo update: the line"
 grep -q "^✓ OpenCode " "$work/update" || fail "kingo update: the new kingo did not get its agents"
 "$kingo" update | tee "$work/update"
 grep -q "^✓ kingo-pod 99.0.0 is the newest.$" "$work/update" || fail "kingo update again"

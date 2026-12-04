@@ -52,16 +52,16 @@ func (a *App) projectCourse(p *project.Project) (*project.Course, *course.Spec) 
 	in, err := course.Installed(a.Places.Courses(), p.Course)
 	switch {
 	case err != nil:
-		fmt.Fprintf(a.Err, "! kingo-pod cannot read the course %s: %v. %s starts without the course's new files.\n", p.Course, err, p.Name)
+		fmt.Fprintf(a.Err, "! kingo-pod cannot read the course %s: %v. The project %s starts without the course's new files.\n", p.Course, err, p.Name)
 		return c, nil
 	case in == nil:
-		fmt.Fprintf(a.Err, "! The course %s is not on this laptop. %s starts without the course's new files.\n", p.Course, p.Name)
+		fmt.Fprintf(a.Err, "! The course %s is not on this laptop. The project %s starts without the course's new files.\n", p.Course, p.Name)
 		return c, nil
 	}
 	if p.CourseVersion != "" {
 		if cmp, err := version.Compare(in.Spec.Version, p.CourseVersion); err == nil && cmp < 0 {
-			fmt.Fprintf(a.Err, "! kingo-pod has only %s %s on this laptop, older than the project's %s. %s starts without the course's new files.\n",
-				p.Course, in.Spec.Version, p.CourseVersion, p.Name)
+			fmt.Fprintf(a.Err, "! kingo-pod has only version %s of the course %s on this laptop, but the project %s already had version %s. "+
+				"The project starts without the course's new files.\n", in.Spec.Version, p.Course, p.Name, p.CourseVersion)
 			return c, nil
 		}
 	}
@@ -78,10 +78,10 @@ func (a *App) sayCourse(p *project.Project, spec *course.Spec, placed project.Pl
 	case p.CourseVersion == spec.Version:
 		return
 	case p.CourseVersion == "":
-		fmt.Fprintf(a.Err, "✓ The course %s %s is in %s now.\n", p.Course, spec.Version, p.Name)
+		fmt.Fprintf(a.Err, "✓ kingo-pod put version %s of the course %s into your project %s.\n", spec.Version, p.Course, p.Name)
 		return
 	}
-	fmt.Fprintf(a.Err, "✓ %s %s is here (before: %s): %s\n", p.Course, spec.Version, p.CourseVersion, spec.Changes)
+	fmt.Fprintf(a.Err, "✓ kingo-pod installed version %s of the course %s. You had version %s.\n  What is new: %s\n", spec.Version, p.Course, p.CourseVersion, spec.Changes)
 	a.sayFiles(placed.Changed)
 }
 

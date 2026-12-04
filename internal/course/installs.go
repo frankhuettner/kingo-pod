@@ -49,7 +49,7 @@ func LoadInstalls(path string) (*Installs, error) {
 		return nil, err
 	}
 	if err := decodeStrict(data, l); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("the file %s has an error: %w", path, err)
 	}
 	return l, nil
 }

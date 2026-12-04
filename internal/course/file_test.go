@@ -178,10 +178,10 @@ func TestCheckRefuses(t *testing.T) {
 		want Want
 		msg  string
 	}{
-		{"another key", data, Want{Public: other.Public}, "it is signed with another key than your course: " + Fingerprint(key.Public)},
-		{"another course", data, Want{Course: "om-2027"}, "it is the course abp-fmba-2027, not om-2027"},
-		{"older", data, Want{After: "1.1.0"}, "it holds abp-fmba-2027 1.0.0, older than your 1.1.0. kingo-pod never goes back"},
-		{"same version, other content", data, Want{After: "1.0.0", AfterSHA256: strings.Repeat("0", 64)}, "again, but not the same"},
+		{"another key", data, Want{Public: other.Public}, "it is signed with the key " + Fingerprint(key.Public) + ", but your course has the key "},
+		{"another course", data, Want{Course: "om-2027"}, "it holds the course abp-fmba-2027 instead of om-2027"},
+		{"older", data, Want{After: "1.1.0"}, "it holds version 1.0.0 of abp-fmba-2027, which is older than your version 1.1.0. kingo-pod never goes back to an older version"},
+		{"same version, other content", data, Want{After: "1.0.0", AfterSHA256: strings.Repeat("0", 64)}, "again, but its content is not the same"},
 		// the tar ends in two empty blocks of 512; the last block before
 		// them holds at least one byte of the payload
 		{"cut short in the payload", data[:len(data)-1024-512], Want{}, "it is cut short"},
@@ -289,8 +289,8 @@ func TestUnpackRefuses(t *testing.T) {
 		msg     string
 	}{
 		{"link", payload(t, false, entry{"course-material/", tar.TypeDir, ""}, entry{"course-material/keys", tar.TypeSymlink, "/Users/x/.config/kingo-pod/keys.toml"}),
-			`"course-material/keys", which is no file and no folder (a link?)`},
-		{"hard link", payload(t, false, reg("course-material/a.md"), entry{"course-material/b.md", tar.TypeLink, "course-material/a.md"}), "(a link?)"},
+			`"course-material/keys", which is no file and no folder. It may be a link`},
+		{"hard link", payload(t, false, reg("course-material/a.md"), entry{"course-material/b.md", tar.TypeLink, "course-material/a.md"}), "It may be a link"},
 		{"up and out", payload(t, false, reg("course-material/../../x")), "leads out of the course folder"},
 		{"absolute", payload(t, false, reg("/etc/x")), "leads out of the course folder"},
 		{"hidden", payload(t, false, reg("course-material/.env")), "is hidden"},
@@ -308,9 +308,9 @@ func TestUnpackRefuses(t *testing.T) {
 		{"case of a folder", payload(t, false, reg("course-material/Data/a.csv"), reg("course-material/data/b.csv")), "would be one file on a Mac"},
 		{"unicode form", payload(t, false, reg("course-material/caf\u00e9.md"), reg("course-material/cafe\u0301.md")), "would be one file on a Mac"},
 		{"no kingo-pod-course.toml", payload(t, true, reg("course-material/a.md")), "it has no kingo-pod-course.toml"},
-		{"a later field", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nmore = [\"langflow\"]\nfrom = \"2.0.0\"\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo-pod"},
-		{"app versions of a later kingo-pod", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo-pod"},
-		{"another version", payload(t, true, entry{SpecFile, tar.TypeReg, strings.Replace(spec, "1.0.0", "1.0.1", 1)}), "says version 1.0.1, its head 1.0.0"},
+		{"a later field", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nmore = [\"langflow\"]\nfrom = \"2.0.0\"\n"}), "version 1.0.0 of the course abp-fmba-2027 needs a newer kingo-pod"},
+		{"app versions of a later kingo-pod", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n"}), "version 1.0.0 of the course abp-fmba-2027 needs a newer kingo-pod"},
+		{"another version", payload(t, true, entry{SpecFile, tar.TypeReg, strings.Replace(spec, "1.0.0", "1.0.1", 1)}), "says version 1.0.1, but its head says version 1.0.0"},
 		{"not gzip", []byte("plain text"), "its content is damaged"},
 		{"a bomb", bomb(t), "larger than 1024 MB unpacked"},
 		{"more after the end", tail(t), "it holds more than its files"},
@@ -366,12 +366,12 @@ func TestNewerFormat(t *testing.T) {
 	_, key := testCourse(t)
 	data := craft(t, key, Head{Format: 2, Course: "abp-fmba-2027", Version: "2.0.0"}, payload(t, false))
 	var newer *NewerError
-	if _, err := check(data, Want{}); !errors.As(err, &newer) || err.Error() != "abp-fmba-2027 2.0.0 needs a newer kingo-pod. Get it with: kp update" {
+	if _, err := check(data, Want{}); !errors.As(err, &newer) || err.Error() != "version 2.0.0 of the course abp-fmba-2027 needs a newer kingo-pod. Get it with: kp update" {
 		t.Errorf("%v", err)
 	}
 	// a name that cannot be shown is left out
 	data = craft(t, key, Head{Format: 3, Course: "\x1b[2J", Version: "1.0.0"}, payload(t, false))
-	if _, err := check(data, Want{}); err == nil || err.Error() != "This course package needs a newer kingo-pod. Get it with: kp update" {
+	if _, err := check(data, Want{}); err == nil || err.Error() != "this course package needs a newer kingo-pod. Get it with: kp update" {
 		t.Errorf("%v", err)
 	}
 }

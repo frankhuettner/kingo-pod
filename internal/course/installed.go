@@ -42,10 +42,10 @@ func Installed(dir, name string) (*Course, error) {
 	}
 	spec, err := Parse(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", at, err)
+		return nil, fmt.Errorf("the file %s has an error: %w", filepath.Join(at, SpecFile), err)
 	}
 	if spec.Version != best {
-		return nil, fmt.Errorf("%s holds version %s", at, spec.Version)
+		return nil, fmt.Errorf("the folder %s holds version %s of the course, which does not match its name", at, spec.Version)
 	}
 	return &Course{Name: name, Dir: at, Spec: spec}, nil
 }

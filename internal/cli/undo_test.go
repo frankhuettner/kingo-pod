@@ -301,7 +301,7 @@ func TestKcLetsNewCourseDataWait(t *testing.T) {
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.2.0", "Mails.", "", nil))
 	l.podman = nil // the agent starts without the apps
 	r := l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! abp-fmba-2027 1.2.0 waits: it brings new course data. Get it with: kp update") {
+	if r.code != 0 || !strings.Contains(r.err, "! Version 1.2.0 of the course abp-fmba-2027 is ready, but it brings new course data. Run kp update to get it.") {
 		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
 	// kingo update takes it; classroom is there, so it asks first, and
@@ -309,8 +309,8 @@ func TestKcLetsNewCourseDataWait(t *testing.T) {
 	f.volumes = map[string]string{"kingo-pod-abp-fmba-2027-postgres": "abp-fmba-2027"}
 	l.podman = f
 	r = l.run("", "update", "--programs")
-	contains(t, "update", r.out, "✓ abp-fmba-2027 1.2.0 is here (before: 1.1.0): Mails.",
-		"The new version brings new course data for classroom; kingo-pod did not load it. To load it later: kp undo, then the beginning, then course data.")
+	contains(t, "update", r.out, "✓ kingo-pod installed version 1.2.0 of the course abp-fmba-2027. You had version 1.1.0.\n  What is new: Mails.",
+		"The new version brings new course data for classroom. kingo-pod did not load it. To load it later, run kp undo and choose the beginning, then course data.")
 	if f.called("exec", "-i", "kingo-pod-abp-fmba-2027-postgres", "psql", "-U", "kingo", "-d", "classroom") != 0 {
 		t.Errorf("loaded without a yes: %v", f.calls)
 	}
