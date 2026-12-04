@@ -62,7 +62,7 @@
 // What stays open: a page of the internet could open a WebSocket to the dev server (lock 2 cannot see WebSockets);
 // it reaches the student's dev server and nothing else, and Vite answers only its own page there.
 //
-// The open laptop (KINGO_OPEN_LAPTOP=1: kcy, kcyl, koy; Frank, 2 Dec 2026: "1. a", and for the pages "1. B"). The
+// The open laptop (KINGO_OPEN_LAPTOP=1: kpcy, kpcyl, kpoy; Frank, 2 Dec 2026: "1. a", and for the pages "1. B"). The
 // student started the agent without questions, and the sandbox opens every port on this laptop to it. Lock 1 then
 // sends every scheme to nono's proxy, and this laptop's addresses directly. Lock 2 stays, with the rule of the dev
 // server for every port: an http request goes out when the page on top of the tab comes from this laptop (http or
@@ -83,7 +83,7 @@ const PW_HOME = fs.realpathSync(process.env.KINGO_PLAYWRIGHT);   // the shims na
 const PW_CORE = path.join(PW_HOME, 'node_modules', 'playwright-core');
 
 const MISSING_LIBRARY = 'the browser cannot start: a library of the system is missing. You cannot install it from inside ' +
-  'the sandbox, so do not try. Ask the student to run this in their own terminal, and to say yes to the question:  kingo setup';
+  'the sandbox, so do not try. Ask the student to run this in their own terminal, and to say yes to the question:  kp setup';
 const OPEN_CLOSED = 'In the open laptop, your script and the pages of this laptop reach every port on it; a page of the ' +
   'internet gets https only, so that it cannot reach the services on this laptop. To open a page of this laptop, send the ' +
   'tab there with page.goto in your script.';
@@ -391,7 +391,7 @@ types.launch = async function (options) {
   try { return lockBrowser(await launch.call(this, withKingo(options))); } catch (e) {
     const mode = process.env.KINGO_BROWSER_MODE;
     if (process.platform !== 'darwin' || mode === 'single' || mode === 'multi') throw explain(e);
-    process.stderr.write('kingo: Chrome did not start as usual here, so it runs as one program now.\n');
+    process.stderr.write('kingo pod: Chrome did not start as usual here, so it runs as one program now.\n');
     process.env.KINGO_BROWSER_MODE = 'single';
     try { return lockBrowser(await launch.call(this, withKingo(options))); } catch (e2) { throw explain(e2); }
   }

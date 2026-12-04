@@ -60,7 +60,7 @@ func KindOf(value string) (string, error) {
 	case strings.HasPrefix(value, "sk-ant-api"):
 		return "anthropic", nil
 	case strings.HasPrefix(value, "sk-ant-"):
-		return "", errors.New("this is the token of a Claude login, not an API key. For your Claude subscription, start Claude Code with kcl; it keeps the login itself")
+		return "", errors.New("this is the token of a Claude login, not an API key. For your Claude subscription, start Claude Code with kpcl; it keeps the login itself")
 	}
 	return "", nil
 }
@@ -143,7 +143,7 @@ func CheckName(name string) error {
 	return nil
 }
 
-const header = "# kingo's keys. Readable by you only. Change them with: kingo keys\n\n"
+const header = "# kingo pod's keys. Readable by you only. Change them with: kp keys\n\n"
 
 // Load reads keys.toml. A missing file means no keys. If someone made the
 // file readable for others, kingo makes it private again.
@@ -158,7 +158,7 @@ func Load(path string) (*File, error) {
 	}
 	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
 		if err := os.Chmod(path, 0o600); err != nil {
-			return nil, fmt.Errorf("%s is readable by others and kingo cannot change that: %w", path, err)
+			return nil, fmt.Errorf("%s is readable by others and kingo pod cannot change that: %w", path, err)
 		}
 	}
 	dec := toml.NewDecoder(bytes.NewReader(data))

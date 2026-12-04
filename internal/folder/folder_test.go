@@ -21,7 +21,7 @@ func newFixture(t *testing.T) fixture {
 	home := filepath.Join(root, "home")
 	for _, d := range []string{
 		"projects/thesis", "Desktop/notes", "Documents", "Library/LaunchAgents",
-		"Library/CloudStorage/OneDrive-SKKU/course", ".config/kingo", ".local/bin", "dotfiles/config", "bin",
+		"Library/CloudStorage/OneDrive-SKKU/course", ".config/kingo-pod", ".local/bin", "dotfiles/config", "bin",
 	} {
 		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
 			t.Fatal(err)
@@ -33,7 +33,7 @@ func newFixture(t *testing.T) fixture {
 		Home:    home,
 		Cwd:     filepath.Join(home, "projects"),
 		Path:    []string{filepath.Join(home, ".local/bin"), "/usr/bin", "relative/bin"},
-		Private: []string{filepath.Join(home, ".config/kingo")},
+		Private: []string{filepath.Join(home, ".config/kingo-pod")},
 	}}
 }
 

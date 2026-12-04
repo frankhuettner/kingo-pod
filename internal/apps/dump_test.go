@@ -43,7 +43,7 @@ func TestDump(t *testing.T) {
 	if buf.String() != dumpOf("n8n") {
 		t.Errorf("dump: %q", buf.String())
 	}
-	want := []string{"exec", "kingo-abp-fmba-2027-postgres", "pg_dump", "-U", "kingo", "-d", "n8n", "--exclude-table-data=execution*"}
+	want := []string{"exec", "kingo-pod-abp-fmba-2027-postgres", "pg_dump", "-U", "kingo", "-d", "n8n", "--exclude-table-data=execution*"}
 	if !slices.Equal(f.calls[0], want) {
 		t.Errorf("called %v", f.calls[0])
 	}

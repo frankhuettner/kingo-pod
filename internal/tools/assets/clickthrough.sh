@@ -8,7 +8,7 @@
 #     clickthrough --dev 5173 try.cjs  the same, and the pages may also use the dev server on localhost:5173 (Vite's
 #                                      port): http and its WebSocket, for pages that come from it, and for page.goto
 #                                      of the script. kingo opens one port for it in the sandbox: 5173, or the one in
-#                                      KINGO_DEV_PORT when kc or ko starts. The dev server itself (npm run dev) may
+#                                      KINGO_DEV_PORT when kpc or kpo starts. The dev server itself (npm run dev) may
 #                                      run inside the sandbox under Linux and WSL2; on a Mac the sandbox lets no
 #                                      program listen there.
 #
@@ -32,11 +32,11 @@
 # Pages on the internet work too, by https: the browser goes through nono's proxy (setup.js). http addresses and
 # WebSockets are closed, so that no page can reach a service on this laptop.
 #
-# The open laptop: when the student started you without questions (kcy, kcyl, koy; KINGO_OPEN_LAPTOP is 1), every
+# The open laptop: when the student started you without questions (kpcy, kpcyl, kpoy; KINGO_OPEN_LAPTOP is 1), every
 # port on this laptop is open to you, and so is it to the browser: http pages and WebSockets work there and on the
 # internet, and --dev is not needed.
 #
-# kingo setup gets Node.js and playwright-core with the browser (kingo update gets them again), and kingo writes this
+# kp setup gets Node.js and playwright-core with the browser (kp update gets them again), and kingo writes this
 # file with where they are before each session (kingo 2.0, internal/tools). Everything runs inside the sandbox. A
 # script always gets kingo's playwright-core, also in a folder with a copy of its own in node_modules (setup.js).
 # Not Playwright's MCP server or its CLI: both open a Unix socket for their browser, which the sandbox refuses
@@ -68,7 +68,7 @@ elif [ "${1:-}" = --dev ]; then
   case "$apps" in *" $dev "*) stop "port $dev is a port of the course's apps. clickthrough never opens those, so that no page can reach them. Use your dev server's port, for example 5173." ;; esac
   [ "$dev" != "$proxy_port" ] || stop "port $dev is nono's proxy, not a dev server"
   if [ -n "${KINGO_DEV_PORT:-}" ] && [ "$dev" != "$KINGO_DEV_PORT" ]; then
-    stop "the sandbox opens port $KINGO_DEV_PORT for a dev server, not $dev. Run the dev server on $KINGO_DEV_PORT, or ask the student to start you again with:  KINGO_DEV_PORT=$dev kc"
+    stop "the sandbox opens port $KINGO_DEV_PORT for a dev server, not $dev. Run the dev server on $KINGO_DEV_PORT, or ask the student to start you again with:  KINGO_DEV_PORT=$dev kpc"
   fi
   shift 2
   [ -n "${1:-}" ] || usage 2
@@ -84,7 +84,7 @@ node=__NODE__
 browser=__BROWSER__
 pw=__PLAYWRIGHT__
 here=__HERE__
-ask="Ask the student to run this in their own terminal:  kingo update"
+ask="Ask the student to run this in their own terminal:  kp update"
 [ -x "$node" ] || stop "Node.js is not there yet. $ask"
 [ -f "$pw/node_modules/playwright-core/package.json" ] || stop "playwright-core is not there yet. $ask"
 [ -x "$browser" ] || stop "the browser is not there yet. $ask"

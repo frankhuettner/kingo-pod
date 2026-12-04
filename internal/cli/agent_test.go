@@ -79,12 +79,12 @@ func TestKcDryRun(t *testing.T) {
 	l := newLaptop(t)
 	dir := practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
-	r := l.run("", "kc", "~/projects/practice", "-p", "hello")
+	r := l.run("", "kpc", "~/projects/practice", "-p", "hello")
 	if r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 	for _, want := range []string{
-		"dry run: kingo would start claude, in " + dir,
+		"dry run: kingo pod would start claude, in " + dir,
 		"nono -s run --profile " + profileFile(t, l, "kingo-claude-course-key") + " --allow-cwd --read-file ",
 		" --no-diagnostics -- ",
 		"claude/" + versions.Version("claude") + "/claude --settings ",
@@ -125,9 +125,9 @@ func TestKcyAndLinux(t *testing.T) {
 	practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.goos = "linux"
-	r := l.run("", "kcy", "~/projects/practice")
+	r := l.run("", "kpcy", "~/projects/practice")
 	if !strings.Contains(r.out, "--dangerously-skip-permissions") || strings.Contains(r.out, "--permission-mode") {
-		t.Errorf("kcy:\n%s", r.out)
+		t.Errorf("kpcy:\n%s", r.out)
 	}
 	if !strings.Contains(r.out, "--read-file ") || !strings.Contains(r.out, " sandbox-exec -- ") {
 		t.Errorf("no Unix socket lock on Linux:\n%s", r.out)
@@ -156,10 +156,10 @@ func TestYoloOpensTheLaptop(t *testing.T) {
 		cmd, profile string
 		open         bool
 	}{
-		{"kc", "kingo-claude-course-key", false},
-		{"kcy", "kingo-claude-course-key", true},
-		{"ko", "kingo-opencode-course-key", false},
-		{"koy", "kingo-opencode-course-key", true},
+		{"kpc", "kingo-claude-course-key", false},
+		{"kpcy", "kingo-claude-course-key", true},
+		{"kpo", "kingo-opencode-course-key", false},
+		{"kpoy", "kingo-opencode-course-key", true},
 	} {
 		r := l.run("", c.cmd)
 		if r.code != 0 {
@@ -172,7 +172,7 @@ func TestYoloOpensTheLaptop(t *testing.T) {
 			t.Errorf("%s:\n%s\n%s", c.cmd, r.out, r.err)
 		}
 		note := r.out
-		if c.cmd[1] == 'o' {
+		if strings.HasPrefix(c.cmd, "kpo") {
 			data, _ := os.ReadFile(filepath.Join(agentDir(t, l, "opencode"), "kingo-start.md"))
 			note = string(data)
 			os.Remove(filepath.Join(agentDir(t, l, "opencode"), "kingo-start.md"))
@@ -188,21 +188,21 @@ func TestKoAndKoy(t *testing.T) {
 	dir := practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.cwd = dir
-	r := l.run("", "ko")
+	r := l.run("", "kpo")
 	if r.code != 0 || !strings.Contains(r.out, "/kingo-opencode-course-key.json --allow-cwd") {
-		t.Fatalf("ko: %d %q\n%s", r.code, r.err, r.out)
+		t.Fatalf("kpo: %d %q\n%s", r.code, r.err, r.out)
 	}
 	// one port, opened by nono, used by kingo's server and by OpenCode
 	m := regexp.MustCompile(`--open-port (\d+) .* sandbox-exec --opencode-server (\d+) -- \S+/opencode --server http://127\.0\.0\.1:(\d+)\n`).FindStringSubmatch(r.out)
 	if m == nil || m[1] != m[2] || m[2] != m[3] || !strings.Contains(r.out, "--read-file ") {
-		t.Fatalf("ko on a Mac:\n%s", r.out)
+		t.Fatalf("kpo on a Mac:\n%s", r.out)
 	}
 	if strings.Contains(r.out, "--auto") {
-		t.Errorf("ko does not ask before commands:\n%s", r.out)
+		t.Errorf("kpo does not ask before commands:\n%s", r.out)
 	}
 	conf := readJSON(t, filepath.Join(agentDir(t, l, "opencode"), "opencode.json"))
 	if conf["model"] != "openrouter/z-ai/glm-5.3-flash" || conf["permissions"] == nil {
-		t.Errorf("ko config %v", conf)
+		t.Errorf("kpo config %v", conf)
 	}
 	// kingo's plugin asks kingo before each command (listen-check)
 	plugin, _ := os.ReadFile(filepath.Join(agentDir(t, l, "opencode"), "config", "opencode", "plugins", "kingo-listen.js"))
@@ -224,14 +224,14 @@ func TestKoAndKoy(t *testing.T) {
 		"--continue": " --auto --continue\n",
 		"models":     " models\n",
 	} {
-		r := l.run("", append([]string{"koy", dir}, strings.Fields(args)...)...)
+		r := l.run("", append([]string{"kpoy", dir}, strings.Fields(args)...)...)
 		if !regexp.MustCompile(`/opencode --server http://127\.0\.0\.1:\d+` + regexp.QuoteMeta(want)).MatchString(r.out) {
-			t.Errorf("koy %s: want %q in\n%s", args, want, r.out)
+			t.Errorf("kpoy %s: want %q in\n%s", args, want, r.out)
 		}
 	}
 	conf = readJSON(t, filepath.Join(agentDir(t, l, "opencode"), "opencode.json"))
 	if conf["permissions"] == nil {
-		t.Errorf("koy changed the config that ko uses: %v", conf)
+		t.Errorf("kpoy changed the config that kpo uses: %v", conf)
 	}
 }
 
@@ -239,19 +239,19 @@ func TestKclWithoutKey(t *testing.T) {
 	l := newLaptop(t)
 	dir := newProject(t, l, "practice")
 	l.env["KINGO_DRY_RUN"] = "1"
-	r := l.run("", "kcl", dir)
+	r := l.run("", "kpcl", dir)
 	if r.code != 0 || !strings.Contains(r.out, "/kingo-claude-login.json --allow-cwd") {
-		t.Fatalf("kcl: %d %q\n%s", r.code, r.err, r.out)
+		t.Fatalf("kpcl: %d %q\n%s", r.code, r.err, r.out)
 	}
 	s := readJSON(t, filepath.Join(agentDir(t, l, "claude-login"), "kingo-settings.json"))
 	if s["env"].(map[string]any)["ANTHROPIC_MODEL"] != "" {
 		t.Errorf("login settings pick a model: %v", s["env"])
 	}
-	if r := l.run("", "kc", dir); r.code != 1 || !strings.Contains(r.err, "no key for the model yet") {
-		t.Errorf("kc without key: %d %q", r.code, r.err)
+	if r := l.run("", "kpc", dir); r.code != 1 || !strings.Contains(r.err, "no key for the model yet") {
+		t.Errorf("kpc without key: %d %q", r.code, r.err)
 	}
-	if r := l.run("", "kcl", "~"); r.code != 1 || !strings.Contains(r.err, "home folder") {
-		t.Errorf("kcl ~: %d %q", r.code, r.err)
+	if r := l.run("", "kpcl", "~"); r.code != 1 || !strings.Contains(r.err, "home folder") {
+		t.Errorf("kpcl ~: %d %q", r.code, r.err)
 	}
 }
 
@@ -273,7 +273,7 @@ func TestKcStarts(t *testing.T) {
 	dir := practice(t, l)
 	installed(t, l, "nono", "claude")
 	l.parent = []string{"PATH=/usr/bin", "HOME=" + l.places.Home, "ANTHROPIC_API_KEY=sk-ant-secret", "CLAUDE_CONFIG_DIR=/elsewhere"}
-	r := l.run("", "kc", dir)
+	r := l.run("", "kpc", dir)
 	if r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
@@ -362,7 +362,7 @@ func TestKoXDGInsideOnly(t *testing.T) {
 	dir := practice(t, l)
 	installed(t, l, "nono", "opencode")
 	l.parent = []string{"PATH=/usr/bin", "HOME=" + l.places.Home, "SHLVL=2", "XDG_CONFIG_HOME=" + filepath.Join(l.places.Home, "mine")}
-	if r := l.run("", "koy", dir); r.code != 0 {
+	if r := l.run("", "kpoy", dir); r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 	argv := strings.Join(l.exec, " ")
@@ -388,8 +388,8 @@ func TestProjectsApart(t *testing.T) {
 	b := newProject(t, l, "other")
 	l.env["KINGO_DRY_RUN"] = "1"
 	for _, dir := range []string{a, b} {
-		if r := l.run("", "kc", dir); r.code != 0 {
-			t.Fatalf("kc %s: %d %q", dir, r.code, r.err)
+		if r := l.run("", "kpc", dir); r.code != 0 {
+			t.Fatalf("kpc %s: %d %q", dir, r.code, r.err)
 		}
 	}
 	cfgs, _ := filepath.Glob(filepath.Join(l.places.Share, "agents", "claude", "*", "kingo-settings.json"))
@@ -436,7 +436,7 @@ func TestProjectsApartOnLinux(t *testing.T) {
 	dir := practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.goos = "linux"
-	r := l.run("", "kc", dir)
+	r := l.run("", "kpc", dir)
 	if r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
@@ -456,7 +456,7 @@ func TestLoginShared(t *testing.T) {
 	l := newLaptop(t)
 	dir := newProject(t, l, "practice")
 	l.env["KINGO_DRY_RUN"] = "1"
-	if r := l.run("", "kcl", dir); r.code != 0 {
+	if r := l.run("", "kpcl", dir); r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 	link := filepath.Join(agentDir(t, l, "claude-login"), ".credentials.json")
@@ -467,8 +467,8 @@ func TestLoginShared(t *testing.T) {
 
 func TestTempInCache(t *testing.T) {
 	for _, c := range []struct{ cmd, kind, profile string }{
-		{"kc", "claude", "kingo-claude-course-key"},
-		{"ko", "opencode", "kingo-opencode-course-key"},
+		{"kpc", "claude", "kingo-claude-course-key"},
+		{"kpo", "opencode", "kingo-opencode-course-key"},
 	} {
 		l := newLaptop(t)
 		dir := practice(t, l)
@@ -495,7 +495,7 @@ func TestTempInCache(t *testing.T) {
 			t.Errorf("%s: the profile does not grant %s: %v", c.cmd, cache, allow)
 		}
 		if c.kind == "opencode" && !slices.Contains(l.exec, "XDG_CACHE_HOME="+cache) {
-			t.Errorf("ko: OpenCode's cache is not the project's: %v", l.exec)
+			t.Errorf("kpo: OpenCode's cache is not the project's: %v", l.exec)
 		}
 	}
 }
@@ -508,8 +508,8 @@ func TestNoProjectInKingosCache(t *testing.T) {
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.places.Cache = filepath.Join(l.places.Home, "caches", "kingo")
 	os.MkdirAll(l.places.Cache, 0o700)
-	if r := l.run("", "kc", l.places.Cache); r.code == 0 {
-		t.Errorf("kc in kingo's cache:\n%s", r.out)
+	if r := l.run("", "kpc", l.places.Cache); r.code == 0 {
+		t.Errorf("kpc in kingo pod's cache:\n%s", r.out)
 	}
 }
 
@@ -520,7 +520,7 @@ func TestDevPortNeverAnAppPort(t *testing.T) {
 	practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
 	l.env["KINGO_DEV_PORT"] = "5678"
-	r := l.run("", "kc")
+	r := l.run("", "kpc")
 	if r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
@@ -540,7 +540,7 @@ func TestDevPortNeverAnAppPort(t *testing.T) {
 	_, n8nPort, _ := appsCoursePreview(t, l, "abp-fmba-2027")
 	l.cwd = ""
 	l.env["KINGO_DEV_PORT"] = strconv.Itoa(n8nPort)
-	r = l.run("", "kc", "~/projects/practice")
+	r = l.run("", "kpc", "~/projects/practice")
 	if r.code != 0 || !strings.Contains(r.err, "! KINGO_DEV_PORT="+strconv.Itoa(n8nPort)+" is a port of the course's apps") {
 		t.Fatalf("%d %q", r.code, r.err)
 	}

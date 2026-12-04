@@ -30,12 +30,12 @@ type Entry struct{ Name, Title string }
 // Entries are the entries of step 2, in the order of the menu (Skizze,
 // Runde 29); the two for OpenCode with login come with `kol`.
 var Entries = []Entry{
-	{"kc", "kingo: Claude Code"},
-	{"kcy", "kingo: Claude Code, no questions"},
-	{"kcl", "kingo: Claude Code, with login"},
-	{"kcyl", "kingo: Claude Code, with login, no questions"},
-	{"ko", "kingo: OpenCode"},
-	{"koy", "kingo: OpenCode, no questions"},
+	{"kpc", "kingo pod: Claude Code"},
+	{"kpcy", "kingo pod: Claude Code, no questions"},
+	{"kpcl", "kingo pod: Claude Code, with login"},
+	{"kpcyl", "kingo pod: Claude Code, with login, no questions"},
+	{"kpo", "kingo pod: OpenCode"},
+	{"kpoy", "kingo pod: OpenCode, no questions"},
 }
 
 // Title is the entry's text in the menu.
@@ -52,12 +52,12 @@ func Title(name string) string {
 func Dir(home string) string { return filepath.Join(home, "Library", "Services") }
 
 // idPrefix marks kingo's own bundles; kingo removes no other.
-const idPrefix = "io.huettner.kingo."
+const idPrefix = "io.huettner.kp."
 
 // Bundle is the entry's file in Dir: the title, without the colon (the
 // Finder shows a colon in a name as a slash).
 func Bundle(e Entry) string {
-	return "kingo - " + strings.TrimPrefix(e.Title, "kingo: ") + ".workflow"
+	return "kingo pod - " + strings.TrimPrefix(e.Title, "kingo pod: ") + ".workflow"
 }
 
 // Write makes the entries named in want and takes kingo's other entries
@@ -73,7 +73,7 @@ func Write(home, kingo string, want []string) (made, removed []string, err error
 		keep[path] = true
 		changed, err := writeBundle(path, e, kingo)
 		if err != nil {
-			return made, removed, fmt.Errorf("kingo could not make the right-click entry %q: %w", e.Title, err)
+			return made, removed, fmt.Errorf("kingo pod could not make the right-click entry %q: %w", e.Title, err)
 		}
 		if changed {
 			made = append(made, e.Title)
@@ -199,7 +199,7 @@ func infoPlist(e Entry) string {
 
 // uuid is a fixed id per entry and part, so that writing again changes nothing.
 func uuid(name, part string) string {
-	h := sha256.Sum256([]byte("kingo right-click " + name + " " + part))
+	h := sha256.Sum256([]byte("kp right-click " + name + " " + part))
 	return strings.ToUpper(fmt.Sprintf("%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16]))
 }
 
@@ -414,7 +414,7 @@ func document(e Entry, kingo string) string {
 // (plan, gap 8; to be checked on a Mac).
 func Command(name, folder, kingo string) string {
 	return "#!/bin/sh\n" +
-		"# kingo's right-click: " + name + " in the folder below. This file removes itself.\n" +
+		"# kingo pod's right-click: " + name + " in the folder below. This file removes itself.\n" +
 		"rm -f -- \"$0\"\n" +
 		"cd -- " + shell.Quote(folder) + " || exit 1\n" +
 		"exec " + shell.Quote(kingo) + " " + name + " " + shell.Quote(folder) + "\n"

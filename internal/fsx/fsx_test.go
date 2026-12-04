@@ -84,17 +84,17 @@ func TestWriteFileIn(t *testing.T) {
 	}
 	defer root.Close()
 
-	if err := WriteFileIn(root, "AGENTS.md", []byte("kingo's"), 0o644, 0o755); err != nil {
+	if err := WriteFileIn(root, "AGENTS.md", []byte("kingo pod's"), 0o644, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if fi, _ := os.Lstat(filepath.Join(dir, "AGENTS.md")); !fi.Mode().IsRegular() {
 		t.Errorf("AGENTS.md is still a link: %v", fi.Mode())
 	}
 	if got, _ := os.ReadFile(secret); string(got) != "KEY" {
-		t.Errorf("kingo wrote through the link: %q", got)
+		t.Errorf("kingo pod wrote through the link: %q", got)
 	}
 	if err := WriteFileIn(root, filepath.Join("linked", "x.md"), []byte("x"), 0o644, 0o755); err == nil {
-		t.Error("kingo wrote through a folder link that leads out")
+		t.Error("kingo pod wrote through a folder link that leads out")
 	}
 	if left, _ := os.ReadDir(outside); len(left) != 1 {
 		t.Errorf("files outside: %v", left)
@@ -183,7 +183,7 @@ func TestPrune(t *testing.T) {
 
 func TestWriteStopped(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "abp.kingo")
+	path := filepath.Join(dir, "abp.kp")
 	os.WriteFile(path, []byte("old"), 0o644)
 	err := Write(path, io.MultiReader(strings.NewReader("half"), iotest.ErrReader(errors.New("stopped"))), 0o644, 0o755)
 	if err == nil || err.Error() != "stopped" {

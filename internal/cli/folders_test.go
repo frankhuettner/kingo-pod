@@ -46,11 +46,11 @@ func TestKcMoreFolders(t *testing.T) {
 	os.MkdirAll(notes, 0o755)
 	os.MkdirAll(out, 0o755)
 	l.env["KINGO_DRY_RUN"] = "1"
-	r := l.run("", "kc", "~/projects/practice", "--read", "~/notes", "--write=~/out", "-p", "hello")
+	r := l.run("", "kpc", "~/projects/practice", "--read", "~/notes", "--write=~/out", "-p", "hello")
 	if r.code != 0 {
 		t.Fatalf("%d %s", r.code, r.err)
 	}
-	contains(t, "kc", r.out, "--add-dir="+notes+" --add-dir="+out+" --append-system-prompt ", "-p hello")
+	contains(t, "kpc", r.out, "--add-dir="+notes+" --add-dir="+out+" --append-system-prompt ", "-p hello")
 	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
 	fs := p["filesystem"].(map[string]any)
 	if !slices.Contains(fs["read"].([]any), any(notes)) || !slices.Contains(fs["allow"].([]any), any(out)) || slices.Contains(fs["allow"].([]any), any(notes)) {
@@ -63,9 +63,9 @@ func TestKcMoreFolders(t *testing.T) {
 	}
 
 	// ko: OpenCode reads the note from a file, and may not edit ~/notes
-	r = l.run("", "ko", dir, "--read", "~/notes", "--write", "~/out")
+	r = l.run("", "kpo", dir, "--read", "~/notes", "--write", "~/out")
 	if r.code != 0 {
-		t.Fatalf("ko: %d %s", r.code, r.err)
+		t.Fatalf("kpo: %d %s", r.code, r.err)
 	}
 	cfg := agentDir(t, l, "opencode")
 	conf := readJSON(t, filepath.Join(cfg, "opencode.json"))
@@ -73,14 +73,14 @@ func TestKcMoreFolders(t *testing.T) {
 		t.Errorf("instructions %v", ins)
 	}
 	note, _ := os.ReadFile(filepath.Join(cfg, "kingo-start.md"))
-	contains(t, "note", string(note), "To read only: "+notes+".", "To read and change: "+out+". kingo keeps no copy")
+	contains(t, "note", string(note), "To read only: "+notes+".", "To read and change: "+out+". kingo pod keeps no copy")
 	perms, _ := json.Marshal(conf["permissions"])
 	if !strings.Contains(string(perms), `{"action":"edit","effect":"deny","resource":"`+notes+`/*"}`) {
 		t.Errorf("permissions %s", perms)
 	}
 
 	// each folder once: twice to read, and to read and to write
-	r = l.run("", "kc", dir, "--read", "~/notes", "--write", "~/out", "--read", "~/out", "--read", "~/notes")
+	r = l.run("", "kpc", dir, "--read", "~/notes", "--write", "~/out", "--read", "~/out", "--read", "~/notes")
 	if r.code != 0 || strings.Count(r.out, "--add-dir=") != 2 {
 		t.Errorf("twice: %d %s\n%s", r.code, r.err, r.out)
 	}
@@ -98,7 +98,7 @@ func TestKcMoreFolders(t *testing.T) {
 	} {
 		os.MkdirAll(filepath.Join(dir, "x"), 0o755)
 		os.MkdirAll(filepath.Join(l.places.Home, ".ssh"), 0o700)
-		r := l.run("", append([]string{"kc", dir}, strings.Fields(args)...)...)
+		r := l.run("", append([]string{"kpc", dir}, strings.Fields(args)...)...)
 		if r.code == 0 || !strings.Contains(r.err, want) {
 			t.Errorf("%s: %d %s", args, r.code, r.err)
 		}
@@ -107,18 +107,18 @@ func TestKcMoreFolders(t *testing.T) {
 	bin := filepath.Join(l.places.Home, "tools", "bin")
 	os.MkdirAll(bin, 0o755)
 	l.env["PATH"] = bin + ":/usr/bin"
-	if r = l.run("", "kc", dir, "--read", "~/tools"); r.code != 0 {
+	if r = l.run("", "kpc", dir, "--read", "~/tools"); r.code != 0 {
 		t.Errorf("--read ~/tools: %d %s", r.code, r.err)
 	}
-	if r = l.run("", "kc", dir, "--write", "~/tools"); r.code == 0 || !strings.Contains(r.err, "a folder where your terminal finds its commands") {
+	if r = l.run("", "kpc", dir, "--write", "~/tools"); r.code == 0 || !strings.Contains(r.err, "a folder where your terminal finds its commands") {
 		t.Errorf("--write ~/tools: %d %s", r.code, r.err)
 	}
 	// another project: to read, fine; to write, no
 	other := newProject(t, l, "other")
-	if r = l.run("", "kc", dir, "--read", other); r.code != 0 {
+	if r = l.run("", "kpc", dir, "--read", other); r.code != 0 {
 		t.Errorf("--read other: %d %s", r.code, r.err)
 	}
-	if r = l.run("", "kc", dir, "--write", other); r.code == 0 || !strings.Contains(r.err, "is or holds the kingo project other") {
+	if r = l.run("", "kpc", dir, "--write", other); r.code == 0 || !strings.Contains(r.err, "is or holds the kingo pod project other") {
 		t.Errorf("--write other: %d %s", r.code, r.err)
 	}
 }
@@ -136,14 +136,14 @@ func TestProjectFolders(t *testing.T) {
 	if err := a.addFolder(list, p, "~/data", true); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, "add", said.String(), "✓ The agents of practice may read and change ~/data at each start; kingo keeps no copy of it: its commits and undo reach only the project.")
+	contains(t, "add", said.String(), "✓ The agents of practice may read and change ~/data at each start; kingo pod keeps no copy of it: its commits and undo reach only the project.")
 	if got := projects(t, l).Projects[0].Folders; len(got) != 1 || got[0].Dir != data || !got[0].Write {
 		t.Fatalf("folders %+v", got)
 	}
 	l.env["KINGO_DRY_RUN"] = "1"
-	r := l.run("", "kc", dir)
+	r := l.run("", "kpc", dir)
 	if r.code != 0 || !strings.Contains(r.out, "--add-dir="+data) {
-		t.Errorf("kc: %d %s\n%s", r.code, r.err, r.out)
+		t.Errorf("kpc: %d %s\n%s", r.code, r.err, r.out)
 	}
 	delete(l.env, "KINGO_DRY_RUN")
 	l.cwd = dir
@@ -152,8 +152,8 @@ func TestProjectFolders(t *testing.T) {
 	}
 	l.env["KINGO_DRY_RUN"] = "1"
 	os.RemoveAll(data)
-	r = l.run("", "kc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! kc leaves out ~/data: there is no folder") || strings.Contains(r.out, "--add-dir") {
+	r = l.run("", "kpc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "! kpc leaves out ~/data: there is no folder") || strings.Contains(r.out, "--add-dir") {
 		t.Errorf("gone: %d %s\n%s", r.code, r.err, r.out)
 	}
 }

@@ -57,12 +57,12 @@ func TestCourseCommand(t *testing.T) {
 
 	// the help: all of it names the course's commands, and each
 	r = l.run("", "help", "all")
-	contains(t, "help all", r.out, "From the course abp-fmba-2027:\n  kingo hello        say hello\n")
-	if r = l.run("", "help"); strings.Contains(r.out, "kingo hello") {
-		t.Errorf("kingo help names it:\n%s", r.out)
+	contains(t, "help all", r.out, "From the course abp-fmba-2027:\n  kp hello           say hello\n")
+	if r = l.run("", "help"); strings.Contains(r.out, "kp hello") {
+		t.Errorf("kp help names it:\n%s", r.out)
 	}
 	r = l.run("", "help", "hello")
-	contains(t, "help hello", r.out, "kingo hello: say hello\n\nA command of the course abp-fmba-2027 (commands/hello.sh). kingo runs it with sh")
+	contains(t, "help hello", r.out, "kp hello: say hello\n\nA command of the course abp-fmba-2027 (commands/hello.sh). kingo pod runs it with sh")
 	r = l.run("", "__complete", "")
 	contains(t, "Tab", r.out, "hello\tsay hello\n", "status\t")
 
@@ -75,16 +75,16 @@ func TestCourseCommand(t *testing.T) {
 	l.cwd = newProject(t, l, "other")
 	l.exec = nil
 	r = l.run("", "hello")
-	if r.code != 1 || l.exec != nil || !strings.Contains(r.err, "kingo hello is a command of the course abp-fmba-2027. Run it in the folder of its project, ~/projects/practice, or: kingo abp-fmba-2027 hello") {
+	if r.code != 1 || l.exec != nil || !strings.Contains(r.err, "kp hello is a command of the course abp-fmba-2027. Run it in the folder of its project, ~/projects/practice, or: kp abp-fmba-2027 hello") {
 		t.Errorf("elsewhere: %d %s", r.code, r.err)
 	}
 	if r = l.run("", name, "hello", "x"); r.code != 0 || !slices.Equal(l.exec, []string{"sh", file, "x"}) || l.execDir != l.cwd {
 		t.Errorf("by name: %d %q %s", r.code, l.exec, r.err)
 	}
 	for args, want := range map[string]string{
-		name:          "kingo abp-fmba-2027 needs one of its commands: hello",
+		name:          "kp abp-fmba-2027 needs one of its commands: hello",
 		name + " bye": "the course abp-fmba-2027 has no command bye. Its commands: hello",
-		"bye":         `"bye" is not a kingo command`,
+		"bye":         `"bye" is not a kingo pod command`,
 	} {
 		if r = l.run("", strings.Fields(args)...); r.code != 2 || !strings.Contains(r.err, want) {
 			t.Errorf("%s: %d %s", args, r.code, r.err)
@@ -95,7 +95,7 @@ func TestCourseCommand(t *testing.T) {
 	list, _ := project.Load(l.places.ProjectsFile())
 	list.ByCourse(name).Course = ""
 	list.Save(l.places.ProjectsFile())
-	if r = l.run("", name, "hello"); r.code != 1 || !strings.Contains(r.err, "the course abp-fmba-2027 has no project now, and its commands work on one. To make one: kingo install <its address>") {
+	if r = l.run("", name, "hello"); r.code != 1 || !strings.Contains(r.err, "the course abp-fmba-2027 has no project now, and its commands work on one. To make one: kp install <its address>") {
 		t.Errorf("no project: %d %s", r.code, r.err)
 	}
 	list.Projects[0].Course = name
@@ -104,7 +104,7 @@ func TestCourseCommand(t *testing.T) {
 	// a file the course lacks
 	os.Remove(file)
 	l.cwd = dir
-	if r = l.run("", "hello"); r.code != 1 || !strings.Contains(r.err, "the course abp-fmba-2027 lacks commands/hello.sh, the file of kingo hello. Tell your teacher") {
+	if r = l.run("", "hello"); r.code != 1 || !strings.Contains(r.err, "the course abp-fmba-2027 lacks commands/hello.sh, the file of kp hello. Tell your teacher") {
 		t.Errorf("no file: %d %s", r.code, r.err)
 	}
 }
@@ -128,8 +128,8 @@ func TestCourseCommandRuns(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		"KINGO_COURSE=abp-fmba-2027", "KINGO_COURSE_VERSION=1.0.0",
-		"KINGO_N8N_CONTAINER=kingo-abp-fmba-2027-n8n", "KINGO_N8N_URL=http://127.0.0.1:7706",
-		"KINGO_POSTGRES_CONTAINER=kingo-abp-fmba-2027-postgres", "KINGO_POSTGRES_URL=postgresql://127.0.0.1:7460/classroom",
+		"KINGO_N8N_CONTAINER=kingo-pod-abp-fmba-2027-n8n", "KINGO_N8N_URL=http://127.0.0.1:7706",
+		"KINGO_POSTGRES_CONTAINER=kingo-pod-abp-fmba-2027-postgres", "KINGO_POSTGRES_URL=postgresql://127.0.0.1:7460/classroom",
 		"KINGO_PROJECT=" + dir, dir, "a b", ""}, "\n")
 	if got := read(t, filepath.Join(dir, "env.txt")); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
@@ -146,10 +146,10 @@ func TestCourseCommandWaits(t *testing.T) {
 	text := string(data) + "\n[commands]\nhello = { run = \"commands/hello.sh\", about = \"say hello\" }\n"
 	step := func(v string, files map[string]string, kc, update string) {
 		t.Helper()
-		srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", v, "New.", "", files))
-		r := l.run("", "kc", dir)
+		srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", v, "New.", "", files))
+		r := l.run("", "kpc", dir)
 		if r.code != 0 || !strings.Contains(r.err, kc) {
-			t.Fatalf("kc %s: %d %s", v, r.code, r.err)
+			t.Fatalf("kpc %s: %d %s", v, r.code, r.err)
 		}
 		if update == "" {
 			return
@@ -162,12 +162,12 @@ func TestCourseCommandWaits(t *testing.T) {
 	}
 	os.WriteFile(spec, []byte(text), 0o644)
 	step("1.1.0", map[string]string{"commands/hello.sh": "echo hello\n"},
-		"! abp-fmba-2027 1.1.0 waits: it brings the command kingo hello. Get it with: kingo update",
-		"  It brings commands for your terminal, which run with your rights, outside the sandbox:\n    kingo hello        say hello (new)\n")
+		"! abp-fmba-2027 1.1.0 waits: it brings the command kp hello. Get it with: kp update",
+		"  It brings commands for your terminal, which run with your rights, outside the sandbox:\n    kp hello           say hello (new)\n")
 	step("1.2.0", map[string]string{"commands/hello.sh": "echo hi\n"},
-		"! abp-fmba-2027 1.2.0 waits: it changes the command kingo hello.", "kingo hello        say hello (changed)\n")
+		"! abp-fmba-2027 1.2.0 waits: it changes the command kp hello.", "kp hello           say hello (changed)\n")
 	step("1.3.0", map[string]string{"commands/lib.sh": "x=1\n"},
-		"! abp-fmba-2027 1.3.0 waits: it changes the command kingo hello.", "kingo hello        say hello (changed)\n")
+		"! abp-fmba-2027 1.3.0 waits: it changes the command kp hello.", "kp hello           say hello (changed)\n")
 	// only its words: no wait
 	os.WriteFile(spec, []byte(strings.Replace(text, "say hello", "say hello to you", 1)), 0o644)
 	step("1.4.0", nil, "✓ abp-fmba-2027 1.4.0 is here", "")
@@ -187,12 +187,12 @@ func TestInstallShowsCommands(t *testing.T) {
 	spec := filepath.Join(l.places.Home, "courses", "abp-fmba-2027", course.SpecFile)
 	data, _ := os.ReadFile(spec)
 	os.WriteFile(spec, append(data, "\n[commands]\nhello = { run = \"commands/hello.sh\", about = \"say hello\" }\n"...), 0o644)
-	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First.", "", map[string]string{"commands/hello.sh": "echo hello\n"}))
-	r := l.run("", "install", l.tls.URL+"/abp-fmba-2027.kingo")
-	contains(t, "install", r.out, "  It opens nothing outside its project.\n  It brings commands for your terminal, which run with your rights, outside the sandbox:\n    kingo hello        say hello\n\n")
+	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First.", "", map[string]string{"commands/hello.sh": "echo hello\n"}))
+	r := l.run("", "install", l.tls.URL+"/abp-fmba-2027.kp")
+	contains(t, "install", r.out, "  It opens nothing outside its project.\n  It brings commands for your terminal, which run with your rights, outside the sandbox:\n    kp hello           say hello\n\n")
 	// an update that leaves them as they are does not list them again
-	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.0.1", "A fix.", "", nil))
-	if r = l.run("", "update", "--programs"); !strings.Contains(r.out, "✓ abp-fmba-2027 1.0.1 is here") || strings.Contains(r.out, "kingo hello") {
+	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.0.1", "A fix.", "", nil))
+	if r = l.run("", "update", "--programs"); !strings.Contains(r.out, "✓ abp-fmba-2027 1.0.1 is here") || strings.Contains(r.out, "kp hello") {
 		t.Errorf("update:\n%s%s", r.out, r.err)
 	}
 }
@@ -226,15 +226,15 @@ func TestCommandNews(t *testing.T) {
 	}{
 		{"first install", course.Spec{}, spec("a=commands/a.sh"), nil, a, "", ""},
 		{"same", spec("a=commands/a.sh"), spec("a=commands/a.sh"), a, a, old, ""},
-		{"new", spec("a=commands/a.sh"), spec("a=commands/a.sh", "b=commands/b.sh"), a, b, old, "it brings the command kingo b"},
-		{"its file", spec("a=commands/a.sh"), spec("a=commands/a.sh"), a, map[string]string{"commands/a.sh": "A"}, old, "it changes the command kingo a"},
+		{"new", spec("a=commands/a.sh"), spec("a=commands/a.sh", "b=commands/b.sh"), a, b, old, "it brings the command kp b"},
+		{"its file", spec("a=commands/a.sh"), spec("a=commands/a.sh"), a, map[string]string{"commands/a.sh": "A"}, old, "it changes the command kp a"},
 		{"another file", spec("a=commands/a.sh", "b=commands/b.sh"), spec("a=commands/a.sh", "b=commands/b.sh"), b,
-			map[string]string{"commands/a.sh": "a", "commands/b.sh": "b", "commands/lib/x.py": "x"}, old, "it changes the commands kingo a and kingo b"},
-		{"runs another", spec("a=commands/a.sh"), spec("a=commands/b.sh"), b, b, old, "it changes the command kingo a"},
+			map[string]string{"commands/a.sh": "a", "commands/b.sh": "b", "commands/lib/x.py": "x"}, old, "it changes the commands kp a and kp b"},
+		{"runs another", spec("a=commands/a.sh"), spec("a=commands/b.sh"), b, b, old, "it changes the command kp a"},
 		{"fewer", spec("a=commands/a.sh", "b=commands/b.sh"), spec("a=commands/a.sh"), b, a, old, ""},
 		{"none now", spec("a=commands/a.sh"), course.Spec{}, a, nil, old, ""},
 		{"both", spec("a=commands/a.sh"), spec("a=commands/b.sh", "c=commands/c.sh"), a,
-			map[string]string{"commands/b.sh": "b", "commands/c.sh": "c"}, old, "it brings the command kingo c and changes the command kingo a"},
+			map[string]string{"commands/b.sh": "b", "commands/c.sh": "c"}, old, "it brings the command kp c and changes the command kp a"},
 	} {
 		put(old, c.wasFiles)
 		put(now, c.isFiles)

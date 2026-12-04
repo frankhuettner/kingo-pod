@@ -37,8 +37,8 @@ func TestCollect(t *testing.T) {
 	write(t, dir, "README.md", "for colleagues")
 	write(t, dir, "notes/plan.md", "x")
 	write(t, dir, ".git/config", "x")
-	write(t, dir, ".kingo-built", "x")
-	write(t, dir, "abp-fmba-2027.kingo", "x")
+	write(t, dir, ".kingo-pod-built", "x")
+	write(t, dir, "abp-fmba-2027.kp", "x")
 	write(t, dir, "course-material/.env", "OPENROUTER_API_KEY=x")
 	write(t, dir, "course-material/.DS_Store", "x")
 	write(t, dir, "ai-skills/.claude/settings.json", "{}")
@@ -82,19 +82,19 @@ func TestCollectRefuses(t *testing.T) {
 			os.RemoveAll(filepath.Join(dir, "ai-skills"))
 			os.Symlink(filepath.Dir(outside), filepath.Join(dir, "ai-skills"))
 		}, "ai-skills must be a folder, not a link or a file"},
-		{"kingo-course.toml as a link", func(dir string) {
+		{"kingo-pod-course.toml as a link", func(dir string) {
 			data, _ := os.ReadFile(filepath.Join(dir, SpecFile))
 			other := filepath.Join(filepath.Dir(outside), "spec.toml")
 			os.WriteFile(other, data, 0o644)
 			os.Remove(filepath.Join(dir, SpecFile))
 			os.Symlink(other, filepath.Join(dir, SpecFile))
-		}, "kingo-course.toml is a link"},
+		}, "kingo-pod-course.toml is a link"},
 		{"a pipe", func(dir string) { syscall.Mkfifo(filepath.Join(dir, "course-material", "pipe"), 0o644) },
 			"course-material/pipe is no file and no folder"},
-		{"kingo's own file", func(dir string) { write(t, dir, "ai-briefing/look-at-pages.md", "x") },
-			"ai-briefing/look-at-pages.md is the name of a file kingo writes into each project itself"},
-		{"kingo's own skill", func(dir string) { write(t, dir, "ai-skills/write-notes-for-next-session/SKILL.md", "x") },
-			"ai-skills/write-notes-for-next-session is the name of a file kingo writes"},
+		{"kingo pod's own file", func(dir string) { write(t, dir, "ai-briefing/look-at-pages.md", "x") },
+			"ai-briefing/look-at-pages.md is the name of a file kingo pod writes into each project itself"},
+		{"kingo pod's own skill", func(dir string) { write(t, dir, "ai-skills/write-notes-for-next-session/SKILL.md", "x") },
+			"ai-skills/write-notes-for-next-session is the name of a file kingo pod writes"},
 		{"a control character", func(dir string) { write(t, dir, "course-material/a\x1b[2J.md", "x") },
 			"holds a character that does not show"},
 		{"a backslash", func(dir string) { write(t, dir, `course-material/a\b.md`, "x") }, `holds a \`},
@@ -167,8 +167,8 @@ func TestSince(t *testing.T) {
 func TestPackSeesAChange(t *testing.T) {
 	c, key := testCourse(t)
 	write(t, c.Dir, "course-material/workbook-1.md", "changed")
-	out := filepath.Join(t.TempDir(), "abp-fmba-2027.kingo")
-	if _, err := c.Pack(out, key, ""); err == nil || !strings.Contains(err.Error(), "course-material/workbook-1.md changed while kingo built the file") {
+	out := filepath.Join(t.TempDir(), "abp-fmba-2027.kp")
+	if _, err := c.Pack(out, key, ""); err == nil || !strings.Contains(err.Error(), "course-material/workbook-1.md changed while kingo pod built the file") {
 		t.Errorf("%v", err)
 	}
 	if _, err := os.Stat(out); err == nil {
@@ -203,7 +203,7 @@ func TestCopy(t *testing.T) {
 	}
 
 	write(t, c.Dir, "course-material/workbook-1.md", "changed")
-	if err := c.Copy(t.TempDir()); err == nil || !strings.Contains(err.Error(), "course-material/workbook-1.md changed while kingo read it") {
+	if err := c.Copy(t.TempDir()); err == nil || !strings.Contains(err.Error(), "course-material/workbook-1.md changed while kingo pod read it") {
 		t.Errorf("%v", err)
 	}
 }
@@ -246,7 +246,7 @@ func TestBuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, BuiltFile))
-	if !strings.HasPrefix(string(data), "# kingo course build wrote this file.") || strings.Contains(string(data), "k7mq") {
+	if !strings.HasPrefix(string(data), "# kp course build wrote this file.") || strings.Contains(string(data), "k7mq") {
 		t.Errorf("%s", data)
 	}
 	b, err := LoadBuilt(dir)
@@ -389,7 +389,7 @@ func TestCollectTemplates(t *testing.T) {
 		files map[string]string
 		msg   string
 	}{
-		{map[string]string{"app-templates/mail/x.json": "{}"}, "app-templates/mail is no app kingo puts templates into"},
+		{map[string]string{"app-templates/mail/x.json": "{}"}, "app-templates/mail is no app kingo pod puts templates into"},
 		{map[string]string{"app-templates/n8n": "{}"}, "app-templates/n8n must be a folder"},
 		{map[string]string{"app-templates/n8n/sub/x.json": "{}"}, "app-templates/n8n/sub is a folder in app-templates/n8n/"},
 		{map[string]string{"app-templates/n8n/x.txt": "x"}, "app-templates/n8n/x.txt is no .json file"},
@@ -441,7 +441,7 @@ func TestCollectCommands(t *testing.T) {
 	// files in commands/ without [commands]: nothing runs them
 	os.WriteFile(spec, data, 0o644)
 	c, err = Collect(dir)
-	if err != nil || len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "commands/ holds files, but [commands] in kingo-course.toml names none") {
+	if err != nil || len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "commands/ holds files, but [commands] in kingo-pod-course.toml names none") {
 		t.Errorf("%v %v", err, c.Warnings)
 	}
 }

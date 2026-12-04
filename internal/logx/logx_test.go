@@ -8,12 +8,12 @@ import (
 )
 
 func TestOpenWritesAndRotates(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state", "kingo", "kingo.log")
+	path := filepath.Join(t.TempDir(), "state", "kingo", "kingo-pod.log")
 	log, closeLog := Open(path)
-	log.Info("run", "command", "kingo status")
+	log.Info("run", "command", "kp status")
 	closeLog()
 	data, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(data), `command="kingo status"`) {
+	if err != nil || !strings.Contains(string(data), `command="kp status"`) {
 		t.Fatalf("log %q, err %v", data, err)
 	}
 	fi, _ := os.Stat(path)
@@ -37,7 +37,7 @@ func TestOpenFailsQuietly(t *testing.T) {
 	dir := t.TempDir()
 	blocker := filepath.Join(dir, "file")
 	os.WriteFile(blocker, nil, 0o600)
-	log, closeLog := Open(filepath.Join(blocker, "kingo.log")) // parent is a file
+	log, closeLog := Open(filepath.Join(blocker, "kingo-pod.log")) // parent is a file
 	log.Info("nothing happens")
 	if err := closeLog(); err != nil {
 		t.Error(err)

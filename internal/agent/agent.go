@@ -61,14 +61,14 @@ type Request struct {
 func (r Request) startNote() string {
 	var b strings.Builder
 	if len(r.Read)+len(r.Write) > 0 {
-		b.WriteString("Besides your project, kingo gave you more folders for this start.")
+		b.WriteString("Besides your project, kingo pod gave you more folders for this start.")
 		if len(r.Read) > 0 {
 			b.WriteString(" To read only: " + strings.Join(r.Read, ", ") + ".")
 		}
 		if len(r.Write) > 0 {
-			b.WriteString(" To read and change: " + strings.Join(r.Write, ", ") + ". kingo keeps no copy of what you change there: its commits and undo reach only your project.")
+			b.WriteString(" To read and change: " + strings.Join(r.Write, ", ") + ". kingo pod keeps no copy of what you change there: its commits and undo reach only your project.")
 		}
-		b.WriteString(" The sandbox opens no other folder; a new start with kc --read <folder> or --write <folder> does.")
+		b.WriteString(" The sandbox opens no other folder; a new start with kpc --read <folder> or --write <folder> does.")
 	}
 	if r.Yolo {
 		if b.Len() > 0 {
@@ -81,12 +81,12 @@ func (r Request) startNote() string {
 
 // listenPlugin is OpenCode's side of kingo listen-check; KINGO is kingo's
 // path, as JSON.
-const listenPlugin = `// kingo writes this file at each start: no server on every network card, where the whole Wi-Fi reaches it.
-// The check is kingo's own (kingo listen-check), as for Claude Code's hook.
+const listenPlugin = `// kingo pod writes this file at each start: no server on every network card, where the whole Wi-Fi reaches it.
+// The check is kingo pod's own (kingo pod listen-check), as for Claude Code's hook.
 import { spawnSync } from "node:child_process"
 
 export default {
-  id: "kingo.listen",
+  id: "kingo-pod.listen",
   async setup(ctx) {
     await ctx.tool.hook("execute.before", (event) => {
       const command = typeof event.input?.command === "string" ? event.input.command : ""
@@ -188,15 +188,15 @@ func claudeCacheName(dir string) string {
 func Build(r Request, e Env) (Plan, error) {
 	switch {
 	case r.Agent != "claude" && r.Agent != "opencode":
-		return Plan{}, fmt.Errorf("kingo knows no agent %q", r.Agent)
+		return Plan{}, fmt.Errorf("kingo pod knows no agent %q", r.Agent)
 	case r.Login && r.Agent != "claude":
 		return Plan{}, errors.New("OpenCode with a login comes later (kol); start it without l for now")
 	case !r.Login && r.KeyID == "":
 		return Plan{}, errors.New("no key for the model")
 	case r.KeyKind != "" && r.KeyKind != "openrouter" && r.KeyKind != "anthropic":
-		return Plan{}, fmt.Errorf("kingo cannot give the agents a key of the kind %q", r.KeyKind)
+		return Plan{}, fmt.Errorf("kingo pod cannot give the agents a key of the kind %q", r.KeyKind)
 	case r.anthropic() && r.Agent != "claude":
-		return Plan{}, errors.New("OpenCode takes only an OpenRouter key; kingo cannot give it an Anthropic key yet")
+		return Plan{}, errors.New("OpenCode takes only an OpenRouter key; kingo pod cannot give it an Anthropic key yet")
 	case r.Agent == "opencode" && e.ServerPort == 0:
 		return Plan{}, errors.New("no port for OpenCode's server")
 	case !project.ValidID(r.ID):
@@ -746,7 +746,7 @@ func (p Plan) Prepare() error {
 	for link, target := range p.Links {
 		r, name := in(link)
 		if r == nil {
-			return fmt.Errorf("kingo makes links only in the project and in the agent's folder, not at %s", link)
+			return fmt.Errorf("kingo pod makes links only in the project and in the agent's folder, not at %s", link)
 		}
 		if err := makeLink(r, name, target); err != nil {
 			return err

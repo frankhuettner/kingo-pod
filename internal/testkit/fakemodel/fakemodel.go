@@ -290,13 +290,13 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, auth string) {
 			msg["content"], msg["tool_calls"] = nil, calls
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"id": "chatcmpl-kingo", "object": "chat.completion", "created": 0,
+		json.NewEncoder(w).Encode(map[string]any{"id": "chatcmpl-kingo pod", "object": "chat.completion", "created": 0,
 			"model": req.Model, "choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": finish}}, "usage": usage})
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	chunk := func(choices []any, extra map[string]any) {
-		c := map[string]any{"id": "chatcmpl-kingo", "object": "chat.completion.chunk", "created": 0, "model": req.Model, "choices": choices}
+		c := map[string]any{"id": "chatcmpl-kingo pod", "object": "chat.completion.chunk", "created": 0, "model": req.Model, "choices": choices}
 		for k, v := range extra {
 			c[k] = v
 		}

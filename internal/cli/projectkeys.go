@@ -113,7 +113,7 @@ func keyLabel(k keys.Key) string {
 // take.
 func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) error {
 	if len(f.Keys) == 0 {
-		fmt.Fprintln(a.Out, "No keys yet. Add one: kingo keys add \"course key\"")
+		fmt.Fprintln(a.Out, "No keys yet. Add one: kp keys add \"course key\"")
 		return nil
 	}
 	var list []choice
@@ -247,4 +247,4 @@ func giveKey(p *project.Project, k keys.Key) {
 }
 
 // errOnlyAnthropic: ko found only Anthropic keys, which OpenCode cannot take.
-var errOnlyAnthropic = errors.New("OpenCode takes only an OpenRouter key, and you have none yet. Add one: kingo keys add \"course key\". Or start Claude Code, which takes your Anthropic key: kc")
+var errOnlyAnthropic = errors.New("OpenCode takes only an OpenRouter key, and you have none yet. Add one: kp keys add \"course key\". Or start Claude Code, which takes your Anthropic key: kpc")

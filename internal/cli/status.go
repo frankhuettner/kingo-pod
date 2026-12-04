@@ -65,7 +65,7 @@ func (a *App) statusCmd() *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
 		Use:         "status",
-		Short:       "is everything ready? what kc opens, your key, your laptop",
+		Short:       "is everything ready? what kpc opens, your key, your laptop",
 		Annotations: map[string]string{levelKey: Student},
 		Args:        cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -170,20 +170,20 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) *looked 
 		})
 	}
 	broken := func(what, path string, err error, fix string) {
-		lk.broken = append(lk.broken, finding{bad, fmt.Sprintf("kingo cannot read %s (%s): %v. %s", what, a.short(path), err, fix)})
+		lk.broken = append(lk.broken, finding{bad, fmt.Sprintf("kingo pod cannot read %s (%s): %v. %s", what, a.short(path), err, fix)})
 	}
 	var err error
 	if lk.projects, err = a.loadProjects(); err != nil {
 		lk.projects, lk.projectsBroken = &project.List{}, true
-		broken("the list of your projects", a.Places.ProjectsFile(), err, "Correct it, or move it away: your folders stay, and kingo projects new <folder> adds each again")
+		broken("the list of your projects", a.Places.ProjectsFile(), err, "Correct it, or move it away: your folders stay, and kp projects new <folder> adds each again")
 	}
 	if lk.keys, lk.checks, err = a.loadKeys(); err != nil {
 		lk.keys, lk.checks, lk.keysBroken = &keys.File{}, keys.Checks{}, true
-		broken("your keys", a.Places.KeysFile(), err, `Correct it, or move it away and add your key again: kingo keys add "course key"`)
+		broken("your keys", a.Places.KeysFile(), err, `Correct it, or move it away and add your key again: kp keys add "course key"`)
 	}
 	if lk.settings, err = settings.Load(a.Places.SettingsFile()); err != nil {
 		lk.settings, lk.settingsBroken = settings.Defaults(), true
-		broken("your settings", a.Places.SettingsFile(), err, "Correct it, or move it away and run: kingo setup")
+		broken("your settings", a.Places.SettingsFile(), err, "Correct it, or move it away and run: kp setup")
 	}
 	_, err = os.Stat(a.Places.SettingsFile())
 	lk.setUp = err == nil
@@ -238,9 +238,9 @@ func (a *App) problems(lk *looked) []finding {
 	}
 	switch {
 	case lk.openErr != nil:
-		add(finding{bad, fmt.Sprintf("kc cannot open %s: %v", lk.p.Name, lk.openErr)})
+		add(finding{bad, fmt.Sprintf("kpc cannot open %s: %v", lk.p.Name, lk.openErr)})
 	case lk.p == nil && len(lk.projects.Projects) == 0 && lk.askHere == "" && !lk.projectsBroken:
-		add(finding{bad, "You have no project yet. Make one: kingo projects new ~/projects/practice"})
+		add(finding{bad, "You have no project yet. Make one: kp projects new ~/projects/practice"})
 	}
 	add(a.keyFinding(lk))
 	add(a.courseFinding(lk.p))
@@ -249,7 +249,7 @@ func (a *App) problems(lk *looked) []finding {
 	switch {
 	case lk.settingsBroken:
 	case !lk.setUp:
-		add(finding{warn, "kingo is not set up yet: kc is not in your terminal. Set it up: kingo setup"})
+		add(finding{warn, "kingo pod is not set up yet: kpc is not in your terminal. Set it up: kp setup"})
 	default:
 		add(a.terminalFinding(lk))
 		add(a.rightClickFinding(lk))
@@ -266,7 +266,7 @@ func (a *App) keyFinding(lk *looked) finding {
 	case lk.keysBroken:
 		return finding{} // said already
 	case lk.keyChoice:
-		return finding{good, "kc asks which of your keys to use"}
+		return finding{good, "kpc asks which of your keys to use"}
 	case lk.key == nil:
 		return finding{bad, "You " + noKeyYet}
 	}
@@ -324,13 +324,13 @@ func (a *App) terminalFinding(lk *looked) finding {
 	case lk.rcErr != nil:
 		return finding{good, ""} // a shell kingo does not know: setup said so
 	case lk.blockErr != nil:
-		return finding{warn, fmt.Sprintf("kingo cannot read its lines in %s: %v. Take them out by hand, from %q to %q, then: kingo setup", a.short(lk.rc), lk.blockErr, shell.Start, shell.End)}
+		return finding{warn, fmt.Sprintf("kingo pod cannot read its lines in %s: %v. Take them out by hand, from %q to %q, then: kp setup", a.short(lk.rc), lk.blockErr, shell.Start, shell.End)}
 	case !lk.hasBlock:
-		return finding{warn, "kc is not in your terminal yet. Add it: kingo setup"}
+		return finding{warn, "kpc is not in your terminal yet. Add it: kp setup"}
 	case len(lk.names) == 0:
-		return finding{good, fmt.Sprintf("kingo's lines in %s, without shortcuts: you kept your own", a.short(lk.rc))}
+		return finding{good, fmt.Sprintf("kingo pod's lines in %s, without shortcuts: you kept your own", a.short(lk.rc))}
 	}
-	return finding{good, fmt.Sprintf("kingo's lines in %s: %s", a.short(lk.rc), strings.Join(lk.names, " "))}
+	return finding{good, fmt.Sprintf("kingo pod's lines in %s: %s", a.short(lk.rc), strings.Join(lk.names, " "))}
 }
 
 func (a *App) rightClickFinding(lk *looked) finding {
@@ -339,7 +339,7 @@ func (a *App) rightClickFinding(lk *looked) finding {
 	}
 	for _, e := range rightclick.Entries {
 		if slices.Contains(lk.settings.RightClick, e.Name) && !slices.Contains(lk.entries, filepath.Join(rightclick.Dir(a.Places.Home), rightclick.Bundle(e))) {
-			return finding{warn, "Some right-click entries are missing. Make them again: kingo setup"}
+			return finding{warn, "Some right-click entries are missing. Make them again: kp setup"}
 		}
 	}
 	return finding{good, fmt.Sprintf("%d right-click entries", len(lk.settings.RightClick))}
@@ -349,13 +349,13 @@ func (a *App) kingoFinding(lk *looked) finding {
 	v := version.Version
 	switch lk.newer {
 	case ownBuild:
-		return finding{good, "kingo " + v + ", a build of its own"}
+		return finding{good, "kingo pod " + v + ", a build of its own"}
 	case unknown:
-		return finding{good, "kingo " + v}
+		return finding{good, "kingo pod " + v}
 	case newerOut:
-		return finding{warn, fmt.Sprintf("A newer kingo is out (%s). Get it: kingo update", lk.newest.Version)}
+		return finding{warn, fmt.Sprintf("A newer kingo pod is out (%s). Get it: kp update", lk.newest.Version)}
 	}
-	return finding{good, "kingo " + v + ", the newest"}
+	return finding{good, "kingo pod " + v + ", the newest"}
 }
 
 // The page.
@@ -378,7 +378,7 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 	fmt.Fprintln(w)
 	row := func(name, text string) { fmt.Fprintf(w, "  %-10s %s\n", name, text) }
 	if lk.p != nil {
-		row("kc opens", fmt.Sprintf("%s, because %s", lk.p.Name, lk.why))
+		row("kpc opens", fmt.Sprintf("%s, because %s", lk.p.Name, lk.why))
 		row("Folder", a.short(lk.p.Dir))
 		for _, r := range a.courseRows(lk.p, false) {
 			row(r[0], r[1])
@@ -388,14 +388,14 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		}
 		if lk.p.Course != "" {
 			if last := a.lastBackup(lk.p.Course); last != "" {
-				row("Backup", last+". To go back: kingo undo")
+				row("Backup", last+". To go back: kp undo")
 			}
 		}
 		if len(lk.p.Folders) > 0 {
 			row("Folders", a.foldersLine(*lk.p))
 		}
 	} else {
-		row("kc opens", a.opensNothing(lk))
+		row("kpc opens", a.opensNothing(lk))
 	}
 	if len(lk.keys.Keys) > 0 {
 		if k := lk.key; k != nil && k.Kind == "anthropic" {
@@ -404,10 +404,10 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 			row("AI", agent.ModelName+", paid with your key")
 		}
 		if lk.login {
-			row("", "with kcl: your own Claude account")
+			row("", "with kpcl: your own Claude account")
 		}
 		if k := lk.key; k != nil {
-			text := "not checked yet; check it: kingo keys check"
+			text := "not checked yet; check it: kp keys check"
 			if c, ok := lk.checks[k.ID()]; ok {
 				text = a.checkSays(*k, c)
 			}
@@ -440,20 +440,20 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		if len(others) > 3 {
 			others = append(others[:3], "…")
 		}
-		row("Also", strings.Join(others, ", ")+" · all: kingo projects")
+		row("Also", strings.Join(others, ", ")+" · all: kp projects")
 	}
 	fmt.Fprintln(w)
-	line := "kingo " + version.Version
+	line := "kingo pod " + version.Version
 	switch lk.newer {
 	case newerOut:
 		line += ", a newer one is out: " + lk.newest.Version
 	case unknown:
-		line += " (kingo could not check for a newer one)"
+		line += " (kingo pod could not check for a newer one)"
 	case newest:
 		line += ", the newest"
 	}
 	fmt.Fprintln(w, line)
-	fmt.Fprintln(w, "Stuck? Send your teacher: kingo status --all")
+	fmt.Fprintln(w, "Stuck? Send your teacher: kp status --all")
 }
 
 // kingoUses is the room of the agents and their files, and of the apps'
@@ -461,7 +461,7 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 func (a *App) kingoUses(lk *looked) string {
 	s := ""
 	if lk.kingoSize >= 1e6 {
-		s = " · kingo uses " + size(uint64(lk.kingoSize), 1e9)
+		s = " · kingo pod uses " + size(uint64(lk.kingoSize), 1e9)
 	}
 	if lk.apps != nil && lk.apps.size >= 1e6 {
 		s += " · the apps " + size(lk.apps.size, 1e9)
@@ -476,14 +476,14 @@ func (a *App) opensNothing(lk *looked) string {
 	case len(lk.projects.Projects) == 0:
 		return "nothing yet"
 	}
-	return "nothing in this folder. Start kc in a project's folder, or pick one: kingo projects"
+	return "nothing in this folder. Start kpc in a project's folder, or pick one: kp projects"
 }
 
 // writeAll is the page for the teacher: the technology, without keys and
 // without what is in the projects.
 func (a *App) writeAll(w io.Writer, lk *looked) {
 	now := a.Now()
-	fmt.Fprintf(w, "kingo status --all · %s · no keys in here\n\n", now.Format("2 Jan 2006 15:04 MST"))
+	fmt.Fprintf(w, "kp status --all · %s · no keys in here\n\n", now.Format("2 Jan 2006 15:04 MST"))
 	row := func(name, text string) { fmt.Fprintf(w, "%-12s %s\n", name, text) }
 	// rows: one line each, the name on the first; "none" for none
 	rows := func(name string, lines []string) {
@@ -502,7 +502,7 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 		newest = "newest: unknown (" + lk.newestErr.Error() + ")"
 	}
 	self, _ := os.Executable()
-	row("kingo", strings.Join([]string{version.Version, a.short(self), newest}, " · "))
+	row("kingo pod", strings.Join([]string{version.Version, a.short(self), newest}, " · "))
 	in := lk.laptop
 	row("System", strings.Join(nonEmpty(versions.Platform(), in.Kind, systemName(in, a.WSL), in.Chip, fmt.Sprintf("%d cores", in.Cores)), " · "))
 	row("Memory", fmt.Sprintf("%s of %s in use", size(in.MemUsed, 1<<30), size(in.MemTotal, 1<<30)))
@@ -518,9 +518,9 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 	case lk.blockErr != nil:
 		row("Shell", sh+" · "+a.short(lk.rc)+" · "+lk.blockErr.Error())
 	default:
-		names := "no kingo lines"
+		names := "no kingo pod lines"
 		if lk.hasBlock {
-			names = "kingo's lines: " + orNone(strings.Join(lk.names, " "))
+			names = "kingo pod's lines: " + orNone(strings.Join(lk.names, " "))
 		}
 		if lk.kingo1 {
 			names += " · kingo 1's lines too"
@@ -550,7 +550,7 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 	}
 	settingsFile := "settings"
 	if !lk.setUp {
-		settingsFile = "kingo setup never ran; the defaults"
+		settingsFile = "kp setup never ran; the defaults"
 	}
 	row("Settings", fmt.Sprintf("%s: tab-completion %s · commits %s · nono-list %s · right-click %s", settingsFile,
 		onOff(s.TabCompletion), onOff(s.Commits), onOff(s.NonoList), orNone(strings.Join(s.RightClick, " "))))
@@ -567,15 +567,15 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 	}
 	rows("Projects", projects)
 	if lk.p != nil {
-		row("kc opens", lk.p.Name+", because "+lk.why.String())
+		row("kpc opens", lk.p.Name+", because "+lk.why.String())
 		for _, r := range a.courseRows(lk.p, true) {
 			row(r[0], r[1])
 		}
 		rows("Apps", a.appsRows(lk.apps))
 	} else if lk.hereErr != nil {
-		row("kc opens", "nothing: "+lk.hereErr.Error())
+		row("kpc opens", "nothing: "+lk.hereErr.Error())
 	} else {
-		row("kc opens", a.opensNothing(lk))
+		row("kpc opens", a.opensNothing(lk))
 	}
 	var keyLines []string
 	for _, k := range lk.keys.Keys {
@@ -591,7 +591,7 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 		keyLines = append(keyLines, text)
 	}
 	rows("Keys", keyLines)
-	row("Login", map[bool]string{true: "a Claude login for kcl", false: "no Claude login"}[lk.login])
+	row("Login", map[bool]string{true: "a Claude login for kpcl", false: "no Claude login"}[lk.login])
 	row("Places", strings.Join([]string{a.short(a.Places.Config), a.short(a.Places.Share), a.short(a.Places.State), a.short(a.Places.Cache)}, " · "))
 	if t, cmd, msg := lastError(a.Places.LogFile()); cmd != "" {
 		row("Last error", when(t, now)+" · "+cmd+" · "+msg)

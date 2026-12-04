@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds kingo for the four platforms of the class into dist/, with a
+# Builds kingo pod (kp) for the four platforms of the class into dist/, with a
 # SHA256SUMS file. The version comes from VERSION.
 #
 #   scripts/build.sh [<folder> [<version>]]
@@ -29,19 +29,19 @@ export GOTOOLCHAIN
 unset GOFLAGS GOAMD64 GOARM64 GOEXPERIMENT GOARM
 mkdir -p "$out"
 # only what this script writes
-rm -f "$out/kingo-darwin-arm64" "$out/kingo-darwin-amd64" "$out/kingo-linux-arm64" "$out/kingo-linux-amd64" "$out/SHA256SUMS" "$out/VERSION"
+rm -f "$out/kp-darwin-arm64" "$out/kp-darwin-amd64" "$out/kp-linux-arm64" "$out/kp-linux-amd64" "$out/SHA256SUMS" "$out/VERSION"
 for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
 	os=${target%/*}
 	arch=${target#*/}
 	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
 		-ldflags "-s -w -X github.com/frankhuettner/kingo-pod/v2/internal/version.Version=$version" \
-		-o "$out/kingo-$os-$arch" ./cmd/kingo
+		-o "$out/kp-$os-$arch" ./cmd/kp
 done
 echo "$version" >"$out/VERSION"
 cd "$out"
 if command -v sha256sum >/dev/null 2>&1; then
-	sha256sum kingo-* >SHA256SUMS
+	sha256sum kp-* >SHA256SUMS
 else
-	shasum -a 256 kingo-* >SHA256SUMS
+	shasum -a 256 kp-* >SHA256SUMS
 fi
 cat SHA256SUMS

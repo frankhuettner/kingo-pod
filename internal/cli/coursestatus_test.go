@@ -24,24 +24,24 @@ func TestStatusAndUpdateWithCourse(t *testing.T) {
 	l, srv, dir := installedCourse(t)
 	installed(t, l, versions.Names...)
 	l.cwd = dir
-	if r := l.run("", "kc"); r.code != 0 {
+	if r := l.run("", "kpc"); r.code != 0 {
 		t.Fatal(r.err)
 	}
 	r := l.run("", "status")
 	contains(t, "status", r.out, "  Course     abp-fmba-2027 1.0.0 · up to date (checked today 11:40)\n", "What is new: First version.")
 	r = l.run("", "status", "--all")
-	contains(t, "status --all", r.out, "from "+l.tls.URL+"/abp-fmba-2027.kingo", "signed with the key ")
+	contains(t, "status --all", r.out, "from "+l.tls.URL+"/abp-fmba-2027.kp", "signed with the key ")
 
 	needAnthropic(t, l)
-	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "Claude too.", "", nil))
-	l.run("", "kc")
+	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "Claude too.", "", nil))
+	l.run("", "kpc")
 	r = l.run("", "status")
-	contains(t, "status", r.out, "abp-fmba-2027 1.1.0 waits: it needs a key for Anthropic. Get it: kingo update",
-		"  Course     abp-fmba-2027 1.0.0 · 1.1.0 waits: it needs a key for Anthropic. Get it: kingo update\n")
+	contains(t, "status", r.out, "abp-fmba-2027 1.1.0 waits: it needs a key for Anthropic. Get it: kp update",
+		"  Course     abp-fmba-2027 1.0.0 · 1.1.0 waits: it needs a key for Anthropic. Get it: kp update\n")
 
 	r = l.run("", "update", "--programs")
 	contains(t, "update", r.out, "The course abp-fmba-2027:", "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Claude too.",
-		`! The course needs a key for Anthropic. Add it: kingo keys add "anthropic key"`)
+		`! The course needs a key for Anthropic. Add it: kp keys add "anthropic key"`)
 	if st := courseState(t, l); st.Waits != nil {
 		t.Errorf("still waits: %+v", st)
 	}
@@ -52,8 +52,8 @@ func TestStatusAndUpdateWithCourse(t *testing.T) {
 	if p.Keys["anthropic"] != "anthropic-key" || p.Keys["openrouter"] != "course-key" || p.Agents != "" {
 		t.Errorf("project keys %v agents %q", p.Keys, p.Agents)
 	}
-	if r = l.run("", "kc"); !strings.Contains(r.err, "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Claude too.") {
-		t.Errorf("kc: %s", r.err)
+	if r = l.run("", "kpc"); !strings.Contains(r.err, "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Claude too.") {
+		t.Errorf("kpc: %s", r.err)
 	}
 }
 
@@ -62,14 +62,14 @@ func TestUpdateAsksTheNewPassword(t *testing.T) {
 	l := newLaptop(t)
 	srv := tlsServer(t, l)
 	installed(t, l, versions.Names...)
-	srv.put("/om-2027.kingo", buildCourse(t, l, "om-2027", "1.0.0", "First.", "pass-one-2027", nil))
-	if r := l.run("pass-one-2027\n", "install", l.tls.URL+"/om-2027.kingo"); r.code != 0 {
+	srv.put("/om-2027.kp", buildCourse(t, l, "om-2027", "1.0.0", "First.", "pass-one-2027", nil))
+	if r := l.run("pass-one-2027\n", "install", l.tls.URL+"/om-2027.kp"); r.code != 0 {
 		t.Fatal(r.err)
 	}
 	src := filepath.Join(l.places.Home, "courses", "om-2027")
 	setVersion(t, src, "1.1.0", "New password.")
 	l.run("pass-two-2027\n", "course", "build", src, "--password")
-	srv.put("/om-2027.kingo", filepath.Join(src, "om-2027.kingo"))
+	srv.put("/om-2027.kp", filepath.Join(src, "om-2027.kp"))
 	r := l.run("pass-two-2027\n", "update", "--programs")
 	contains(t, "update", r.err, "! om-2027 has a new password. Ask your teacher for it.")
 	contains(t, "update", r.out, "✓ om-2027 1.1.0 is here (before: 1.0.0): New password.")
@@ -83,14 +83,14 @@ func TestDoctorAsksTheCourse(t *testing.T) {
 	l, srv, _ := installedCourse(t)
 	r := l.run("", "doctor")
 	contains(t, "doctor", r.out, "Course abp-fmba-2027 1.0.0; its server answers")
-	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "More.", "", nil))
+	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "More.", "", nil))
 	r = l.run("", "doctor")
-	contains(t, "doctor", r.out, "and has 1.1.0: kc gets it at its next start")
+	contains(t, "doctor", r.out, "and has 1.1.0: kpc gets it at its next start")
 	srv.mu.Lock()
 	srv.files = map[string]string{}
 	srv.mu.Unlock()
 	r = l.run("", "doctor")
-	contains(t, "doctor", r.out, "kingo cannot reach the course abp-fmba-2027 at "+l.tls.URL+"/abp-fmba-2027.kingo: the server answered 404. kc starts with the 1.0.0 you have")
+	contains(t, "doctor", r.out, "kingo pod cannot reach the course abp-fmba-2027 at "+l.tls.URL+"/abp-fmba-2027.kp: the server answered 404. kpc starts with the 1.0.0 you have")
 }
 
 // Removing the course's project keeps the course without a question;
@@ -98,7 +98,7 @@ func TestDoctorAsksTheCourse(t *testing.T) {
 func TestRemoveAndUninstallWithCourse(t *testing.T) {
 	l, _, dir := installedCourse(t)
 	r := l.run("", "projects", "remove", dir, "--yes")
-	contains(t, "remove", r.out, "kingo keeps the course abp-fmba-2027. To install it in another folder: kingo install <its address>")
+	contains(t, "remove", r.out, "kingo pod keeps the course abp-fmba-2027. To install it in another folder: kp install <its address>")
 	if installs(t, l).Find("abp-fmba-2027") == nil {
 		t.Error("the course is gone")
 	}
@@ -106,7 +106,7 @@ func TestRemoveAndUninstallWithCourse(t *testing.T) {
 	if r = l.run("", "course", "preview", filepath.Join(l.places.Home, "courses", "abp-fmba-2027")); r.code != 0 {
 		t.Fatal(r.err)
 	}
-	if r = l.run("", "projects", "remove", "~/kingo-preview/abp-fmba-2027", "--yes"); r.code != 0 {
+	if r = l.run("", "projects", "remove", "~/kingo-pod-preview/abp-fmba-2027", "--yes"); r.code != 0 {
 		t.Fatal(r.err)
 	}
 	if _, err := os.Stat(filepath.Join(l.places.Courses(), "abp-fmba-2027-preview")); err == nil {
@@ -114,7 +114,7 @@ func TestRemoveAndUninstallWithCourse(t *testing.T) {
 	}
 
 	r = l.run("", "uninstall", "--yes", "--keys-and-data")
-	contains(t, "uninstall", r.out, "Your signing keys for courses stay in ~/.config/kingo/course-keys: keep them")
+	contains(t, "uninstall", r.out, "Your signing keys for courses stay in ~/.config/kingo-pod/course-keys: keep them")
 	for _, gone := range []string{l.places.CoursesFile(), l.places.Courses(), l.places.CourseState("abp-fmba-2027")} {
 		if _, err := os.Stat(gone); err == nil {
 			t.Errorf("%s stayed", gone)

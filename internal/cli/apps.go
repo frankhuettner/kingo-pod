@@ -34,7 +34,7 @@ func (a *App) appsCmds() []*cobra.Command {
 		Short: "start the apps of your course, such as n8n and Langflow",
 		Long: "Starts the apps of the course of a project: the one in the folder you name, else\n" +
 			"the one whose folder you are in, else the one you used last. The first time,\n" +
-			"kingo gets them; that takes a while.",
+			"kingo pod gets them; that takes a while.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			return a.appsUp(c.Context(), firstArg(args))
@@ -124,9 +124,9 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 			fmt.Fprintln(a.Out, "  "+appLine(s))
 		}
 		if !running {
-			fmt.Fprintln(a.Out, "To start them: kingo up")
+			fmt.Fprintln(a.Out, "To start them: kp up")
 		} else if slices.Contains(c.On, "n8n") {
-			fmt.Fprintln(a.Out, "Your login for n8n: kingo apps in a terminal, then n8n, then Show the login.")
+			fmt.Fprintln(a.Out, "Your login for n8n: kp apps in a terminal, then n8n, then Show the login.")
 		}
 		return nil
 	}
@@ -178,7 +178,7 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 			return err
 		}
 		if sec.N8n.Password == "" {
-			return errors.New("kingo has no login for n8n yet. Start the apps first: kingo up")
+			return errors.New("kingo pod has no login for n8n yet. Start the apps first: kp up")
 		}
 		a.writeLogin(url, sec.N8n.Email, sec.N8n.Password)
 		return nil
@@ -222,10 +222,10 @@ func (a *App) moreMemory(ctx context.Context, m *apps.Manager, c apps.Course, ru
 	mib, _ := strconv.Atoi(picked)
 	what := "Podman's machine restarts for this, so the apps stop for about a minute."
 	if running {
-		what += " kingo starts them again."
+		what += " kingo pod starts them again."
 	}
 	if others, _ := m.Foreign(ctx); len(others) > 0 {
-		what += " These containers, which are not kingo's, stop too and do not start again by themselves: " + strings.Join(others, ", ") + "."
+		what += " These containers, which are not kingo pod's, stop too and do not start again by themselves: " + strings.Join(others, ", ") + "."
 	}
 	yes, err := a.confirmWith(fmt.Sprintf("Give the apps %s?", apps.GiB(mib)), what)
 	if err != nil || !yes {
@@ -338,12 +338,12 @@ func (a *App) courseManager(c apps.Course, offer bool) (*apps.Manager, error) {
 	if !errors.Is(err, apps.ErrNoPodman) {
 		return m, err
 	}
-	return nil, fmt.Errorf("the apps of %s need Podman, which is not on this laptop. Get it with %s, then: kingo up", c.Name, a.podmanHow())
+	return nil, fmt.Errorf("the apps of %s need Podman, which is not on this laptop. Get it with %s, then: kp up", c.Name, a.podmanHow())
 }
 
 // appsCourse is the course of the project want (see pick), with its apps.
 func (a *App) appsCourse(want string) (apps.Course, error) {
-	p, err := a.wantProject(want, "the apps belong to a course's project. Go to its folder, or name it: kingo up <folder>")
+	p, err := a.wantProject(want, "the apps belong to a course's project. Go to its folder, or name it: kp up <folder>")
 	if err != nil {
 		return apps.Course{}, err
 	}
@@ -361,7 +361,7 @@ func (a *App) wantProject(want, none string) (*project.Project, error) {
 		if p := a.findProject(l, want); p != nil {
 			return p, nil
 		}
-		return nil, fmt.Errorf("%s is no kingo project. See yours: kingo projects", a.short(a.full(want)))
+		return nil, fmt.Errorf("%s is no kingo pod project. See yours: kp projects", a.short(a.full(want)))
 	}
 	if p, _ := a.pick(l, a.cwd()); p != nil {
 		return p, nil
@@ -380,7 +380,7 @@ func (a *App) projectApps(p *project.Project) (apps.Course, error) {
 		return apps.Course{}, err
 	}
 	if cur == nil {
-		return apps.Course{}, fmt.Errorf("the course %s of %s is not on this laptop. Install it: kingo install <its address>", p.Course, p.Name)
+		return apps.Course{}, fmt.Errorf("the course %s of %s is not on this laptop. Install it: kp install <its address>", p.Course, p.Name)
 	}
 	if !cur.Spec.HasApps() {
 		return apps.Course{}, fmt.Errorf("the course %s has no apps", p.Course)
@@ -447,9 +447,9 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "✓ The apps of %s run. To stop them: kingo down\n", c.Name)
+	fmt.Fprintf(a.Out, "✓ The apps of %s run. To stop them: kp down\n", c.Name)
 	if slices.Contains(c.On, "n8n") {
-		fmt.Fprintln(a.Out, "  Your login for n8n: kingo apps, then n8n, then Show the login.")
+		fmt.Fprintln(a.Out, "  Your login for n8n: kp apps, then n8n, then Show the login.")
 	}
 	return nil
 }
@@ -474,7 +474,7 @@ func (a *App) upInstead(ctx context.Context, m *apps.Manager, c apps.Course, err
 		return err
 	}
 	if !a.interactive() {
-		return fmt.Errorf("%w. Stop them first: kingo down", err)
+		return fmt.Errorf("%w. Stop them first: kp down", err)
 	}
 	yes, qerr := a.confirmWith(fmt.Sprintf("The apps of %s run now. Stop them and start those of %s?", strings.Join(other.Courses, " and "), c.Name),
 		"Only one course's apps run at a time. Their data stays.")
@@ -559,9 +559,9 @@ func (s *startingApps) wait(ctx context.Context, a *App) {
 	case errors.Is(err, errNotChanged):
 		fmt.Fprintf(a.Err, "  The agent starts without the apps of %s.\n", s.c.Name)
 	case err != nil:
-		fmt.Fprintf(a.Err, "! The apps of %s did not start: %v. The agent starts without them. Why: kingo logs · again: kingo up\n", s.c.Name, err)
+		fmt.Fprintf(a.Err, "! The apps of %s did not start: %v. The agent starts without them. Why: kp logs · again: kp up\n", s.c.Name, err)
 	default:
-		fmt.Fprintf(a.Err, "  ✓ The apps of %s run: kingo apps\n", s.c.Name)
+		fmt.Fprintf(a.Err, "  ✓ The apps of %s run: kp apps\n", s.c.Name)
 	}
 }
 
@@ -578,7 +578,7 @@ func (a *App) appsDown(ctx context.Context) error {
 	if err := m.StopAll(ctx); err != nil {
 		return err
 	}
-	fmt.Fprintln(a.Out, "✓ The apps stopped; their data stays. To start them again: kingo up")
+	fmt.Fprintln(a.Out, "✓ The apps stopped; their data stays. To start them again: kp up")
 	return nil
 }
 
@@ -688,7 +688,7 @@ func (a *App) uninstallApps(ctx context.Context, all bool) {
 		fmt.Fprintf(a.Out, "✓ Stopped the apps of %s.\n", strings.Join(names, " and "))
 	}
 	if !all {
-		fmt.Fprintln(a.Out, "  Their data stays in Podman, for when kingo comes again.")
+		fmt.Fprintln(a.Out, "  Their data stays in Podman, for when kingo pod comes again.")
 		return
 	}
 	for _, name := range names {

@@ -1,6 +1,6 @@
 # What the sandbox keeps apart
 
-`kc` and `ko` start the coding agent (Claude Code or OpenCode) inside
+`kpc` and `kpo` start the coding agent (Claude Code or OpenCode) inside
 [nono](https://github.com/nolabs-ai/nono). This page says what the agent can
 reach there, what it cannot, and what stays shared. Every line under
 "cannot" is a probe in the CI's sandbox test (`test/sandbox`, P1 to P12, H1
@@ -8,7 +8,7 @@ and S1, and L1 to D1 for look and clickthrough), on Ubuntu and on macOS, with
 the real nono, Claude Code and OpenCode; A1 to A14, with the course's apps
 in Podman, on Ubuntu only (`test/sandbox/apps_test.go`), which also logs
 A15 and A16 (see below). These probes start the agents with this laptop
-closed, as `kc` and `ko` do; O1 to O4 show what `kcy`, `kcyl` and `koy` open,
+closed, as `kpc` and `kpo` do; O1 to O4 show what `kpcy`, `kpcyl` and `kpoy` open,
 and O6 and O7 that no mode opens a Unix socket (`test/sandbox/open_test.go`,
 see "The open laptop").
 
@@ -17,24 +17,24 @@ see "The open laptop").
 - its project folder, to read and write; the conversations live there too,
   in `ai-sessions/` (Claude Code's folder links there)
 - its own folders for this project, named after the project's ID:
-  - `~/.local/share/kingo/agents/<agent>/<project ID>/`: its settings,
+  - `~/.local/share/kingo-pod/agents/<agent>/<project ID>/`: its settings,
     login and data (OpenCode's logs)
-  - `~/.cache/kingo/agents/<agent>/<project ID>/`: its temp files (`TMPDIR`
+  - `~/.cache/kingo-pod/agents/<agent>/<project ID>/`: its temp files (`TMPDIR`
     points there) and caches. You may delete them between sessions, not
     while the agent runs: under Linux the sandbox would then refuse the
-    folder kingo makes again.
+    folder kingo pod makes again.
   - on a Mac, Claude Code's own cache for this project
     (`~/Library/Caches/claude-cli-nodejs/<project>`, the logs of its MCP
     servers; see below)
-- the fixed copies of the programs kingo brings (read only), the browser,
+- the fixed copies of the programs kingo pod brings (read only), the browser,
   Node.js and playwright-core among them, and the fonts you installed
   (`~/Library/Fonts`; `~/.local/share/fonts`, `~/.fonts`), so that a page
   shows them
-- more folders the student gives the project (`kingo projects`, then the
-  project, then Folders) or one start (`kc --read <folder>`, `--write
+- more folders the student gives the project (`kp projects`, then the
+  project, then Folders) or one start (`kpc --read <folder>`, `--write
   <folder>`): to read, or to read and write. The rules are those of a
   project's folder, plus: not in the project, the project not in it, and
-  no other kingo project to write in. kingo commits only the project, so
+  no other kingo pod project to write in. kingo pod commits only the project, so
   it keeps no copy of what the agent changes there. The agent learns of
   them at its start, not from `AGENTS.md`, which lies in git
 - the model, through nono's proxy, which adds the key on the way out: the
@@ -45,18 +45,18 @@ see "The open laptop").
 - the student's dev server, on one port (`KINGO_DEV_PORT`, 5173 unless the
   student names another): on a Mac to connect, under Linux and WSL also to
   listen, so that the agent can start it there. Never a port of apps:
-  not the usual ones (n8n 5678, Langflow 7860 and the others of kingo
+  not the usual ones (n8n 5678, Langflow 7860 and the others of kingo pod
   1.4), and not those of the apps of any course on this laptop, with its
-  `port-offset` (abp-fmba-2027: Langflow 9888). kingo takes 5173 then, and
+  `port-offset` (abp-fmba-2027: Langflow 9888). kingo pod takes 5173 then, and
   `clickthrough --dev` refuses them too
-- look and clickthrough, which kingo puts first on the agent's PATH (see
+- look and clickthrough, which kingo pod puts first on the agent's PATH (see
   below)
-- the course's apps, once `kingo up` has set them up:
+- the course's apps, once `kp up` has set them up:
   - each on its port, which is open as the dev server's is: on a Mac to
     connect, under Linux and WSL also to listen.
   - n8n and Langflow at `$N8N_BASE_URL` and `$LANGFLOW_BASE_URL`, with the
     agent's keys in `$N8N_API_KEY` and `$LANGFLOW_API_KEY`. In n8n, the
-    agent's key has fewer scopes than kingo's: workflows, executions, data
+    agent's key has fewer scopes than kingo pod's: workflows, executions, data
     tables, folders and tags, without deleting or moving; credentials only
     listed and read, never their secret. Langflow has one key. The keys
     work only on this laptop: the apps answer only on 127.0.0.1. Not
@@ -81,7 +81,7 @@ see "The open laptop").
   route of nono's to this laptop would take it out of `NO_PROXY`, and nono
   refuses to have it put back (`network.no_proxy`: "conflicts with proxy
   route upstream '127.0.0.1'", CI run 46579953491): then every program
-  that follows `HTTPS_PROXY` reaches every service here. So kingo has no
+  that follows `HTTPS_PROXY` reaches every service here. So kingo pod has no
   such route, and the CI's fake model sits at an address of the runner's
   network card, not at 127.0.0.1, with https and a CA made for the test
   (nono takes http only for this laptop; `tls_ca`). A15 logs the
@@ -94,47 +94,47 @@ see "The open laptop").
 | other files in your home folder | P1 |
 | writing anywhere outside its project and its own folders | P2 |
 | writing in a folder it was given to read (it reads there: P14; it writes in one to read and write: P16) | P15 |
-| your key, OpenRouter's or Anthropic's: not in its environment, not through `kingo keys get`, not in `keys.toml` | P3, P4, P7 |
-| Unix sockets (Docker, Podman, systemd), in every mode, y too: on a Mac nono's `(deny network*)` (connect to a socket is network-outbound there; nono 0.82, sandbox/macos.rs), under Linux and WSL kingo's own lock (seccomp), as Landlock does not cover sockets | P6, O6, O7 |
-| another project's conversations (in that project) and config (in kingo's folder) | P8 |
+| your key, OpenRouter's or Anthropic's: not in its environment, not through `kp keys get`, not in `keys.toml` | P3, P4, P7 |
+| Unix sockets (Docker, Podman, systemd), in every mode, y too: on a Mac nono's `(deny network*)` (connect to a socket is network-outbound there; nono 0.82, sandbox/macos.rs), under Linux and WSL kingo pod's own lock (seccomp), as Landlock does not cover sockets | P6, O6, O7 |
+| another project's conversations (in that project) and config (in kingo pod's folder) | P8 |
 | another project's temp files | P12 |
-| the temp files of Claude Code outside kingo (`/tmp/claude-<uid>`) | P9 |
+| the temp files of Claude Code outside kingo pod (`/tmp/claude-<uid>`) | P9 |
 | from a page of the internet in look or clickthrough: an http address on this laptop (a service there), in every mode; with y the agent's script and the pages of this laptop reach it | C1, O8 |
-| a hard link in the project to a file outside, such as kingo's keys | H1 |
+| a hard link in the project to a file outside, such as kingo pod's keys | H1 |
 | in n8n: making a credential, deleting a workflow (its key's scopes) | A3 |
-| kingo's own n8n key and the apps' secrets in `~/.config/kingo/apps/` (it holds its own n8n key and Langflow's) | A4, A11 |
+| kingo pod's own n8n key and the apps' secrets in `~/.config/kingo-pod/apps/` (it holds its own n8n key and Langflow's) | A4, A11 |
 | another service on this laptop, but through nono's proxy on purpose (above); open with y | A14, O1 |
 | listening on a port of its own choosing (not the dev server's); open with y | O2 |
 | in PostgreSQL: changing the course's data, building in `public`, the databases of n8n and Langflow | A8, A9 |
 | Podman, and so the apps' containers and data (Linux; on a Mac its machine's socket: probe 5 of step 4) | A10 |
-| through kingo, which runs outside the sandbox: a link the agent put in the project, for kingo to read or write through at its next start (see below) | S1 |
+| through kingo pod, which runs outside the sandbox: a link the agent put in the project, for kingo pod to read or write through at its next start (see below) | S1 |
 
-kingo keeps the passwords of the courses it installed beside the keys, in
-`~/.config/kingo/courses.toml`, and the passwords and keys of each course's
-apps in `~/.config/kingo/apps/<course>.toml`. The sandbox grants nothing in
+kingo pod keeps the passwords of the courses it installed beside the keys, in
+`~/.config/kingo-pod/courses.toml`, and the passwords and keys of each course's
+apps in `~/.config/kingo-pod/apps/<course>.toml`. The sandbox grants nothing in
 that folder; P7 shows it for `keys.toml` there.
 
 Each project has its own folders, so an agent in one project cannot read
 what an agent did in another, even with the same key. Before 30 Nov 2026 all
 projects shared one folder per agent; kingo 1.4 still does. The folders are
-named after the project's ID, which kingo writes into the first line of the
+named after the project's ID, which kingo pod writes into the first line of the
 project's `AGENTS.md`: a project folder that moved keeps them.
 
-## kingo itself, outside the sandbox
+## kingo pod itself, outside the sandbox
 
-kingo runs outside the sandbox. At each start it writes its files into the
-project (`AGENTS.md`, `.gitignore`, the `from-kingo/` folders, the links in
+kingo pod runs outside the sandbox. At each start it writes its files into the
+project (`AGENTS.md`, `.gitignore`, the `from-kingo-pod/` folders, the links in
 `.claude/skills/`; with a course, `course-material/` too) and into the
 agent's own folders, and it commits before and after each session. In between, the agent can change everything there,
-and put links there too. So kingo:
+and put links there too. So kingo pod:
 
 - works in the project and in the agent's folders through Go's `os.Root`:
   no path and no link leads it out of them
 - keeps the list of the course files it wrote into a project, with their
-  SHA-256, outside the project (`~/.local/share/kingo/written/<ID>.toml`).
-  It deletes a course file only if it is as kingo wrote it, and moves one
+  SHA-256, outside the project (`~/.local/share/kingo-pod/written/<ID>.toml`).
+  It deletes a course file only if it is as kingo pod wrote it, and moves one
   that changed into `kingo-saved/` before it replaces it: no agent can make
-  kingo delete or overwrite a student's file
+  kingo pod delete or overwrite a student's file
 - never reads one of its own files through a link. Where it writes a file
   or makes a folder and finds a link, it replaces the link and says so
   ("AGENTS.md was a link …"); what the link pointed to stays untouched
@@ -145,20 +145,20 @@ and put links there too. So kingo:
   out of `.gitignore`: a course's material may be behind a password
 
 Until 2.0.0-rc.2 (30 Nov 2026) an agent could make `AGENTS.md` a link to
-`~/.config/kingo/keys.toml`. kingo's next start then copied the keys into
+`~/.config/kingo-pod/keys.toml`. kingo pod's next start then copied the keys into
 `ai-briefing/team/`, where the agent reads. Probe S1 has the agent put such
-links, then starts kingo again.
+links, then starts kingo pod again.
 
-The sandbox profile for each project lives in kingo's own state
-(`~/.local/state/kingo/sandbox/<project ID>/`), where the agent cannot change
-it, and kingo writes it again at every start. kingo gives nono its path, so
+The sandbox profile for each project lives in kingo pod's own state
+(`~/.local/state/kingo-pod/sandbox/<project ID>/`), where the agent cannot change
+it, and kingo pod writes it again at every start. kingo pod gives nono its path, so
 it needs no place in nono's own folder (`~/.config/nono/profiles/`), which
 stays for profiles you write yourself.
 
-## The open laptop: kcy, kcyl, koy
+## The open laptop: kpcy, kpcyl, kpoy
 
 With y the agent asks nothing before a command (Claude Code's
-`--dangerously-skip-permissions`, OpenCode's `--auto`), and kingo opens this
+`--dangerously-skip-permissions`, OpenCode's `--auto`), and kingo pod opens this
 laptop to it (Frank, 2 Dec 2026). Without y it asks first, and the laptop
 stays closed as above. Why: a web app has a frontend and a backend on two
 ports, and the agent tests it as a developer would, with curl and its own
@@ -179,24 +179,24 @@ What y opens:
   which answer a page of any origin (O8). Still open: a WebSocket of a page
   of the internet (the lock cannot see WebSockets). Closed: a login that
   comes back to this laptop from the internet (OAuth); the script may go
-  there itself. Still kingo's playwright-core and kingo's browser.
+  there itself. Still kingo pod's playwright-core and kingo pod's browser.
 - the hint at the agent's start and the briefing: start every server on
   127.0.0.1, not on all network cards (0.0.0.0), where the whole Wi-Fi
   reaches it. The sandbox cannot limit listening to an address (Seatbelt
   filters it by neither port nor address, Landlock knows ports only), not
   with y and not at the dev port without it. Probe D (a throwaway probe in
-  the CI, 2 Dec 2026, CI run 46822211756) tried six Seatbelt rules on kcy's profile:
-  each let 0.0.0.0 listen as well, or stopped 127.0.0.1 too. So kingo checks each command
-  first, in every mode: Claude Code's hook (PreToolUse, in kingo's
+  the CI, 2 Dec 2026, CI run 46822211756) tried six Seatbelt rules on kpcy's profile:
+  each let 0.0.0.0 listen as well, or stopped 127.0.0.1 too. So kingo pod checks each command
+  first, in every mode: Claude Code's hook (PreToolUse, in kingo pod's
   settings) and an OpenCode plugin (`config/opencode/plugins/
-  kingo-listen.js` in the agent's folder) run `kingo listen-check`, which
+  kingo-listen.js` in the agent's folder) run `kingo pod listen-check`, which
   refuses `python3 -m http.server` without `--bind`, vite's bare `--host`,
   an address flag or `HOST` set to 0.0.0.0 or `::`, and `0.0.0.0:<port>`,
   and tells the model the command to use instead (Frank, 2 Dec 2026: "B").
   It sees the command line only, not a script or a config file (`npm run
-  dev` with `host` in vite.config). The CI has each of kc, kcy, ko and koy
+  dev` with `host` in vite.config). The CI has each of kpc, kpcy, kpo and kpoy
   try `python3 -m http.server`.
-- a note at the agent's start says so, and kingo says so at each start
+- a note at the agent's start says so, and kingo pod says so at each start
   with y.
 
 What stays: the files, the keys (the model's only as nono's stand-in),
@@ -212,7 +212,7 @@ service in clickthrough's browser, `KINGO_OPEN_LAPTOP`.
 
 `look page.html` makes pictures of a page; `clickthrough script.cjs` runs a
 script that clicks through one (kingo 1.4, now for both agents). Both run
-inside the sandbox, with kingo's Chrome without a window, Node.js and
+inside the sandbox, with kingo pod's Chrome without a window, Node.js and
 playwright-core, and with two locks from kingo 1.4 (`internal/tools/assets/
 setup.js`, reviewed on 15 Nov 2026): Chrome sends https through nono's proxy
 and http to a proxy that is not there, and every context aborts http and
@@ -235,7 +235,7 @@ What the profile adds for them:
 - the dev server's port (above): on a Mac a rule for exactly that
   connection; under Linux and WSL nono's `open_port`.
 
-The pictures land in the project's `look/`, which kingo's `.gitignore`
+The pictures land in the project's `look/`, which kingo pod's `.gitignore`
 block keeps out of git.
 
 ## /tmp: what stays shared
@@ -244,30 +244,30 @@ block keeps out of git.
 it differently on the two systems:
 
 - **macOS:** every program in nono may read and write `/tmp` (nono's
-  groups `system_read_macos` and `system_write_macos`). kingo denies
+  groups `system_read_macos` and `system_write_macos`). kingo pod denies
   `/tmp/claude-*`, where Claude Code keeps the temp files of sessions
-  outside kingo: the full output of commands it ran in the background,
+  outside kingo pod: the full output of commands it ran in the background,
   images, notes. Any other file in `/tmp` stays readable to the agent
   (probe P10 shows it in the log).
 - **Linux and WSL:** nono opens `/tmp` for writing only
   (`system_write_linux`). The agent can put a file there but cannot read
-  any (P10), not even its own (P11). kingo cannot add a deny there: a deny inside
+  any (P10), not even its own (P11). kingo pod cannot add a deny there: a deny inside
   a grant stops nono from starting under Linux ("Landlock is strictly
   allow-list", `nono profile guide`).
 
-kingo's own agents keep their temp files in their own folders, not in
+kingo pod's own agents keep their temp files in their own folders, not in
 `/tmp`. But an agent may still write to `/tmp` on purpose, and so may any
 other program. So:
 
 - **Never put a confidential file in `/tmp`.** On a Mac, an agent started
-  with `kc` or `ko` can read it, and what the agent reads goes to its model.
+  with `kpc` or `kpo` can read it, and what the agent reads goes to its model.
 - **Teachers:** if you work with confidential data in another tool or
   session on the same Mac, for example with a model on your own servers,
-  that work may leave files in `/tmp`. A kingo agent on a model outside your
+  that work may leave files in `/tmp`. A kingo pod agent on a model outside your
   campus could read them. On 30 Nov 2026 an agent that was looking for a
   file listed `/tmp` on its own.
 
-Why kingo does not close `/tmp` on a Mac entirely: programs that write a
+Why kingo pod does not close `/tmp` on a Mac entirely: programs that write a
 file to `/tmp` and read it back would fail, and the agent would run into
 errors it cannot explain to the student.
 
@@ -275,7 +275,7 @@ errors it cannot explain to the student.
 
 - `~/.local/state/claude/locks` and `~/.cache/claude`: Claude Code's locks
   and the staging folder of its updater (updates are off).
-- The login of `kcl`: one file for all projects
+- The login of `kpcl`: one file for all projects
   (`agents/claude-login/shared/.credentials.json`). It holds only nono's
   stand-in; the real tokens stay with nono.
 - On a Mac, Claude Code's cache folder (`~/Library/Caches/claude-cli-nodejs`)

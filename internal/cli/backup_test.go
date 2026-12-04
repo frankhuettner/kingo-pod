@@ -25,7 +25,7 @@ func TestKcBacksUp(t *testing.T) {
 	course := "abp-fmba-2027-preview"
 	var n8n *fakeapps.N8n
 	f := &fakePodman{live: true, dumpHold: make(chan struct{}), dumpSlow: true, onRun: func(args []string) {
-		if slices.Contains(args, "kingo-"+course+"-n8n") {
+		if slices.Contains(args, "kingo-pod-"+course+"-n8n") {
 			n8n = serve()
 			n8n.AddWorkflow("wf1", "Triage")
 		}
@@ -45,9 +45,9 @@ func TestKcBacksUp(t *testing.T) {
 		}
 		close(f.dumpHold)
 	}
-	r := l.run("", "kc")
+	r := l.run("", "kpc")
 	if r.code != 0 || len(l.exec) == 0 {
-		t.Fatalf("kc: %d %s", r.code, r.err)
+		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
 	list, err := backup.List(backups)
 	if err != nil || len(list) != 1 {
@@ -78,19 +78,19 @@ func TestKcBacksUp(t *testing.T) {
 	// nothing changed: no second backup
 	l.during = nil
 	f.dumpHold, f.dumpSlow = nil, false
-	if r := l.run("", "kc"); r.code != 0 {
+	if r := l.run("", "kpc"); r.code != 0 {
 		t.Fatal(r.err)
 	}
 	if list, _ := backup.List(backups); len(list) != 1 {
 		t.Errorf("the same state again: %d backups", len(list))
 	}
-	if r := l.run("", "status"); !strings.Contains(r.out, "Backup     today 11:40, before a session. To go back: kingo undo\n") {
+	if r := l.run("", "status"); !strings.Contains(r.out, "Backup     today 11:40, before a session. To go back: kp undo\n") {
 		t.Errorf("status:\n%s", r.out)
 	}
 
 	// a file changed: another one
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("new"), 0o644)
-	if r := l.run("", "kc"); r.code != 0 {
+	if r := l.run("", "kpc"); r.code != 0 {
 		t.Fatal(r.err)
 	}
 	if list, _ := backup.List(backups); len(list) != 2 {
@@ -100,7 +100,7 @@ func TestKcBacksUp(t *testing.T) {
 	// pg_dump fails: the agent starts, and kingo says what the backup lacks
 	f.dumpFails = true
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("newer"), 0o644)
-	r = l.run("", "kc")
+	r = l.run("", "kpc")
 	if r.code != 0 || !strings.Contains(r.err, "! The backup before this session lacks the database classroom") {
 		t.Errorf("a failed dump: %d\n%s", r.code, r.err)
 	}
@@ -109,14 +109,14 @@ func TestKcBacksUp(t *testing.T) {
 	// kingo backup: the student's own, also when nothing changed
 	r = l.run("", "backup")
 	if r.code != 0 || !strings.Contains(r.out, "✓ Saved: ") {
-		t.Fatalf("kingo backup: %d %s %s", r.code, r.out, r.err)
+		t.Fatalf("kp backup: %d %s %s", r.code, r.out, r.err)
 	}
 	// (the test's clock stands still, so the list cannot tell which is newest)
 	if list, _ := backup.List(backups); len(list) != 4 || !slices.ContainsFunc(list, func(b backup.About) bool { return b.Why == backup.Saved }) {
-		t.Errorf("after kingo backup: %+v", list)
+		t.Errorf("after kp backup: %+v", list)
 	}
 	if r := l.run("", "help", "all"); strings.Contains(r.out, "backup") {
-		t.Errorf("kingo backup in the help:\n%s", r.out)
+		t.Errorf("kp backup in the help:\n%s", r.out)
 	}
 
 	// before the apps start in new versions (apps.Manager.BeforeNewVersions):
@@ -159,14 +159,14 @@ func TestKcWithoutCourseBacksUpNothing(t *testing.T) {
 	}
 	l.cwd = dir
 	installed(t, l, "nono", "claude")
-	if r := l.run("", "kc"); r.code != 0 || len(l.exec) == 0 {
-		t.Fatalf("kc: %d %s", r.code, r.err)
+	if r := l.run("", "kpc"); r.code != 0 || len(l.exec) == 0 {
+		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
 	if _, err := os.Stat(filepath.Join(l.places.Share, "backups")); !os.IsNotExist(err) {
 		t.Errorf("backups of a project without a course: %v", err)
 	}
 	if r := l.run("", "backup"); r.code == 0 || !strings.Contains(r.err, "has no course") {
-		t.Errorf("kingo backup: %d %s", r.code, r.err)
+		t.Errorf("kp backup: %d %s", r.code, r.err)
 	}
 }
 

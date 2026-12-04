@@ -14,18 +14,18 @@ func TestFromDefaults(t *testing.T) {
 	want := Places{
 		Home:   "/home/min",
 		Bin:    "/home/min/.local/bin",
-		Config: "/home/min/.config/kingo",
-		Share:  "/home/min/.local/share/kingo",
-		State:  "/home/min/.local/state/kingo",
-		Cache:  "/home/min/.cache/kingo",
+		Config: "/home/min/.config/kingo-pod",
+		Share:  "/home/min/.local/share/kingo-pod",
+		State:  "/home/min/.local/state/kingo-pod",
+		Cache:  "/home/min/.cache/kingo-pod",
 	}
 	if p != want {
 		t.Fatalf("got %+v\nwant %+v", p, want)
 	}
-	if got := p.KeysFile(); got != "/home/min/.config/kingo/keys.toml" {
+	if got := p.KeysFile(); got != "/home/min/.config/kingo-pod/keys.toml" {
 		t.Errorf("KeysFile = %s", got)
 	}
-	if got := p.Program(); got != "/home/min/.local/bin/kingo" {
+	if got := p.Program(); got != "/home/min/.local/bin/kp" {
 		t.Errorf("Program = %s", got)
 	}
 }
@@ -40,10 +40,10 @@ func TestFromXDG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Config != "/cfg/kingo" || p.Share != "/data/kingo" {
+	if p.Config != "/cfg/kingo-pod" || p.Share != "/data/kingo-pod" {
 		t.Errorf("XDG not used: %+v", p)
 	}
-	if p.State != "/home/min/.local/state/kingo" || p.Cache != "/home/min/.cache/kingo" {
+	if p.State != "/home/min/.local/state/kingo-pod" || p.Cache != "/home/min/.cache/kingo-pod" {
 		t.Errorf("relative or empty XDG not ignored: %+v", p)
 	}
 	if p.Bin != "/home/min/.local/bin" {

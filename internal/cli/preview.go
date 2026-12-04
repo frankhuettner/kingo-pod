@@ -48,7 +48,7 @@ func (a *App) coursePreview(args []string, fresh bool) error {
 		p = nil
 	case p != nil && p.CourseVersion != "":
 		if cmp, err := version.Compare(c.Spec.Version, p.CourseVersion); err == nil && cmp < 0 {
-			return fmt.Errorf("%s says version %s, lower than %s in the preview project. Your students' kingo never goes back to a lower version. To see the course anew: kingo course preview --fresh",
+			return fmt.Errorf("%s says version %s, lower than %s in the preview project. Your students' kingo pod never goes back to a lower version. To see the course anew: kp course preview --fresh",
 				course.SpecFile, c.Spec.Version, p.CourseVersion)
 		}
 	}
@@ -81,11 +81,11 @@ func (a *App) coursePreview(args []string, fresh bool) error {
 	}
 	a.sayLeft(c)
 	if newData {
-		fmt.Fprintf(a.Out, "%s/ changed. The preview's classroom keeps what it has; to load the new: kingo undo %s, then the beginning, then course data\n",
+		fmt.Fprintf(a.Out, "%s/ changed. The preview's classroom keeps what it has; to load the new: kp undo %s, then the beginning, then course data\n",
 			course.DataFolder, quoteArg(a.short(p.Dir)))
 	}
-	fmt.Fprintf(a.Out, "\nOpen the preview project as your students will: kc %s\n", quoteArg(a.short(p.Dir)))
-	fmt.Fprintln(a.Out, "Your students get the course only from the file: kingo course build")
+	fmt.Fprintf(a.Out, "\nOpen the preview project as your students will: kpc %s\n", quoteArg(a.short(p.Dir)))
+	fmt.Fprintln(a.Out, "Your students get the course only from the file: kp course build")
 	return nil
 }
 
@@ -109,7 +109,7 @@ func (a *App) makePreview(l *project.List, name, place string) (*project.Project
 func (a *App) previewAgain(l *project.List, p *project.Project) error {
 	c, spec := a.projectCourse(p)
 	if spec == nil { // projectCourse said why
-		return errors.New("kingo could not put the course into the preview project")
+		return errors.New("kingo pod could not put the course into the preview project")
 	}
 	c.New = true // also at the same version
 	placed, err := a.place(p, c)
@@ -137,7 +137,7 @@ func (a *App) previewPlaceFree(place string) error {
 		return nil
 	}
 	if entries, _ := os.ReadDir(place); !fi.IsDir() || len(entries) > 0 {
-		return fmt.Errorf("%s is there already, and it is not kingo's preview project of this course. Move it away, then try again",
+		return fmt.Errorf("%s is there already, and it is not kingo pod's preview project of this course. Move it away, then try again",
 			a.short(place))
 	}
 	return nil
@@ -152,15 +152,15 @@ func (a *App) dropPreview(l *project.List, p *project.Project, place string) err
 	// as /tmp does on a Mac
 	if real, err := filepath.EvalSymlinks(place); err == nil && real == p.Dir {
 		if err := os.RemoveAll(p.Dir); err != nil {
-			return fmt.Errorf("kingo could not delete the preview project %s: %w", a.short(place), err)
+			return fmt.Errorf("kingo pod could not delete the preview project %s: %w", a.short(place), err)
 		}
-		fmt.Fprintf(a.Out, "✓ kingo deleted the preview project %s.\n", a.short(place))
+		fmt.Fprintf(a.Out, "✓ kingo pod deleted the preview project %s.\n", a.short(place))
 	} else {
 		if err := a.previewPlaceFree(place); err != nil {
 			return err
 		}
 		if isDir(p.Dir) {
-			fmt.Fprintf(a.Out, "kingo leaves the old preview project where you moved it, %s, and makes a new one.\n", a.short(p.Dir))
+			fmt.Fprintf(a.Out, "kingo pod leaves the old preview project where you moved it, %s, and makes a new one.\n", a.short(p.Dir))
 		}
 	}
 	return a.forget(l, p.ID)

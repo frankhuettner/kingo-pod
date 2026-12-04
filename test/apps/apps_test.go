@@ -40,12 +40,12 @@ type world struct {
 }
 
 func newWorld(t *testing.T) *world {
-	home, err := os.MkdirTemp("", "kingo-apps-")
+	home, err := os.MkdirTemp("", "kingo-pod-apps-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(home, "bin", "kingo")
-	build := exec.Command("go", "build", "-o", bin, "./cmd/kingo")
+	bin := filepath.Join(home, "bin", "kp")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/kp")
 	build.Dir = "../.."
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
@@ -77,7 +77,7 @@ func (w *world) kingo(dir string, args ...string) (code int, out, errOut string)
 	} else if err != nil {
 		w.t.Fatal(err)
 	}
-	w.t.Logf("kingo %s → %d\n%s%s", strings.Join(args, " "), code, o.String(), e.String())
+	w.t.Logf("kingo pod %s → %d\n%s%s", strings.Join(args, " "), code, o.String(), e.String())
 	return code, o.String(), e.String()
 }
 
@@ -234,7 +234,7 @@ const n8nURL, langflowURL = "http://127.0.0.1:7706", "http://127.0.0.1:9888"
 
 // ids are the IDs of the containers of course, by name.
 func (w *world) ids(course string) map[string]string {
-	out, err := w.podman("", "ps", "-a", "--filter", "label=io.kingo.course="+course, "--format", "json")
+	out, err := w.podman("", "ps", "-a", "--filter", "label=io.kp.course="+course, "--format", "json")
 	if err != nil {
 		w.t.Fatal(out)
 	}
@@ -341,7 +341,7 @@ func TestAppsInPodman(t *testing.T) {
 	w := newWorld(t)
 	dir := w.course("apps-2027", `["n8n", "langflow"]`) // ports +2028
 	c := "apps-2027-preview"
-	pg, n8n, lf := "kingo-"+c+"-postgres", "kingo-"+c+"-n8n", "kingo-"+c+"-langflow"
+	pg, n8n, lf := "kingo-pod-"+c+"-postgres", "kingo-pod-"+c+"-n8n", "kingo-pod-"+c+"-langflow"
 	w.giveKey(dir)
 
 	start := time.Now()
@@ -536,7 +536,7 @@ func TestAppsInPodman(t *testing.T) {
 		ps := w.podmanOut(t, "ps", "--filter", "name="+n8n, "--format", "{{.Image}}")
 		img, _ := apps.Course{From: "2.0.0"}.Image("n8n")
 		if ps != img.Ref() {
-			t.Errorf("ps names n8n's image %q, kingo ran %q", ps, img.Ref())
+			t.Errorf("ps names n8n's image %q, kingo pod ran %q", ps, img.Ref())
 		}
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
 		wf := `{"name":"Triage","nodes":[{"parameters":{},"id":"0f6c1d2e-0000-4000-8000-000000000002","name":"Start","type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]}],"connections":{},"settings":{}}`
@@ -558,7 +558,7 @@ func TestAppsInPodman(t *testing.T) {
 			t.Helper()
 			code, out, errOut := w.kingo(dir, append([]string{"backup"}, args...)...)
 			if code != 0 || !strings.Contains(out, "✓ Saved: ") || errOut != "" {
-				t.Fatalf("kingo backup: %d %s %s", code, out, errOut)
+				t.Fatalf("kp backup: %d %s %s", code, out, errOut)
 			}
 			list, err := backup.List(w.places.Backups(c))
 			if err != nil || len(list) == 0 {
@@ -781,7 +781,7 @@ func TestAppsInPodman(t *testing.T) {
 		if code != 0 || !strings.Contains(out, "✓ Packed ") {
 			t.Fatalf("pack: %d %s %s", code, out, errOut)
 		}
-		file := strings.TrimSpace(out[strings.LastIndex(out, "kingo projects load ")+len("kingo projects load "):])
+		file := strings.TrimSpace(out[strings.LastIndex(out, "kp projects load ")+len("kp projects load "):])
 		file = strings.Replace(file, "~", w.places.Home, 1)
 
 		if code, out, errOut := w.kingo(dir, "undo", "--to", "beginning", "--what", "n8n"); code != 0 {
@@ -919,7 +919,7 @@ func TestAppsInPodman(t *testing.T) {
 		// kingo's old keys went: one of each label is left
 		code, out = call(n8nOwner(t, again), "GET", n8nURL+"/rest/api-keys", "", "browser-id", "test")
 		t.Logf("GET /rest/api-keys: %d %.400s", code, out)
-		if strings.Count(out, `"label":"kingo"`) != 1 || strings.Count(out, `"label":"agent (kingo)"`) != 1 {
+		if strings.Count(out, `"label":"kingo pod"`) != 1 || strings.Count(out, `"label":"agent (kingo pod)"`) != 1 {
 			t.Errorf("keys: %.400s", out)
 		}
 	})
@@ -943,7 +943,7 @@ func TestAppsInPodman(t *testing.T) {
 		}
 	})
 
-	t.Run("kingo apps", func(t *testing.T) {
+	t.Run("kp apps", func(t *testing.T) {
 		code, out, _ := w.kingo(dir, "apps")
 		for _, want := range []string{"PostgreSQL  localhost:7460", "n8n         http://localhost:7706", "Langflow    http://localhost:9888"} {
 			if i := strings.Index(out, want); code != 0 || i < 0 || !strings.HasPrefix(strings.TrimSpace(strings.SplitN(out[i+len(want):], "\n", 2)[0]), "runs") {
@@ -964,7 +964,7 @@ func TestAppsInPodman(t *testing.T) {
 	t.Run("one course's apps at a time", func(t *testing.T) {
 		other := w.course("other-2027", `["n8n"]`)
 		code, _, errOut := w.kingo(other, "up")
-		if code != 1 || !strings.Contains(errOut, "the apps of "+c+" run now; only one course's apps run at a time. Stop them first: kingo down") {
+		if code != 1 || !strings.Contains(errOut, "the apps of "+c+" run now; only one course's apps run at a time. Stop them first: kp down") {
 			t.Errorf("%d %s", code, errOut)
 		}
 		if len(w.ids("other-2027-preview")) != 0 {
@@ -1012,7 +1012,7 @@ func TestAppsInPodman(t *testing.T) {
 	t.Run("no socket", func(t *testing.T) {
 		out, _ := exec.Command("systemctl", "--user", "is-active", "podman.socket").CombinedOutput()
 		if strings.TrimSpace(string(out)) == "active" {
-			t.Error("podman.socket runs; kingo must not need it")
+			t.Error("podman.socket runs; kingo pod must not need it")
 		}
 	})
 	w.kingo(dir, "down")

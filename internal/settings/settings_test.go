@@ -20,7 +20,7 @@ func TestMissingFileGivesDefaults(t *testing.T) {
 
 func TestRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kingo", "settings.toml")
-	in := Settings{TabCompletion: false, Commits: true, NonoList: true, RightClick: []string{"ko"}}
+	in := Settings{TabCompletion: false, Commits: true, NonoList: true, RightClick: []string{"kpo"}}
 	if err := Save(path, in); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Errorf("got %+v, want %+v", out, in)
 	}
 	data, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(data), "# kingo's settings.") {
+	if !strings.HasPrefix(string(data), "# kingo pod's settings.") {
 		t.Errorf("no header:\n%s", data)
 	}
 }
@@ -55,7 +55,7 @@ func TestErrors(t *testing.T) {
 	cases := map[string]string{
 		"unknown":    "tab-complete = true\n",
 		"wrong type": "commits = \"yes\"\n",
-		"bad entry":  "right-click = [\"kc\", \"kol\"]\n",
+		"bad entry":  "right-click = [\"kpc\", \"kol\"]\n",
 	}
 	for name, body := range cases {
 		path := filepath.Join(t.TempDir(), "settings.toml")

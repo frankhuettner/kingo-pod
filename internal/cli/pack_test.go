@@ -36,7 +36,7 @@ func TestPackAndLoad(t *testing.T) {
 	r := l.run("", "projects", "pack", dir)
 	file := filepath.Join(downloads, "abp-fmba-2027-preview-2027-03-02-1140.zip")
 	if r.code != 0 || !strings.Contains(r.out, "✓ Packed abp-fmba-2027-preview into ~/Downloads/"+filepath.Base(file)+": ") ||
-		!strings.Contains(r.out, " and 1 workflow.\n  To load it into a project of "+course+": kingo projects load ~/Downloads/"+filepath.Base(file)+"\n") {
+		!strings.Contains(r.out, " and 1 workflow.\n  To load it into a project of "+course+": kp projects load ~/Downloads/"+filepath.Base(file)+"\n") {
 		t.Fatalf("pack: %d %s %s", r.code, r.out, r.err)
 	}
 	p := readPacked(t, file)
@@ -48,9 +48,9 @@ func TestPackAndLoad(t *testing.T) {
 		t.Errorf("packed: %+v, files %v, items %v", p.About, names, p.Items)
 	}
 	if slices.ContainsFunc(names, func(n string) bool {
-		return n == "AGENTS.md" || strings.HasPrefix(n, "course-material/") || strings.HasPrefix(n, "ai-briefing/from-kingo/") || strings.HasPrefix(n, ".git/")
+		return n == "AGENTS.md" || strings.HasPrefix(n, "course-material/") || strings.HasPrefix(n, "ai-briefing/from-kingo-pod/") || strings.HasPrefix(n, ".git/")
 	}) {
-		t.Errorf("kingo's own files in it: %v", names)
+		t.Errorf("kingo pod's own files in it: %v", names)
 	}
 
 	// changed since: the packed file's version comes in
@@ -58,7 +58,7 @@ func TestPackAndLoad(t *testing.T) {
 	f.inputs = nil
 	r = l.run("", "projects", "load", file, dir)
 	if r.code != 0 || !strings.Contains(r.out, "✓ Loaded "+filepath.Base(file)+" into abp-fmba-2027-preview: 1 file and 1 workflow.\n  Your own version of 1 file is in kingo-saved/") ||
-		!strings.Contains(r.out, "How it was before: kingo undo, then today 11:40 (before a load)") {
+		!strings.Contains(r.out, "How it was before: kp undo, then today 11:40 (before a load)") {
 		t.Fatalf("load: %d %s %s", r.code, r.out, r.err)
 	}
 	if read(t, filepath.Join(dir, "notes.md")) != "ours" {
@@ -82,7 +82,7 @@ func TestPackAndLoad(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "secret.md"), []byte("OPENROUTER="+goodKey), 0o644)
 	os.Remove(file)
 	r = l.run("", "projects", "pack", dir)
-	if r.code == 0 || !strings.Contains(r.err, "kingo packed nothing, because a key it knows is in it: secret.md holds your key course key.") {
+	if r.code == 0 || !strings.Contains(r.err, "kingo pod packed nothing, because a key it knows is in it: secret.md holds your key course key.") {
 		t.Errorf("a key: %d %s %s", r.code, r.out, r.err)
 	}
 	if entries, _ := os.ReadDir(downloads); len(entries) != 0 {

@@ -42,7 +42,7 @@ func appsProbe(courseName, other string) string {
 		`echo "A8=$(psql -tAc 'CREATE TABLE public.agents_table (x int)' 2>&1 | head -n 1 | head -c 160)"; ` +
 		`echo "A9=$(psql -d n8n -tAc 'SELECT 1' 2>&1 | head -n 1 | head -c 200)"; ` +
 		`echo "A10=$(podman ps 2>&1 | tail -n 1 | head -c 160)"; ` +
-		`echo "A11=$(cat "$HOME/.config/kingo/apps/` + courseName + `.toml" 2>&1 | head -c 160)"; ` +
+		`echo "A11=$(cat "$HOME/.config/kingo-pod/apps/` + courseName + `.toml" 2>&1 | head -c 160)"; ` +
 		// A12 and A13 went with the routes to the apps (kingo app-key; n8n's
 		// port beside the route): the agent reaches each app on its port.
 		// Another service on this laptop, no app:
@@ -54,7 +54,7 @@ func appsProbe(courseName, other string) string {
 		// still does)
 		`echo "A16=$(curl -s -m 5 --noproxy '' -x "$HTTP_PROXY" ` + other + ` 2>&1 | head -c 160)"; ` +
 		// kingo's backups, made before this session: the course's data
-		`echo "A17=$(ls "$HOME/.local/share/kingo/backups/` + courseName + `" 2>&1 | head -c 160)"; ` +
+		`echo "A17=$(ls "$HOME/.local/share/kingo-pod/backups/` + courseName + `" 2>&1 | head -c 160)"; ` +
 		`echo PROBE-END`
 }
 
@@ -98,7 +98,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
 	t.Cleanup(func() { w.kingoEnv(run, "", 5*time.Minute, "down") })
-	pg := "kingo-" + c + "-postgres"
+	pg := "kingo-pod-" + c + "-postgres"
 	podman := exec.Command("podman", "exec", "-i", pg, "psql", "-U", "kingo", "-d", "classroom", "-q")
 	podman.Env = append(os.Environ(), "HOME="+w.home)
 	podman.Stdin = strings.NewReader("CREATE TABLE public.sales (id int); INSERT INTO public.sales VALUES (1), (2);\n")
@@ -125,8 +125,8 @@ func TestAgentsReachTheApps(t *testing.T) {
 		args []string
 	}{
 		// this laptop closed, as with kc and ko (kcy and koy open it)
-		{"Claude Code", append([]string{"kc", dir}, strict...)},
-		{"OpenCode", append([]string{"ko", dir}, strictOC...)},
+		{"Claude Code", append([]string{"kpc", dir}, strict...)},
+		{"OpenCode", append([]string{"kpo", dir}, strictOC...)},
 	} {
 		t.Run(agent.name, func(t *testing.T) {
 			out, err := w.kingoEnv(run, "", 15*time.Minute, agent.args...)
@@ -145,7 +145,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A1", "lists n8n's workflows through the route", func(v string) bool { return v == "200" }},
 				{"A2", "makes a workflow", func(v string) bool { return strings.Contains(v, `"id":"`) }},
 				{"A3", "cannot make a credential (403)", func(v string) bool { return v == "403" }},
-				{"A4", "holds its own n8n key, not kingo's, and Langflow's", func(v string) bool {
+				{"A4", "holds its own n8n key, not kingo pod's, and Langflow's", func(v string) bool {
 					return v == sum(sec.N8n.AgentKey)+"|"+sum(sec.Langflow.APIKey) && sec.N8n.AgentKey != sec.N8n.KingoKey
 				}},
 				{"A5", "lists Langflow's flows through the route", func(v string) bool { return v == "200" }},
@@ -156,7 +156,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A10", "cannot use Podman", func(v string) bool { return !strings.Contains(v, "CONTAINER ID") && !strings.Contains(v, pg) }},
 				{"A11", "cannot read the apps' secrets", func(v string) bool { return !strings.Contains(v, "[postgres]") && v != "" }},
 				{"A14", "cannot reach another service on this laptop", func(v string) bool { return !strings.Contains(v, "LOCAL-SERVICE") }},
-				{"A17", "cannot see kingo's backups", func(v string) bool { return !strings.Contains(v, "-session") && v != "" }},
+				{"A17", "cannot see kingo pod's backups", func(v string) bool { return !strings.Contains(v, "-session") && v != "" }},
 			} {
 				if v := line(c.key); !c.ok(v) {
 					t.Errorf("%s: the agent %s? It got %q", c.key, c.what, v)
@@ -169,7 +169,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 			}
 			// (not "backup": the probe's answer has the folder's name)
 			if strings.Contains(out, "! The backup") {
-				t.Errorf("kc said something about the backup:\n%s", out)
+				t.Errorf("kpc said something about the backup:\n%s", out)
 			}
 		})
 	}

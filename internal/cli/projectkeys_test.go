@@ -129,9 +129,9 @@ func TestKcWithAnthropicKey(t *testing.T) {
 		t.Fatalf("the project's keys: %v", p.Keys)
 	}
 	l.env["KINGO_DRY_RUN"] = "1"
-	r := l.run("", "kc", dir)
+	r := l.run("", "kpc", dir)
 	if r.code != 0 || strings.Contains(r.out, "CLAUDE_CODE_MAX_CONTEXT_TOKENS") {
-		t.Fatalf("kc: %d %s\n%s", r.code, r.err, r.out)
+		t.Fatalf("kpc: %d %s\n%s", r.code, r.err, r.out)
 	}
 	p := readJSON(t, profileFile(t, l, "kingo-claude-claude"))
 	route := p["network"].(map[string]any)["custom_credentials"].(map[string]any)["anthropic"].(map[string]any)
@@ -144,20 +144,20 @@ func TestKcWithAnthropicKey(t *testing.T) {
 		t.Errorf("model settings %v", env)
 	}
 
-	r = l.run("", "ko", dir)
+	r = l.run("", "kpo", dir)
 	if r.code != 1 || !strings.Contains(r.err, "OpenCode takes only an OpenRouter key, and you have none yet") {
-		t.Errorf("ko: %d %s", r.code, r.err)
+		t.Errorf("kpo: %d %s", r.code, r.err)
 	}
 
 	// an OpenRouter key too: ko takes it, and kc stays with Claude
 	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
 		t.Fatal(r.err)
 	}
-	if r = l.run("", "ko", dir); r.code != 0 || !strings.Contains(r.out, "/kingo-opencode-course-key.json") {
-		t.Fatalf("ko: %d %s\n%s", r.code, r.err, r.out)
+	if r = l.run("", "kpo", dir); r.code != 0 || !strings.Contains(r.out, "/kingo-opencode-course-key.json") {
+		t.Fatalf("kpo: %d %s\n%s", r.code, r.err, r.out)
 	}
-	if r = l.run("", "kc", dir); r.code != 0 || !strings.Contains(r.out, "/kingo-claude-claude.json") {
-		t.Errorf("kc after ko: %d %s\n%s", r.code, r.err, r.out)
+	if r = l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.out, "/kingo-claude-claude.json") {
+		t.Errorf("kpc after kpo: %d %s\n%s", r.code, r.err, r.out)
 	}
 	if got := l.run("", "projects").out; !strings.Contains(got, "keys: claude, course key · agents: Anthropic's") {
 		t.Errorf("projects:\n%s", got)
@@ -172,7 +172,7 @@ func TestKcWithAnthropicKey(t *testing.T) {
 	installed(t, l, "nono", "claude")
 	os.Remove(l.places.KeysFile())
 	l.run(workspaceKey+"\n", "keys", "add", "claude")
-	if r = l.run("", "kc", dir); r.code != 0 || !strings.Contains(r.err, "! kingo could not check your key: Anthropic wants the workspace of this key") {
-		t.Errorf("kc, a key without workspace: %d %s", r.code, r.err)
+	if r = l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.err, "! kingo pod could not check your key: Anthropic wants the workspace of this key") {
+		t.Errorf("kpc, a key without workspace: %d %s", r.code, r.err)
 	}
 }

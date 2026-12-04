@@ -53,14 +53,14 @@ func TestSets(t *testing.T) {
 			t.Errorf("%s: %+v %v", a.Name, img, err)
 		}
 	}
-	if _, err := (Course{Name: "x", From: "9.9.9"}).Image("n8n"); err == nil || !strings.Contains(err.Error(), "kingo update") {
+	if _, err := (Course{Name: "x", From: "9.9.9"}).Image("n8n"); err == nil || !strings.Contains(err.Error(), "kp update") {
 		t.Errorf("unknown set: %v", err)
 	}
 	if got := Choosable("2.0.0"); !slices.Equal(got, []string{"n8n", "langflow"}) {
 		t.Errorf("Choosable: %v", got)
 	}
 	if Choosable("9.9.9") != nil {
-		t.Error("apps of a set kingo does not know")
+		t.Error("apps of a set kingo pod does not know")
 	}
 	// as versions, not as text: 2.10.0 is newer than 2.9.0
 	sets["2.10.0"], sets["2.9.0"] = sets["2.0.0"], sets["2.0.0"]
@@ -86,13 +86,13 @@ func TestRunArgs(t *testing.T) {
 	args, env := m.runArgs(c, n8n, sec, true, testIPs)
 	line := strings.Join(args, " ")
 	for _, want := range []string{
-		"run -d --name kingo-abp-fmba-2027-n8n",
-		"--label io.kingo.course=abp-fmba-2027 --label io.kingo.app=n8n",
-		"--network kingo-abp-fmba-2027 --ip 10.89.3.11",
+		"run -d --name kingo-pod-abp-fmba-2027-n8n",
+		"--label io.kp.course=abp-fmba-2027 --label io.kp.app=n8n",
+		"--network kingo-pod-abp-fmba-2027 --ip 10.89.3.11",
 		// the others by name in /etc/hosts, not by Podman's DNS
-		"--add-host kingo-abp-fmba-2027-postgres:10.89.3.10 --add-host kingo-abp-fmba-2027-langflow:10.89.3.12",
+		"--add-host kingo-pod-abp-fmba-2027-postgres:10.89.3.10 --add-host kingo-pod-abp-fmba-2027-langflow:10.89.3.12",
 		"-p 127.0.0.1:7706:5678",
-		"-v kingo-abp-fmba-2027-n8n:/home/node/.n8n",
+		"-v kingo-pod-abp-fmba-2027-n8n:/home/node/.n8n",
 		"-v " + filepath.Join(c.Dir, "files-for-apps") + ":/files-for-apps",
 		"--userns keep-id:uid=1000,gid=1000",
 	} {
@@ -103,7 +103,7 @@ func TestRunArgs(t *testing.T) {
 	if strings.Contains(line, "n8npassword") || strings.Contains(line, "-e ") {
 		t.Errorf("a secret on the command line: %s", line)
 	}
-	for _, want := range []string{"DB_POSTGRESDB_HOST=kingo-abp-fmba-2027-postgres", "DB_POSTGRESDB_PASSWORD=n8npassword",
+	for _, want := range []string{"DB_POSTGRESDB_HOST=kingo-pod-abp-fmba-2027-postgres", "DB_POSTGRESDB_PASSWORD=n8npassword",
 		"WEBHOOK_URL=http://localhost:7706/", "TZ=Asia/Seoul", "N8N_RESTRICT_FILE_ACCESS_TO=/files-for-apps"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("no %q in %v", want, env)
@@ -111,7 +111,7 @@ func TestRunArgs(t *testing.T) {
 	}
 	// n8n makes its key and keeps it in its volume (Frank, 1 Dec)
 	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "N8N_ENCRYPTION_KEY=") }) {
-		t.Errorf("n8n's key from kingo: %v", env)
+		t.Errorf("n8n's key from kingo pod: %v", env)
 	}
 	if !slices.IsSorted(env) {
 		t.Errorf("env not sorted: %v", env)
@@ -144,17 +144,17 @@ func TestLangflowArgs(t *testing.T) {
 	sec.Postgres.Langflow = "lfpw"
 	lf, _ := Lookup("langflow")
 	args, env := (&Manager{}).runArgs(c, lf, sec, true, testIPs)
-	if line := strings.Join(args, " "); !strings.Contains(line, "-p 127.0.0.1:9888:7860") || !strings.Contains(line, "kingo-abp-fmba-2027-langflow:/app/data") {
+	if line := strings.Join(args, " "); !strings.Contains(line, "-p 127.0.0.1:9888:7860") || !strings.Contains(line, "kingo-pod-abp-fmba-2027-langflow:/app/data") {
 		t.Errorf("langflow: %s", line)
 	}
-	for _, want := range []string{"LANGFLOW_DATABASE_URL=postgresql://langflow:lfpw@kingo-abp-fmba-2027-postgres:5432/langflow",
+	for _, want := range []string{"LANGFLOW_DATABASE_URL=postgresql://langflow:lfpw@kingo-pod-abp-fmba-2027-postgres:5432/langflow",
 		"LANGFLOW_AUTO_LOGIN=true"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("no %q in %v", want, env)
 		}
 	}
 	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "LANGFLOW_SECRET_KEY=") }) {
-		t.Errorf("Langflow's key from kingo: %v", env)
+		t.Errorf("Langflow's key from kingo pod: %v", env)
 	}
 }
 
@@ -479,15 +479,15 @@ func TestUpMakesWhatIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range [][]string{
-		{"network", "create", "--ignore", "--label", "io.kingo.course=om-2027", "kingo-om-2027"},
-		{"network", "inspect", "kingo-om-2027"},
+		{"network", "create", "--ignore", "--label", "io.kp.course=om-2027", "kingo-pod-om-2027"},
+		{"network", "inspect", "kingo-pod-om-2027"},
 		{"pull", "-q", sets["2.0.0"]["postgres"].Ref()},
-		{"volume", "create", "--ignore", "--label", "io.kingo.course=om-2027", "kingo-om-2027-postgres"},
-		{"run", "-d", "--name", "kingo-om-2027-postgres"},
-		{"exec", "kingo-om-2027-postgres", "pg_isready"},
+		{"volume", "create", "--ignore", "--label", "io.kp.course=om-2027", "kingo-pod-om-2027-postgres"},
+		{"run", "-d", "--name", "kingo-pod-om-2027-postgres"},
+		{"exec", "kingo-pod-om-2027-postgres", "pg_isready"},
 		// the roles and databases; without course data kingo need not ask
 		// whether classroom is there (TestCourseData)
-		{"exec", "-i", "kingo-om-2027-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q"},
+		{"exec", "-i", "kingo-pod-om-2027-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q"},
 	} {
 		if n := len(f.called(want...)); n != 1 {
 			t.Errorf("%d times: %v\ncalls: %v", n, want, f.calls)
@@ -534,7 +534,7 @@ func psOf(f *fake, course, state string) string {
 			sum = strings.TrimPrefix(run[i+1], labelConfig+"=")
 		}
 	}
-	return fmt.Sprintf(`[{"Names":["kingo-%s-postgres"],"Id":"abc","State":%q,"Labels":{"io.kingo.course":%q,"io.kingo.app":"postgres","io.kingo.config":%q}}]`,
+	return fmt.Sprintf(`[{"Names":["kingo-pod-%s-postgres"],"Id":"abc","State":%q,"Labels":{"io.kp.course":%q,"io.kp.app":"postgres","io.kp.config":%q}}]`,
 		course, state, course, sum)
 }
 
@@ -562,7 +562,7 @@ func TestUpAgain(t *testing.T) {
 	if err := m.Up(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.called("start", "kingo-om-2027-postgres")) != 1 || len(f.called("run")) != 0 {
+	if len(f.called("start", "kingo-pod-om-2027-postgres")) != 1 || len(f.called("run")) != 0 {
 		t.Errorf("a stopped container: %v", f.calls)
 	}
 
@@ -599,7 +599,7 @@ func TestUpWaitsForPostgres(t *testing.T) {
 	f = &fake{ps: "[]", notReady: 1000}
 	m := newManager(t, f)
 	m.PostgresWait = 50 * time.Millisecond
-	if err := m.Up(context.Background(), c); err == nil || err.Error() != "PostgreSQL did not get ready in 50ms. See: kingo logs postgres" {
+	if err := m.Up(context.Background(), c); err == nil || err.Error() != "PostgreSQL did not get ready in 50ms. See: kp logs postgres" {
 		t.Errorf("got %v", err)
 	}
 	if len(f.called("exec", "-i")) != 0 {
@@ -616,7 +616,7 @@ func TestUpNoticesAStoppedApp(t *testing.T) {
 	m.HTTP, m.Wait = &http.Client{}, time.Minute
 	start := time.Now()
 	err := m.Up(context.Background(), c)
-	if err == nil || err.Error() != "n8n stopped right after the start. See why: kingo logs n8n" || time.Since(start) > 10*time.Second {
+	if err == nil || err.Error() != "n8n stopped right after the start. See why: kp logs n8n" || time.Since(start) > 10*time.Second {
 		t.Errorf("after %s: %v", time.Since(start), err)
 	}
 }
@@ -735,12 +735,12 @@ func TestFindPodman(t *testing.T) {
 
 func TestObjects(t *testing.T) {
 	var v any
-	json.Unmarshal([]byte(`{"data":{"count":2,"items":[{"id":"a","label":"kingo","scopes":["x"]},{"id":"b","label":"agent (kingo)"},{"id":"c"}]}}`), &v)
+	json.Unmarshal([]byte(`{"data":{"count":2,"items":[{"id":"a","label":"kingo pod","scopes":["x"]},{"id":"b","label":"agent (kingo pod)"},{"id":"c"}]}}`), &v)
 	got := objects(v, "id", "label")
-	if len(got) != 2 || got[0]["id"] != "a" || got[1]["label"] != "agent (kingo)" {
+	if len(got) != 2 || got[0]["id"] != "a" || got[1]["label"] != "agent (kingo pod)" {
 		t.Errorf("%v", got)
 	}
-	json.Unmarshal([]byte(`{"data":[{"id":"a","label":"kingo"}]}`), &v)
+	json.Unmarshal([]byte(`{"data":[{"id":"a","label":"kingo pod"}]}`), &v)
 	if got := objects(v, "id", "label"); len(got) != 1 {
 		t.Errorf("a list: %v", got)
 	}
@@ -768,7 +768,7 @@ func TestNetworkAddresses(t *testing.T) {
 
 func TestUpClearsAGhost(t *testing.T) {
 	c := postgresOnly(t)
-	f := &fake{ps: "[]", missing: map[string]bool{}, ghosts: map[string]string{"kingo-om-2027-postgres": "abc", "kingo-other-n8n": "def"}}
+	f := &fake{ps: "[]", missing: map[string]bool{}, ghosts: map[string]string{"kingo-pod-om-2027-postgres": "abc", "kingo-pod-other-n8n": "def"}}
 	m := newManager(t, f)
 	var said []string
 	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
@@ -778,15 +778,15 @@ func TestUpClearsAGhost(t *testing.T) {
 	if len(f.called("run")) != 2 || len(f.called("rm", "abc")) != 1 || len(f.called("rm", "-f")) != 0 {
 		t.Errorf("calls: %v", f.calls)
 	}
-	if f.ghosts["kingo-other-n8n"] != "def" {
+	if f.ghosts["kingo-pod-other-n8n"] != "def" {
 		t.Error("removed another course's ghost")
 	}
-	if !slices.Contains(said, "Cleared what an unclean shutdown had left of kingo-om-2027-postgres.") {
+	if !slices.Contains(said, "Cleared what an unclean shutdown had left of kingo-pod-om-2027-postgres.") {
 		t.Errorf("said %q", said)
 	}
 
 	t.Run("one Podman cannot remove", func(t *testing.T) {
-		f := &fake{ps: "[]", missing: map[string]bool{}, ghosts: map[string]string{"kingo-om-2027-postgres": "abc"}, stuck: true}
+		f := &fake{ps: "[]", missing: map[string]bool{}, ghosts: map[string]string{"kingo-pod-om-2027-postgres": "abc"}, stuck: true}
 		err := newManager(t, f).Up(context.Background(), c)
 		var ge *GhostError
 		if !errors.As(err, &ge) || !strings.Contains(err.Error(), "directory not empty") || !strings.Contains(err.Error(), "do not run podman system reset") {
@@ -798,10 +798,10 @@ func TestUpClearsAGhost(t *testing.T) {
 	})
 
 	t.Run("a name Podman knows is no ghost", func(t *testing.T) {
-		f := &fake{ps: "[]", missing: map[string]bool{}, ghosts: map[string]string{"kingo-om-2027-postgres": "abc"}, live: true}
-		f.made = [][]string{{"run", "--name", "kingo-om-2027-postgres"}}
+		f := &fake{ps: "[]", missing: map[string]bool{}, ghosts: map[string]string{"kingo-pod-om-2027-postgres": "abc"}, live: true}
+		f.made = [][]string{{"run", "--name", "kingo-pod-om-2027-postgres"}}
 		m := newManager(t, f)
-		healed, err := m.healGhost(context.Background(), "kingo-om-2027-postgres")
+		healed, err := m.healGhost(context.Background(), "kingo-pod-om-2027-postgres")
 		if healed || err != nil || len(f.called("rm")) != 0 {
 			t.Errorf("%t %v %v", healed, err, f.calls)
 		}

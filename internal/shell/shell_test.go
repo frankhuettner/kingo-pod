@@ -61,9 +61,9 @@ func TestBodyRuns(t *testing.T) {
 		h := home(t)
 		k := fakeKingo(t, h)
 		rc := filepath.Join(h, "rc")
-		text := "alias kc='echo OLD'\nalias kingo='echo OLD'\n" + Start + "\n" + Body(kind, k, Names, true) + End + "\n"
+		text := "alias kpc='echo OLD'\nalias kp='echo OLD'\n" + Start + "\n" + Body(kind, k, Names, true) + End + "\n"
 		os.WriteFile(rc, []byte(text), 0o644)
-		script := `. "$1"; kc "a b" -p hi; kingo --version; ko; case ":$PATH:" in *:"$2":*) echo ONPATH;; esac`
+		script := `. "$1"; kpc "a b" -p hi; kp --version; kpo; case ":$PATH:" in *:"$2":*) echo ONPATH;; esac`
 		args := []string{"-c", script, "x", rc, filepath.Dir(k)}
 		if kind == "zsh" {
 			args = append([]string{"-f"}, args...)
@@ -73,7 +73,7 @@ func TestBodyRuns(t *testing.T) {
 		cmd := exec.Command(sh, args...)
 		cmd.Env = []string{"HOME=" + h, "PATH=/usr/bin:/bin"}
 		out, err := cmd.CombinedOutput()
-		want := "KINGO kc a b -p hi\nKINGO --version\nKINGO ko\nONPATH\n"
+		want := "KINGO kpc a b -p hi\nKINGO --version\nKINGO kpo\nONPATH\n"
 		if err != nil || string(out) != want {
 			t.Errorf("%s: %v\n%s", kind, err, out)
 		}
@@ -81,23 +81,23 @@ func TestBodyRuns(t *testing.T) {
 }
 
 func TestBody(t *testing.T) {
-	b := Body("zsh", "/Users/o'neil/.local/bin/kingo", []string{"kc", "ko"}, false)
+	b := Body("zsh", "/Users/o'neil/.local/bin/kp", []string{"kpc", "kpo"}, false)
 	for _, want := range []string{
 		`export PATH='/Users/o'\''neil/.local/bin':"$PATH"`,
-		`function kc { '/Users/o'\''neil/.local/bin/kingo' kc "$@"; }`,
-		"unalias kc ko 2>/dev/null",
+		`function kpc { '/Users/o'\''neil/.local/bin/kp' kpc "$@"; }`,
+		"unalias kpc kpo 2>/dev/null",
 	} {
 		if !strings.Contains(b, want) {
 			t.Errorf("lacks %q:\n%s", want, b)
 		}
 	}
-	if strings.Contains(b, "completion") || strings.Contains(b, "function kingo") {
+	if strings.Contains(b, "completion") || strings.Contains(b, "function kp {") {
 		t.Errorf("more than asked:\n%s", b)
 	}
-	if b := Body("bash", "/h/.local/bin/kingo", nil, false); strings.Contains(b, "if [") {
+	if b := Body("bash", "/h/.local/bin/kp", nil, false); strings.Contains(b, "if [") {
 		t.Errorf("only the PATH was asked:\n%s", b)
 	}
-	if b := Body("bash", "/h/.local/bin/kingo", []string{"kc"}, true); !strings.Contains(b, "complete -d kc") || !strings.Contains(b, "completion bash") {
+	if b := Body("bash", "/h/.local/bin/kp", []string{"kpc"}, true); !strings.Contains(b, "complete -d kpc") || !strings.Contains(b, "completion bash") {
 		t.Errorf("bash completion:\n%s", b)
 	}
 }
@@ -113,7 +113,7 @@ func TestWrite(t *testing.T) {
 	os.WriteFile(rc, []byte("mine\n"), 0o600)
 	os.Chmod(rc, 0o600)
 	res, err = Write(rc, "a\n", now)
-	if err != nil || res.Made || !res.Changed || res.Backup != rc+".kingo-backup-20270302-114000" {
+	if err != nil || res.Made || !res.Changed || res.Backup != rc+".kingo-pod-backup-20270302-114000" {
 		t.Fatalf("existing: %+v %v", res, err)
 	}
 	if got, _ := os.ReadFile(res.Backup); string(got) != "mine\n" {
@@ -126,14 +126,14 @@ func TestWrite(t *testing.T) {
 		t.Errorf("unchanged: %+v %v", res, err)
 	}
 	res, err = Write(rc, "b\n", now)
-	if err != nil || res.Backup != rc+".kingo-backup-20270302-114000-2" {
+	if err != nil || res.Backup != rc+".kingo-pod-backup-20270302-114000-2" {
 		t.Errorf("second copy: %+v %v", res, err)
 	}
 	if have, _ := Have(rc); len(have) != 0 {
 		t.Errorf("have %v", have)
 	}
-	Write(rc, Body("zsh", "/k", []string{"kc", "koy"}, true), now)
-	if have, _ := Have(rc); !slices.Equal(have, []string{"kc", "koy"}) {
+	Write(rc, Body("zsh", "/k", []string{"kpc", "kpoy"}, true), now)
+	if have, _ := Have(rc); !slices.Equal(have, []string{"kpc", "kpoy"}) {
 		t.Errorf("have %v", have)
 	}
 	if res, err := Write(rc, "", now); err != nil || !res.Changed {
@@ -166,7 +166,7 @@ func TestWriteThroughALink(t *testing.T) {
 	if got, _ := os.ReadFile(dots); !strings.Contains(string(got), "mine\n\n"+Start) {
 		t.Errorf("dotfiles: %q", got)
 	}
-	if !strings.HasPrefix(res.Backup, rc+".kingo-backup-") {
+	if !strings.HasPrefix(res.Backup, rc+".kingo-pod-backup-") {
 		t.Errorf("backup %s", res.Backup)
 	}
 }
@@ -197,8 +197,8 @@ func TestTaken(t *testing.T) {
 		rc, _, _ := RC(sh, h, "", runtime.GOOS)
 		other := filepath.Join(h, "tools")
 		os.MkdirAll(other, 0o755)
-		os.WriteFile(filepath.Join(other, "koy"), []byte("#!/bin/sh\n"), 0o755)
-		text := "alias kc='claude'\nfunction ko { :; }\nexport PATH=\"$HOME/tools:$HOME/.local/bin:$PATH\"\n" +
+		os.WriteFile(filepath.Join(other, "kpoy"), []byte("#!/bin/sh\n"), 0o755)
+		text := "alias kpc='claude'\nfunction kpo { :; }\nexport PATH=\"$HOME/tools:$HOME/.local/bin:$PATH\"\n" +
 			Start + "\n" + Body(kind, own, Names, false) + End + "\n" // kingo's own block does not count
 		os.WriteFile(rc, []byte(text), 0o644)
 		p := Probe{Shell: sh, Kind: kind, Home: h, Env: []string{"PATH=/usr/bin:/bin"}, GOOS: runtime.GOOS, Own: own}
@@ -211,10 +211,10 @@ func TestTaken(t *testing.T) {
 			got = append(got, n)
 		}
 		slices.Sort(got)
-		if !slices.Equal(got, []string{"kc", "ko", "koy"}) {
+		if !slices.Equal(got, []string{"kpc", "kpo", "kpoy"}) {
 			t.Errorf("%s: %v", kind, taken)
 		}
-		if !strings.Contains(taken["kc"], "claude") || !strings.Contains(taken["koy"], filepath.Join(other, "koy")) {
+		if !strings.Contains(taken["kpc"], "claude") || !strings.Contains(taken["kpoy"], filepath.Join(other, "kpoy")) {
 			t.Errorf("%s: %v", kind, taken)
 		}
 	}
@@ -250,8 +250,9 @@ func TestTakenSeesKingo1(t *testing.T) {
 	old := Old + "\nif [ -z \"${KINGO_SHORTCUTS_SKIP:-}\" ]; then\n  function kc { '/x/kingo-pod/kingo' claude \"$@\"; }\n  function kingo { '/x/kingo-pod/kingo' \"$@\"; }\nfi\n# <<< kingo shortcuts <<<\n"
 	os.WriteFile(rc, []byte(old), 0o644)
 	p := Probe{Shell: sh, Kind: "bash", Home: h, Env: []string{"PATH=/usr/bin:/bin"}, GOOS: runtime.GOOS, RC: rc}
-	taken, late := p.Taken(context.Background(), Names)
-	if late || taken["kc"] == "" || taken["kingo"] == "" || taken["ko"] != "" {
+	// kingo pod's own names begin with kp, so none is kingo 1's
+	taken, late := p.Taken(context.Background(), []string{"kc", "kingo", "kpc"})
+	if late || taken["kc"] == "" || taken["kingo"] == "" || taken["kpc"] != "" {
 		t.Errorf("%v %v", taken, late)
 	}
 }
@@ -265,10 +266,10 @@ func TestTakenEndsEarly(t *testing.T) {
 	}
 	h := home(t)
 	rc, _, _ := RC(sh, h, "", runtime.GOOS)
-	os.WriteFile(rc, []byte("exit 0\nalias kc='claude'\nko() { :; }\n"), 0o644)
+	os.WriteFile(rc, []byte("exit 0\nalias kpc='claude'\nkpo() { :; }\n"), 0o644)
 	p := Probe{Shell: sh, Kind: "bash", Home: h, Env: []string{"PATH=/usr/bin:/bin"}, GOOS: runtime.GOOS, RC: rc}
 	taken, late := p.Taken(context.Background(), Names)
-	if !late || taken["kc"] == "" || taken["ko"] == "" || taken["kcy"] != "" {
+	if !late || taken["kpc"] == "" || taken["kpo"] == "" || taken["kpcy"] != "" {
 		t.Errorf("%v %v", taken, late)
 	}
 }

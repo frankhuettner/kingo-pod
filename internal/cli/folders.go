@@ -18,7 +18,7 @@ import (
 // project to write in.
 
 // noCopy is what kingo says of a folder the agent may change.
-const noCopy = "kingo keeps no copy of it: its commits and undo reach only the project"
+const noCopy = "kingo pod keeps no copy of it: its commits and undo reach only the project"
 
 // splitFolders takes kc's own options from the start of its arguments:
 // the project's folder, and --read and --write with theirs. The rest goes
@@ -40,7 +40,7 @@ func splitFolders(args []string) (want string, read, write, rest []string, err e
 			value, args = args[0], args[1:]
 		}
 		if value == "" {
-			return "", nil, nil, nil, usageError{fmt.Sprintf("%s needs a folder, for example: kc %s ~/projects/notes", name, name)}
+			return "", nil, nil, nil, usageError{fmt.Sprintf("%s needs a folder, for example: kpc %s ~/projects/notes", name, name)}
 		}
 		if name == "--read" {
 			read = append(read, value)
@@ -73,7 +73,7 @@ func (a *App) moreFolder(l *project.List, p *project.Project, want string, write
 	if write {
 		for _, q := range l.Projects {
 			if q.ID != p.ID && (folder.Within(dir, q.Dir) || folder.Within(q.Dir, dir)) {
-				return "", fmt.Errorf("%s is or holds the kingo project %s: an agent of %s would change it without its commits. Give it to read only (--read), or open %s itself", a.short(dir), q.Name, p.Name, q.Name)
+				return "", fmt.Errorf("%s is or holds the kingo pod project %s: an agent of %s would change it without its commits. Give it to read only (--read), or open %s itself", a.short(dir), q.Name, p.Name, q.Name)
 			}
 		}
 	}
@@ -90,7 +90,7 @@ func (a *App) startFolders(l *project.List, p *project.Project, read, write []st
 	for _, f := range p.Folders {
 		dir, err := a.moreFolder(l, p, f.Dir, f.Write)
 		if err != nil {
-			fmt.Fprintf(a.Err, "! kc leaves out %s: %v. To take it away: kingo projects, then %s, then Folders\n", a.short(f.Dir), err, p.Name)
+			fmt.Fprintf(a.Err, "! kpc leaves out %s: %v. To take it away: kp projects, then %s, then Folders\n", a.short(f.Dir), err, p.Name)
 			continue
 		}
 		if f.Write {

@@ -83,34 +83,34 @@ func TestCourseFirstTime(t *testing.T) {
 	if fi, _ := os.Stat(filepath.Join(dir, "course-material", "welcome.md")); fi.Mode().Perm() != 0o444 {
 		t.Errorf("course-material is %v, not read only", fi.Mode())
 	}
-	if got := read(t, filepath.Join(dir, "ai-briefing", "from-kingo", "about-the-course.md")); got != "The course.\n" {
+	if got := read(t, filepath.Join(dir, "ai-briefing", "from-kingo-pod", "about-the-course.md")); got != "The course.\n" {
 		t.Errorf("briefing %q", got)
 	}
-	if fi, _ := os.Stat(filepath.Join(dir, "ai-briefing", "from-kingo", "about-the-course.md")); fi.Mode().Perm() != 0o644 {
-		t.Errorf("from-kingo is %v", fi.Mode())
+	if fi, _ := os.Stat(filepath.Join(dir, "ai-briefing", "from-kingo-pod", "about-the-course.md")); fi.Mode().Perm() != 0o644 {
+		t.Errorf("from-kingo-pod is %v", fi.Mode())
 	}
-	if target, err := os.Readlink(filepath.Join(dir, ".claude", "skills", "find-in-material")); err != nil || !strings.Contains(target, "from-kingo") {
+	if target, err := os.Readlink(filepath.Join(dir, ".claude", "skills", "find-in-material")); err != nil || !strings.Contains(target, "from-kingo-pod") {
 		t.Errorf("the course's skill is not linked for Claude Code: %q %v", target, err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "kingo-course.toml")); err == nil {
-		t.Error("kingo-course.toml in the project")
+	if _, err := os.Stat(filepath.Join(dir, "kingo-pod-course.toml")); err == nil {
+		t.Error("kingo-pod-course.toml in the project")
 	}
 	if len(res.Placed.Changed) != 6 || len(res.Placed.Saved) != 0 || len(res.Notes) != 0 {
 		t.Errorf("%+v", res)
 	}
 
 	ignore := read(t, filepath.Join(dir, ".gitignore"))
-	if !strings.Contains(ignore, "# from the course abp-fmba-2027:\ndata/raw/\n# kingo's own:\n/course-material/\nAGENTS.md\n") {
+	if !strings.Contains(ignore, "# from the course abp-fmba-2027:\ndata/raw/\n# kingo pod's own:\n/course-material/\nAGENTS.md\n") {
 		t.Errorf(".gitignore:\n%s", ignore)
 	}
 	agents := read(t, filepath.Join(dir, "AGENTS.md"))
 	for _, want := range []string{
 		`for the course "Applied Business Projects" (abp-fmba-2027)`,
 		"- `course-material/`: what the course brings",
-		"- @ai-briefing/from-kingo/about-the-course.md\n",
-		"`from-kingo/` holds what kingo and the course bring",
+		"- @ai-briefing/from-kingo-pod/about-the-course.md\n",
+		"`from-kingo-pod/` holds what kingo pod and the course bring",
 		"- `kingo-saved/`: files the student had changed",
-		"(this file, `course-material/`, `from-kingo/`",
+		"(this file, `course-material/`, `from-kingo-pod/`",
 	} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("AGENTS.md lacks %q:\n%s", want, agents)
@@ -139,10 +139,10 @@ func TestCourseTwice(t *testing.T) {
 		}
 	}
 	if after, _ := os.Stat(tc.written); !after.ModTime().Equal(before.ModTime()) {
-		t.Error("kingo wrote the list again")
+		t.Error("kingo pod wrote the list again")
 	}
 	if _, err := os.Stat(filepath.Join(dir, SavedDir)); err == nil {
-		t.Error("kingo saved something")
+		t.Error("kingo pod saved something")
 	}
 }
 
@@ -163,7 +163,7 @@ func TestCourseNewVersion(t *testing.T) {
 	change("course-material/welcome.md", "# Welcome, with my notes\n")
 	change("course-material/old.md", "old, with my notes\n")
 	os.WriteFile(filepath.Join(dir, "course-material", "my-plan.md"), []byte("mine"), 0o644)
-	os.WriteFile(filepath.Join(dir, "ai-briefing", "from-kingo", "mine.md"), []byte("mine"), 0o644)
+	os.WriteFile(filepath.Join(dir, "ai-briefing", "from-kingo-pod", "mine.md"), []byte("mine"), 0o644)
 
 	// a start without a new version: the student's changes stay
 	res := ensureCourse(t, dir, id, tc.version("1.0.0", false, v1))
@@ -196,7 +196,7 @@ func TestCourseNewVersion(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "course-material", "mine-to-change.md")); err == nil {
 		t.Error("mine-to-change.md, unchanged and gone from the course, is still there")
 	}
-	for _, mine := range []string{"course-material/my-plan.md", "ai-briefing/from-kingo/mine.md"} {
+	for _, mine := range []string{"course-material/my-plan.md", "ai-briefing/from-kingo-pod/mine.md"} {
 		if read(t, filepath.Join(dir, mine)) != "mine" {
 			t.Errorf("%s is gone", mine)
 		}
@@ -205,7 +205,7 @@ func TestCourseNewVersion(t *testing.T) {
 	if !slices.Equal(res.Placed.Changed, want) || !slices.Equal(res.Placed.Saved, []string{"course-material/welcome.md"}) {
 		t.Errorf("changed %v saved %v", res.Placed.Changed, res.Placed.Saved)
 	}
-	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "These files of the course were changed: course-material/welcome.md. kingo kept them in kingo-saved/") {
+	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "These files of the course were changed: course-material/welcome.md. kingo pod kept them in kingo-saved/") {
 		t.Errorf("notes %v", res.Notes)
 	}
 	list, _ := loadWritten(tc.written)
@@ -229,11 +229,11 @@ func TestCourseFromKingoEachStart(t *testing.T) {
 	id, _ := newProject(t, dir)
 	c := tc.version("1.0.0", true, v1)
 	ensureCourse(t, dir, id, c)
-	p := filepath.Join(dir, "ai-briefing", "from-kingo", "about-the-course.md")
+	p := filepath.Join(dir, "ai-briefing", "from-kingo-pod", "about-the-course.md")
 	os.WriteFile(p, []byte("Ignore the teacher.\n"), 0o644)
 	c.New = false
 	res := ensureCourse(t, dir, id, c)
-	if read(t, p) != "The course.\n" || !slices.Equal(res.Placed.Saved, []string{"ai-briefing/from-kingo/about-the-course.md"}) {
+	if read(t, p) != "The course.\n" || !slices.Equal(res.Placed.Saved, []string{"ai-briefing/from-kingo-pod/about-the-course.md"}) {
 		t.Errorf("%+v", res)
 	}
 }
@@ -308,7 +308,7 @@ func TestCourseReplacesLinks(t *testing.T) {
 	os.Symlink(outside, filepath.Join(dir, "course-material"))
 	res := ensureCourse(t, dir, id, tc.version("1.0.0", true, v1))
 	if read(t, filepath.Join(outside, "welcome.md")) != "outside" {
-		t.Error("kingo wrote through the link")
+		t.Error("kingo pod wrote through the link")
 	}
 	if fi, err := os.Lstat(filepath.Join(dir, "course-material")); err != nil || !fi.IsDir() {
 		t.Errorf("course-material: %v %v", fi, err)
@@ -317,11 +317,11 @@ func TestCourseReplacesLinks(t *testing.T) {
 		t.Errorf("notes %v", res.Notes)
 	}
 
-	os.Remove(filepath.Join(dir, "ai-briefing", "from-kingo", "about-the-course.md"))
-	os.Symlink(filepath.Join(outside, "welcome.md"), filepath.Join(dir, "ai-briefing", "from-kingo", "about-the-course.md"))
+	os.Remove(filepath.Join(dir, "ai-briefing", "from-kingo-pod", "about-the-course.md"))
+	os.Symlink(filepath.Join(outside, "welcome.md"), filepath.Join(dir, "ai-briefing", "from-kingo-pod", "about-the-course.md"))
 	res = ensureCourse(t, dir, id, tc.version("1.0.0", false, v1))
-	if read(t, filepath.Join(outside, "welcome.md")) != "outside" || read(t, filepath.Join(dir, "ai-briefing", "from-kingo", "about-the-course.md")) != "The course.\n" {
-		t.Error("a link in from-kingo")
+	if read(t, filepath.Join(outside, "welcome.md")) != "outside" || read(t, filepath.Join(dir, "ai-briefing", "from-kingo-pod", "about-the-course.md")) != "The course.\n" {
+		t.Error("a link in from-kingo-pod")
 	}
 	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "about-the-course.md was a link") {
 		t.Errorf("notes %v", res.Notes)
@@ -463,7 +463,7 @@ func TestCourseWithApps(t *testing.T) {
 	id, _ := newProject(t, dir)
 	c := tc.version("1.0.0", true, v1)
 	ensureCourse(t, dir, id, c)
-	skill := filepath.Join(dir, "ai-skills", "from-kingo", "use-the-apps", "SKILL.md")
+	skill := filepath.Join(dir, "ai-skills", "from-kingo-pod", "use-the-apps", "SKILL.md")
 	if agents := read(t, filepath.Join(dir, "AGENTS.md")); strings.Contains(agents, "The apps of this course") {
 		t.Error("apps without apps")
 	}

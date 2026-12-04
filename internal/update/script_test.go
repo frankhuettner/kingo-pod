@@ -80,10 +80,10 @@ func stamping(t *testing.T, v, in string) (out, dist string, err error) {
 	os.WriteFile(filepath.Join(dist, "VERSION"), []byte(v+"\n"), 0o644)
 	var sums []string
 	for _, p := range []string{"darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64"} {
-		program := []byte("#!/bin/sh\necho \"kingo " + v + " $*\"\n")
-		os.WriteFile(filepath.Join(dist, "kingo-"+p), program, 0o755)
+		program := []byte("#!/bin/sh\necho \"kingo pod " + v + " $*\"\n")
+		os.WriteFile(filepath.Join(dist, "kp-"+p), program, 0o755)
 		h := sha256.Sum256(program)
-		sums = append(sums, hex.EncodeToString(h[:])+"  kingo-"+p)
+		sums = append(sums, hex.EncodeToString(h[:])+"  kp-"+p)
 	}
 	os.WriteFile(filepath.Join(dist, "SHA256SUMS"), []byte(strings.Join(sums, "\n")+"\n"), 0o644)
 	out = filepath.Join(t.TempDir(), "install.sh")
@@ -123,11 +123,11 @@ func TestStamp(t *testing.T) {
 	}
 	// what rc.1 to rc.6 read of it: the release, with its sums
 	if m := oldVersionLine.FindSubmatch(data); m == nil || string(m[1]) != "2.0.0" {
-		t.Errorf("an old kingo reads %q", m)
+		t.Errorf("an old kingo pod reads %q", m)
 	}
 	for _, m := range oldSumLine.FindAllSubmatch(data, -1) {
 		if string(m[3]) != s.Release.SHA256[string(m[1])+"-"+string(m[2])] {
-			t.Errorf("an old kingo reads the sum of the pre-release: %s", m[0])
+			t.Errorf("an old kingo pod reads the sum of the pre-release: %s", m[0])
 		}
 	}
 	again, _ := stamp(t, "2.0.1-rc.1", rc)
@@ -178,16 +178,16 @@ func TestInstallNext(t *testing.T) {
 		return string(out), err
 	}
 	// the programs here are the pre-release's: the release's sums refuse them
-	if out, err := run("https://example.edu/c.kingo"); err == nil || !strings.Contains(out, "is not the kingo 2.0.0 it should be") {
+	if out, err := run("https://example.edu/c.kp"); err == nil || !strings.Contains(out, "is not the kingo pod 2.0.0 it should be") {
 		t.Errorf("the release from the pre-release's programs: %v %s", err, out)
 	}
 	// without a next, --next says so and takes the release
-	if out, _ := run("release", "--next"); !strings.Contains(out, "There is no kingo before its release now, so this is the release.") {
+	if out, _ := run("release", "--next"); !strings.Contains(out, "There is no kingo pod before its release now, so this is the release.") {
 		t.Errorf("--next without a next: %s", out)
 	}
-	for _, args := range [][]string{{"--next", "https://example.edu/c.kingo"}, {"https://example.edu/c.kingo", "--next"}} {
+	for _, args := range [][]string{{"--next", "https://example.edu/c.kp"}, {"https://example.edu/c.kp", "--next"}} {
 		out, err := run(args...)
-		if err != nil || !strings.Contains(out, "✓ kingo 2.0.1-rc.1 is in ~/.local/bin") || !strings.Contains(out, "kingo 2.0.1-rc.1 setup --course https://example.edu/c.kingo") {
+		if err != nil || !strings.Contains(out, "✓ kingo pod 2.0.1-rc.1 is in ~/.local/bin") || !strings.Contains(out, "kingo pod 2.0.1-rc.1 setup --course https://example.edu/c.kp") {
 			t.Errorf("%v: %v %s", args, err, out)
 		}
 	}

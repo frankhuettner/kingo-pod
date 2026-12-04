@@ -88,7 +88,7 @@ func (a *App) findCall(root *cobra.Command, args []string) (*courseCall, error) 
 		}
 		seen[p.Course] = true
 		if c := a.courseOf(p.Course); c != nil && c.Commands[args[0]].Run != "" {
-			return nil, fmt.Errorf("kingo %s is a command of the course %s. Run it in the folder of its project, %s, or: kingo %s %s",
+			return nil, fmt.Errorf("kp %s is a command of the course %s. Run it in the folder of its project, %s, or: kp %s %s",
 				args[0], p.Course, a.short(p.Dir), p.Course, args[0])
 		}
 	}
@@ -101,15 +101,15 @@ func (a *App) callOf(l *project.List, c *course.Course, rest []string) (*courseC
 	names := slices.Sorted(maps.Keys(c.Commands))
 	switch {
 	case !c.HasCommands():
-		return nil, usageError{fmt.Sprintf("the course %s has no commands of its own. kingo's: kingo help", c.Name)}
+		return nil, usageError{fmt.Sprintf("the course %s has no commands of its own. kingo pod's: kp help", c.Name)}
 	case p == nil:
 		addr := "<its address>"
 		if in := a.installed(c.Name); in != nil && in.Address != "" {
 			addr = quoteArg(in.Address)
 		}
-		return nil, fmt.Errorf("the course %s has no project now, and its commands work on one. To make one: kingo install %s", c.Name, addr)
+		return nil, fmt.Errorf("the course %s has no project now, and its commands work on one. To make one: kp install %s", c.Name, addr)
 	case len(rest) == 0:
-		return nil, usageError{fmt.Sprintf("kingo %s needs one of its commands: %s", c.Name, strings.Join(names, ", "))}
+		return nil, usageError{fmt.Sprintf("kp %s needs one of its commands: %s", c.Name, strings.Join(names, ", "))}
 	}
 	cmd, ok := c.Commands[rest[0]]
 	if !ok {
@@ -124,17 +124,17 @@ func (a *App) callOf(l *project.List, c *course.Course, rest []string) (*courseC
 func (a *App) runCall(call *courseCall) error {
 	file := filepath.Join(call.course.Dir, filepath.FromSlash(call.cmd.Run))
 	if fi, err := os.Lstat(file); err != nil || !fi.Mode().IsRegular() {
-		return fmt.Errorf("the course %s lacks %s, the file of kingo %s. Tell your teacher", call.project.Course, call.cmd.Run, call.name)
+		return fmt.Errorf("the course %s lacks %s, the file of kp %s. Tell your teacher", call.project.Course, call.cmd.Run, call.name)
 	}
 	dir := cmp.Or(a.cwd(), call.project.Dir)
 	argv := append([]string{"sh", file}, call.args...)
 	if a.DryRun() {
-		fmt.Fprintf(a.Out, "dry run: kingo would run %s in %s\n", strings.Join(argv, " "), dir)
+		fmt.Fprintf(a.Out, "dry run: kingo pod would run %s in %s\n", strings.Join(argv, " "), dir)
 		return nil
 	}
 	code, err := a.Spawn(dir, "/bin/sh", argv, a.callEnv(call))
 	if err != nil {
-		return fmt.Errorf("kingo could not run kingo %s: %w", call.name, err)
+		return fmt.Errorf("kingo pod could not run kp %s: %w", call.name, err)
 	}
 	a.Log.Info("course command", "course", call.project.Course, "command", call.name, "exit", code)
 	if code != 0 {
@@ -194,13 +194,13 @@ func (a *App) writeCourseCommands(w io.Writer) {
 	}
 	fmt.Fprintf(w, "\nFrom the course %s:\n", p.Course)
 	for _, name := range slices.Sorted(maps.Keys(c.Commands)) {
-		line(w, "kingo "+name, c.Commands[name].About)
+		line(w, "kp "+name, c.Commands[name].About)
 	}
 }
 
 // writeCallHelp is kingo help for a course's command.
 func (a *App) writeCallHelp(w io.Writer, call *courseCall) {
-	fmt.Fprintf(w, "kingo %s: %s\n\nA command of the course %s (%s). kingo runs it with sh, with your rights,\noutside the sandbox.\n",
+	fmt.Fprintf(w, "kp %s: %s\n\nA command of the course %s (%s). kingo pod runs it with sh, with your rights,\noutside the sandbox.\n",
 		call.name, call.cmd.About, call.project.Course, call.cmd.Run)
 }
 
@@ -293,9 +293,9 @@ func commandsChange(news map[string]string) errApps {
 	var added, changed []string
 	for _, name := range slices.Sorted(maps.Keys(news)) {
 		if news[name] == "new" {
-			added = append(added, "kingo "+name)
+			added = append(added, "kp "+name)
 		} else {
-			changed = append(changed, "kingo "+name)
+			changed = append(changed, "kp "+name)
 		}
 	}
 	var parts []string
@@ -331,6 +331,6 @@ func (a *App) sayCommands(spec *course.Spec, first bool, news map[string]string)
 		if n := news[name]; n != "" {
 			about += " (" + n + ")"
 		}
-		fmt.Fprintf(a.Out, "    %-18s %s\n", "kingo "+name, about)
+		fmt.Fprintf(a.Out, "    %-18s %s\n", "kp "+name, about)
 	}
 }

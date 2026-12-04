@@ -42,7 +42,7 @@ func (c Checks) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	return fsx.WriteFile(path, append([]byte("# What kingo found when it last checked your keys. No keys here.\n\n"), body...), 0o600, 0o700)
+	return fsx.WriteFile(path, append([]byte("# What kingo pod found when it last checked your keys. No keys here.\n\n"), body...), 0o600, 0o700)
 }
 
 // Credit is what a key may still spend, in US dollars.

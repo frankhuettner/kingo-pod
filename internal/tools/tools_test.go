@@ -32,7 +32,7 @@ func TestWrite(t *testing.T) {
 	}
 	// the shims say what to do when the copies are not there
 	out, err := exec.Command(filepath.Join(dir, "bin", "look"), "page.html").CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "the browser is not there yet. Ask the student to run this in their own terminal:  kingo update") {
+	if err == nil || !strings.Contains(string(out), "the browser is not there yet. Ask the student to run this in their own terminal:  kp update") {
 		t.Errorf("look without a browser: %v %s", err, out)
 	}
 	out, err = exec.Command(filepath.Join(dir, "bin", "clickthrough"), "--help").CombinedOutput()

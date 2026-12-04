@@ -36,7 +36,7 @@ type Installs struct {
 	Courses []Install `toml:"course"`
 }
 
-const installsHeader = "# The courses kingo installed. Readable by you only: it holds their passwords.\n\n"
+const installsHeader = "# The courses kingo pod installed. Readable by you only: it holds their passwords.\n\n"
 
 // LoadInstalls reads courses.toml; a missing file is none.
 func LoadInstalls(path string) (*Installs, error) {

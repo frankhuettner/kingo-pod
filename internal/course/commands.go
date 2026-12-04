@@ -32,7 +32,7 @@ type Command struct {
 // come first (a test of the command line keeps the list complete).
 var KingoCommands = []string{
 	"apps", "backup", "completion", "course", "doctor", "down", "help", "install",
-	"kc", "kcl", "kcy", "kcyl", "keys", "ko", "kol", "koy", "listen-check", "login", "logs",
+	"kpc", "kpcl", "kpcy", "kpcyl", "keys", "kpo", "kol", "kpoy", "listen-check", "login", "logs",
 	"projects", "right-click", "sandbox-exec", "setup", "status", "undo", "uninstall",
 	"up", "update", "version",
 }
@@ -51,7 +51,7 @@ func CheckCommandName(name string) error {
 	case !ok:
 		return fmt.Errorf("%q cannot be the name of a command: 2 to 20 characters, a to z, 0 to 9 and -, starting with a letter, such as mail", name)
 	case slices.Contains(KingoCommands, name):
-		return fmt.Errorf("%q is a command of kingo itself (kingo %s). Name yours another way", name, name)
+		return fmt.Errorf("%q is a command of kingo pod itself (kp %s). Name yours another way", name, name)
 	}
 	return nil
 }
@@ -74,7 +74,7 @@ func checkCommands(s Spec, lines lineMap) error {
 			return fail(fmt.Sprintf(`[commands] %s: run = %q must name a file in %s/, such as "%s/%s.sh"`, name, c.Run, CommandsFolder, CommandsFolder, name), "commands", name, "run")
 		}
 		if err := CheckText(c.About, 80); err != nil {
-			return fail(fmt.Sprintf("[commands] %s: about: %v. Write one line on what it does; kingo help all shows it", name, err), "commands", name, "about")
+			return fail(fmt.Sprintf("[commands] %s: about: %v. Write one line on what it does; kp help all shows it", name, err), "commands", name, "about")
 		}
 	}
 	return nil

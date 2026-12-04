@@ -33,6 +33,6 @@ jobs:
         run: |
           pre=""
           case "$(cat VERSION)" in *-*) pre=--prerelease ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/kingo-* dist/SHA256SUMS \
-            --title "kingo $(cat VERSION)" --latest=false $pre \
-            --notes "kingo 2. Install it with the line in install.sh on the branch feature/kingo-2.0."
+          gh release create "$GITHUB_REF_NAME" dist/kp-* dist/SHA256SUMS \
+            --title "kingo pod $(cat VERSION)" --latest=false $pre \
+            --notes "kingo pod 2 (the command kp). Install it with the line in install.sh on the branch feature/kingo-2.0."

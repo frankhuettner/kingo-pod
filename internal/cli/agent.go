@@ -39,12 +39,12 @@ var shortcuts = []struct {
 	name, agent string
 	yolo, login bool
 }{
-	{"kc", "claude", false, false},
-	{"kcy", "claude", true, false},
-	{"kcl", "claude", false, true},
-	{"kcyl", "claude", true, true},
-	{"ko", "opencode", false, false},
-	{"koy", "opencode", true, false},
+	{"kpc", "claude", false, false},
+	{"kpcy", "claude", true, false},
+	{"kpcl", "claude", false, true},
+	{"kpcyl", "claude", true, true},
+	{"kpo", "opencode", false, false},
+	{"kpoy", "opencode", true, false},
 }
 
 func (a *App) agentCmds() []*cobra.Command {
@@ -84,7 +84,7 @@ func (a *App) agentCmds() []*cobra.Command {
 				args = args[1:]
 			}
 			lockFailed := func(err error) error {
-				return fmt.Errorf("the agent was not started, because the sandbox would not hold without this lock: %w. Send these lines and the output of kingo status --all to your teacher", err)
+				return fmt.Errorf("the agent was not started, because the sandbox would not hold without this lock: %w. Send these lines and the output of kp status --all to your teacher", err)
 			}
 			if port == "" {
 				return lockFailed(sandbox.ExecLocked(args, os.Environ()))
@@ -199,7 +199,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		fmt.Fprintln(a.Err, "  y: the agent asks nothing, and this laptop is open to it, every port here. Without y it asks first and reaches only your dev server and the course's apps.")
 	}
 	if a.DryRun() {
-		fmt.Fprint(a.Out, "dry run: kingo would start "+name+", "+plan.Show())
+		fmt.Fprint(a.Out, "dry run: kingo pod would start "+name+", "+plan.Show())
 		return nil
 	}
 	if login {
@@ -237,7 +237,7 @@ func (a *App) keyFor(ctx context.Context, p *project.Project, agentName string) 
 	if err != nil {
 		return keys.Key{}, err
 	}
-	picked, err := a.pickKey(f, "", p, agentName, p.Name, "kingo projects, then "+p.Name+", then Keys")
+	picked, err := a.pickKey(f, "", p, agentName, p.Name, "kp projects, then "+p.Name+", then Keys")
 	switch {
 	case err != nil:
 		return keys.Key{}, err
@@ -257,9 +257,9 @@ func (a *App) keyFor(ctx context.Context, p *project.Project, agentName string) 
 	case errors.Is(err, keys.ErrRejected):
 		return keys.Key{}, errors.New(rejected(k))
 	case errors.Is(err, keys.ErrOffline):
-		fmt.Fprintln(a.Err, "! offline, skipped: kingo could not check your key")
+		fmt.Fprintln(a.Err, "! offline, skipped: kingo pod could not check your key")
 	case err != nil:
-		fmt.Fprintf(a.Err, "! kingo could not check your key: %v\n", err)
+		fmt.Fprintf(a.Err, "! kingo pod could not check your key: %v\n", err)
 	case credit.Low():
 		fmt.Fprintf(a.Err, "! Your key %q: %s\n", k.Name, credit)
 	}
@@ -303,7 +303,7 @@ func (a *App) writeTools(ctx context.Context) (string, []string) {
 		// student should not wait for the others
 		if !failed {
 			if _, err := a.get(ctx, it); err != nil {
-				fmt.Fprintf(a.Err, "! kingo could not get %s now (%v), so look and clickthrough do not work in this session.\n", versions.Label(name), err)
+				fmt.Fprintf(a.Err, "! kingo pod could not get %s now (%v), so look and clickthrough do not work in this session.\n", versions.Label(name), err)
 				failed = true
 			}
 		}
@@ -321,7 +321,7 @@ func (a *App) writeTools(ctx context.Context) (string, []string) {
 	}
 	dir, err := tools.Write(a.Places.Programs(), p)
 	if err != nil {
-		fmt.Fprintf(a.Err, "! kingo could not write look and clickthrough: %v\n", err)
+		fmt.Fprintf(a.Err, "! kingo pod could not write look and clickthrough: %v\n", err)
 		return "", nil
 	}
 	return dir, read

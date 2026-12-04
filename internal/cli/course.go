@@ -20,7 +20,7 @@ import (
 func (a *App) courseCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:         "course",
-		Short:       "make a course for your students: kingo course new <folder>",
+		Short:       "make a course for your students: kp course new <folder>",
 		Annotations: map[string]string{levelKey: Teacher},
 		Args:        cobra.NoArgs,
 		RunE:        func(c *cobra.Command, _ []string) error { return c.Help() },
@@ -35,21 +35,21 @@ func (a *App) courseCmd() *cobra.Command {
 	})
 	build := &cobra.Command{
 		Use:   "build [<folder>]",
-		Short: "make the signed file for your students: <course>.kingo",
-		Long: "Makes <course>.kingo in the course folder: the course in one file, signed with your key.\n" +
+		Short: "make the signed file for your students: <course>.kp",
+		Long: "Makes <course>.kp in the course folder: the course in one file, signed with your key.\n" +
 			"Upload it to your website, always to the same address.\n" +
-			"Without a folder, kingo builds the course you are in.",
+			"Without a folder, kingo pod builds the course you are in.",
 		Args: cobra.MaximumNArgs(1),
 	}
 	password := build.Flags().Bool("password", false, "lock the course with a password, or give it a new one")
 	build.RunE = func(_ *cobra.Command, args []string) error { return a.courseBuild(args, *password) }
 	preview := &cobra.Command{
 		Use:   "preview [<folder>]",
-		Short: "see the course as your students will, in a preview project: ~/kingo-preview/<course>",
-		Long: "Puts the course, as it is in its folder, into a preview project, as your students' kingo will:\n" +
+		Short: "see the course as your students will, in a preview project: ~/kingo-pod-preview/<course>",
+		Long: "Puts the course, as it is in its folder, into a preview project, as your students' kingo pod will:\n" +
 			"the first time like an install, after that like an update, with the same message.\n" +
 			"It needs no file, and your students see nothing of it.\n" +
-			"Without a folder, kingo takes the course you are in.",
+			"Without a folder, kingo pod takes the course you are in.",
 		Args: cobra.MaximumNArgs(1),
 	}
 	fresh := preview.Flags().Bool("fresh", false, "make the preview project anew, as a new student gets it")
@@ -79,10 +79,10 @@ func (a *App) courseNew(want string) error {
 	}
 	_, made, err := course.NewKey(keyPath, name, a.Now())
 	if err != nil {
-		return fmt.Errorf("kingo made the course folder, but not your signing key: %w", err)
+		return fmt.Errorf("kingo pod made the course folder, but not your signing key: %w", err)
 	}
 
-	fmt.Fprintf(a.Out, "✓ kingo made the course %s in %s:\n", name, a.short(dir))
+	fmt.Fprintf(a.Out, "✓ kingo pod made the course %s in %s:\n", name, a.short(dir))
 	for _, row := range [][2]string{
 		{course.SpecFile, "title, version, changes, keys"},
 		{"course-material/", "what your students read and use"},
@@ -95,7 +95,7 @@ func (a *App) courseNew(want string) error {
 	if made {
 		a.sayNewKey(name, keyPath)
 	} else {
-		fmt.Fprintf(a.Out, "✓ kingo keeps your signing key for %s: %s\n", name, a.short(keyPath))
+		fmt.Fprintf(a.Out, "✓ kingo pod keeps your signing key for %s: %s\n", name, a.short(keyPath))
 		fmt.Fprintln(a.Out, "  So students who installed the course get your new versions too.")
 	}
 	fmt.Fprintln(a.Out)
@@ -141,7 +141,7 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 
 	a.showBuild(c, last)
 	if a.interactive() {
-		yes, err := a.confirmWith(fmt.Sprintf("Build %s.kingo?", c.Name), "kingo signs it with your key; then you upload it.")
+		yes, err := a.confirmWith(fmt.Sprintf("Build %s.kp?", c.Name), "kingo pod signs it with your key; then you upload it.")
 		if err != nil {
 			return err
 		}
@@ -160,7 +160,7 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 			return err
 		}
 	}
-	out := filepath.Join(dir, c.Name+".kingo")
+	out := filepath.Join(dir, c.Name+".kp")
 	head, err := c.Pack(out, key, password)
 	if err != nil {
 		return err
@@ -170,7 +170,7 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 		Public: head.Public, Encrypted: head.Encrypted, PasswordCheck: check, Files: c.Files,
 	})
 	if err != nil {
-		return fmt.Errorf("kingo built %s, but cannot note it in %s: %w", a.short(out), course.BuiltFile, err)
+		return fmt.Errorf("kingo pod built %s, but cannot note it in %s: %w", a.short(out), course.BuiltFile, err)
 	}
 
 	// as Frank sketched it (4 Dec 2026: "kingo buidl the course package
@@ -182,7 +182,7 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 	if head.Encrypted {
 		lock = "yes"
 	}
-	fmt.Fprintf(a.Out, "✓ kingo built the course package %s.kingo\n", c.Name)
+	fmt.Fprintf(a.Out, "✓ kingo pod built the course package %s.kp\n", c.Name)
 	for _, row := range [][2]string{
 		{"Version:", head.Version},
 		{"Folder:", a.short(dir)},
@@ -190,13 +190,13 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 		{"Password:", lock},
 		{"Signed:", "with your signing key: without it, no one can change the package unnoticed"},
 		{"Fingerprint:", course.Fingerprint(key.Public)},
-		{"", "to compare: your students' kingo shows it when they install the course"},
+		{"", "to compare: your students' kingo pod shows it when they install the course"},
 	} {
 		fmt.Fprintf(a.Out, "  %-13s %s\n", row[0], row[1])
 	}
 	if version.Pre(version.Version) {
 		// a student on a release does not get a pre-release (step 5, part 5b)
-		fmt.Fprintf(a.Err, "! This kingo (%s) is a pre-release, a version for testing. If your course uses something that only this version has, students with a release of kingo can install the course only once the next release is out.\n", version.Version)
+		fmt.Fprintf(a.Err, "! This kingo pod (%s) is a pre-release, a version for testing. If your course uses something that only this version has, students with a release of kingo pod can install the course only once the next release is out.\n", version.Version)
 	}
 	if made {
 		fmt.Fprintln(a.Out)
@@ -205,11 +205,11 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 	// the steps after the build (Frank, 4 Dec 2026): kingo install with
 	// example.com ("nimm example.com/...", which kingo refuses), not the
 	// installer's line; and why the address stays the same
-	fmt.Fprintf(a.Out, "\nNext:\n  1. Upload %s.kingo to your website or to GitHub.\n", c.Name)
-	fmt.Fprintf(a.Out, "  2. Your students can install it with kingo install and its address, for example:\n       kingo install %s\n", course.ExampleAddress(c.Name))
+	fmt.Fprintf(a.Out, "\nNext:\n  1. Upload %s.kp to your website or to GitHub.\n", c.Name)
+	fmt.Fprintf(a.Out, "  2. Your students can install it with kp install and its address, for example:\n       kp install %s\n", course.ExampleAddress(c.Name))
 	fmt.Fprint(a.Out, `  3. For a new version: build again and upload the new package to the
      same place, in place of the old one (on GitHub: a new release, with
-     a package of the same name). Your students' kingo looks at that
+     a package of the same name). Your students' kingo pod looks at that
      address and gets the new version by itself.
 `)
 	return nil
@@ -230,7 +230,7 @@ func (a *App) courseDir(args []string) (string, error) {
 			return dir, nil
 		}
 		if dir == a.Places.Home || dir == filepath.Dir(dir) {
-			return "", fmt.Errorf("kingo found no course in %s: no %s there or above. Name the course folder, for example: kingo course build ~/courses/abp-fmba-2027",
+			return "", fmt.Errorf("kingo pod found no course in %s: no %s there or above. Name the course folder, for example: kp course build ~/courses/abp-fmba-2027",
 				a.short(start), course.SpecFile)
 		}
 	}
@@ -242,12 +242,12 @@ func (a *App) buildKey(name, keyPath string, last *course.Built) (*course.Key, e
 	key, err := course.LoadKey(keyPath, name)
 	switch {
 	case err != nil && last != nil:
-		return nil, fmt.Errorf("%w. The last file of %s was signed with the key %s: the next one must be too, or your students' kingo does not take it",
+		return nil, fmt.Errorf("%w. The last file of %s was signed with the key %s: the next one must be too, or your students' kingo pod does not take it",
 			err, name, course.FingerprintOf(last.Public))
 	case err != nil:
 		return nil, err
 	case last != nil && course.FingerprintOf(last.Public) != course.Fingerprint(key.Public):
-		return nil, fmt.Errorf("your signing key for %s (%s) is not the one that signed the last file (%s), so your students' kingo would not take the new file. Put a copy of that key at %s",
+		return nil, fmt.Errorf("your signing key for %s (%s) is not the one that signed the last file (%s), so your students' kingo pod would not take the new file. Put a copy of that key at %s",
 			name, course.Fingerprint(key.Public), course.FingerprintOf(last.Public), a.short(keyPath))
 	}
 	return key, nil
@@ -323,7 +323,7 @@ func (a *App) buildPassword(name string, last *course.Built, change bool) (passw
 			return "", "", err
 		}
 		if !last.HasPassword(password) {
-			return "", "", fmt.Errorf("that is not the password of %s %s. To give the course a new one: kingo course build --password", name, last.Version)
+			return "", "", fmt.Errorf("that is not the password of %s %s. To give the course a new one: kp course build --password", name, last.Version)
 		}
 		return password, last.PasswordCheck, nil
 	default:
@@ -344,7 +344,7 @@ func (a *App) newCoursePassword() (string, error) {
 		return p, err
 	}
 	how, err := a.choose("A password for the course", []choice{
-		{"Let kingo make one (recommended)", "make"},
+		{"Let kingo pod make one (recommended)", "make"},
 		{"Type my own", "own"},
 	})
 	if err != nil {

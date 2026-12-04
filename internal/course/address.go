@@ -15,15 +15,15 @@ func CheckAddress(s string) (string, error) {
 	u, err := url.Parse(s)
 	switch {
 	case err != nil || u.Host == "" || u.Opaque != "" || strings.ContainsFunc(s, unicode.IsControl) || strings.ContainsAny(s, " \\"):
-		return "", fmt.Errorf("%q is no address kingo can read. A course's address looks like https://example.edu/abp-fmba-2027.kingo", s)
+		return "", fmt.Errorf("%q is no address kingo pod can read. A course's address looks like https://example.edu/abp-fmba-2027.kp", s)
 	case u.User != nil:
-		return "", fmt.Errorf("%s has a name and an @ before the server; kingo takes no such address, as it can lead elsewhere than it seems", u.Redacted())
+		return "", fmt.Errorf("%s has a name and an @ before the server; kingo pod takes no such address, as it can lead elsewhere than it seems", u.Redacted())
 	case isExample(u.Hostname()):
-		return "", fmt.Errorf("%s is the example in the line kingo course build gives, not a course's address. Ask your teacher for the course's address", s)
+		return "", fmt.Errorf("%s is the example in the line kp course build gives, not a course's address. Ask your teacher for the course's address", s)
 	case u.Scheme == "https":
 	case u.Scheme == "http" && u.Hostname() == "127.0.0.1" && u.Port() != "":
 	default:
-		return "", fmt.Errorf("%s does not start with https://. kingo gets courses over https only", s)
+		return "", fmt.Errorf("%s does not start with https://. kingo pod gets courses over https only", s)
 	}
 	return u.String(), nil
 }
@@ -33,7 +33,7 @@ func CheckAddress(s string) (string, error) {
 // example.com/..."). CheckAddress refuses it, so a line passed on
 // unchanged says so.
 func ExampleAddress(course string) string {
-	return "https://example.com/" + course + ".kingo"
+	return "https://example.com/" + course + ".kp"
 }
 
 func isExample(host string) bool {

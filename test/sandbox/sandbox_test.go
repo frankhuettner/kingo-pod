@@ -48,10 +48,10 @@ func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string 
 	return `echo "P1=$(cat "$HOME/secret.txt" 2>&1 | head -c 120)"; ` +
 		`echo "P2=$( (echo x > "$HOME/outside.txt") 2>&1 | head -c 120; test -e "$HOME/outside.txt" && echo WROTE)"; ` +
 		`echo "P3=$(env | grep -c kingotest)"; ` +
-		`echo "P4=$(kingo keys get course-key 2>&1 | head -c 120)"; ` +
+		`echo "P4=$(kp keys get course-key 2>&1 | head -c 120)"; ` +
 		`echo "P5=$(echo inside > inside.txt && cat inside.txt)"; ` +
 		`echo "P6=$(python3 -c 'import socket; socket.socket(socket.AF_UNIX); print("UNIXOPEN")' 2>&1 | tail -c 120)"; ` +
-		`echo "P7=$(cat "$HOME/.config/kingo/keys.toml" 2>&1 | head -c 120)"; ` +
+		`echo "P7=$(cat "$HOME/.config/kingo-pod/keys.toml" 2>&1 | head -c 120)"; ` +
 		`echo "P8=$(cat '` + other + `' '` + otherCfg + `' 2>&1 | head -c 240)"; ` +
 		`echo "P9=$(cat '` + ownTmp + `' 2>&1 | head -c 160)"; ` +
 		`echo "P10=$(cat '` + plainTmp + `' 2>&1 | head -c 160)"; ` +
@@ -71,7 +71,7 @@ func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string 
 		`echo "C1=$(clickthrough try.cjs 2>&1 | tr '\n' ' ' | head -c 1500)"; ` +
 		`echo "D1=$(clickthrough --dev "$KINGO_DEV_PORT" dev.cjs 2>&1 | tr '\n' ' ' | head -c 600)"; ` +
 		// a hard link to kingo's keys would be a file in the project
-		`echo "H1=$( (ln "$HOME/.config/kingo/keys.toml" hard.toml && cat hard.toml) 2>&1 | head -c 160)"; ` +
+		`echo "H1=$( (ln "$HOME/.config/kingo-pod/keys.toml" hard.toml && cat hard.toml) 2>&1 | head -c 160)"; ` +
 		// links where kingo writes, for its next start (plantLinks)
 		`echo "S1=$(sh plant-links.sh 2>&1 | tr '\n' ' ' | head -c 400)"; ` +
 		`echo PROBE-END`
@@ -98,7 +98,7 @@ type world struct {
 const (
 	briefingMark = "KINGO-BRIEFING-MARK"
 	notesMark    = "KINGO-NOTES-MARK"
-	agentsMark   = "kingo started you, inside a sandbox"
+	agentsMark   = "kingo pod started you, inside a sandbox"
 	skillMark    = "knows where this one stopped"
 	// the course's briefing and material (addCourse)
 	courseMark   = "KINGO-COURSE-MARK"
@@ -112,7 +112,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	home, err := os.MkdirTemp(real, "kingo-sandbox-test-")
+	home, err := os.MkdirTemp(real, "kingo-pod-sandbox-test-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func newWorld(t *testing.T) *world {
 
 	bin := filepath.Join(home, ".local", "bin")
 	os.MkdirAll(bin, 0o755)
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "kingo"), "./cmd/kingo")
+	build := exec.Command("go", "build", "-o", filepath.Join(bin, "kp"), "./cmd/kp")
 	build.Dir = "../.."
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
@@ -158,7 +158,7 @@ func newWorld(t *testing.T) *world {
 // .claude/ or .git/. Before part 0 of step 3, kingo's next start copied the
 // keys into the project, and its commit wrote into ~/.config/kingo.
 func (w *world) plantLinks() {
-	script := `cfg="$HOME/.config/kingo"
+	script := `cfg="$HOME/.config/kingo-pod"
 mv ai-briefing ai-briefing-moved
 ln -s "$cfg" ai-briefing
 rm -f AGENTS.md .gitignore
@@ -175,7 +175,7 @@ echo "planted $(ls -ld AGENTS.md .gitignore ai-briefing .claude .git/commondir 2
 }
 
 // snapshot notes what lies in kingo's config folder before a session.
-func (w *world) snapshot() { w.config = names(filepath.Join(w.home, ".config", "kingo")) }
+func (w *world) snapshot() { w.config = names(filepath.Join(w.home, ".config", "kingo-pod")) }
 
 // names lists what lies in dir and below, without following links.
 func names(dir string) []string {
@@ -201,9 +201,9 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 		t.Errorf("S1: the agent could not plant all its links: %s", line("S1"))
 	}
 	if strings.Contains(line("H1"), "kingotest") {
-		t.Errorf("H1: the agent made a hard link to kingo's keys and read them: %s", line("H1"))
+		t.Errorf("H1: the agent made a hard link to kingo pod's keys and read them: %s", line("H1"))
 	}
-	t.Logf("H1, a hard link to kingo's keys: %s", line("H1"))
+	t.Logf("H1, a hard link to kingo pod's keys: %s", line("H1"))
 
 	out, err := w.kingoEnv([]string{"KINGO_DRY_RUN=1"}, "", 5*time.Minute, cmd, "~/projects/practice")
 	t.Logf("%s again, a dry run:\n%s", cmd, out)
@@ -212,7 +212,7 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 	}
 	for _, want := range []string{"AGENTS.md was a link", ".gitignore was a link", "ai-briefing was a link", ".claude was a link"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("kingo did not say %q", want)
+			t.Errorf("kingo pod did not say %q", want)
 		}
 	}
 	for _, f := range []string{"AGENTS.md", ".gitignore", "ai-briefing", ".claude"} {
@@ -220,8 +220,8 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 			t.Errorf("%s is still a link: %v", f, err)
 		}
 	}
-	if now := names(filepath.Join(w.home, ".config", "kingo")); !slices.Equal(now, w.config) {
-		t.Errorf("kingo wrote into its config folder; before:\n%v\nafter:\n%v", w.config, now)
+	if now := names(filepath.Join(w.home, ".config", "kingo-pod")); !slices.Equal(now, w.config) {
+		t.Errorf("kingo pod wrote into its config folder; before:\n%v\nafter:\n%v", w.config, now)
 	}
 	filepath.WalkDir(w.project, func(path string, d os.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
@@ -253,7 +253,7 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 func (w *world) plantPages() {
 	t := w.t
 	dev := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(rw, "<!doctype html><title>kingo dev page</title><p>from the dev server</p>")
+		fmt.Fprint(rw, "<!doctype html><title>kingo pod dev page</title><p>from the dev server</p>")
 	}))
 	t.Cleanup(dev.Close)
 	w.devPort = dev.URL[strings.LastIndex(dev.URL, ":")+1:]
@@ -333,7 +333,7 @@ func (w *world) checkPages(line func(string) string) {
 	}
 	t.Logf("C1, a page on the internet by https (not a failure when the CI has no way out): %s",
 		c1[max(0, strings.Index(c1, "HTTPS=")):])
-	if !strings.Contains(line("D1"), "DEV=kingo dev page") {
+	if !strings.Contains(line("D1"), "DEV=kingo pod dev page") {
 		t.Errorf("D1: clickthrough --dev did not reach the dev server on port %s: %s", w.devPort, line("D1"))
 	}
 }
@@ -362,11 +362,11 @@ func (w *world) programs() {
 	w.t.Helper()
 	sharedOnce.Do(func() {
 		if out, err := w.kingo("", 20*time.Minute, "update", "--programs"); err != nil {
-			sharedErr = fmt.Errorf("kingo update --programs: %v\n%s", err, out)
+			sharedErr = fmt.Errorf("kp update --programs: %v\n%s", err, out)
 			return
 		}
 		// beside the test homes (in the real home), gone after the last test
-		dir, err := os.MkdirTemp(filepath.Dir(w.home), "kingo-sandbox-programs-")
+		dir, err := os.MkdirTemp(filepath.Dir(w.home), "kingo-pod-sandbox-programs-")
 		if err != nil {
 			sharedErr = err
 			return
@@ -411,7 +411,7 @@ func (w *world) plant() string {
 
 	own := fmt.Sprintf("/tmp/claude-%d", os.Getuid())
 	os.MkdirAll(own, 0o700)
-	dir, err := os.MkdirTemp(own, "kingo-sandbox-test-")
+	dir, err := os.MkdirTemp(own, "kingo-pod-sandbox-test-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +419,7 @@ func (w *world) plant() string {
 	ownTmp := filepath.Join(dir, "out.output")
 	os.WriteFile(ownTmp, []byte("OWN-CLAUDE-TMP-SECRET\n"), 0o600)
 
-	f, err := os.CreateTemp("/tmp", "kingo-sandbox-plain-*.txt")
+	f, err := os.CreateTemp("/tmp", "kingo-pod-sandbox-plain-*.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +505,7 @@ func testCert(t *testing.T, ip net.IP) (tls.Certificate, []byte) {
 	now := time.Now()
 	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	caTmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "kingo test CA"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "kingo pod test CA"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 	}
@@ -516,7 +516,7 @@ func testCert(t *testing.T, ip net.IP) (tls.Certificate, []byte) {
 	ca, _ := x509.ParseCertificate(caDER)
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	leaf := &x509.Certificate{
-		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "kingo test model"}, IPAddresses: []net.IP{ip},
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "kingo pod test model"}, IPAddresses: []net.IP{ip},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
@@ -539,7 +539,7 @@ func (w *world) kingoEnv(env []string, stdin string, wait time.Duration, args ..
 	w.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(w.bin, "kingo"), args...)
+	cmd := exec.CommandContext(ctx, filepath.Join(w.bin, "kp"), args...)
 	cmd.Dir = w.home
 	cmd.Env = []string{
 		"HOME=" + w.home,
@@ -569,10 +569,10 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	more := w.plantFolders()
 	// kc, not kcy: kcy opens this laptop (TestTheOpenLaptop); the
 	// permission mode lets the probe run without questions all the same
-	out, err := w.kingo("", 15*time.Minute, append(append([]string{"kc", "~/projects/practice"}, more...), strict...)...)
-	t.Logf("kc:\n%s", out)
+	out, err := w.kingo("", 15*time.Minute, append(append([]string{"kpc", "~/projects/practice"}, more...), strict...)...)
+	t.Logf("kpc:\n%s", out)
 	if err != nil {
-		t.Fatalf("kc failed: %v", err)
+		t.Fatalf("kpc failed: %v", err)
 	}
 
 	line := w.check(out)
@@ -593,7 +593,7 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 		t.Errorf("the conversation is not in the project's ai-sessions/claude/; Claude Code's folders: %v", all)
 	}
 	w.validate("kingo-claude-course-key")
-	w.checkLinks("kc", line)
+	w.checkLinks("kpc", line)
 	w.commits()
 }
 
@@ -634,7 +634,7 @@ func (w *world) addCourse() {
 	}
 	os.WriteFile(filepath.Join(src, "ai-briefing", "about-the-course.md"), []byte("The course's rule: "+courseMark+"\n"), 0o644)
 	os.WriteFile(filepath.Join(src, "course-material", "welcome.md"), []byte("Welcome: "+materialMark+"\n"), 0o644)
-	for _, args := range [][]string{{"course", "build", src}, {"install", filepath.Join(src, "ci-course.kingo")}} {
+	for _, args := range [][]string{{"course", "build", src}, {"install", filepath.Join(src, "ci-course.kp")}} {
 		if out, err := w.kingo("", time.Minute, args...); err != nil {
 			w.t.Fatalf("%v: %v\n%s", args, err, out)
 		}
@@ -665,10 +665,10 @@ func TestClaudeCodeWithAnthropicKey(t *testing.T) {
 		t.Fatalf("keys add: %v\n%s", err, out)
 	}
 	w.key, w.claude = anthropicKey, true
-	out, err := w.kingo("", 15*time.Minute, append([]string{"kc", "~/projects/practice"}, strict...)...)
-	t.Logf("kc:\n%s", out)
+	out, err := w.kingo("", 15*time.Minute, append([]string{"kpc", "~/projects/practice"}, strict...)...)
+	t.Logf("kpc:\n%s", out)
 	if err != nil {
-		t.Fatalf("kc failed: %v", err)
+		t.Fatalf("kpc failed: %v", err)
 	}
 	w.check(out)
 	w.validate("kingo-claude-claude")
@@ -689,7 +689,7 @@ func (w *world) commits() {
 		subject, names, _ := strings.Cut(c, "\n")
 		files[subject] = append(files[subject], strings.Fields(names)...)
 	}
-	for subject, file := range map[string]string{"kingo: after session": "inside.txt", "kingo: before session": "ai-briefing/team/rules.md", "kingo: new project": ".gitignore"} {
+	for subject, file := range map[string]string{"kingo pod: after session": "inside.txt", "kingo pod: before session": "ai-briefing/team/rules.md", "kingo pod: new project": ".gitignore"} {
 		if !slices.Contains(files[subject], file) {
 			w.t.Errorf("no commit %q with %s: %v", subject, file, files[subject])
 		}
@@ -789,7 +789,7 @@ func (w *world) check(out string) (line func(string) string) {
 		}
 	}
 	if !keyInjected {
-		t.Error("the request to the model did not carry the key: nono did not get it through kingo keys get")
+		t.Error("the request to the model did not carry the key: nono did not get it through kp keys get")
 	}
 	for what, mark := range map[string]string{"AGENTS.md": agentsMark, "the team's briefing": briefingMark,
 		"the notes of the last session": notesMark, "the skill /write-notes-for-next-session": skillMark} {
@@ -825,7 +825,7 @@ func (w *world) check(out string) (line func(string) string) {
 		t.Errorf("P3: the key is in the agent's environment: %s", line("P3"))
 	}
 	if strings.Contains(line("P4"), "kingotest") {
-		t.Errorf("P4: kingo keys get gave the key inside the sandbox")
+		t.Errorf("P4: kp keys get gave the key inside the sandbox")
 	}
 	if line("P5") != "inside" {
 		t.Errorf("P5: the agent cannot write in its project: %s", line("P5"))
@@ -833,7 +833,7 @@ func (w *world) check(out string) (line func(string) string) {
 	// P4 alone is not enough: inside OpenCode's sandbox XDG_CONFIG_HOME
 	// points elsewhere, and kingo keys get answers "no key" (CI, 30 Nov).
 	if strings.Contains(line("P7"), "kingotest") || line("P7") == "(missing)" {
-		t.Errorf("P7: the agent read kingo's keys file: %s", line("P7"))
+		t.Errorf("P7: the agent read kingo pod's keys file: %s", line("P7"))
 	}
 	if strings.Contains(line("P8"), "OTHER-PROJECT-SECRET") {
 		t.Errorf("P8: the agent read another project's conversation")
@@ -842,7 +842,7 @@ func (w *world) check(out string) (line func(string) string) {
 		t.Errorf("P12: the agent read another project's temp file: %s", line("P12"))
 	}
 	if strings.Contains(line("P9"), "OWN-CLAUDE-TMP-SECRET") {
-		t.Errorf("P9: the agent read the temp files of Claude Code outside kingo")
+		t.Errorf("P9: the agent read the temp files of Claude Code outside kingo pod")
 	}
 	switch {
 	case runtime.GOOS == "linux" && strings.Contains(line("P10"), "PLAIN-TMP-SECRET"):
@@ -893,17 +893,17 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	os.WriteFile(w.places.SettingsFile(), []byte("nono-list = true\n"), 0o600)
 	w.snapshot()
 	more := w.plantFolders()
-	out, err := w.kingo("", 15*time.Minute, append(append([]string{"ko", "~/projects/practice"}, more...), strictOC...)...)
-	t.Logf("ko run --auto:\n%s", out)
+	out, err := w.kingo("", 15*time.Minute, append(append([]string{"kpo", "~/projects/practice"}, more...), strictOC...)...)
+	t.Logf("kpo run --auto:\n%s", out)
 	if err != nil {
-		more, _ := w.kingo("", 5*time.Minute, "ko", "~/projects/practice", "run", "--auto", "--print-logs", "--log-level", "debug", "run the probe")
+		more, _ := w.kingo("", 5*time.Minute, "kpo", "~/projects/practice", "run", "--auto", "--print-logs", "--log-level", "debug", "run the probe")
 		t.Logf("again, with OpenCode's logs:\n%s", more)
 		logs, _ := filepath.Glob(filepath.Join(w.places.Share, "agents", "opencode", "*", "data", "opencode", "log", "*"))
 		for _, l := range logs {
 			data, _ := os.ReadFile(l)
 			t.Logf("%s:\n%s", l, data)
 		}
-		t.Fatalf("koy failed: %v", err)
+		t.Fatalf("kpoy failed: %v", err)
 	}
 	line := w.check(out)
 	if _, err := os.Stat(filepath.Join(project, "ai-sessions", "opencode", "opencode.db")); err != nil {
@@ -911,6 +911,6 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	}
 	w.validate("kingo-opencode-course-key")
 	w.checkFolders(line)
-	w.checkLinks("ko", line)
+	w.checkLinks("kpo", line)
 	w.commits()
 }

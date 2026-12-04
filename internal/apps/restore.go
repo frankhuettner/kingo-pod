@@ -103,9 +103,9 @@ func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.
 	case err != nil:
 		return err
 	case stopped && isApp:
-		return fmt.Errorf("Ctrl-C stopped kingo once the database was back; to set %s up again: kingo up", app.Label)
+		return fmt.Errorf("Ctrl-C stopped kingo pod once the database was back; to set %s up again: kp up", app.Label)
 	case stopped:
-		return errors.New("Ctrl-C stopped kingo once the database was back")
+		return errors.New("Ctrl-C stopped kingo pod once the database was back")
 	case !isApp:
 		return nil
 	}

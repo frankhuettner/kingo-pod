@@ -43,7 +43,7 @@ func (a *App) updateCmd() *cobra.Command {
 	var programs, next bool
 	cmd := &cobra.Command{
 		Use:         "update",
-		Short:       "get the newest kingo, the agents it works with, and your course's newest version",
+		Short:       "get the newest kingo pod, the agents it works with, and your course's newest version",
 		Annotations: map[string]string{levelKey: Student},
 		Args:        cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -54,7 +54,7 @@ func (a *App) updateCmd() *cobra.Command {
 				}
 				if done {
 					// the new kingo knows its own agents
-					return a.Restart(a.Places.Program(), []string{"kingo", "update", "--programs"})
+					return a.Restart(a.Places.Program(), []string{"kp", "update", "--programs"})
 				}
 			}
 			err := a.updatePrograms(c.Context())
@@ -64,9 +64,9 @@ func (a *App) updateCmd() *cobra.Command {
 			return err
 		},
 	}
-	cmd.Flags().BoolVar(&programs, "programs", false, "only the agents and kingo's lines (the new kingo runs this)")
+	cmd.Flags().BoolVar(&programs, "programs", false, "only the agents and kingo pod's lines (the new kingo pod runs this)")
 	cmd.Flags().MarkHidden("programs")
-	cmd.Flags().BoolVar(&next, "next", false, "the next kingo before its release, to test it; it then gets each one until a release passes it")
+	cmd.Flags().BoolVar(&next, "next", false, "the next kingo pod before its release, to test it; it then gets each one until a release passes it")
 	return cmd
 }
 
@@ -76,7 +76,7 @@ func (a *App) updateCmd() *cobra.Command {
 func (a *App) updateSelf(ctx context.Context, next bool) (done bool, err error) {
 	v := version.Version
 	if !version.Valid(v) {
-		fmt.Fprintf(a.Out, "This kingo is a build of its own (%s), so kingo update leaves it as it is.\n", v)
+		fmt.Fprintf(a.Out, "This kingo pod is a build of its own (%s), so kp update leaves it as it is.\n", v)
 		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
@@ -86,9 +86,9 @@ func (a *App) updateSelf(ctx context.Context, next bool) (done bool, err error) 
 	cancelAsk()
 	switch {
 	case err != nil && answered.IsZero():
-		return false, fmt.Errorf("kingo could not find out which kingo is the newest (%v). Check the internet connection, then try again", err)
+		return false, fmt.Errorf("kingo pod could not find out which kingo pod is the newest (%v). Check the internet connection, then try again", err)
 	case err != nil:
-		return false, fmt.Errorf("GitHub answered, but kingo could not read which kingo is the newest (%v). Try again later; if it stays so, tell your teacher", err)
+		return false, fmt.Errorf("GitHub answered, but kingo pod could not read which kingo pod is the newest (%v). Try again later; if it stays so, tell your teacher", err)
 	}
 	r := s.For(v, next)
 	c, err := version.Compare(r.Version, v)
@@ -97,27 +97,27 @@ func (a *App) updateSelf(ctx context.Context, next bool) (done bool, err error) 
 	}
 	if c <= 0 {
 		if next && s.Next.Version == "" {
-			fmt.Fprintf(a.Out, "There is no kingo before its release now. ")
+			fmt.Fprintf(a.Out, "There is no kingo pod before its release now. ")
 		}
-		fmt.Fprintf(a.Out, "✓ kingo %s is the newest.\n", v)
+		fmt.Fprintf(a.Out, "✓ kingo pod %s is the newest.\n", v)
 		return false, nil
 	}
 	dest := a.Places.Program()
 	if _, err := os.Stat(dest); err != nil {
-		return false, fmt.Errorf("kingo %s is out, but there is no kingo in %s to replace. Install it with the line from your teacher", r.Version, a.short(a.Places.Bin))
+		return false, fmt.Errorf("kingo pod %s is out, but there is no kingo pod in %s to replace. Install it with the line from your teacher", r.Version, a.short(a.Places.Bin))
 	}
 	platform := versions.Platform()
-	src := update.From(a.installFrom(), r.Version) + "/kingo-" + platform
+	src := update.From(a.installFrom(), r.Version) + "/kp-" + platform
 	if a.DryRun() {
-		fmt.Fprintf(a.Out, "dry run: kingo would put kingo %s from %s in place of %s (%s)\n", r.Version, src, a.short(dest), v)
+		fmt.Fprintf(a.Out, "dry run: kingo pod would put kingo pod %s from %s in place of %s (%s)\n", r.Version, src, a.short(dest), v)
 		return false, nil
 	}
-	fmt.Fprintf(a.Out, "Getting kingo %s …\n", r.Version)
+	fmt.Fprintf(a.Out, "Getting kingo pod %s …\n", r.Version)
 	if err := update.Replace(ctx, a.HTTP, src, r.Version, r.SHA256[platform], dest); err != nil {
-		return false, fmt.Errorf("kingo stayed at %s: %w", v, err)
+		return false, fmt.Errorf("kingo pod stayed at %s: %w", v, err)
 	}
 	a.Log.Info("updated", "from", v, "to", r.Version)
-	fmt.Fprintf(a.Out, "✓ kingo %s, in place of %s.\n", r.Version, v)
+	fmt.Fprintf(a.Out, "✓ kingo pod %s, in place of %s.\n", r.Version, v)
 	return true, nil
 }
 
@@ -129,7 +129,7 @@ func (a *App) updatePrograms(ctx context.Context) error {
 	for _, name := range versions.Names {
 		it, err := versions.Item(name, versions.Platform())
 		if err == nil && a.DryRun() && !it.Have(a.Places.Programs()) {
-			fmt.Fprintf(a.Out, "dry run: kingo would get %s %s\n", versions.Label(name), it.Version)
+			fmt.Fprintf(a.Out, "dry run: kingo pod would get %s %s\n", versions.Label(name), it.Version)
 			continue
 		}
 		if err == nil {
@@ -146,7 +146,7 @@ func (a *App) updatePrograms(ctx context.Context) error {
 		a.refresh()
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("kingo could not get %s. Check the internet connection, then: kingo update", strings.Join(failed, " and "))
+		return fmt.Errorf("kingo pod could not get %s. Check the internet connection, then: kp update", strings.Join(failed, " and "))
 	}
 	return nil
 }
@@ -190,9 +190,9 @@ func (a *App) refreshBlock(s settings.Settings) {
 	res, err := a.writeBlock(rc, kind, names, s)
 	switch {
 	case err != nil:
-		fmt.Fprintf(a.Err, "! kingo could not write %s: %v\n", a.short(rc), err)
+		fmt.Fprintf(a.Err, "! kingo pod could not write %s: %v\n", a.short(rc), err)
 	case res.Changed:
-		fmt.Fprintf(a.Out, "✓ kingo's lines in %s are new; they work in a new terminal.\n", a.short(rc))
+		fmt.Fprintf(a.Out, "✓ kingo pod's lines in %s are new; they work in a new terminal.\n", a.short(rc))
 		if res.Backup != "" {
 			fmt.Fprintf(a.Out, "  The file as it was before: %s\n", a.short(res.Backup))
 		}

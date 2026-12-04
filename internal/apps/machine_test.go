@@ -164,7 +164,7 @@ func TestReadyStartsTheMachine(t *testing.T) {
 		if err := m.Ready(context.Background(), n8nAndLangflow()); err != nil {
 			t.Fatal(err)
 		}
-		if fmt.Sprint(f.calls) != "[machine list --format json ps -q --filter label=io.kingo.course]" || len(*said) != 0 {
+		if fmt.Sprint(f.calls) != "[machine list --format json ps -q --filter label=io.kp.course]" || len(*said) != 0 {
 			t.Errorf("calls %v, said %q", f.calls, *said)
 		}
 	})
@@ -190,7 +190,7 @@ func TestReadyAfterSleep(t *testing.T) {
 		if f.did("machine stop podman-machine-default") != 1 || f.did("machine start podman-machine-default") != 1 || f.did("ps") != 2 {
 			t.Errorf("hang %t: %v", hang, f.calls)
 		}
-		if len(*said) != 1 || !strings.Contains((*said)[0], "as after the Mac slept. kingo restarts it") {
+		if len(*said) != 1 || !strings.Contains((*said)[0], "as after the Mac slept. kingo pod restarts it") {
 			t.Errorf("said %q", *said)
 		}
 	}
@@ -319,7 +319,7 @@ func TestSetMemory(t *testing.T) {
 }
 
 func TestForeign(t *testing.T) {
-	f := &mac{exists: true, running: true, others: `[{"Names":["kingo-abp-2027-n8n"],"Labels":{"io.kingo.course":"abp-2027"}},{"Names":["my-redis"],"Labels":null}]`}
+	f := &mac{exists: true, running: true, others: `[{"Names":["kingo-pod-abp-2027-n8n"],"Labels":{"io.kp.course":"abp-2027"}},{"Names":["my-redis"],"Labels":null}]`}
 	m, _ := macManager(f, 16<<30)
 	if got, err := m.Foreign(context.Background()); err != nil || fmt.Sprint(got) != "[my-redis]" {
 		t.Errorf("%v %v", got, err)

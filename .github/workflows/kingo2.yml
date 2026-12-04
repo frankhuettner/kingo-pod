@@ -68,11 +68,11 @@ jobs:
           path: dist
       - name: signed ad hoc, and it runs
         run: |
-          chmod +x dist/kingo-darwin-arm64
-          codesign -dv dist/kingo-darwin-arm64 2>&1 | tee signature.txt
+          chmod +x dist/kp-darwin-arm64
+          codesign -dv dist/kp-darwin-arm64 2>&1 | tee signature.txt
           grep -q "Signature=adhoc" signature.txt
-          got=$(dist/kingo-darwin-arm64 --version)
-          want="kingo $(cat dist/VERSION)"
+          got=$(dist/kp-darwin-arm64 --version)
+          want="kingo pod $(cat dist/VERSION)"
           echo "$got"
           [ "$got" = "$want" ]
 

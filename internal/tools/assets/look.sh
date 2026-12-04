@@ -7,7 +7,7 @@ browser=__BROWSER__
 pw=__PLAYWRIGHT__
 here=__HERE__
 if [ ! -x "$node" ] || [ ! -x "$browser" ] || [ ! -f "$pw/node_modules/playwright-core/package.json" ]; then
-  echo "look: the browser is not there yet. Ask the student to run this in their own terminal:  kingo update" >&2
+  echo "look: the browser is not there yet. Ask the student to run this in their own terminal:  kp update" >&2
   exit 1
 fi
 # UNDICI-EHPA: Node.js says at every start that its support for HTTPS_PROXY is new; nono sets that variable.

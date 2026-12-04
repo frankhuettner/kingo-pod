@@ -12,7 +12,7 @@ import (
 
 func TestPackable(t *testing.T) {
 	for name, want := range map[string]bool{"notes.md": true, "ai-briefing/team/x.md": true, "ai-skills/team/s/SKILL.md": true, "kingo-saved/a.md": true,
-		"course-material/w.md": false, "ai-briefing/from-kingo/x.md": false, "ai-skills/from-kingo/s/SKILL.md": false, "ai-memory/notes.md": false,
+		"course-material/w.md": false, "ai-briefing/from-kingo-pod/x.md": false, "ai-skills/from-kingo-pod/s/SKILL.md": false, "ai-memory/notes.md": false,
 		"ai-sessions/claude/x.jsonl": false, "AGENTS.md": false, ".git/config": false, "../x": false, ".claude/settings.json": false,
 		".env": false, "sub/.env.local": false, "data/course-material/x.md": true} {
 		if Packable(name) != want {

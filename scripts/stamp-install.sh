@@ -44,9 +44,9 @@ case $version in
 fi ;;
 esac
 sum() {
-	s=$(awk -v f="kingo-$1" '$2 == f || $2 == "*" f { print $1 }' "$dist/SHA256SUMS")
+	s=$(awk -v f="kp-$1" '$2 == f || $2 == "*" f { print $1 }' "$dist/SHA256SUMS")
 	[ ${#s} = 64 ] || {
-		echo "stamp-install: no SHA-256 for kingo-$1 in $dist/SHA256SUMS" >&2
+		echo "stamp-install: no SHA-256 for kp-$1 in $dist/SHA256SUMS" >&2
 		exit 1
 	}
 	printf '%s' "$s"

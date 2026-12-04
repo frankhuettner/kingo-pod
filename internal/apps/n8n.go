@@ -13,7 +13,7 @@ import (
 )
 
 // N8nEmail is the login kingo makes in n8n.
-const N8nEmail = "student@kingo.local"
+const N8nEmail = "student@kingo-pod.local"
 
 // n8nKinds are the credential types of the kinds of keys, with the one
 // address n8n may send each to (Frank, 1 Dec: a credential only for its
@@ -135,7 +135,7 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 		return err
 	}
 	for _, k := range objects(old, "id", "label") {
-		if k["label"] == "kingo" || k["label"] == "agent (kingo)" {
+		if k["label"] == "kingo" || k["label"] == "agent (kingo pod)" {
 			if err := rest.do(ctx, "DELETE", "/rest/api-keys/"+k["id"], nil, nil); err != nil {
 				return fmt.Errorf("the old API key %s: %w", k["label"], err)
 			}
@@ -147,7 +147,7 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 		scope func(string) bool
 	}{
 		{"kingo", &sec.N8n.KingoKey, func(string) bool { return true }},
-		{"agent (kingo)", &sec.N8n.AgentKey, agentScope},
+		{"agent (kingo pod)", &sec.N8n.AgentKey, agentScope},
 	} {
 		var made struct {
 			Data struct {

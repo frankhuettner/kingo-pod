@@ -76,7 +76,7 @@ func (a *App) newerPodmanHow() string {
 	case a.GOOS != "linux":
 		return "Get a newer one with " + a.podmanHow()
 	case a.WSL:
-		return "Ubuntu 24.04 has it: in Windows' PowerShell, wsl --install -d Ubuntu-24.04, then paste kingo's line there"
+		return "Ubuntu 24.04 has it: in Windows' PowerShell, wsl --install -d Ubuntu-24.04, then paste kingo pod's line there"
 	}
 	return "Ubuntu 24.04 has it (sudo apt-get install podman there); for another Linux, see podman.io/docs/installation"
 }
@@ -95,7 +95,7 @@ func (a *App) appsText(al *appsLook) string {
 	case errors.Is(al.err, apps.ErrNoPodman):
 		return "need Podman, which is not on this laptop"
 	case !al.done:
-		return "Podman did not answer in time: kingo apps"
+		return "Podman did not answer in time: kp apps"
 	case al.err != nil:
 		return "Podman said: " + al.err.Error()
 	}
@@ -106,9 +106,9 @@ func (a *App) appsText(al *appsLook) string {
 		made = made || s.State != "not made yet"
 	}
 	if !made {
-		return "not started yet: kc starts them"
+		return "not started yet: kpc starts them"
 	}
-	return strings.Join(parts, " · ") + " · kingo apps"
+	return strings.Join(parts, " · ") + " · kp apps"
 }
 
 // appsFinding is status's line when the apps need the student: without
@@ -118,7 +118,7 @@ func (a *App) appsFinding(al *appsLook, total uint64) finding {
 	switch {
 	case al == nil:
 	case errors.Is(al.err, apps.ErrNoPodman):
-		return finding{warn, fmt.Sprintf("The apps of %s need Podman, which is not on this laptop: until then, kc starts the agent without them. Get it with %s", al.c.Name, a.podmanHow())}
+		return finding{warn, fmt.Sprintf("The apps of %s need Podman, which is not on this laptop: until then, kpc starts the agent without them. Get it with %s", al.c.Name, a.podmanHow())}
 	case al.machine != nil:
 		return memoryFinding(al.c, *al.machine, total, true)
 	}
@@ -134,7 +134,7 @@ func memoryFinding(c apps.Course, mc apps.Machine, total uint64, onlyIfMore bool
 	case mc.Memory == 0 || have >= want:
 		return finding{}
 	case len(memorySizes(have, limit, want, c.Name)) > 0: // what kingo apps offers
-		return finding{warn, fmt.Sprintf("The apps of %s want %s of memory, and Podman's machine has %s. Give it more: kingo apps, then Give the apps more memory", c.Name, apps.GiB(want), apps.GiB(have))}
+		return finding{warn, fmt.Sprintf("The apps of %s want %s of memory, and Podman's machine has %s. Give it more: kp apps, then Give the apps more memory", c.Name, apps.GiB(want), apps.GiB(have))}
 	case onlyIfMore || limit == 0: // the Mac's memory unknown: kingo cannot say
 		return finding{}
 	}
@@ -150,7 +150,7 @@ func (a *App) appsRows(al *appsLook) []string {
 	if al.err != nil || !al.done {
 		return []string{al.c.Name + ": " + a.appsText(al)}
 	}
-	out := []string{fmt.Sprintf("%s · the versions of kingo %s · Podman %s", al.c.Name, al.c.From, al.podman)}
+	out := []string{fmt.Sprintf("%s · the versions of kingo pod %s · Podman %s", al.c.Name, al.c.From, al.podman)}
 	if mc := al.machine; mc != nil {
 		state := "stopped"
 		if mc.Running {
@@ -219,7 +219,7 @@ func (a *App) appsFindings(ctx context.Context, lk *looked) []finding {
 		case lk.laptop.DiskTotal > 0 && lk.laptop.DiskFree < imagesRoom:
 			out = append(out, finding{bad, fmt.Sprintf("The apps of %s are not downloaded yet, and need about 4.3 GB; %s are free. Make room: empty the %s", c.Name, size(lk.laptop.DiskFree, 1e9), trash(a.GOOS))})
 		default:
-			out = append(out, finding{warn, fmt.Sprintf("The apps of %s are not downloaded yet (about 4.3 GB). kc gets them at its next start, or now: kingo up", c.Name)})
+			out = append(out, finding{warn, fmt.Sprintf("The apps of %s are not downloaded yet (about 4.3 GB). kpc gets them at its next start, or now: kp up", c.Name)})
 		}
 	}
 	return out
@@ -280,11 +280,11 @@ func (a *App) machineFindings(ctx context.Context, m *apps.Manager, cs []apps.Co
 	case err != nil:
 		return []finding{{warn, "Podman cannot list its machines: " + err.Error()}}
 	case mc == nil:
-		return []finding{{good, "Podman has no machine yet, where the apps run: kingo makes it when they first start"}}
+		return []finding{{good, "Podman has no machine yet, where the apps run: kingo pod makes it when they first start"}}
 	}
 	state := "runs"
 	if !mc.Running {
-		state = "does not run now: kc starts it"
+		state = "does not run now: kpc starts it"
 	}
 	out := []finding{{good, fmt.Sprintf("Podman's machine %s, where the apps run, has %s of memory and %s", mc.Name, apps.GiB(int(mc.Memory>>20)), state)}}
 	for _, c := range cs {

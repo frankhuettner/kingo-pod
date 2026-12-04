@@ -39,10 +39,10 @@ func From(home string, getenv func(string) string) (Places, error) {
 	return Places{
 		Home:   home,
 		Bin:    filepath.Join(home, ".local", "bin"),
-		Config: filepath.Join(xdg("XDG_CONFIG_HOME", ".config"), "kingo"),
-		Share:  filepath.Join(xdg("XDG_DATA_HOME", ".local", "share"), "kingo"),
-		State:  filepath.Join(xdg("XDG_STATE_HOME", ".local", "state"), "kingo"),
-		Cache:  filepath.Join(xdg("XDG_CACHE_HOME", ".cache"), "kingo"),
+		Config: filepath.Join(xdg("XDG_CONFIG_HOME", ".config"), "kingo-pod"),
+		Share:  filepath.Join(xdg("XDG_DATA_HOME", ".local", "share"), "kingo-pod"),
+		State:  filepath.Join(xdg("XDG_STATE_HOME", ".local", "state"), "kingo-pod"),
+		Cache:  filepath.Join(xdg("XDG_CACHE_HOME", ".cache"), "kingo-pod"),
 	}, nil
 }
 
@@ -92,10 +92,10 @@ func (p Places) WrittenLists() string { return filepath.Join(p.Share, "written")
 // Preview is the preview project of kingo course preview for the course
 // name: in the home folder, where a teacher looks at it as a student would
 // look at a course's project (Skizze, "Kurs machen").
-func (p Places) Preview(name string) string { return filepath.Join(p.Home, "kingo-preview", name) }
+func (p Places) Preview(name string) string { return filepath.Join(p.Home, "kingo-pod-preview", name) }
 
 // Program is the path of the kingo program itself.
-func (p Places) Program() string { return filepath.Join(p.Bin, "kingo") }
+func (p Places) Program() string { return filepath.Join(p.Bin, "kp") }
 
 // Programs holds the fixed copies of nono, Claude Code and OpenCode, one
 // folder per version. Not straight in Share: kingo 1.x keeps its own nono in
@@ -112,7 +112,7 @@ func (p Places) KeysFile() string { return filepath.Join(p.Config, "keys.toml") 
 func (p Places) ProjectsFile() string { return filepath.Join(p.Share, "projects.toml") }
 
 // LogFile is kingo's log. It holds command names and results, never keys.
-func (p Places) LogFile() string { return filepath.Join(p.State, "kingo.log") }
+func (p Places) LogFile() string { return filepath.Join(p.State, "kingo-pod.log") }
 
 // CourseKey holds a teacher's signing key for the course name, readable by
 // the user only. Never in the course folder, which often sits in git; in a

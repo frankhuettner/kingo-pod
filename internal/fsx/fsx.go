@@ -216,7 +216,7 @@ func FreeName(dir, base, ext string) string {
 
 // LinkNote says that RealDir replaced the link name.
 func LinkNote(name string) string {
-	return name + " was a link. kingo made it a folder again; what the link pointed to is untouched."
+	return name + " was a link. kingo pod made it a folder again; what the link pointed to is untouched."
 }
 
 // RealDir makes the folder name in root, and each folder on its way, a real
@@ -243,7 +243,7 @@ func RealDir(root *os.Root, name string, perm os.FileMode) (links []string, err 
 			}
 			links = append(links, filepath.ToSlash(p))
 		case !fi.IsDir():
-			return links, fmt.Errorf("%s is a file, but kingo needs a folder there. Rename the file, then start again", filepath.Join(root.Name(), p))
+			return links, fmt.Errorf("%s is a file, but kingo pod needs a folder there. Rename the file, then start again", filepath.Join(root.Name(), p))
 		}
 	}
 	return links, nil

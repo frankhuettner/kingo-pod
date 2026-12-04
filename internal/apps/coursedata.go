@@ -120,7 +120,7 @@ func (m *Manager) hasDatabase(ctx context.Context, c Course, db string) (bool, e
 // loadingMark is the comment on a database while kingo loads the course
 // data into it. One that still has it was cut off (Ctrl-C, a kingo that
 // stopped): the next start loads it anew (code review of step 4).
-const loadingMark = "kingo: loading the course data"
+const loadingMark = "kingo pod: loading the course data"
 
 // loadCourseData loads the course data into the database db, which is
 // new: classroom, or the one that takes its place. If a file fails, db

@@ -37,7 +37,7 @@ func (a *App) projectsCmd() *cobra.Command {
 	var key string
 	add := &cobra.Command{
 		Use:   "new <folder>",
-		Short: "make a folder a project; kingo makes the folder if it is not there",
+		Short: "make a folder a project; kingo pod makes the folder if it is not there",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return a.projectsNew(args[0], key)
@@ -47,7 +47,7 @@ func (a *App) projectsCmd() *cobra.Command {
 	var yes bool
 	remove := &cobra.Command{
 		Use:   "remove <folder>",
-		Short: "kingo forgets a project; the folder and your files stay",
+		Short: "kingo pod forgets a project; the folder and your files stay",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return a.projectsRemove(args[0], yes)
@@ -64,7 +64,7 @@ func (a *App) projectsCmd() *cobra.Command {
 	}
 	load := &cobra.Command{
 		Use:   "load <file> [<folder>]",
-		Short: "load a packed file into the project; kingo saves how it is first",
+		Short: "load a packed file into the project; kingo pod saves how it is first",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(c *cobra.Command, args []string) error {
 			return a.loadPacked(c.Context(), args[0], firstArg(args[1:]))
@@ -174,7 +174,7 @@ func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
 		p, why := a.pick(l, cwd)
 		switch why {
 		case movedFolder:
-			fmt.Fprintf(a.Err, "kingo found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
+			fmt.Fprintf(a.Err, "kingo pod found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
 		case usedLast:
 			fmt.Fprintf(a.Err, "Opening %s (%s), the project you used last.\n", p.Name, a.short(p.Dir))
 		}
@@ -186,7 +186,7 @@ func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
 	res, err := folder.Check(want, env)
 	if err != nil {
 		if len(l.Projects) == 0 {
-			return nil, nil, fmt.Errorf("%w\nTo start, make a project: kingo projects new ~/projects/practice", err)
+			return nil, nil, fmt.Errorf("%w\nTo start, make a project: kp projects new ~/projects/practice", err)
 		}
 		return nil, nil, err
 	}
@@ -195,20 +195,20 @@ func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
 	}
 	if p, moved := l.Find(res.Dir, a.Places.Home); p != nil {
 		if moved {
-			fmt.Fprintf(a.Err, "kingo found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
+			fmt.Fprintf(a.Err, "kingo pod found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
 		}
 		return p, l, nil
 	}
 	if !a.interactive() {
-		return nil, nil, fmt.Errorf("%s is not a kingo project yet. Make it one: kingo projects new %s", a.short(res.Dir), quoteArg(a.short(res.Dir)))
+		return nil, nil, fmt.Errorf("%s is not a kingo pod project yet. Make it one: kp projects new %s", a.short(res.Dir), quoteArg(a.short(res.Dir)))
 	}
-	yes, err := a.confirmWith(fmt.Sprintf("Make %q a kingo project?", filepath.Base(res.Dir)),
-		"kingo adds AGENTS.md and the folders ai-briefing, ai-skills, ai-memory and ai-sessions, and keeps your files in git.")
+	yes, err := a.confirmWith(fmt.Sprintf("Make %q a kingo pod project?", filepath.Base(res.Dir)),
+		"kingo pod adds AGENTS.md and the folders ai-briefing, ai-skills, ai-memory and ai-sessions, and keeps your files in git.")
 	if err != nil {
 		return nil, nil, err
 	}
 	if !yes {
-		fmt.Fprintln(a.Out, "Nothing changed. kc and ko work in kingo projects; see yours: kingo projects")
+		fmt.Fprintln(a.Out, "Nothing changed. kpc and kpo work in kingo pod projects; see yours: kp projects")
 		return nil, nil, nil
 	}
 	p, err := a.makeProject(l, projectToMake{dir: res.Dir})
@@ -277,7 +277,7 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 	}
 	var key *keys.Key
 	if np.course == "" {
-		key, err = a.pickKey(f, np.key, nil, "claude", name, "kingo projects new "+quoteArg(a.short(dir))+" --key \"my own\"")
+		key, err = a.pickKey(f, np.key, nil, "claude", name, "kp projects new "+quoteArg(a.short(dir))+" --key \"my own\"")
 		if err != nil {
 			return nil, err
 		}
@@ -293,12 +293,12 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 	}
 	switch above := project.GitAbove(dir, a.Places.Home); {
 	case project.HasGit(dir):
-		fmt.Fprintln(a.Out, "This folder has git already: kingo added only its own files and its lines in .gitignore.")
+		fmt.Fprintln(a.Out, "This folder has git already: kingo pod added only its own files and its lines in .gitignore.")
 	case above != "":
-		fmt.Fprintf(a.Out, "! This folder is inside the git repository %s: kingo does not start git here and does not commit.\n", a.short(above))
+		fmt.Fprintf(a.Out, "! This folder is inside the git repository %s: kingo pod does not start git here and does not commit.\n", a.short(above))
 	default:
 		if err := project.Init(dir); err != nil {
-			return nil, fmt.Errorf("kingo could not start git in %s: %w", dir, err)
+			return nil, fmt.Errorf("kingo pod could not start git in %s: %w", dir, err)
 		}
 		if s.Commits {
 			a.commit(dir, project.MsgNew, c.OutOfGit()...)
@@ -313,7 +313,7 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 	}
 	a.setLast(p.ID)
 	a.Log.Info("new project", "id", p.ID)
-	fmt.Fprintf(a.Out, "✓ %s is a kingo project now (%s).\n", name, a.short(dir))
+	fmt.Fprintf(a.Out, "✓ %s is a kingo pod project now (%s).\n", name, a.short(dir))
 	return l.ByID(p.ID), nil
 }
 
@@ -322,15 +322,15 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 func (a *App) commit(dir, message string, outOfGit ...string) {
 	s, err := project.Save(dir, message, a.Now(), outOfGit...)
 	if err != nil {
-		fmt.Fprintf(a.Err, "! kingo could not commit your files: %v\n", err)
+		fmt.Fprintf(a.Err, "! kingo pod could not commit your files: %v\n", err)
 		a.Log.Info("commit failed", "error", err.Error())
 		return
 	}
 	for _, f := range s.LeftOut {
-		fmt.Fprintf(a.Err, "! kingo left %s out of git: it has over %d MB.\n", f, project.MaxFile>>20)
+		fmt.Fprintf(a.Err, "! kingo pod left %s out of git: it has over %d MB.\n", f, project.MaxFile>>20)
 	}
 	if s.Why != "" && s.Why != "this folder has no git" {
-		fmt.Fprintf(a.Err, "! kingo did not commit your files: %s.\n", s.Why)
+		fmt.Fprintf(a.Err, "! kingo pod did not commit your files: %s.\n", s.Why)
 	}
 }
 
@@ -352,13 +352,13 @@ func (a *App) projectsNew(want, keyName string) error {
 				return err
 			}
 		}
-		fmt.Fprintf(a.Out, "✓ %s is a kingo project already (%s).\n", p.Name, a.short(p.Dir))
+		fmt.Fprintf(a.Out, "✓ %s is a kingo pod project already (%s).\n", p.Name, a.short(p.Dir))
 		return nil
 	}
 	if _, err := a.makeProject(l, projectToMake{dir: res.Dir, key: keyName}); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "  Open it with: kc %s\n", quoteArg(a.short(res.Dir)))
+	fmt.Fprintf(a.Out, "  Open it with: kpc %s\n", quoteArg(a.short(res.Dir)))
 	return nil
 }
 
@@ -386,7 +386,7 @@ func makeDirs(dir string) ([]string, error) {
 func (a *App) newFolder(full, shown string) (folder.Result, error) {
 	made, err := makeDirs(full)
 	if err != nil {
-		return folder.Result{}, fmt.Errorf("kingo could not make the folder %s: %w", shown, err)
+		return folder.Result{}, fmt.Errorf("kingo pod could not make the folder %s: %w", shown, err)
 	}
 	res, err := folder.Check(full, a.folderEnv(a.cwd()))
 	if err != nil {
@@ -425,14 +425,14 @@ func (a *App) projectsRemove(want string, yes bool) error {
 	}
 	p := a.findProject(l, want)
 	if p == nil {
-		return fmt.Errorf("%s is not a kingo project. See yours: kingo projects", want)
+		return fmt.Errorf("%s is not a kingo pod project. See yours: kp projects", want)
 	}
 	if !yes {
 		if !a.interactive() {
-			return fmt.Errorf("to remove %s without a question: kingo projects remove %s --yes", p.Name, quoteArg(a.short(p.Dir)))
+			return fmt.Errorf("to remove %s without a question: kp projects remove %s --yes", p.Name, quoteArg(a.short(p.Dir)))
 		}
-		sure, err := a.confirmWith(fmt.Sprintf("Remove %s from kingo?", p.Name),
-			fmt.Sprintf("The folder %s stays, with your files and git. kingo forgets the project and deletes the agents' settings for it.", a.short(p.Dir)))
+		sure, err := a.confirmWith(fmt.Sprintf("Remove %s from kingo pod?", p.Name),
+			fmt.Sprintf("The folder %s stays, with your files and git. kingo pod forgets the project and deletes the agents' settings for it.", a.short(p.Dir)))
 		if err != nil {
 			return err
 		}
@@ -445,7 +445,7 @@ func (a *App) projectsRemove(want string, yes bool) error {
 	if err := a.forget(l, p.ID); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "✓ kingo forgot %s. The folder %s stays as it is.\n", name, a.short(dir))
+	fmt.Fprintf(a.Out, "✓ kingo pod forgot %s. The folder %s stays as it is.\n", name, a.short(dir))
 	return a.removeCourse(crs, l, yes)
 }
 
@@ -467,18 +467,18 @@ func (a *App) removeCourse(name string, l *project.List, yes bool) error {
 		return nil
 	}
 	if yes || !a.interactive() {
-		fmt.Fprintf(a.Out, "  kingo keeps the course %s. To install it in another folder: kingo install <its address>\n", name)
+		fmt.Fprintf(a.Out, "  kingo pod keeps the course %s. To install it in another folder: kp install <its address>\n", name)
 		return nil
 	}
 	sure, err := a.confirmWith(fmt.Sprintf("Remove the course %s too?", name),
-		"kingo forgets its address, its teacher's key and its password, and deletes its copies. You can install it again.")
+		"kingo pod forgets its address, its teacher's key and its password, and deletes its copies. You can install it again.")
 	if err != nil || !sure {
 		return err
 	}
 	if err := a.forgetCourse(name); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "✓ kingo forgot the course %s too.\n", name)
+	fmt.Fprintf(a.Out, "✓ kingo pod forgot the course %s too.\n", name)
 	return a.removeApps(context.Background(), name)
 }
 
@@ -512,7 +512,7 @@ func (a *App) forget(l *project.List, id string) error {
 // writeProjects prints the list.
 func (a *App) writeProjects(w io.Writer, l *project.List, f *keys.File) {
 	if len(l.Projects) == 0 {
-		fmt.Fprintln(w, "No projects yet. Make one: kingo projects new ~/projects/practice")
+		fmt.Fprintln(w, "No projects yet. Make one: kp projects new ~/projects/practice")
 		return
 	}
 	fmt.Fprintln(w, "Your projects")
@@ -579,8 +579,8 @@ func (a *App) projectsMenu(ctx context.Context) error {
 	}
 	p := l.ByID(picked)
 	what, err := a.choose(p.Name+": what now?", []choice{
-		{"Open with Claude Code", "kc"},
-		{"Open with OpenCode", "ko"},
+		{"Open with Claude Code", "kpc"},
+		{"Open with OpenCode", "kpo"},
 		{"Show the folder", "show"},
 		{"Pack into one file", "pack"},
 		{"Load a packed file", "load"},
@@ -592,14 +592,14 @@ func (a *App) projectsMenu(ctx context.Context) error {
 		return err
 	}
 	switch what {
-	case "kc":
+	case "kpc":
 		return a.startAgent(ctx, "claude", false, false, []string{p.Dir})
-	case "ko":
+	case "kpo":
 		return a.startAgent(ctx, "opencode", false, false, []string{p.Dir})
 	case "show":
 		fmt.Fprintln(a.Out, p.Dir)
 		if err := a.Open(p.Dir); err != nil {
-			fmt.Fprintf(a.Err, "! kingo could not open the folder: %v\n", err)
+			fmt.Fprintf(a.Err, "! kingo pod could not open the folder: %v\n", err)
 		}
 		return nil
 	case "pack":

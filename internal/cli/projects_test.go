@@ -41,13 +41,13 @@ func subjects(t *testing.T, dir string) []string {
 
 func TestProjectsNew(t *testing.T) {
 	l := newLaptop(t)
-	if r := l.run("", "projects"); r.code != 0 || !strings.Contains(r.out, "No projects yet. Make one: kingo projects new ~/projects/practice") {
+	if r := l.run("", "projects"); r.code != 0 || !strings.Contains(r.out, "No projects yet. Make one: kp projects new ~/projects/practice") {
 		t.Errorf("no projects: %d %q", r.code, r.out)
 	}
 	l.run(goodKey+"\n", "keys", "add", "course key")
 	r := l.run("", "projects", "new", "~/projects/practice")
 	dir := filepath.Join(l.places.Home, "projects", "practice")
-	if r.code != 0 || !strings.Contains(r.out, "✓ practice is a kingo project now (~/projects/practice).") || !strings.Contains(r.out, "Open it with: kc ~/projects/practice") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ practice is a kingo pod project now (~/projects/practice).") || !strings.Contains(r.out, "Open it with: kpc ~/projects/practice") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	for _, f := range []string{"AGENTS.md", ".gitignore", ".git", project.NotesFile, "ai-briefing/team", "ai-sessions/claude"} {
@@ -69,7 +69,7 @@ func TestProjectsNew(t *testing.T) {
 	if r := l.run("", "projects"); !strings.Contains(r.out, "practice         ~/projects/practice · key: course key · used last") {
 		t.Errorf("list:\n%s", r.out)
 	}
-	if r := l.run("", "projects", "new", dir); r.code != 0 || !strings.Contains(r.out, "is a kingo project already") || len(projects(t, l).Projects) != 1 {
+	if r := l.run("", "projects", "new", dir); r.code != 0 || !strings.Contains(r.out, "is a kingo pod project already") || len(projects(t, l).Projects) != 1 {
 		t.Errorf("again: %d %q", r.code, r.out)
 	}
 }
@@ -95,12 +95,12 @@ func TestKcNotAProject(t *testing.T) {
 	practice(t, l)
 	plain := filepath.Join(l.places.Home, "projects", "plain")
 	os.MkdirAll(plain, 0o755)
-	r := l.run("", "kc", plain)
-	if r.code != 1 || !strings.Contains(r.err, "~/projects/plain is not a kingo project yet. Make it one: kingo projects new ~/projects/plain") {
+	r := l.run("", "kpc", plain)
+	if r.code != 1 || !strings.Contains(r.err, "~/projects/plain is not a kingo pod project yet. Make it one: kp projects new ~/projects/plain") {
 		t.Errorf("%d %q", r.code, r.err)
 	}
 	if _, err := os.Stat(filepath.Join(plain, "AGENTS.md")); err == nil {
-		t.Error("kingo changed a folder without asking")
+		t.Error("kingo pod changed a folder without asking")
 	}
 }
 
@@ -110,18 +110,18 @@ func TestKcWithoutFolder(t *testing.T) {
 	b := newProject(t, l, "other")
 	l.env["KINGO_DRY_RUN"] = "1"
 	// in no project's folder: the one used last
-	r := l.run("", "kc")
+	r := l.run("", "kpc")
 	if r.code != 0 || !strings.Contains(r.out, "in "+b+":") || !strings.Contains(r.err, "Opening other (~/projects/other), the project you used last.") {
 		t.Errorf("last: %d %q\n%s", r.code, r.err, r.out)
 	}
 	// in a project's folder, also deeper: that one
 	os.MkdirAll(filepath.Join(a, "src"), 0o755)
 	l.cwd = filepath.Join(a, "src")
-	if r := l.run("", "kc"); r.code != 0 || !strings.Contains(r.out, "in "+a+":") {
+	if r := l.run("", "kpc"); r.code != 0 || !strings.Contains(r.out, "in "+a+":") {
 		t.Errorf("in a folder of practice: %d %q\n%s", r.code, r.err, r.out)
 	}
 	l.cwd = l.places.Home
-	if r := l.run("", "kc"); !strings.Contains(r.out, "in "+a+":") {
+	if r := l.run("", "kpc"); !strings.Contains(r.out, "in "+a+":") {
 		t.Errorf("practice is the last one now:\n%s", r.out)
 	}
 }
@@ -133,7 +133,7 @@ func TestKcCommits(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "draft.md"), []byte("before\n"), 0o644)
 	l.during = func() { os.WriteFile(filepath.Join(dir, "by-agent.md"), []byte("after\n"), 0o644) }
 	l.exitCode = 3
-	r := l.run("", "kc", dir)
+	r := l.run("", "kpc", dir)
 	if r.code != 3 {
 		t.Errorf("the agent's exit code: %d %q", r.code, r.err)
 	}
@@ -146,7 +146,7 @@ func TestKcCommits(t *testing.T) {
 	// commits off (kingo setup): none
 	os.WriteFile(l.places.SettingsFile(), []byte("commits = false\n"), 0o644)
 	l.during = func() { os.WriteFile(filepath.Join(dir, "more.md"), []byte("x\n"), 0o644) }
-	l.run("", "kc", dir)
+	l.run("", "kpc", dir)
 	if got := subjects(t, dir); len(got) != 3 {
 		t.Errorf("commits with commits = false: %v", got)
 	}
@@ -156,7 +156,7 @@ func TestSessionsInProject(t *testing.T) {
 	l := newLaptop(t)
 	dir := practice(t, l)
 	installed(t, l, "nono", "claude")
-	if r := l.run("", "kc", dir); r.code != 0 {
+	if r := l.run("", "kpc", dir); r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 	id := projects(t, l).Projects[0].ID
@@ -180,7 +180,7 @@ func TestKoReadsBriefingAndSkills(t *testing.T) {
 	dir := practice(t, l)
 	os.WriteFile(filepath.Join(dir, "ai-briefing", "team", "rules.md"), []byte("Use English.\n"), 0o644)
 	l.env["KINGO_DRY_RUN"] = "1"
-	if r := l.run("", "ko", dir); r.code != 0 {
+	if r := l.run("", "kpo", dir); r.code != 0 {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 	conf := readJSON(t, filepath.Join(agentDir(t, l, "opencode"), "opencode.json"))
@@ -188,7 +188,7 @@ func TestKoReadsBriefingAndSkills(t *testing.T) {
 	for _, x := range conf["instructions"].([]any) {
 		got = append(got, x.(string))
 	}
-	want := []string{filepath.Join(dir, "ai-briefing", "from-kingo", "look-at-pages.md"), filepath.Join(dir, "ai-briefing", "team", "rules.md"), filepath.Join(dir, "ai-memory", "notes-for-next-session.md")}
+	want := []string{filepath.Join(dir, "ai-briefing", "from-kingo-pod", "look-at-pages.md"), filepath.Join(dir, "ai-briefing", "team", "rules.md"), filepath.Join(dir, "ai-memory", "notes-for-next-session.md")}
 	if !slices.Equal(got, want) {
 		t.Errorf("instructions %v", got)
 	}
@@ -204,15 +204,15 @@ func TestMovedProject(t *testing.T) {
 	l := newLaptop(t)
 	dir := practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
-	l.run("", "kc", dir)
+	l.run("", "kpc", dir)
 	cfg := agentDir(t, l, "claude")
 	moved := filepath.Join(l.places.Home, "work", "practice")
 	os.MkdirAll(filepath.Dir(moved), 0o755)
 	if err := os.Rename(dir, moved); err != nil {
 		t.Fatal(err)
 	}
-	r := l.run("", "kc", moved)
-	if r.code != 0 || !strings.Contains(r.err, "kingo found the project practice in its new folder, ~/work/practice.") {
+	r := l.run("", "kpc", moved)
+	if r.code != 0 || !strings.Contains(r.err, "kingo pod found the project practice in its new folder, ~/work/practice.") {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 	if agentDir(t, l, "claude") != cfg {
@@ -230,7 +230,7 @@ func TestKeyPerProject(t *testing.T) {
 	l := newLaptop(t)
 	practice(t, l)
 	r := l.run(goodKey+"\n", "keys", "add", "my own")
-	if r.code != 0 || !strings.Contains(r.out, "Your projects keep their keys. To give one this key: kingo projects") {
+	if r.code != 0 || !strings.Contains(r.out, "Your projects keep their keys. To give one this key: kp projects") {
 		t.Errorf("second key: %d %q", r.code, r.out)
 	}
 	if r := l.run("", "projects", "new", "~/projects/thesis"); r.code != 1 || !strings.Contains(r.err, `--key "my own"`) {
@@ -240,10 +240,10 @@ func TestKeyPerProject(t *testing.T) {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 	l.env["KINGO_DRY_RUN"] = "1"
-	if r := l.run("", "kc", "~/projects/thesis"); !strings.Contains(r.out, "/kingo-claude-my-own.json") {
+	if r := l.run("", "kpc", "~/projects/thesis"); !strings.Contains(r.out, "/kingo-claude-my-own.json") {
 		t.Errorf("thesis does not use its key:\n%s", r.out)
 	}
-	if r := l.run("", "kc", "~/projects/practice"); !strings.Contains(r.out, "/kingo-claude-course-key.json") {
+	if r := l.run("", "kpc", "~/projects/practice"); !strings.Contains(r.out, "/kingo-claude-course-key.json") {
 		t.Errorf("practice does not keep its key:\n%s", r.out)
 	}
 	// its key gone: with two left kingo cannot guess
@@ -251,7 +251,7 @@ func TestKeyPerProject(t *testing.T) {
 		t.Fatalf("keys add spare: %q", r.err)
 	}
 	l.run("", "keys", "remove", "course key", "--yes")
-	if r := l.run("", "kc", "~/projects/practice"); r.code != 1 || !strings.Contains(r.err, "say which one practice uses") {
+	if r := l.run("", "kpc", "~/projects/practice"); r.code != 1 || !strings.Contains(r.err, "say which one practice uses") {
 		t.Errorf("practice without its key: %d %q", r.code, r.err)
 	}
 }
@@ -260,7 +260,7 @@ func TestProjectsRemove(t *testing.T) {
 	l := newLaptop(t)
 	dir := practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
-	l.run("", "kc", dir)
+	l.run("", "kpc", dir)
 	cfg := agentDir(t, l, "claude")
 	// a conversation in the project, where Claude Code's folder links to
 	links, _ := filepath.Glob(filepath.Join(cfg, "projects", "*"))
@@ -276,7 +276,7 @@ func TestProjectsRemove(t *testing.T) {
 		t.Errorf("without --yes: %d %q", r.code, r.err)
 	}
 	r := l.run("", "projects", "remove", "~/projects/practice", "--yes")
-	if r.code != 0 || !strings.Contains(r.out, "✓ kingo forgot practice. The folder ~/projects/practice stays as it is.") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo pod forgot practice. The folder ~/projects/practice stays as it is.") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	if len(projects(t, l).Projects) != 0 {
@@ -299,11 +299,11 @@ func TestProjectInsideARepository(t *testing.T) {
 	os.MkdirAll(repo, 0o755)
 	project.Init(repo)
 	r := l.run("", "projects", "new", "~/GitHub/thesis/practice")
-	if r.code != 0 || !strings.Contains(r.out, "inside the git repository ~/GitHub/thesis: kingo does not start git here and does not commit") {
+	if r.code != 0 || !strings.Contains(r.out, "inside the git repository ~/GitHub/thesis: kingo pod does not start git here and does not commit") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	if _, err := os.Stat(filepath.Join(repo, "practice", ".git")); err == nil {
-		t.Error("kingo started git inside a repository")
+		t.Error("kingo pod started git inside a repository")
 	}
 }
 

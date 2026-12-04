@@ -13,9 +13,9 @@ func TestProfileOpenRouterClaude(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kingo-claude-course-key.json")
 	err := Write(path, Spec{
 		Name: "kingo-claude-course-key", Agent: "claude", Way: OpenRouter,
-		ConfigDir: "/h/.local/share/kingo/agents/claude", Readable: []string{"/h/.local/share/kingo/claude/2.1.340"},
+		ConfigDir: "/h/.local/share/kingo-pod/agents/claude", Readable: []string{"/h/.local/share/kingo-pod/claude/2.1.340"},
 		Vars: []string{"CLAUDE_CONFIG_DIR"}, Upstream: "https://openrouter.ai/api",
-		KeyCommand: []string{"/h/.local/bin/kingo", "keys", "get", "course-key"},
+		KeyCommand: []string{"/h/.local/bin/kp", "keys", "get", "course-key"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -31,11 +31,11 @@ func TestProfileOpenRouterClaude(t *testing.T) {
 		t.Errorf("route %v", route)
 	}
 	capture := p["credential_capture"].(map[string]any)["kingo_key"].(map[string]any)
-	if cmd := toStrings(capture["command"].([]any)); strings.Join(cmd, " ") != "/h/.local/bin/kingo keys get course-key" {
+	if cmd := toStrings(capture["command"].([]any)); strings.Join(cmd, " ") != "/h/.local/bin/kp keys get course-key" {
 		t.Errorf("capture %v", capture)
 	}
 	allow := p["filesystem"].(map[string]any)["allow"].([]any)
-	if allow[0] != "/h/.local/share/kingo/agents/claude" || allow[1] != "/h/.local/share/kingo/agents/claude.lock" {
+	if allow[0] != "/h/.local/share/kingo-pod/agents/claude" || allow[1] != "/h/.local/share/kingo-pod/agents/claude.lock" {
 		t.Errorf("allow %v", allow)
 	}
 	vars := strings.Join(toStrings(p["environment"].(map[string]any)["allow_vars"].([]any)), " ")

@@ -61,7 +61,7 @@ type openRouterKey struct {
 func parseOpenRouter(r io.Reader) (Credit, error) {
 	var k openRouterKey
 	if err := json.NewDecoder(r).Decode(&k); err != nil {
-		return Credit{}, fmt.Errorf("OpenRouter's answer is not what kingo expects: %w", err)
+		return Credit{}, fmt.Errorf("OpenRouter's answer is not what kingo pod expects: %w", err)
 	}
 	d := k.Data
 	c := Credit{Known: true, Usage: d.Usage}

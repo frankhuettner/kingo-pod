@@ -37,7 +37,7 @@ func TemplateID(app string, data []byte) (string, error) {
 	}
 	switch {
 	case t.ID == "":
-		return "", errors.New(`it has no "id". Take it from the app's API, as kingo projects pack does`)
+		return "", errors.New(`it has no "id". Take it from the app's API, as kp projects pack does`)
 	case !safeID(t.ID):
 		return "", fmt.Errorf("its id %q has other characters than a to z, 0 to 9, - and _", t.ID)
 	case app == "langflow" && !uuidForm.MatchString(t.ID):

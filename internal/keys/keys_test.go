@@ -110,7 +110,7 @@ func TestKindOf(t *testing.T) {
 		got, err := KindOf(value)
 		if err != nil {
 			got = "error"
-			if !strings.Contains(err.Error(), "kcl") {
+			if !strings.Contains(err.Error(), "kpcl") {
 				t.Errorf("%q: %v", value, err)
 			}
 		}

@@ -50,7 +50,7 @@ func TestSetUp(t *testing.T) {
 		t.Errorf("login %q %q", sec.N8n.Email, sec.N8n.Password)
 	}
 	if !slices.Contains(n8n.Scopes(sec.N8n.KingoKey), "credential:create") {
-		t.Errorf("kingo's key: %v", n8n.Scopes(sec.N8n.KingoKey))
+		t.Errorf("kingo pod's key: %v", n8n.Scopes(sec.N8n.KingoKey))
 	}
 	agent := n8n.Scopes(sec.N8n.AgentKey)
 	for _, s := range fakeapps.Scopes {
@@ -66,7 +66,7 @@ func TestSetUp(t *testing.T) {
 	for _, cr := range n8n.Creds() {
 		creds[cr.Name] = cr
 	}
-	if pg := creds["classroom"]; pg.Type != "postgres" || pg.Data["host"] != "kingo-om-2027-postgres" || pg.Data["user"] != "student" ||
+	if pg := creds["classroom"]; pg.Type != "postgres" || pg.Data["host"] != "kingo-pod-om-2027-postgres" || pg.Data["user"] != "student" ||
 		pg.Data["password"] != sec.Postgres.Student || pg.Data["database"] != "classroom" {
 		t.Errorf("classroom: %+v", pg)
 	}
@@ -155,7 +155,7 @@ func TestSetUpLostSecrets(t *testing.T) {
 		t.Errorf("n8n's login: %+v", after.N8n)
 	}
 	if !slices.Contains(n8n.Scopes(after.N8n.KingoKey), "credential:create") {
-		t.Error("no new key for kingo")
+		t.Error("no new key for kingo pod")
 	}
 	// the old keys are gone, so nobody can use them
 	if n8n.Scopes(before.N8n.KingoKey) != nil || n8n.Scopes(before.N8n.AgentKey) != nil || len(n8n.Labels()) != 2 {
@@ -212,7 +212,7 @@ func TestStates(t *testing.T) {
 	n, _ := Lookup("n8n")
 	fakeapps.Serve(t, c.HostPort(n), n8n)
 	ps := func(name, state string) string {
-		return `{"Names":["` + c.Container(name) + `"],"State":"` + state + `","Labels":{"io.kingo.course":"om-2027"}}`
+		return `{"Names":["` + c.Container(name) + `"],"State":"` + state + `","Labels":{"io.kp.course":"om-2027"}}`
 	}
 	// PostgreSQL runs, n8n runs and answers, Langflow runs but does not answer yet
 	m := newManager(t, &fake{ps: "[" + ps("postgres", "running") + "," + ps("n8n", "running") + "," + ps("langflow", "running") + "]"})
@@ -251,7 +251,7 @@ func TestResetLogin(t *testing.T) {
 	}
 	// without PostgreSQL running
 	m.Podman = &fake{ps: "[]"}
-	if _, _, err := m.ResetLogin(ctx, c); err == nil || err.Error() != "the apps do not run. Start them first: kingo up" {
+	if _, _, err := m.ResetLogin(ctx, c); err == nil || err.Error() != "the apps do not run. Start them first: kp up" {
 		t.Errorf("got %v", err)
 	}
 }

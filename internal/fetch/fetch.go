@@ -85,7 +85,7 @@ func Get(ctx context.Context, client *http.Client, it Item, share, cache string)
 		return it.Program(share), nil
 	}
 	if it.URL == "" || len(it.SHA256) != 64 {
-		return "", fmt.Errorf("kingo has no download of %s %s for this laptop", it.Name, it.Version)
+		return "", fmt.Errorf("kingo pod has no download of %s %s for this laptop", it.Name, it.Version)
 	}
 	unlock, err := lock(filepath.Join(share, it.Name))
 	if err != nil {
@@ -147,7 +147,7 @@ func Download(ctx context.Context, client *http.Client, it Item, dir string) (st
 	}
 	if sum != strings.ToLower(it.SHA256) {
 		os.Remove(path)
-		return "", fmt.Errorf("the download of %s %s is not the file kingo knows (SHA-256 %s); kingo threw it away", it.Name, it.Version, sum)
+		return "", fmt.Errorf("the download of %s %s is not the file kingo pod knows (SHA-256 %s); kingo pod threw it away", it.Name, it.Version, sum)
 	}
 	return path, nil
 }
@@ -202,7 +202,7 @@ func saveBody(body io.Reader, quiet *time.Timer, name, dir string, stalled func(
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", err
 	}
-	f, err := os.CreateTemp(dir, name+"-*.download")
+	f, err := os.CreateTemp(dir, strings.ReplaceAll(name, " ", "-")+"-*.download") // "kingo pod"
 	if err != nil {
 		return "", "", err
 	}

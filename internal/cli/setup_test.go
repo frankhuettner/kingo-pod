@@ -36,12 +36,12 @@ func TestSetupFirstTime(t *testing.T) {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	for _, want := range []string{
-		"✓ practice is a kingo project now (~/projects/practice).",
-		"✓ Shortcuts for your terminal, in ~/.bash_profile: kc kcy kcl kcyl ko koy",
-		"✓ Right-click on a folder in the Finder, then Quick Actions: kingo: Claude Code; kingo: Claude Code, with login, no questions; kingo: OpenCode, no questions",
-		"✓ kingo is set up. To change it: kingo setup",
-		`Next, add your course key: kingo keys add "course key"`,
-		"Then open a new terminal and type: kc",
+		"✓ practice is a kingo pod project now (~/projects/practice).",
+		"✓ Shortcuts for your terminal, in ~/.bash_profile: kpc kpcy kpcl kpcyl kpo kpoy",
+		"✓ Right-click on a folder in the Finder, then Quick Actions: kingo pod: Claude Code; kingo pod: Claude Code, with login, no questions; kingo pod: OpenCode, no questions",
+		"✓ kingo pod is set up. To change it: kp setup",
+		`Next, add your course key: kp keys add "course key"`,
+		"Then open a new terminal and type: kpc",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("lacks %q:\n%s\n%s", want, r.out, r.err)
@@ -68,13 +68,13 @@ func TestSetupFirstTime(t *testing.T) {
 	// again: nothing new, no copy of the file
 	l.commands = nil
 	r = l.run("", "setup")
-	if r.code != 0 || !strings.Contains(r.out, "✓ ~/.bash_profile has kingo's lines already.") || strings.Contains(r.out, "is a kingo project now") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ ~/.bash_profile has kingo pod's lines already.") || strings.Contains(r.out, "is a kingo pod project now") {
 		t.Errorf("again: %d %q %q", r.code, r.out, r.err)
 	}
 	if len(l.commands) != 0 {
 		t.Errorf("again: %v", l.commands)
 	}
-	backups, _ := filepath.Glob(rc + ".kingo-backup-*")
+	backups, _ := filepath.Glob(rc + ".kingo-pod-backup-*")
 	if len(backups) != 0 {
 		t.Errorf("copies: %v", backups)
 	}
@@ -83,15 +83,15 @@ func TestSetupFirstTime(t *testing.T) {
 func TestSetupKeepsWhatIsTaken(t *testing.T) {
 	l := setupLaptop(t)
 	rc := filepath.Join(l.places.Home, ".bash_profile")
-	os.WriteFile(rc, []byte("alias kc='echo mine'\n"), 0o644)
+	os.WriteFile(rc, []byte("alias kpc='echo mine'\n"), 0o644)
 	r := l.run("", "setup", "--yes")
-	if r.code != 0 || !strings.Contains(r.err, "! kc already means something in your terminal (kc is aliased to `echo mine'), so kingo left it out.") {
+	if r.code != 0 || !strings.Contains(r.err, "! kpc already means something in your terminal (kpc is aliased to `echo mine'), so kingo pod left it out.") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
-	if have, _ := shell.Have(rc); slices.Contains(have, "kc") || !slices.Contains(have, "kcy") {
+	if have, _ := shell.Have(rc); slices.Contains(have, "kpc") || !slices.Contains(have, "kpcy") {
 		t.Errorf("block: %v", have)
 	}
-	if !strings.Contains(r.out, "The file as it was before: ~/.bash_profile.kingo-backup-") {
+	if !strings.Contains(r.out, "The file as it was before: ~/.bash_profile.kingo-pod-backup-") {
 		t.Errorf("no copy: %s", r.out)
 	}
 }
@@ -101,14 +101,14 @@ func TestSetupFollowsTheSettings(t *testing.T) {
 	l.goos = "linux"
 	l.parent = []string{"PATH=/usr/bin:/bin"}
 	s := settings.Defaults()
-	s.TabCompletion, s.RightClick = false, []string{"ko"}
+	s.TabCompletion, s.RightClick = false, []string{"kpo"}
 	settings.Save(l.places.SettingsFile(), s)
 	r := l.run("", "setup")
 	if r.code != 0 {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	data, _ := os.ReadFile(filepath.Join(l.places.Home, ".bashrc"))
-	if strings.Contains(string(data), "completion") || !strings.Contains(string(data), "function kc ") {
+	if strings.Contains(string(data), "completion") || !strings.Contains(string(data), "function kpc ") {
 		t.Errorf(".bashrc:\n%s", data)
 	}
 	if mine, _ := rightclick.Mine(l.places.Home); len(mine) != 0 || strings.Contains(r.out, "Right-click") {
@@ -120,7 +120,7 @@ func TestSetupWithAFish(t *testing.T) {
 	l := setupLaptop(t)
 	l.env["SHELL"] = "/usr/bin/fish"
 	r := l.run("", "setup")
-	if r.code != 0 || !strings.Contains(r.err, "kingo writes its shortcuts for zsh and bash, and your shell is fish. Without them, type: ~/.local/bin/kingo kc") {
+	if r.code != 0 || !strings.Contains(r.err, "kingo pod writes its shortcuts for zsh and bash, and your shell is fish. Without them, type: ~/.local/bin/kp kpc") {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)
 	}
 }
@@ -132,7 +132,7 @@ func TestUninstall(t *testing.T) {
 		t.Fatalf("setup: %d %q %q", r.code, r.out, r.err)
 	}
 	project := filepath.Join(l.places.Home, "projects", "practice")
-	if r := l.run("", "uninstall"); r.code != 1 || !strings.Contains(r.err, "kingo uninstall --yes") {
+	if r := l.run("", "uninstall"); r.code != 1 || !strings.Contains(r.err, "kp uninstall --yes") {
 		t.Errorf("without --yes: %d %q", r.code, r.err)
 	}
 	r := l.run("", "uninstall", "--yes")
@@ -140,11 +140,11 @@ func TestUninstall(t *testing.T) {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	for _, want := range []string{
-		"✓ Took kingo's lines out of ~/.bash_profile (the file as it was before: ~/.bash_profile.kingo-backup-",
+		"✓ Took kingo pod's lines out of ~/.bash_profile (the file as it was before: ~/.bash_profile.kingo-pod-backup-",
 		"✓ Took out the right-click entries.",
-		"✓ kingo is off this laptop.",
+		"✓ kingo pod is off this laptop.",
 		"Your projects stay: ~/projects/practice",
-		"Your keys and kingo's data stay in ~/.config/kingo and ~/.local/share/kingo",
+		"Your keys and kingo pod's data stay in ~/.config/kingo-pod and ~/.local/share/kingo-pod",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("lacks %q:\n%s\n%s", want, r.out, r.err)
@@ -169,7 +169,7 @@ func TestUninstall(t *testing.T) {
 	}
 
 	r = l.run("", "uninstall", "--yes", "--keys-and-data")
-	if r.code != 0 || strings.Contains(r.out, "Your keys and kingo's data stay") {
+	if r.code != 0 || strings.Contains(r.out, "Your keys and kingo pod's data stay") {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)
 	}
 	for _, gone := range []string{l.places.Config, l.places.Share, l.places.State} {
@@ -217,13 +217,13 @@ func TestRightClick(t *testing.T) {
 	l := newLaptop(t)
 	folder := filepath.Join(l.places.Home, "My Project")
 	os.MkdirAll(folder, 0o755)
-	r := l.run("", "right-click", "kcyl", folder)
+	r := l.run("", "right-click", "kpcyl", folder)
 	if r.code != 0 || len(l.commands) != 1 || !slices.Equal(l.commands[0][:2], []string{"open", "-a"}) || l.commands[0][2] != "Terminal" {
 		t.Fatalf("%d %q %q %v", r.code, r.out, r.err, l.commands)
 	}
 	file := l.commands[0][3]
 	data, _ := os.ReadFile(file)
-	if string(data) != rightclick.Command("kcyl", folder, l.places.Program()) {
+	if string(data) != rightclick.Command("kpcyl", folder, l.places.Program()) {
 		t.Errorf("%s:\n%s", file, data)
 	}
 	if fi, _ := os.Stat(file); fi.Mode().Perm() != 0o700 || filepath.Dir(file) != filepath.Join(l.places.Cache, "right-click") {
@@ -233,7 +233,7 @@ func TestRightClick(t *testing.T) {
 		t.Errorf("unknown entry: %d %q", r.code, r.err)
 	}
 	l.goos = "linux"
-	if r := l.run("", "right-click", "kc", folder); r.code != 1 || !strings.Contains(r.err, "for a Mac") {
+	if r := l.run("", "right-click", "kpc", folder); r.code != 1 || !strings.Contains(r.err, "for a Mac") {
 		t.Errorf("linux: %d %q", r.code, r.err)
 	}
 }
@@ -243,8 +243,8 @@ func TestRightClick(t *testing.T) {
 func TestCompletionLoads(t *testing.T) {
 	l := newLaptop(t)
 	for _, c := range []struct{ shell, check string }{
-		{"zsh", `autoload -Uz compinit && compinit -i -D; eval "$(cat "$1")"; print -r -- ${_comps[kingo]}`},
-		{"bash", `[ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo _kingo; exit; }; eval "$(cat "$1")"; complete -p kingo`},
+		{"zsh", `autoload -Uz compinit && compinit -i -D; eval "$(cat "$1")"; print -r -- ${_comps[kp]}`},
+		{"bash", `[ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo _kp; exit; }; eval "$(cat "$1")"; complete -p kp`},
 	} {
 		sh, err := exec.LookPath(c.shell)
 		if err != nil {
@@ -252,7 +252,7 @@ func TestCompletionLoads(t *testing.T) {
 			continue
 		}
 		r := l.run("", "completion", c.shell)
-		if r.code != 0 || !strings.Contains(r.out, "kingo") {
+		if r.code != 0 || !strings.Contains(r.out, "kp") {
 			t.Fatalf("%s: %d %q", c.shell, r.code, r.err)
 		}
 		script := filepath.Join(t.TempDir(), "completion")
@@ -264,7 +264,7 @@ func TestCompletionLoads(t *testing.T) {
 		cmd := exec.Command(sh, args...)
 		cmd.Env = []string{"HOME=" + l.places.Home, "PATH=/usr/bin:/bin"}
 		out, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "_kingo") {
+		if err != nil || !strings.Contains(string(out), "_kp") {
 			t.Errorf("%s: %v\n%s", c.shell, err, out)
 		}
 	}
@@ -288,10 +288,10 @@ func TestSetupWithKingo1(t *testing.T) {
 	old := shell.Old + "\nif [ -z \"${KINGO_SHORTCUTS_SKIP:-}\" ]; then\n  function kc { '/x/kingo-pod/kingo' claude \"$@\"; }\n  function kingo { '/x/kingo-pod/kingo' \"$@\"; }\nfi\n# <<< kingo shortcuts <<<\n"
 	os.WriteFile(rc, []byte(old), 0o644)
 	r := l.run("", "setup")
-	if r.code != 0 || !strings.Contains(r.out, "~/.bash_profile has the shortcuts of kingo 1 (for the course).") {
+	if r.code != 0 || !strings.Contains(r.out, "~/.bash_profile has the shortcuts of kingo 1 too. kingo pod leaves them alone; its own begin with kp.") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
-	if have, _ := shell.Have(rc); slices.Contains(have, "kc") || slices.Contains(have, "kingo") || !slices.Contains(have, "ko") {
+	if have, _ := shell.Have(rc); !slices.Contains(have, "kpc") || !slices.Contains(have, "kp") || !slices.Contains(have, "kpo") {
 		t.Errorf("block: %v", have)
 	}
 	if data, _ := os.ReadFile(rc); !strings.HasPrefix(string(data), old) {
@@ -313,7 +313,7 @@ func TestUninstallFindsTheFile(t *testing.T) {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	delete(l.env, "ZDOTDIR")
-	if r := l.run("", "uninstall", "--yes"); r.code != 0 || !strings.Contains(r.out, "Took kingo's lines out of ~/.config/zsh/.zshrc") {
+	if r := l.run("", "uninstall", "--yes"); r.code != 0 || !strings.Contains(r.out, "Took kingo pod's lines out of ~/.config/zsh/.zshrc") {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)
 	}
 }
@@ -338,8 +338,8 @@ func TestSetupNamesThePackagesOfTheBrowser(t *testing.T) {
 	}
 	practice(t, l)
 	l.env["KINGO_DRY_RUN"] = "1"
-	if r := l.run("", "kc"); !strings.Contains(r.err, want) {
-		t.Errorf("kc:\n%s", r.err)
+	if r := l.run("", "kpc"); !strings.Contains(r.err, want) {
+		t.Errorf("kpc:\n%s", r.err)
 	}
 	delete(l.env, "KINGO_DRY_RUN")
 	fakeNono(t, l, "ok", 0)

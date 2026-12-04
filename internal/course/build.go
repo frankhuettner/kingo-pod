@@ -133,7 +133,7 @@ func Collect(dir string) (*Contents, error) {
 			if err != nil {
 				return nil, err
 			}
-		case name == BuiltFile || name == c.Name+".kingo":
+		case name == BuiltFile || name == c.Name+".kp":
 		default:
 			out.leave(name, e)
 		}
@@ -235,7 +235,7 @@ func (c *Contents) Copy(dir string) error {
 			return err
 		}
 		if sum != c.Files[name] {
-			return fmt.Errorf("%s changed while kingo read it. Try again", name)
+			return fmt.Errorf("%s changed while kingo pod read it. Try again", name)
 		}
 	}
 	return nil
@@ -288,7 +288,7 @@ func (c *Contents) Pack(out string, key *Key, password string) (*Head, error) {
 		return nil, err
 	}
 	if err := c.verify(file, n, key, password); err != nil {
-		return nil, fmt.Errorf("kingo built a file it does not take itself: %w", err)
+		return nil, fmt.Errorf("kingo pod built a file it does not take itself: %w", err)
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -358,7 +358,7 @@ func (c *Contents) packFile(tw *tar.Writer, root *os.Root, name string, epoch ti
 		return err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != c.Files[name] {
-		return fmt.Errorf("%s changed while kingo built the file. Build again", name)
+		return fmt.Errorf("%s changed while kingo pod built the file. Build again", name)
 	}
 	return nil
 }
@@ -388,7 +388,7 @@ func (c *Contents) verify(r io.ReaderAt, size int64, key *Key, password string) 
 // BuiltFile is where kingo course build remembers the last file it built:
 // in the course folder, so that it travels with the course (in git, say) to
 // a colleague who builds the next one.
-const BuiltFile = ".kingo-built"
+const BuiltFile = ".kingo-pod-built"
 
 // Built is what kingo course build remembers of the last file.
 type Built struct {
@@ -403,7 +403,7 @@ type Built struct {
 	Files         map[string]string `toml:"files"` // path → SHA-256 (hex)
 }
 
-const builtHeader = `# kingo course build wrote this file. It remembers the last course file:
+const builtHeader = `# kp course build wrote this file. It remembers the last course file:
 # its version, its key and its files, so that the next build shows what is
 # new. Keep it with the course, also in git; it holds no secret.
 

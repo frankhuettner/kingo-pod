@@ -32,7 +32,7 @@ func undoCourse(t *testing.T) (l *laptop, dir, course string, f *fakePodman) {
 	p.Keys = map[string]string{"openrouter": "course-key"}
 	list.Save(l.places.ProjectsFile())
 	f = &fakePodman{live: true, onRun: func(args []string) {
-		if slices.Contains(args, "kingo-"+course+"-n8n") {
+		if slices.Contains(args, "kingo-pod-"+course+"-n8n") {
 			n8n := serve()
 			n8n.AddWorkflow("wf1", "Triage")
 		}
@@ -44,7 +44,7 @@ func undoCourse(t *testing.T) (l *laptop, dir, course string, f *fakePodman) {
 func TestUndo(t *testing.T) {
 	l, dir, course, f := undoCourse(t)
 	r := l.run("", "undo")
-	if r.code != 0 || r.out != "kingo has saved no moment of "+course+" yet. It saves one before each session.\n" {
+	if r.code != 0 || r.out != "kingo pod has saved no moment of "+course+" yet. It saves one before each session.\n" {
 		t.Fatalf("no moment: %d %q %s", r.code, r.out, r.err)
 	}
 
@@ -55,7 +55,7 @@ func TestUndo(t *testing.T) {
 	}
 	// + Save this moment: with the apps' data, so it starts them
 	r = l.run("", "undo", "--to", "now")
-	if r.code != 0 || r.out != "✓ Saved: today 11:40. To bring it back: kingo undo\n" {
+	if r.code != 0 || r.out != "✓ Saved: today 11:40. To bring it back: kp undo\n" {
 		t.Fatalf("save: %d %q %s", r.code, r.out, r.err)
 	}
 	list, _ := backup.List(l.places.Backups(course))
@@ -65,8 +65,8 @@ func TestUndo(t *testing.T) {
 	saved := filepath.Base(list[0].Dir)
 
 	r = l.run("", "undo")
-	contains(t, "the list", r.out, "The moments kingo saved of "+course+":\n  today 11:40      saved by you\n  today 11:40      saved by you  (your files only)\n",
-		"To bring one back, or to start the apps anew: kingo undo in a terminal.")
+	contains(t, "the list", r.out, "The moments kingo pod saved of "+course+":\n  today 11:40      saved by you\n  today 11:40      saved by you  (your files only)\n",
+		"To bring one back, or to start the apps anew: kp undo in a terminal.")
 
 	// your files: the changed one back, the new one gone; the moment
 	// before the undo holds them
@@ -82,7 +82,7 @@ func TestUndo(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("files: %s %s", r.out, r.err)
 	}
-	contains(t, "files", r.out, "✓ Back as it was today 11:40: your files.\n  How it was before: kingo undo, then today 11:40 (before an undo)\n")
+	contains(t, "files", r.out, "✓ Back as it was today 11:40: your files.\n  How it was before: kp undo, then today 11:40 (before an undo)\n")
 	if text := read(t, filepath.Join(dir, "notes.md")); text != "first" {
 		t.Errorf("notes.md: %q", text)
 	}
@@ -117,8 +117,8 @@ func TestUndo(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("n8n: %s %s", r.out, r.err)
 	}
-	contains(t, "n8n", r.out, "✓ Back as it was today 11:40: n8n.", "Your login for n8n: kingo apps, then n8n, then Show the login.")
-	pg, n8n := "kingo-"+course+"-postgres", "kingo-"+course+"-n8n"
+	contains(t, "n8n", r.out, "✓ Back as it was today 11:40: n8n.", "Your login for n8n: kp apps, then n8n, then Show the login.")
+	pg, n8n := "kingo-pod-"+course+"-postgres", "kingo-pod-"+course+"-n8n"
 	if !slices.ContainsFunc(f.inputs, func(in string) bool {
 		return strings.HasPrefix(in, "exec -i "+pg+" psql -U kingo -d n8n_kingo_back") && strings.Contains(in, "1\tn8n")
 	}) {
@@ -166,7 +166,7 @@ func TestUndo(t *testing.T) {
 	r = l.run("", "undo", "--to", saved, "--what", "files")
 	os.Chmod(locked, 0o644)
 	os.Remove(locked)
-	if r.code != 1 || !strings.Contains(r.err, "kingo changed nothing, because it could not save how it is now first: it lacks your files") ||
+	if r.code != 1 || !strings.Contains(r.err, "kingo pod changed nothing, because it could not save how it is now first: it lacks your files") ||
 		read(t, filepath.Join(dir, "notes.md")) != "unsaved" {
 		t.Errorf("unsaved files: %d %s", r.code, r.err)
 	}
@@ -175,7 +175,7 @@ func TestUndo(t *testing.T) {
 	for _, c := range []struct{ to, what, msg string }{
 		{saved, "langflow", "what goes back: everything, files, n8n, classroom, or one of them"},
 		{saved, "n8n/nope", "the moment has no workflow nope"},
-		{"2020-01-01-000000-session", "files", "kingo has no moment \"2020-01-01-000000-session\" of " + course},
+		{"2020-01-01-000000-session", "files", "kingo pod has no moment \"2020-01-01-000000-session\" of " + course},
 		{"beginning", "langflow", "what starts anew: n8n or everything"},
 	} {
 		if r := l.run("", "undo", "--to", c.to, "--what", c.what); r.code != 1 || !strings.Contains(r.err, c.msg) {
@@ -201,14 +201,14 @@ func TestUndo(t *testing.T) {
 	f.dumpFails = true
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("fourth"), 0o644)
 	r = l.run("", "undo", "--to", saved, "--what", "everything")
-	if r.code != 1 || !strings.Contains(r.err, "kingo changed nothing, because it could not save how it is now first") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo pod changed nothing, because it could not save how it is now first") {
 		t.Errorf("no backup: %d %s", r.code, r.err)
 	}
 	if read(t, filepath.Join(dir, "notes.md")) != "fourth" {
 		t.Error("a file changed without a backup first")
 	}
-	if r := l.run("", "help"); !strings.Contains(r.out, "kingo undo ") {
-		t.Errorf("kingo undo not in the help:\n%s", r.out)
+	if r := l.run("", "help"); !strings.Contains(r.out, "kp undo ") {
+		t.Errorf("kp undo not in the help:\n%s", r.out)
 	}
 }
 
@@ -221,7 +221,7 @@ func TestUndoBeginningWithCourseData(t *testing.T) {
 	os.MkdirAll(filepath.Join(src, "course-data"), 0o755)
 	os.WriteFile(filepath.Join(src, "course-data", "mails.csv"), []byte("id\n1\n"), 0o644)
 	r := l.run("", "course", "preview", src)
-	contains(t, "preview", r.out, "course-data/ changed. The preview's classroom keeps what it has; to load the new: kingo undo ~/kingo-preview/abp-fmba-2027, then the beginning, then course data")
+	contains(t, "preview", r.out, "course-data/ changed. The preview's classroom keeps what it has; to load the new: kp undo ~/kingo-pod-preview/abp-fmba-2027, then the beginning, then course data")
 	r = l.run("", "undo", "--to", "beginning", "--what", "everything")
 	if r.code != 0 || !strings.Contains(r.out, "✓ Anew, as at the course's start: n8n and course data. Your files stayed.") {
 		t.Fatalf("everything: %d %s %s", r.code, r.out, r.err)
@@ -260,7 +260,7 @@ func TestUndoNewerApps(t *testing.T) {
 	text := read(t, about)
 	os.WriteFile(about, []byte(strings.Replace(text, `apps = '2.0.0'`, `apps = '9.9.9'`, 1)), 0o600)
 	r := l.run("", "undo", "--to", filepath.Base(list[0].Dir), "--what", "n8n")
-	if r.code != 1 || !strings.Contains(r.err, "! This moment is from newer versions of the apps (those of kingo 9.9.9)") ||
+	if r.code != 1 || !strings.Contains(r.err, "! This moment is from newer versions of the apps (those of kingo pod 9.9.9)") ||
 		!strings.Contains(r.err, "what goes back: everything, files, or one of them") {
 		t.Errorf("%d %s", r.code, r.err)
 	}
@@ -289,7 +289,7 @@ func TestKcLetsNewCourseDataWait(t *testing.T) {
 	text := strings.Replace(string(data), "# port-offset = ", "port-offset = ", 1)
 	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", 1)
 	os.WriteFile(spec, []byte(text), 0o644)
-	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "n8n.", "", nil))
+	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "n8n.", "", nil))
 	f := &fakePodman{}
 	l.podman = f
 	if r := l.run("", "update", "--programs"); r.code != 0 {
@@ -298,20 +298,20 @@ func TestKcLetsNewCourseDataWait(t *testing.T) {
 
 	os.MkdirAll(filepath.Join(src, "course-data"), 0o755)
 	os.WriteFile(filepath.Join(src, "course-data", "mails.csv"), []byte("id\n1\n"), 0o644)
-	srv.put("/abp-fmba-2027.kingo", buildCourse(t, l, "abp-fmba-2027", "1.2.0", "Mails.", "", nil))
+	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.2.0", "Mails.", "", nil))
 	l.podman = nil // the agent starts without the apps
-	r := l.run("", "kc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! abp-fmba-2027 1.2.0 waits: it brings new course data. Get it with: kingo update") {
-		t.Fatalf("kc: %d %s", r.code, r.err)
+	r := l.run("", "kpc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "! abp-fmba-2027 1.2.0 waits: it brings new course data. Get it with: kp update") {
+		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
 	// kingo update takes it; classroom is there, so it asks first, and
 	// without a terminal it loads nothing
-	f.volumes = map[string]string{"kingo-abp-fmba-2027-postgres": "abp-fmba-2027"}
+	f.volumes = map[string]string{"kingo-pod-abp-fmba-2027-postgres": "abp-fmba-2027"}
 	l.podman = f
 	r = l.run("", "update", "--programs")
 	contains(t, "update", r.out, "✓ abp-fmba-2027 1.2.0 is here (before: 1.1.0): Mails.",
-		"The new version brings new course data for classroom; kingo did not load it. To load it later: kingo undo, then the beginning, then course data.")
-	if f.called("exec", "-i", "kingo-abp-fmba-2027-postgres", "psql", "-U", "kingo", "-d", "classroom") != 0 {
+		"The new version brings new course data for classroom; kingo pod did not load it. To load it later: kp undo, then the beginning, then course data.")
+	if f.called("exec", "-i", "kingo-pod-abp-fmba-2027-postgres", "psql", "-U", "kingo", "-d", "classroom") != 0 {
 		t.Errorf("loaded without a yes: %v", f.calls)
 	}
 }

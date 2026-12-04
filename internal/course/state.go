@@ -59,5 +59,5 @@ func (s State) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	return fsx.WriteFile(path, append([]byte("# What kingo found when it last asked the course's server. kingo writes this file.\n\n"), body...), 0o600, 0o700)
+	return fsx.WriteFile(path, append([]byte("# What kingo pod found when it last asked the course's server. kingo pod writes this file.\n\n"), body...), 0o600, 0o700)
 }

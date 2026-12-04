@@ -123,9 +123,9 @@ type container struct {
 
 // Labels kingo puts on what it makes, to find its own things.
 const (
-	labelCourse = "io.kingo.course"
-	labelApp    = "io.kingo.app"
-	labelConfig = "io.kingo.config"
+	labelCourse = "io.kp.course"
+	labelApp    = "io.kp.app"
+	labelConfig = "io.kp.config"
 )
 
 // psRow is a container as podman ps --format json shows it.

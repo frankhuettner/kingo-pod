@@ -52,7 +52,7 @@ func (a *App) projectCourse(p *project.Project) (*project.Course, *course.Spec) 
 	in, err := course.Installed(a.Places.Courses(), p.Course)
 	switch {
 	case err != nil:
-		fmt.Fprintf(a.Err, "! kingo cannot read the course %s: %v. %s starts without the course's new files.\n", p.Course, err, p.Name)
+		fmt.Fprintf(a.Err, "! kingo pod cannot read the course %s: %v. %s starts without the course's new files.\n", p.Course, err, p.Name)
 		return c, nil
 	case in == nil:
 		fmt.Fprintf(a.Err, "! The course %s is not on this laptop. %s starts without the course's new files.\n", p.Course, p.Name)
@@ -60,7 +60,7 @@ func (a *App) projectCourse(p *project.Project) (*project.Course, *course.Spec) 
 	}
 	if p.CourseVersion != "" {
 		if cmp, err := version.Compare(in.Spec.Version, p.CourseVersion); err == nil && cmp < 0 {
-			fmt.Fprintf(a.Err, "! kingo has only %s %s on this laptop, older than the project's %s. %s starts without the course's new files.\n",
+			fmt.Fprintf(a.Err, "! kingo pod has only %s %s on this laptop, older than the project's %s. %s starts without the course's new files.\n",
 				p.Course, in.Spec.Version, p.CourseVersion, p.Name)
 			return c, nil
 		}

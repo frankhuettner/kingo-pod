@@ -37,15 +37,15 @@ func (a *App) courseRows(p *project.Project, all bool) [][2]string {
 	st := course.LoadState(a.Places.CourseState(name))
 	switch {
 	case in == nil && course.IsPreview(name):
-		text += " · a preview: kingo course preview"
+		text += " · a preview: kp course preview"
 	case in == nil:
-		text += " · not installed on this laptop: kingo install <its address>"
+		text += " · not installed on this laptop: kp install <its address>"
 	case in.Address == "":
-		text += " · from a file: kingo install <a new file> brings its next version"
+		text += " · from a file: kp install <a new file> brings its next version"
 	case st.Waits != nil:
-		text += fmt.Sprintf(" · %s waits: %s. Get it: kingo update", st.Waits.Version, st.Waits.Why)
+		text += fmt.Sprintf(" · %s waits: %s. Get it: kp update", st.Waits.Version, st.Waits.Why)
 	case st.Checked.IsZero():
-		text += " · not checked yet: kc asks at its next start"
+		text += " · not checked yet: kpc asks at its next start"
 	case st.Missed != "":
 		text += fmt.Sprintf(" · not checked: %s (%s)", st.Missed, when(st.Checked, a.Now()))
 	default:
@@ -70,7 +70,7 @@ func (a *App) courseFinding(p *project.Project) finding {
 		return finding{}
 	}
 	if st := course.LoadState(a.Places.CourseState(p.Course)); st.Waits != nil {
-		return finding{warn, fmt.Sprintf("%s %s waits: %s. Get it: kingo update", p.Course, st.Waits.Version, st.Waits.Why)}
+		return finding{warn, fmt.Sprintf("%s %s waits: %s. Get it: kp update", p.Course, st.Waits.Version, st.Waits.Why)}
 	}
 	return finding{}
 }
@@ -89,7 +89,7 @@ func (a *App) installed(name string) *course.Install {
 func (a *App) courseFindings(ctx context.Context) []finding {
 	list, err := course.LoadInstalls(a.Places.CoursesFile())
 	if err != nil {
-		return []finding{{bad, fmt.Sprintf("kingo cannot read its list of courses: %v", err)}}
+		return []finding{{bad, fmt.Sprintf("kingo pod cannot read its list of courses: %v", err)}}
 	}
 	var out []finding
 	for _, in := range list.Courses {
@@ -100,13 +100,13 @@ func (a *App) courseFindings(ctx context.Context) []finding {
 		h, err := a.askCourse(ctx, in.Address)
 		switch {
 		case err != nil:
-			out = append(out, finding{warn, fmt.Sprintf("kingo cannot reach the course %s at %s: %v. kc starts with the %s you have", in.Name, in.Address, err, in.Version)})
+			out = append(out, finding{warn, fmt.Sprintf("kingo pod cannot reach the course %s at %s: %v. kpc starts with the %s you have", in.Name, in.Address, err, in.Version)})
 		case h.Course != in.Name || h.Public != in.Public:
 			out = append(out, finding{warn, fmt.Sprintf("The address of the course %s holds another course or another teacher's file (%s, key %s)", in.Name, h.Course, course.FingerprintOf(h.Public))})
 		default:
 			text := fmt.Sprintf("Course %s %s; its server answers", in.Name, in.Version)
 			if c, err := version.Compare(h.Version, in.Version); err == nil && c > 0 {
-				text += fmt.Sprintf(" and has %s: kc gets it at its next start", h.Version)
+				text += fmt.Sprintf(" and has %s: kpc gets it at its next start", h.Version)
 			}
 			out = append(out, finding{good, text})
 		}

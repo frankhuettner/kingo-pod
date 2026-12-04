@@ -27,7 +27,7 @@ import (
 // packProject packs the project want (see pick) into one file in the
 // student's Downloads.
 func (a *App) packProject(ctx context.Context, want string) error {
-	p, err := a.wantProject(want, "kingo packs a project. Go to its folder, or name it: kingo projects pack <folder>")
+	p, err := a.wantProject(want, "kingo pod packs a project. Go to its folder, or name it: kp projects pack <folder>")
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,7 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	items := map[string]map[string][]byte{} // app → ID → as its API gave it
 	if u.hasApps() {
 		if err := a.appsReady(ctx, u); err != nil {
-			return fmt.Errorf("%w. kingo packs nothing without them: your workflows and flows belong in it", err)
+			return fmt.Errorf("%w. kingo pod packs nothing without them: your workflows and flows belong in it", err)
 		}
 		for _, app := range apps.ItemApps {
 			if !slices.Contains(u.c.On, app) {
@@ -52,7 +52,7 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	}
 
 	dest := a.packPlace(p)
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".kingo-pack-*")
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".kp-pack-*")
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (a *App) packProject(ctx context.Context, want string) error {
 		}
 	}
 	if len(leaks) > 0 {
-		return fmt.Errorf("kingo packed nothing, because a key it knows is in it: %s. Take the key out (in n8n and Langflow: a credential or variable holds it), then pack again",
+		return fmt.Errorf("kingo pod packed nothing, because a key it knows is in it: %s. Take the key out (in n8n and Langflow: a credential or variable holds it), then pack again",
 			strings.Join(leaks[:min(len(leaks), 5)], "; "))
 	}
 	if err := w.Close(); err != nil {
@@ -118,7 +118,7 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	for _, f := range snap.LeftOut {
 		fmt.Fprintf(a.Err, "! Not in it: %s, which has over %d MB, as in git.\n", f, project.MaxFile>>20)
 	}
-	fmt.Fprintf(a.Out, "  To load it into a project of %s: kingo projects load %s\n", cmp.Or(p.Course, "no course"), quoteArg(a.short(dest)))
+	fmt.Fprintf(a.Out, "  To load it into a project of %s: kp projects load %s\n", cmp.Or(p.Course, "no course"), quoteArg(a.short(dest)))
 	return nil
 }
 
@@ -187,7 +187,7 @@ func nameOf(raw []byte, id string) string { return namedID(bytes.NewReader(raw),
 // (or, without a course, a commit), then the files, the workflows and the
 // flows, with their IDs.
 func (a *App) loadPacked(ctx context.Context, file, want string) error {
-	p, err := a.wantProject(want, "kingo loads a packed file into a project. Go to its folder, or name it: kingo projects load <file> <folder>")
+	p, err := a.wantProject(want, "kingo pod loads a packed file into a project. Go to its folder, or name it: kp projects load <file> <folder>")
 	if err != nil {
 		return err
 	}
@@ -220,7 +220,7 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 		sel.parts = append(sel.parts, app)
 	}
 	if u.hasApps() && newerSet(pk.About.Apps, u.spec.Apps.From) {
-		return fmt.Errorf("it comes from newer versions of the apps (those of kingo %s), and n8n and Langflow cannot load into older ones. Update first: kingo update", pk.About.Apps)
+		return fmt.Errorf("it comes from newer versions of the apps (those of kingo pod %s), and n8n and Langflow cannot load into older ones. Update first: kp update", pk.About.Apps)
 	}
 
 	before := "How it was before: in git, in the commit before the load"
@@ -230,7 +230,7 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 			return err
 		}
 	} else {
-		a.commit(p.Dir, "kingo: before loading "+filepath.Base(file), u.outOfGit...)
+		a.commit(p.Dir, "kingo pod: before loading "+filepath.Base(file), u.outOfGit...)
 	}
 	defer unlock()
 

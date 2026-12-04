@@ -23,7 +23,7 @@ import (
 )
 
 // SpecFile describes the course; it sits at the top of the course folder.
-const SpecFile = "kingo-course.toml"
+const SpecFile = "kingo-pod-course.toml"
 
 // Folders are what a course brings into each student's project.
 var Folders = []string{"course-material", "ai-briefing", "ai-skills"}
@@ -136,7 +136,7 @@ func Load(dir string) (*Course, error) {
 	}
 	data, err := os.ReadFile(filepath.Join(dir, SpecFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%s has no %s, so it is no course. Make one with: kingo course new <folder>", dir, SpecFile)
+		return nil, fmt.Errorf("%s has no %s, so it is no course. Make one with: kp course new <folder>", dir, SpecFile)
 	}
 	if err != nil {
 		return nil, err
@@ -163,9 +163,9 @@ func (e *LaterError) Error() string {
 		return at(e.Line, e.What)
 	}
 	if e.Known {
-		return at(e.Line, fmt.Sprintf("%s comes with a later kingo; this one cannot do it yet. Put # in front of its lines for now", e.Field))
+		return at(e.Line, fmt.Sprintf("%s comes with a later kingo pod; this one cannot do it yet. Put # in front of its lines for now", e.Field))
 	}
-	return at(e.Line, fmt.Sprintf("kingo does not know %q. Check how it is spelled; if a newer kingo knows it: kingo update", e.Field))
+	return at(e.Line, fmt.Sprintf("kingo pod does not know %q. Check how it is spelled; if a newer kingo pod knows it: kp update", e.Field))
 }
 
 // at puts the file and the line in front of msg: "kingo-course.toml, line 7: …".
@@ -243,7 +243,7 @@ func Parse(data []byte) (Spec, error) {
 			case slices.Contains(use.For[:i], t):
 				return s, fail(fmt.Sprintf("%s: %q twice", kind, t), "keys", kind, "for")
 			case t == "agents" && !slices.Contains(keys.ForAgents, kind):
-				return s, fail(fmt.Sprintf("%s: kingo cannot give a key of this kind to the agents yet; it can for %s", kind, strings.Join(keys.ForAgents, ", ")), "keys", kind, "for")
+				return s, fail(fmt.Sprintf("%s: kingo pod cannot give a key of this kind to the agents yet; it can for %s", kind, strings.Join(keys.ForAgents, ", ")), "keys", kind, "for")
 			}
 		}
 	}
@@ -266,9 +266,9 @@ func Parse(data []byte) (Spec, error) {
 		case strings.TrimSpace(l) == "":
 			return s, fail("[gitignore] lines: an empty line. Take it out", "gitignore", "lines")
 		case strings.HasPrefix(strings.TrimSpace(l), "!"):
-			return s, fail(fmt.Sprintf("[gitignore] lines: %q starts with !, which would bring files back into git, maybe .env. kingo does not take such lines", l), "gitignore", "lines")
-		case strings.HasPrefix(strings.TrimSpace(l), "# kingo"):
-			return s, fail(fmt.Sprintf("[gitignore] lines: %q: kingo marks its own lines so. Write it another way", l), "gitignore", "lines")
+			return s, fail(fmt.Sprintf("[gitignore] lines: %q starts with !, which would bring files back into git, maybe .env. kingo pod does not take such lines", l), "gitignore", "lines")
+		case strings.HasPrefix(strings.TrimSpace(l), "# kingo pod"):
+			return s, fail(fmt.Sprintf("[gitignore] lines: %q: kingo pod marks its own lines so. Write it another way", l), "gitignore", "lines")
 		case len(l) > 200:
 			return s, fail("[gitignore] lines: a line has more than 200 characters", "gitignore", "lines")
 		case strings.ContainsFunc(l, hidden):
@@ -294,10 +294,10 @@ func checkApps(s Spec, lines lineMap) error {
 	case s.Apps.From == "":
 		return fail(fmt.Sprintf(`[apps]: from is missing: the app versions the course runs, for example from = %q`, apps.Latest()), "apps")
 	case !validVersion(s.Apps.From):
-		return fail(fmt.Sprintf("[apps] from: %q is not a kingo version like 2.0.0", s.Apps.From), "apps", "from")
+		return fail(fmt.Sprintf("[apps] from: %q is not a kp version like 2.0.0", s.Apps.From), "apps", "from")
 	case !apps.HasSet(s.Apps.From):
 		return &LaterError{Line: lines.of("apps", "from"), Known: true,
-			What: fmt.Sprintf("[apps] from: this kingo does not know the app versions of kingo %s; it knows %s. If you meant a newer kingo: kingo update",
+			What: fmt.Sprintf("[apps] from: this kingo pod does not know the app versions of kingo pod %s; it knows %s. If you meant a newer kingo pod: kp update",
 				s.Apps.From, strings.Join(apps.Sets(), ", "))}
 	}
 	choosable := apps.Choosable(s.Apps.From)
@@ -306,7 +306,7 @@ func checkApps(s Spec, lines lineMap) error {
 		case a == "postgres":
 			return fail(`[apps] on: PostgreSQL always comes along; take "postgres" out`, "apps", "on")
 		case !slices.Contains(choosable, a):
-			return fail(fmt.Sprintf("[apps] on: the app versions of kingo %s have no app %q; they have %s", s.Apps.From, a, strings.Join(quoted(choosable), ", ")), "apps", "on")
+			return fail(fmt.Sprintf("[apps] on: the app versions of kingo pod %s have no app %q; they have %s", s.Apps.From, a, strings.Join(quoted(choosable), ", ")), "apps", "on")
 		case slices.Contains(s.Apps.On[:i], a):
 			return fail(fmt.Sprintf("[apps] on: %q twice", a), "apps", "on")
 		}
@@ -316,7 +316,7 @@ func checkApps(s Spec, lines lineMap) error {
 		if s.PortOffset == 0 { // missing: the line of [apps]
 			where = []string{"apps"}
 		}
-		return fail(fmt.Sprintf("port-offset: a course with apps needs one from 1 to %d, so that its ports do not meet other courses'. kingo course new writes one", apps.MaxOffset), where...)
+		return fail(fmt.Sprintf("port-offset: a course with apps needs one from 1 to %d, so that its ports do not meet other courses'. kp course new writes one", apps.MaxOffset), where...)
 	}
 	return nil
 }
@@ -362,7 +362,7 @@ func CheckName(name string) error {
 	if slices.Contains(KingoCommands, name) {
 		// kingo abp-fmba-2027 mail names the course: none is called like a
 		// command of kingo (Skizze, "Befehle": "kein Kurs heißt wie ein Befehl")
-		return fmt.Errorf("%q cannot be the name of a course: kingo has a command of that name. Name the folder another way, for example abp-fmba-2027", name)
+		return fmt.Errorf("%q cannot be the name of a course: kingo pod has a command of that name. Name the folder another way, for example abp-fmba-2027", name)
 	}
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {

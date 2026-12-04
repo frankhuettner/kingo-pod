@@ -174,11 +174,11 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 func TestKeysWithoutKeys(t *testing.T) {
 	l := newLaptop(t)
 	r := l.run("", "keys")
-	if r.code != 0 || !strings.Contains(r.out, `No keys yet. Add one: kingo keys add "course key"`) {
+	if r.code != 0 || !strings.Contains(r.out, `No keys yet. Add one: kp keys add "course key"`) {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)
 	}
-	if r := l.run("", "help"); !strings.Contains(r.out, "kingo keys") {
-		t.Errorf("help lacks kingo keys:\n%s", r.out)
+	if r := l.run("", "help"); !strings.Contains(r.out, "kp keys") {
+		t.Errorf("help lacks kp keys:\n%s", r.out)
 	}
 }
 
@@ -331,11 +331,11 @@ func TestKeysOfAnyKind(t *testing.T) {
 		t.Fatalf("anthropic: %d %s %s", r.code, r.out, r.err)
 	}
 	r = l.run("naver-0123456789abcdef\n", "keys", "add", "naver")
-	if r.code != 1 || !strings.Contains(r.err, `kingo cannot tell what this key is for. Say it: kingo keys add "naver" --kind <what>, for example --kind naver`) {
+	if r.code != 1 || !strings.Contains(r.err, `kingo pod cannot tell what this key is for. Say it: kp keys add "naver" --kind <what>, for example --kind naver`) {
 		t.Errorf("unknown: %d %s", r.code, r.err)
 	}
 	r = l.run("naver-0123456789abcdef\n", "keys", "add", "naver", "--kind", "naver")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"naver\" (naver, naver-…cdef).\n  kingo cannot ask naver whether it works; it keeps it as you gave it.\n") || strings.Contains(r.out, "30 days") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"naver\" (naver, naver-…cdef).\n  kingo pod cannot ask naver whether it works; it keeps it as you gave it.\n") || strings.Contains(r.out, "30 days") {
 		t.Errorf("naver: %d %s %s", r.code, r.out, r.err)
 	}
 	r = l.run(workspaceKey+"\n", "keys", "add", "work")
@@ -350,7 +350,7 @@ func TestKeysOfAnyKind(t *testing.T) {
 	}{
 		{"sk-ant-api03-0000000000000000000000000000000000\n", []string{"bad"}, "Anthropic does not accept this key. Copy all of it and try again; nothing changed"},
 		{goodKey + "\n", []string{"x", "--kind", "anthropic"}, "this looks like a key for OpenRouter, not for Anthropic; nothing changed"},
-		{"sk-ant-oat01-0123456789abcdef\n", []string{"x"}, "this is the token of a Claude login, not an API key. For your Claude subscription, start Claude Code with kcl"},
+		{"sk-ant-oat01-0123456789abcdef\n", []string{"x"}, "this is the token of a Claude login, not an API key. For your Claude subscription, start Claude Code with kpcl"},
 		{"sk-or-v1-0123 4567\n", []string{"x"}, "a key is one word of letters, digits and signs"},
 		{goodKey + "\n", []string{"claude", "--replace"}, `your key "claude" is for Anthropic, and this one is for OpenRouter. Give it a name of its own`},
 		{goodKey + "\n", []string{"x", "--kind", "Open AI"}, `"Open AI" cannot name a kind of key`},
@@ -364,7 +364,7 @@ func TestKeysOfAnyKind(t *testing.T) {
 	r = l.run("", "keys")
 	for _, want := range []string{
 		"claude         anthropic · sk-ant-…Ab12 · Anthropic accepts it (checked today 11:40)",
-		"naver          naver · naver-…cdef · kingo does not check this kind",
+		"naver          naver · naver-…cdef · kingo pod does not check this kind",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("list lacks %q:\n%s", want, r.out)
@@ -373,7 +373,7 @@ func TestKeysOfAnyKind(t *testing.T) {
 	r = l.run("", "keys", "check")
 	for _, want := range []string{
 		"✓ claude: Anthropic accepts it.",
-		"· naver: kingo cannot ask naver whether it works.",
+		"· naver: kingo pod cannot ask naver whether it works.",
 		"✗ work: Anthropic wants the workspace of this key in each request.",
 	} {
 		if !strings.Contains(r.out, want) {

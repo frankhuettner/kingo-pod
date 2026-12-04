@@ -252,7 +252,7 @@ func TestAppsUp(t *testing.T) {
 	list.Save(l.places.ProjectsFile())
 	var n8n *fakeapps.N8n
 	f := &fakePodman{onRun: func(args []string) {
-		if slices.Contains(args, "kingo-abp-fmba-2027-preview-n8n") {
+		if slices.Contains(args, "kingo-pod-abp-fmba-2027-preview-n8n") {
 			n8n = serve()
 		}
 	}}
@@ -262,18 +262,18 @@ func TestAppsUp(t *testing.T) {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
 	contains(t, "err", r.err, fmt.Sprintf("✓ n8n: http://localhost:%d\n", port))
-	contains(t, "out", r.out, "✓ The apps of abp-fmba-2027-preview run. To stop them: kingo down\n")
+	contains(t, "out", r.out, "✓ The apps of abp-fmba-2027-preview run. To stop them: kp down\n")
 	for _, want := range [][]string{
-		{"run", "-d", "--name", "kingo-abp-fmba-2027-preview-postgres"},
-		{"run", "-d", "--name", "kingo-abp-fmba-2027-preview-n8n"},
+		{"run", "-d", "--name", "kingo-pod-abp-fmba-2027-preview-postgres"},
+		{"run", "-d", "--name", "kingo-pod-abp-fmba-2027-preview-n8n"},
 		// the roles and databases; the course has no course data to load
-		{"exec", "-i", "kingo-abp-fmba-2027-preview-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q"},
+		{"exec", "-i", "kingo-pod-abp-fmba-2027-preview-postgres", "psql", "-U", "kingo", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q"},
 	} {
 		if f.called(want...) != 1 {
 			t.Errorf("not once: %v\n%v", want, f.calls)
 		}
 	}
-	if f.called("run", "-d", "--name", "kingo-abp-fmba-2027-preview-langflow") != 0 {
+	if f.called("run", "-d", "--name", "kingo-pod-abp-fmba-2027-preview-langflow") != 0 {
 		t.Error("Langflow started, which the course did not choose")
 	}
 	if fi, err := os.Stat(l.places.AppsSecrets("abp-fmba-2027-preview")); err != nil || fi.Mode().Perm() != 0o600 {
@@ -297,7 +297,7 @@ func TestAppsUp(t *testing.T) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range f.calls {
-		if c[0] == "run" && slices.Contains(c, "kingo-abp-fmba-2027-preview-n8n") && !slices.Contains(c, "keep-id:uid=1000,gid=1000") {
+		if c[0] == "run" && slices.Contains(c, "kingo-pod-abp-fmba-2027-preview-n8n") && !slices.Contains(c, "keep-id:uid=1000,gid=1000") {
 			t.Errorf("n8n without keep-id: %v", c)
 		}
 	}
@@ -306,20 +306,20 @@ func TestAppsUp(t *testing.T) {
 func TestAppsUpWithAnotherCourse(t *testing.T) {
 	l := newLaptop(t)
 	appsCoursePreview(t, l, "abp-fmba-2027")
-	f := &fakePodman{ps: `[{"Names":["kingo-om-2027-n8n"],"Id":"a","State":"running","Labels":{"io.kingo.course":"om-2027","io.kingo.app":"n8n"}}]`}
+	f := &fakePodman{ps: `[{"Names":["kingo-pod-om-2027-n8n"],"Id":"a","State":"running","Labels":{"io.kp.course":"om-2027","io.kp.app":"n8n"}}]`}
 	l.podman = f
 	r := l.run("", "up")
-	if r.code != 1 || !strings.Contains(r.err, "the apps of om-2027 run now; only one course's apps run at a time. Stop them first: kingo down") {
+	if r.code != 1 || !strings.Contains(r.err, "the apps of om-2027 run now; only one course's apps run at a time. Stop them first: kp down") {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
 	if f.called("run") != 0 {
 		t.Errorf("started anyway: %v", f.calls)
 	}
 	r = l.run("", "down")
-	if r.code != 0 || f.called("stop", "-t", "10", "kingo-om-2027-n8n") != 1 {
+	if r.code != 0 || f.called("stop", "-t", "10", "kingo-pod-om-2027-n8n") != 1 {
 		t.Fatalf("down: %d %s %s %v", r.code, r.out, r.err, f.calls)
 	}
-	contains(t, "out", r.out, "✓ The apps stopped; their data stays. To start them again: kingo up")
+	contains(t, "out", r.out, "✓ The apps stopped; their data stays. To start them again: kp up")
 }
 
 func TestAppsWithoutPodman(t *testing.T) {
@@ -328,7 +328,7 @@ func TestAppsWithoutPodman(t *testing.T) {
 	for goos, how := range map[string]string{"linux": "sudo apt-get install -y podman", "darwin": "the installer from podman.io (once, with your admin password)"} {
 		l.goos = goos
 		r := l.run("", "up")
-		if r.code != 1 || !strings.Contains(r.err, "the apps of abp-fmba-2027-preview need Podman, which is not on this laptop. Get it with "+how+", then: kingo up") {
+		if r.code != 1 || !strings.Contains(r.err, "the apps of abp-fmba-2027-preview need Podman, which is not on this laptop. Get it with "+how+", then: kp up") {
 			t.Errorf("%s: %d %s", goos, r.code, r.err)
 		}
 	}
@@ -347,10 +347,10 @@ func TestAppsNeedACourseWithApps(t *testing.T) {
 	src := filepath.Join(l.places.Home, "courses", "om-2027")
 	l.run("", "course", "new", src)
 	l.run("", "course", "preview", src)
-	if r := l.run("", "up", "~/kingo-preview/om-2027"); r.code != 1 || !strings.Contains(r.err, "the course om-2027-preview has no apps") {
+	if r := l.run("", "up", "~/kingo-pod-preview/om-2027"); r.code != 1 || !strings.Contains(r.err, "the course om-2027-preview has no apps") {
 		t.Errorf("no apps: %d %s", r.code, r.err)
 	}
-	if r := l.run("", "up", "~/nowhere"); r.code != 1 || !strings.Contains(r.err, "~/nowhere is no kingo project") {
+	if r := l.run("", "up", "~/nowhere"); r.code != 1 || !strings.Contains(r.err, "~/nowhere is no kingo pod project") {
 		t.Errorf("no project: %d %s", r.code, r.err)
 	}
 }
@@ -363,7 +363,7 @@ func TestAppsLogs(t *testing.T) {
 	if r := l.run("", "logs", "langflow"); r.code != 2 || !strings.Contains(r.err, `the course abp-fmba-2027-preview has no app "langflow"; it has postgres, n8n`) {
 		t.Errorf("%d %s", r.code, r.err)
 	}
-	if r := l.run("", "logs"); r.code != 0 || f.called("logs", "--tail", "100", "--names", "kingo-abp-fmba-2027-preview-postgres", "kingo-abp-fmba-2027-preview-n8n") != 1 {
+	if r := l.run("", "logs"); r.code != 0 || f.called("logs", "--tail", "100", "--names", "kingo-pod-abp-fmba-2027-preview-postgres", "kingo-pod-abp-fmba-2027-preview-n8n") != 1 {
 		t.Errorf("%d %s %v", r.code, r.err, f.calls)
 	}
 }
@@ -404,8 +404,8 @@ func TestAppsList(t *testing.T) {
 	l := newLaptop(t)
 	_, port, serve := appsCoursePreview(t, l, "abp-fmba-2027")
 	serve()
-	f := &fakePodman{ps: `[{"Names":["kingo-abp-fmba-2027-preview-postgres"],"State":"running","Labels":{"io.kingo.course":"abp-fmba-2027-preview"}},` +
-		`{"Names":["kingo-abp-fmba-2027-preview-n8n"],"State":"running","Labels":{"io.kingo.course":"abp-fmba-2027-preview"}}]`}
+	f := &fakePodman{ps: `[{"Names":["kingo-pod-abp-fmba-2027-preview-postgres"],"State":"running","Labels":{"io.kp.course":"abp-fmba-2027-preview"}},` +
+		`{"Names":["kingo-pod-abp-fmba-2027-preview-n8n"],"State":"running","Labels":{"io.kp.course":"abp-fmba-2027-preview"}}]`}
 	l.podman = f
 	r := l.run("", "apps")
 	if r.code != 0 {
@@ -415,12 +415,12 @@ func TestAppsList(t *testing.T) {
 		"The apps of abp-fmba-2027-preview:\n",
 		fmt.Sprintf("  PostgreSQL  localhost:%d", port-5678+5432),
 		fmt.Sprintf("  n8n         %-23s runs\n", fmt.Sprintf("http://localhost:%d", port)),
-		"Your login for n8n: kingo apps in a terminal, then n8n, then Show the login.",
+		"Your login for n8n: kp apps in a terminal, then n8n, then Show the login.",
 	} {
 		contains(t, "out", r.out, want)
 	}
 	f.ps = "[]"
-	if r := l.run("", "apps"); !strings.Contains(r.out, "not started yet") || !strings.Contains(r.out, "To start them: kingo up") {
+	if r := l.run("", "apps"); !strings.Contains(r.out, "not started yet") || !strings.Contains(r.out, "To start them: kp up") {
 		t.Errorf("%s", r.out)
 	}
 }
@@ -439,27 +439,27 @@ func TestKcWithApps(t *testing.T) {
 	course := "abp-fmba-2027-preview"
 
 	// before kingo up: no way to the apps, which have no keys yet
-	if r := l.run("", "kc"); r.code != 0 {
-		t.Fatalf("kc: %d %s", r.code, r.err)
+	if r := l.run("", "kpc"); r.code != 0 {
+		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
 	if net := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))["network"].(map[string]any); fmt.Sprint(net["credentials"]) != "[anthropic]" {
-		t.Errorf("routes before kingo up: %v", net["credentials"])
+		t.Errorf("routes before kp up: %v", net["credentials"])
 	}
-	if r := l.run("", "kc"); strings.Contains(r.out, "PGPASSWORD") {
-		t.Errorf("PostgreSQL before kingo up: %s", r.out)
+	if r := l.run("", "kpc"); strings.Contains(r.out, "PGPASSWORD") {
+		t.Errorf("PostgreSQL before kp up: %s", r.out)
 	}
 
 	l.podman = &fakePodman{onRun: func(args []string) {
-		if slices.Contains(args, "kingo-"+course+"-n8n") {
+		if slices.Contains(args, "kingo-pod-"+course+"-n8n") {
 			serve()
 		}
 	}}
 	if r := l.run("", "up"); r.code != 0 {
 		t.Fatalf("up: %d %s", r.code, r.err)
 	}
-	r := l.run("", "kc")
+	r := l.run("", "kpc")
 	if r.code != 0 {
-		t.Fatalf("kc: %d %s", r.code, r.err)
+		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
 	p := readJSON(t, profileFile(t, l, "kingo-claude-course-key"))
 	if net := p["network"].(map[string]any); fmt.Sprint(net["credentials"]) != "[anthropic]" || p["credential_capture"].(map[string]any)["kingo_n8n"] != nil {
@@ -487,8 +487,8 @@ func TestKcWithApps(t *testing.T) {
 	sec, _ := apps.LoadSecrets(l.places.AppsSecrets(course))
 	delete(l.env, "KINGO_DRY_RUN")
 	installed(t, l, "nono", "claude")
-	if r := l.run("", "kc"); r.code != 0 {
-		t.Fatalf("kc: %d %s", r.code, r.err)
+	if r := l.run("", "kpc"); r.code != 0 {
+		t.Fatalf("kpc: %d %s", r.code, r.err)
 	}
 	env := strings.Join(l.execEnv, "\n") + "\n"
 	if !strings.Contains(env, "N8N_API_KEY="+sec.N8n.AgentKey+"\n") || sec.N8n.AgentKey == "" || strings.Contains(env, sec.N8n.KingoKey) ||
@@ -524,7 +524,7 @@ func TestKcStartsTheApps(t *testing.T) {
 	}
 
 	// without Podman
-	r := l.run("", "kc")
+	r := l.run("", "kpc")
 	started("without Podman", r)
 	if !strings.Contains(r.err, "need Podman") || !strings.Contains(r.err, "The agent starts without them") {
 		t.Errorf("without Podman: %s", r.err)
@@ -532,27 +532,27 @@ func TestKcStartsTheApps(t *testing.T) {
 
 	// an app that does not start
 	l.podman = &fakePodman{runFails: errors.New("image not known")}
-	r = l.run("", "kc")
+	r = l.run("", "kpc")
 	started("an app that does not start", r)
-	if !strings.Contains(r.err, "! The apps of "+course+" did not start") || !strings.Contains(r.err, "kingo logs") {
+	if !strings.Contains(r.err, "! The apps of "+course+" did not start") || !strings.Contains(r.err, "kp logs") {
 		t.Errorf("an app that does not start: %s", r.err)
 	}
 
 	// the apps of another course run: kc asks, here it cannot
-	l.podman = &fakePodman{ps: `[{"Names":["kingo-om-2027-n8n"],"State":"running","Labels":{"io.kingo.course":"om-2027"}}]`}
-	r = l.run("", "kc")
+	l.podman = &fakePodman{ps: `[{"Names":["kingo-pod-om-2027-n8n"],"State":"running","Labels":{"io.kp.course":"om-2027"}}]`}
+	r = l.run("", "kpc")
 	started("another course's apps", r)
-	if !strings.Contains(r.err, "om-2027") || !strings.Contains(r.err, "kingo down") {
+	if !strings.Contains(r.err, "om-2027") || !strings.Contains(r.err, "kp down") {
 		t.Errorf("another course's apps: %s", r.err)
 	}
 
 	// they start, and the agent has its key from this first start on
 	l.podman = &fakePodman{onRun: func(args []string) {
-		if slices.Contains(args, "kingo-"+course+"-n8n") {
+		if slices.Contains(args, "kingo-pod-"+course+"-n8n") {
 			serve()
 		}
 	}}
-	r = l.run("", "kc")
+	r = l.run("", "kpc")
 	started("the apps start", r)
 	if !strings.Contains(r.err, "✓ The apps of "+course+" run") {
 		t.Errorf("the apps start: %s", r.err)
@@ -566,7 +566,7 @@ func TestKcStartsTheApps(t *testing.T) {
 	f := &fakePodman{}
 	l.podman = f
 	l.env["KINGO_DRY_RUN"] = "1"
-	if r := l.run("", "kc"); r.code != 0 || len(f.calls) != 0 {
+	if r := l.run("", "kpc"); r.code != 0 || len(f.calls) != 0 {
 		t.Errorf("a dry run: %d %v", r.code, f.calls)
 	}
 }
@@ -593,20 +593,20 @@ func TestStatusWithApps(t *testing.T) {
 
 	l.podman = &fakePodman{noImages: true}
 	r = l.run("", "status")
-	if !strings.Contains(r.out, "not started yet: kc starts them") {
+	if !strings.Contains(r.out, "not started yet: kpc starts them") {
 		t.Errorf("not started:\n%s", r.out)
 	}
 
 	serve()
-	l.podman = &fakePodman{ps: `[{"Names":["kingo-` + course + `-postgres"],"State":"running","Labels":{"io.kingo.course":"` + course + `"}},` +
-		`{"Names":["kingo-` + course + `-n8n"],"State":"running","Labels":{"io.kingo.course":"` + course + `"}}]`}
+	l.podman = &fakePodman{ps: `[{"Names":["kingo-pod-` + course + `-postgres"],"State":"running","Labels":{"io.kp.course":"` + course + `"}},` +
+		`{"Names":["kingo-pod-` + course + `-n8n"],"State":"running","Labels":{"io.kp.course":"` + course + `"}}]`}
 	r = l.run("", "status")
-	if !strings.Contains(r.out, "PostgreSQL runs · n8n runs · kingo apps") || !strings.Contains(r.out, "the apps 2.8 GB") ||
+	if !strings.Contains(r.out, "PostgreSQL runs · n8n runs · kp apps") || !strings.Contains(r.out, "the apps 2.8 GB") ||
 		strings.Contains(r.out, "more memory") {
 		t.Errorf("running:\n%s", r.out)
 	}
 	r = l.run("", "status", "--all")
-	if !strings.Contains(r.out, "the versions of kingo 2.0.0 · Podman 4.9.3") || !strings.Contains(r.out, "n8n: docker.io/n8nio/n8n") ||
+	if !strings.Contains(r.out, "the versions of kingo pod 2.0.0 · Podman 4.9.3") || !strings.Contains(r.out, "n8n: docker.io/n8nio/n8n") ||
 		!strings.Contains(r.out, "Podman's machine podman-machine-default: 4 GB of memory · runs") {
 		t.Errorf("--all:\n%s", r.out)
 	}
@@ -614,7 +614,7 @@ func TestStatusWithApps(t *testing.T) {
 	// a Mac's machine with less memory than the apps want
 	f := l.podman.(*fakePodman)
 	f.machines = `[{"Name":"podman-machine-default*","Default":true,"Running":true,"Memory":"2147483648"}]`
-	more := "The apps of " + course + " want 2.5 GB of memory, and Podman's machine has 2 GB. Give it more: kingo apps, then Give the apps more memory"
+	more := "The apps of " + course + " want 2.5 GB of memory, and Podman's machine has 2 GB. Give it more: kp apps, then Give the apps more memory"
 	if r = l.run("", "status"); !strings.Contains(r.out, more) {
 		t.Errorf("too little memory:\n%s", r.out)
 	}
@@ -713,17 +713,17 @@ func TestDoctorWithApps(t *testing.T) {
 	// a Mac: its machine, which kingo makes and starts itself
 	l.goos = "darwin"
 	l.podman = &fakePodman{machines: "[]"}
-	if out := doctor(); !strings.Contains(out, "✓ Podman has no machine yet, where the apps run: kingo makes it when they first start") {
+	if out := doctor(); !strings.Contains(out, "✓ Podman has no machine yet, where the apps run: kingo pod makes it when they first start") {
 		t.Errorf("no machine:\n%s", out)
 	}
 	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":false,"Memory":"4294967296"}]`}
-	if out := doctor(); !strings.Contains(out, "✓ Podman's machine podman-machine-default, where the apps run, has 4 GB of memory and does not run now: kc starts it") {
+	if out := doctor(); !strings.Contains(out, "✓ Podman's machine podman-machine-default, where the apps run, has 4 GB of memory and does not run now: kpc starts it") {
 		t.Errorf("a machine that does not run:\n%s", out)
 	}
 	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":true,"Memory":2147483648}]`}
 	out := doctor()
 	if !strings.Contains(out, "has 2 GB of memory and runs") ||
-		!strings.Contains(out, "! The apps of abp-fmba-2027-preview want 2.5 GB of memory, and Podman's machine has 2 GB. Give it more: kingo apps, then Give the apps more memory") {
+		!strings.Contains(out, "! The apps of abp-fmba-2027-preview want 2.5 GB of memory, and Podman's machine has 2 GB. Give it more: kp apps, then Give the apps more memory") {
 		t.Errorf("a machine that runs, with too little memory:\n%s", out)
 	}
 	l.machine.MemTotal = 5 << 30 // the 2 GB are all it can spare
@@ -792,13 +792,13 @@ func volumeList(volumes map[string]string, args []string) string {
 	if slices.Contains(args, "json") {
 		var list []string
 		for name, c := range volumes {
-			list = append(list, fmt.Sprintf(`{"Name":%q,"Labels":{"io.kingo.course":%q}}`, name, c))
+			list = append(list, fmt.Sprintf(`{"Name":%q,"Labels":{"io.kp.course":%q}}`, name, c))
 		}
 		return "[" + strings.Join(list, ",") + "]"
 	}
 	var names []string
 	for name, c := range volumes {
-		if filter == "label=io.kingo.course="+c {
+		if filter == "label=io.kp.course="+c {
 			names = append(names, name)
 		}
 	}
@@ -813,9 +813,9 @@ func TestRemoveTheApps(t *testing.T) {
 	l := newLaptop(t)
 	dir, _, _ := appsCoursePreview(t, l, "abp-fmba-2027")
 	course := "abp-fmba-2027-preview"
-	ps := `[{"Names":["kingo-` + course + `-n8n"],"State":"running","Labels":{"io.kingo.course":"` + course + `"}},` +
-		`{"Names":["kingo-om-2027-n8n"],"State":"exited","Labels":{"io.kingo.course":"om-2027"}}]`
-	vols := map[string]string{"kingo-" + course + "-n8n": course, "kingo-" + course + "-postgres": course, "kingo-om-2027-n8n": "om-2027"}
+	ps := `[{"Names":["kingo-pod-` + course + `-n8n"],"State":"running","Labels":{"io.kp.course":"` + course + `"}},` +
+		`{"Names":["kingo-pod-om-2027-n8n"],"State":"exited","Labels":{"io.kp.course":"om-2027"}}]`
+	vols := map[string]string{"kingo-pod-" + course + "-n8n": course, "kingo-pod-" + course + "-postgres": course, "kingo-pod-om-2027-n8n": "om-2027"}
 	f := &fakePodman{ps: ps, volumes: vols}
 	l.podman = f
 	os.MkdirAll(filepath.Dir(l.places.AppsSecrets(course)), 0o700)
@@ -823,7 +823,7 @@ func TestRemoveTheApps(t *testing.T) {
 
 	// without a terminal: they stay
 	r := l.run("", "projects", "remove", dir, "--yes")
-	if r.code != 0 || !strings.Contains(r.out, "The apps of "+course+" keep their data in Podman, in the volumes kingo-"+course+"-…") {
+	if r.code != 0 || !strings.Contains(r.out, "The apps of "+course+" keep their data in Podman, in the volumes kingo-pod-"+course+"-…") {
 		t.Fatalf("remove: %d %s %s", r.code, r.out, r.err)
 	}
 	if slices.ContainsFunc(f.calls, func(c []string) bool { return c[0] == "rm" || slices.Equal(c[:2], []string{"volume", "rm"}) }) {
@@ -847,9 +847,9 @@ func TestRemoveTheApps(t *testing.T) {
 		t.Fatalf("the name: %v %s", err, out)
 	}
 	want := [][]string{
-		{"rm", "-f", "-t", "10", "kingo-" + course + "-n8n"},
-		{"volume", "rm", "-f", "kingo-" + course + "-n8n", "kingo-" + course + "-postgres"},
-		{"network", "rm", "kingo-" + course},
+		{"rm", "-f", "-t", "10", "kingo-pod-" + course + "-n8n"},
+		{"volume", "rm", "-f", "kingo-pod-" + course + "-n8n", "kingo-pod-" + course + "-postgres"},
+		{"network", "rm", "kingo-pod-" + course},
 	}
 	for _, w := range want {
 		if !slices.ContainsFunc(f.calls, func(c []string) bool { return slices.Equal(c, w) }) {

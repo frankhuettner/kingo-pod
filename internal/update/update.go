@@ -124,10 +124,10 @@ func From(from, v string) string {
 // dest in one step: a program that does not match never replaces kingo.
 func Replace(ctx context.Context, client *http.Client, src, v, sum, dest string) error {
 	if len(sum) != 64 {
-		return errors.New("kingo knows no SHA-256 for this laptop's program")
+		return errors.New("kingo pod knows no SHA-256 for this laptop's program")
 	}
 	// next to dest, so that the rename is one step on the same disk
-	file, err := fetch.Download(ctx, client, fetch.Item{Name: "kingo", Version: v, URL: src, SHA256: sum}, filepath.Dir(dest))
+	file, err := fetch.Download(ctx, client, fetch.Item{Name: "kingo pod", Version: v, URL: src, SHA256: sum}, filepath.Dir(dest))
 	if err != nil {
 		return err
 	}

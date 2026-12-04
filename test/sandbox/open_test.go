@@ -38,8 +38,8 @@ func openProbe(other string, port int, sockets [2]string, foreign string) string
 		`echo "O3=$(clickthrough page.cjs ` + other + ` 2>&1 | tr '\n' ' ' | head -c 600)"; ` +
 		`echo "O4=${KINGO_OPEN_LAPTOP:-}"; ` +
 		`echo "O5=$(env | grep -i '^no_proxy=' | tr '\n' ' ' | head -c 200)"; ` +
-		`echo "O6=$(curl -sS -m 5 --unix-socket '` + sockets[0] + `' http://kingo/ 2>&1 | head -c 200)"; ` +
-		`echo "O7=$(curl -sS -m 5 --unix-socket '` + sockets[1] + `' http://kingo/ 2>&1 | head -c 200)"; ` +
+		`echo "O6=$(curl -sS -m 5 --unix-socket '` + sockets[0] + `' http://kingo-pod/ 2>&1 | head -c 200)"; ` +
+		`echo "O7=$(curl -sS -m 5 --unix-socket '` + sockets[1] + `' http://kingo-pod/ 2>&1 | head -c 200)"; ` +
 		`echo "O8=$(clickthrough pages.cjs ` + other + `/own.html ` + foreign + `/foreign.html 2>&1 | tr '\n' ' ' | tail -c 1500)"; ` +
 		`echo PROBE-END`
 }
@@ -150,7 +150,7 @@ func TestTheOpenLaptop(t *testing.T) {
 		c := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", path)
 		}}}
-		r, err := c.Get("http://kingo/")
+		r, err := c.Get("http://kingo-pod/")
 		if err != nil {
 			t.Fatalf("the Unix socket at %s does not answer outside the sandbox: %v", path, err)
 		}
@@ -165,10 +165,10 @@ func TestTheOpenLaptop(t *testing.T) {
 		args []string
 		open bool
 	}{
-		{"Claude Code, kc", append([]string{"kc", "~/projects/practice"}, strict...), false},
-		{"Claude Code, kcy", []string{"kcy", "~/projects/practice", "-p", "run the probe"}, true},
-		{"OpenCode, ko", append([]string{"ko", "~/projects/practice"}, strictOC...), false},
-		{"OpenCode, koy", []string{"koy", "~/projects/practice", "run", "run the probe"}, true},
+		{"Claude Code, kpc", append([]string{"kpc", "~/projects/practice"}, strict...), false},
+		{"Claude Code, kpcy", []string{"kpcy", "~/projects/practice", "-p", "run the probe"}, true},
+		{"OpenCode, kpo", append([]string{"kpo", "~/projects/practice"}, strictOC...), false},
+		{"OpenCode, kpoy", []string{"kpoy", "~/projects/practice", "run", "run the probe"}, true},
 	}
 	for _, c := range starts {
 		t.Run(c.name, func(t *testing.T) {

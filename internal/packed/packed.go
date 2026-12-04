@@ -129,7 +129,7 @@ var (
 )
 
 // ErrNotPacked: the file is no file that "Pack into one file" wrote.
-var ErrNotPacked = errors.New("it is no file that kingo packed: it has no " + AboutFile)
+var ErrNotPacked = errors.New("it is no file that kingo pod packed: it has no " + AboutFile)
 
 // Read reads the packed file in r, of size bytes. Only what a project can
 // hold comes out of it: no path out of the project, no .git/, no links.

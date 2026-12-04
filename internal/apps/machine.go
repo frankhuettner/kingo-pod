@@ -134,7 +134,7 @@ func (m *Manager) Ready(ctx context.Context, c Course) error {
 	if m.podmanAnswers(ctx) == nil {
 		return nil
 	}
-	m.say("Podman's machine runs but does not answer, as after the Mac slept. kingo restarts it …")
+	m.say("Podman's machine runs but does not answer, as after the Mac slept. kingo pod restarts it …")
 	if err := m.restart(ctx, mc.Name); err != nil {
 		return err
 	}
@@ -207,7 +207,7 @@ func (m *Manager) Foreign(ctx context.Context) ([]string, error) {
 }
 
 // ErrNoMachine: there is no machine yet whose memory could change.
-var ErrNoMachine = errors.New("Podman has no machine yet. kingo makes it when the apps start: kingo up")
+var ErrNoMachine = errors.New("Podman has no machine yet. kingo pod makes it when the apps start: kp up")
 
 // SetMemory gives Podman's machine mib of memory. Podman changes it only
 // while the machine stands still ("unable to change settings unless vm is

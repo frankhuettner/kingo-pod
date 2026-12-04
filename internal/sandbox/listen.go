@@ -7,7 +7,7 @@ import (
 
 // ListenFix is what the agent hears when a command would start a server on
 // every network card (Frank, 2 Dec 2026: the agents' hook and plugin, "B").
-const ListenFix = "kingo: not run. This would start a server on every network card (0.0.0.0), where everyone in the same Wi-Fi reaches it. Start it on 127.0.0.1 instead, for example: python3 -m http.server --bind 127.0.0.1, vite --host 127.0.0.1, uvicorn --host 127.0.0.1."
+const ListenFix = "kingo pod: not run. This would start a server on every network card (0.0.0.0), where everyone in the same Wi-Fi reaches it. Start it on 127.0.0.1 instead, for example: python3 -m http.server --bind 127.0.0.1, vite --host 127.0.0.1, uvicorn --host 127.0.0.1."
 
 // ListensEverywhere reports whether a shell command would start a server on
 // every network card, as far as its words show it: python3 -m http.server

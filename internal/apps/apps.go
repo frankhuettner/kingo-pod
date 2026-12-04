@@ -115,7 +115,7 @@ func init() {
 		}
 		for name := range set {
 			if _, ok := Lookup(name); !ok {
-				panic(fmt.Sprintf("apps.toml: set %s has %s, which kingo cannot run", v, name))
+				panic(fmt.Sprintf("apps.toml: set %s has %s, which kingo pod cannot run", v, name))
 			}
 		}
 	}
@@ -189,21 +189,21 @@ func (c Course) Apps() []App {
 func (c Course) Image(app string) (Image, error) {
 	set, ok := sets[c.From]
 	if !ok {
-		return Image{}, fmt.Errorf("the course %s wants the app versions of kingo %s, which this kingo does not know. Get a newer one: kingo update", c.Name, c.From)
+		return Image{}, fmt.Errorf("the course %s wants the app versions of kingo pod %s, which this kingo pod does not know. Get a newer one: kp update", c.Name, c.From)
 	}
 	return set[app], nil
 }
 
 // Container is the name of the container of app: "kingo-abp-fmba-2027-n8n".
 // A course's preview gets its own containers and data this way.
-func (c Course) Container(app string) string { return "kingo-" + c.Name + "-" + app }
+func (c Course) Container(app string) string { return "kingo-pod-" + c.Name + "-" + app }
 
 // Volume is the name of app's data: the same as its container's.
 func (c Course) Volume(app string) string { return c.Container(app) }
 
 // Network is the course's own network, in which the apps find PostgreSQL
 // by the name of its container.
-func (c Course) Network() string { return "kingo-" + c.Name }
+func (c Course) Network() string { return "kingo-pod-" + c.Name }
 
 // HostPort is where app answers on the laptop: its standard port plus the
 // course's offset, so that two courses do not take the same ports (Skizze,

@@ -77,7 +77,7 @@ type App struct {
 func Main() int {
 	p, err := places.Current()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "kingo:", err)
+		fmt.Fprintln(os.Stderr, "kp:", err)
 		return 1
 	}
 	log, closeLog := logx.Open(p.LogFile())
@@ -156,7 +156,7 @@ func (a *App) Run(args []string, extra ...*cobra.Command) int {
 		return int(code) // the program said what went wrong
 	}
 	err = friendly(err)
-	fmt.Fprintf(a.Err, "kingo: %s\n", err)
+	fmt.Fprintf(a.Err, "kp: %s\n", err)
 	var u usageError
 	if errors.As(err, &u) {
 		// The text may hold what was typed, even a key by mistake: log only that it happened.
@@ -173,9 +173,9 @@ func (a *App) execute(root *cobra.Command, args []string) (path string, err erro
 	call, err := a.findCall(root, args)
 	switch {
 	case err != nil:
-		return "kingo " + args[0], err
+		return "kp " + args[0], err
 	case call != nil:
-		return "kingo " + call.name, a.runCall(call)
+		return "kp " + call.name, a.runCall(call)
 	}
 	root.SetArgs(args)
 	cmd, err := root.ExecuteC()
@@ -209,7 +209,7 @@ func isWSL() bool {
 
 func (a *App) root(extra ...*cobra.Command) *cobra.Command {
 	root := &cobra.Command{
-		Use:               "kingo",
+		Use:               "kp",
 		Short:             "your coding agent, and your course, on this laptop",
 		Version:           version.Version,
 		SilenceUsage:      true,
@@ -227,9 +227,9 @@ func (a *App) root(extra ...*cobra.Command) *cobra.Command {
 	root.SetIn(a.In)
 	root.SetOut(a.Out)
 	root.SetErr(a.Err)
-	root.SetVersionTemplate("kingo {{.Version}}\n")
+	root.SetVersionTemplate("kingo pod {{.Version}}\n")
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return usageError{fmt.Sprintf("%s. See: kingo help", err)}
+		return usageError{fmt.Sprintf("%s. See: kp help", err)}
 	})
 	root.AddCommand(append(a.commands(), extra...)...)
 
@@ -245,7 +245,7 @@ func (a *App) root(extra ...*cobra.Command) *cobra.Command {
 	// into a root that already has subcommands.
 	help := &cobra.Command{
 		Use:         "help [all | <command>]",
-		Short:       "what kingo can do; \"kingo help all\" shows everything",
+		Short:       "what kingo pod can do; \"kp help all\" shows everything",
 		Annotations: map[string]string{levelKey: Student},
 		RunE: func(c *cobra.Command, args []string) error {
 			switch {
@@ -262,7 +262,7 @@ func (a *App) root(extra ...*cobra.Command) *cobra.Command {
 					a.writeCallHelp(c.OutOrStdout(), call)
 					return nil
 				}
-				return usageError{fmt.Sprintf("kingo has no command %q. See: kingo help", strings.Join(args, " "))}
+				return usageError{fmt.Sprintf("kingo pod has no command %q. See: kp help", strings.Join(args, " "))}
 			}
 			return target.Help()
 		},
@@ -290,10 +290,10 @@ func friendly(err error) error {
 		if i := strings.Index(rest, " for "); i >= 0 {
 			name = rest[:i]
 		}
-		return usageError{fmt.Sprintf("%s is not a kingo command. See: kingo help", name)}
+		return usageError{fmt.Sprintf("%s is not a kingo pod command. See: kp help", name)}
 	}
 	if strings.HasPrefix(msg, "accepts ") || strings.HasPrefix(msg, "requires ") {
-		return usageError{fmt.Sprintf("%s. See: kingo help", msg)}
+		return usageError{fmt.Sprintf("%s. See: kp help", msg)}
 	}
 	return err
 }

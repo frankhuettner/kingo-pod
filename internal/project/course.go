@@ -82,8 +82,8 @@ type writtenList struct {
 	Lines []string `toml:"lines,omitempty"`
 }
 
-const writtenHeader = `# The files kingo wrote into the project from its course, with their
-# SHA-256. kingo writes this list; a file that differs, the student changed.
+const writtenHeader = `# The files kingo pod wrote into the project from its course, with their
+# SHA-256. kingo pod writes this list; a file that differs, the student changed.
 
 `
 
@@ -112,7 +112,7 @@ func projectPath(name string) (string, bool) {
 	case !ok:
 		return "", false
 	case top == "ai-briefing" || top == "ai-skills":
-		return top + "/from-kingo/" + rest, true
+		return top + "/from-kingo-pod/" + rest, true
 	case top == "course-material":
 		return name, true
 	}
@@ -125,7 +125,7 @@ func area(p string) string {
 		return "course-material"
 	}
 	top, _, _ := strings.Cut(p, "/")
-	return top + "/from-kingo"
+	return top + "/from-kingo-pod"
 }
 
 // savedDir is the folder in kingo-saved/ for what kingo moves aside at now.
@@ -313,7 +313,7 @@ func savedNote(files []string, dir string) string {
 	if len(list) > 5 {
 		list = append(slices.Clone(list[:5]), fmt.Sprintf("and %d more", len(files)-5))
 	}
-	return fmt.Sprintf("These files of the course were changed: %s. kingo kept them in %s/ and put in the course's own.",
+	return fmt.Sprintf("These files of the course were changed: %s. kingo pod kept them in %s/ and put in the course's own.",
 		strings.Join(list, ", "), dir)
 }
 

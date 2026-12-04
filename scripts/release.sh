@@ -14,5 +14,5 @@ scripts/build.sh >/dev/null
 scripts/stamp-install.sh dist install.sh install.sh
 v=$(cat VERSION)
 git --no-pager diff --stat install.sh
-echo "Next: git commit -am 'kingo $v' && git tag -a v$v -m 'kingo $v' && git push origin v$v"
+echo "Next: git commit -am 'kingo pod $v' && git tag -a v$v -m 'kingo pod $v' && git push origin v$v"
 echo "When the release v$v is there: git push origin HEAD"
