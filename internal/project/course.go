@@ -313,7 +313,7 @@ func savedNote(files []string, dir string) string {
 	if len(list) > 5 {
 		list = append(slices.Clone(list[:5]), fmt.Sprintf("and %d more", len(files)-5))
 	}
-	return fmt.Sprintf("These files of the course were changed: %s. kingo-pod kept them in %s/ and put in the course's own.",
+	return fmt.Sprintf("These files of the course were changed in the project: %s. kingo-pod kept the changed files in %s/ and put the course's versions in their place.",
 		strings.Join(list, ", "), dir)
 }
 

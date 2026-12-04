@@ -189,7 +189,7 @@ func (c Course) Apps() []App {
 func (c Course) Image(app string) (Image, error) {
 	set, ok := sets[c.From]
 	if !ok {
-		return Image{}, fmt.Errorf("the course %s wants the app versions of kingo-pod %s, which this kingo-pod does not know. Get a newer one: kp update", c.Name, c.From)
+		return Image{}, fmt.Errorf("the course %s needs the app versions of kingo-pod %s, and this kingo-pod does not know them. Get a newer kingo-pod with: kp update", c.Name, c.From)
 	}
 	return set[app], nil
 }

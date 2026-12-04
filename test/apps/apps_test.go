@@ -350,13 +350,13 @@ func TestAppsInPodman(t *testing.T) {
 		t.Fatalf("up: %d %s", code, errOut)
 	}
 	t.Logf("the first up took %s", time.Since(start).Round(time.Second))
-	for _, want := range []string{"Getting PostgreSQL pg16-trixie …", "Getting n8n 2.47.7 …", "Getting Langflow 1.13.2 …",
-		"✓ n8n: http://localhost:7706", "✓ Langflow: http://localhost:9888"} {
+	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2 …",
+		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("up did not say %q", want)
 		}
 	}
-	if !strings.Contains(out, "✓ The apps of "+c+" run.") {
+	if !strings.Contains(out, "✓ The apps of "+c+" are running.") {
 		t.Errorf("up: %q", out)
 	}
 	if !answers("http://127.0.0.1:7706/healthz/readiness") || !answers("http://127.0.0.1:9888/health") {
@@ -369,7 +369,7 @@ func TestAppsInPodman(t *testing.T) {
 
 	t.Run("a second up changes nothing", func(t *testing.T) {
 		code, _, errOut := w.kingo(dir, "up")
-		if code != 0 || strings.Contains(errOut, "Getting") {
+		if code != 0 || strings.Contains(errOut, "is downloading") {
 			t.Fatalf("%d %s", code, errOut)
 		}
 		if again := w.ids(c); fmt.Sprint(again) != fmt.Sprint(first) {
@@ -457,7 +457,7 @@ func TestAppsInPodman(t *testing.T) {
 	})
 
 	t.Run("down, then up starts the same containers", func(t *testing.T) {
-		if code, out, _ := w.kingo(dir, "down"); code != 0 || !strings.Contains(out, "✓ The apps stopped; their data stays.") {
+		if code, out, _ := w.kingo(dir, "down"); code != 0 || !strings.Contains(out, "✓ The apps are stopped now. Your data in the apps stays.") {
 			t.Fatalf("down: %d %s", code, out)
 		}
 		for name, s := range w.ids(c) {
@@ -557,7 +557,7 @@ func TestAppsInPodman(t *testing.T) {
 		save := func(args ...string) backup.About {
 			t.Helper()
 			code, out, errOut := w.kingo(dir, append([]string{"backup"}, args...)...)
-			if code != 0 || !strings.Contains(out, "✓ Saved: ") || errOut != "" {
+			if code != 0 || !strings.Contains(out, "✓ kingo-pod saved the backup in ") || errOut != "" {
 				t.Fatalf("kp backup: %d %s %s", code, out, errOut)
 			}
 			list, err := backup.List(w.places.Backups(c))
@@ -669,7 +669,7 @@ func TestAppsInPodman(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "undo.md"), []byte("changed"), 0o644)
 
 		code, out, errOut := w.kingo(dir, "undo", "--to", saved, "--what", "everything")
-		if code != 0 || !strings.Contains(out, "✓ Back as it was ") {
+		if code != 0 || !strings.Contains(out, "✓ kingo-pod brought back ") {
 			t.Fatalf("everything: %d %s %s", code, out, errOut)
 		}
 		sec, _ = apps.LoadSecrets(w.places.AppsSecrets(c))
@@ -778,7 +778,7 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		os.WriteFile(filepath.Join(dir, "packed.md"), []byte("as packed"), 0o644)
 		code, out, errOut := w.kingo(dir, "projects", "pack", dir)
-		if code != 0 || !strings.Contains(out, "✓ Packed ") {
+		if code != 0 || !strings.Contains(out, "✓ kingo-pod packed ") {
 			t.Fatalf("pack: %d %s %s", code, out, errOut)
 		}
 		file := strings.TrimSpace(out[strings.LastIndex(out, "kp projects load ")+len("kp projects load "):])
@@ -794,7 +794,7 @@ func TestAppsInPodman(t *testing.T) {
 
 		began := time.Now()
 		code, out, errOut = w.kingo(dir, "projects", "load", file, dir)
-		if code != 0 || !strings.Contains(out, "✓ Loaded ") {
+		if code != 0 || !strings.Contains(out, "✓ kingo-pod loaded ") {
 			t.Fatalf("load: %d %s %s", code, out, errOut)
 		}
 		t.Logf("the load took %s", time.Since(began).Round(time.Second))
@@ -836,7 +836,7 @@ func TestAppsInPodman(t *testing.T) {
 			t.Fatalf("preview: %d %s %s", code, out, errOut)
 		}
 		code, out, errOut := w.kingo(dir, "undo", "--to", "beginning", "--what", "everything")
-		if code != 0 || !strings.Contains(out, "✓ Anew, as at the course's start: n8n, Langflow and course data.") {
+		if code != 0 || !strings.Contains(out, "✓ kingo-pod started n8n, Langflow and course data anew, as at the start of the course.") {
 			t.Fatalf("everything: %d %s %s", code, out, errOut)
 		}
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
@@ -964,7 +964,7 @@ func TestAppsInPodman(t *testing.T) {
 	t.Run("one course's apps at a time", func(t *testing.T) {
 		other := w.course("other-2027", `["n8n"]`)
 		code, _, errOut := w.kingo(other, "up")
-		if code != 1 || !strings.Contains(errOut, "the apps of "+c+" run now; only one course's apps run at a time. Stop them first: kp down") {
+		if code != 1 || !strings.Contains(errOut, "the apps of "+c+" are running now. Only the apps of one course can run at a time. Stop them first with: kp down") {
 			t.Errorf("%d %s", code, errOut)
 		}
 		if len(w.ids("other-2027-preview")) != 0 {
@@ -1001,7 +1001,7 @@ func TestAppsInPodman(t *testing.T) {
 			t.Fatalf("no ghost: %s", names)
 		}
 		code, _, errOut := w.kingo(dir, "up")
-		if code != 0 || !strings.Contains(errOut, "Cleared what an unclean shutdown had left of "+n8n+".") {
+		if code != 0 || !strings.Contains(errOut, "kingo-pod cleared what an unclean shutdown had left of "+n8n+".") {
 			t.Fatalf("%d %s", code, errOut)
 		}
 		if !answers("http://127.0.0.1:7706/healthz/readiness") {

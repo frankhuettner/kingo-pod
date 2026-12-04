@@ -129,7 +129,7 @@ var (
 )
 
 // ErrNotPacked: the file is no file that "Pack into one file" wrote.
-var ErrNotPacked = errors.New("it is no file that kingo-pod packed: it has no " + AboutFile)
+var ErrNotPacked = errors.New("it is not a file that kingo-pod packed. It has no " + AboutFile)
 
 // Read reads the packed file in r, of size bytes. Only what a project can
 // hold comes out of it: no path out of the project, no .git/, no links.
@@ -147,10 +147,10 @@ func Read(r io.ReaderAt, size int64) (*Packed, error) {
 			continue
 		}
 		if !project.ValidName(name) {
-			return nil, fmt.Errorf("it holds %q, which is no file of a project", name)
+			return nil, fmt.Errorf("it holds %q, which cannot be a file of a project", name)
 		}
 		if !f.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s is no plain file", name)
+			return nil, fmt.Errorf("%s is not a plain file", name)
 		}
 		limit := MaxFile
 		app, id, isItem := itemOf(name)
@@ -167,7 +167,7 @@ func Read(r io.ReaderAt, size int64) (*Packed, error) {
 				return nil, err
 			}
 			if err := toml.Unmarshal(data, &p.About); err != nil {
-				return nil, fmt.Errorf("%s: %w", AboutFile, err)
+				return nil, fmt.Errorf("kingo-pod cannot read %s in it: %w", AboutFile, err)
 			}
 			found = true
 		case isItem:

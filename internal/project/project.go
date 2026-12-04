@@ -83,7 +83,7 @@ func Load(path string) (*List, error) {
 		return nil, err
 	}
 	if err := toml.Unmarshal(data, l); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("kingo-pod cannot read %s: %w", path, err)
 	}
 	return l, nil
 }

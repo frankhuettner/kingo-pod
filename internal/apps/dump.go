@@ -122,7 +122,7 @@ func (m *Manager) Workflows(ctx context.Context, c Course) (map[string][]byte, e
 			return nil, err
 		}
 		if err := byID(out, page.Data); err != nil {
-			return nil, fmt.Errorf("n8n's workflows: %w", err)
+			return nil, fmt.Errorf("kingo-pod cannot read the workflows of n8n: %w", err)
 		}
 		if page.NextCursor == "" || len(page.Data) == 0 {
 			return out, nil
@@ -144,7 +144,7 @@ func (m *Manager) Flows(ctx context.Context, c Course) (map[string][]byte, error
 	}
 	out := map[string][]byte{}
 	if err := byID(out, list); err != nil {
-		return nil, fmt.Errorf("Langflow's flows: %w", err)
+		return nil, fmt.Errorf("kingo-pod cannot read the flows of Langflow: %w", err)
 	}
 	return out, nil
 }
@@ -168,7 +168,7 @@ func byID(out map[string][]byte, list []json.RawMessage) error {
 			return err
 		}
 		if !safeID(o.ID) {
-			return fmt.Errorf("an object with the ID %q", o.ID)
+			return fmt.Errorf("an object has the ID %q, which cannot name a file", o.ID)
 		}
 		out[o.ID] = raw
 	}

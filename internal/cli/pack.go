@@ -2,8 +2,8 @@ package cli
 
 import (
 	"bytes"
-	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -27,7 +27,7 @@ import (
 // packProject packs the project want (see pick) into one file in the
 // student's Downloads.
 func (a *App) packProject(ctx context.Context, want string) error {
-	p, err := a.wantProject(want, "kingo-pod packs a project. Go to its folder, or name it: kp projects pack <folder>")
+	p, err := a.wantProject(want, "kingo-pod can only pack a project. Go to its folder, or name it: kp projects pack <folder>")
 	if err != nil {
 		return err
 	}
@@ -39,14 +39,14 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	items := map[string]map[string][]byte{} // app → ID → as its API gave it
 	if u.hasApps() {
 		if err := a.appsReady(ctx, u); err != nil {
-			return fmt.Errorf("%w. kingo-pod packs nothing without them: your workflows and flows belong in it", err)
+			return fmt.Errorf("%w. kingo-pod packs nothing without the apps, because your workflows and flows belong in the packed file", err)
 		}
 		for _, app := range apps.ItemApps {
 			if !slices.Contains(u.c.On, app) {
 				continue
 			}
 			if items[app], err = u.m.Items(ctx, *u.c, app); err != nil {
-				return fmt.Errorf("%s: %w", partWords[app], err)
+				return fmt.Errorf("kingo-pod could not get the %ss of %s: %w", apps.ItemWord(app), partWords[app], err)
 			}
 		}
 	}
@@ -102,8 +102,8 @@ func (a *App) packProject(ctx context.Context, want string) error {
 		}
 	}
 	if len(leaks) > 0 {
-		return fmt.Errorf("kingo-pod packed nothing, because a key it knows is in it: %s. Take the key out (in n8n and Langflow: a credential or variable holds it), then pack again",
-			strings.Join(leaks[:min(len(leaks), 5)], "; "))
+		return fmt.Errorf("kingo-pod packed nothing, because the project holds a key that kingo-pod knows: %s. Take the key out, then pack again. In n8n and Langflow, put a key in a credential or a variable instead",
+			andList(leaks[:min(len(leaks), 5)]))
 	}
 	if err := w.Close(); err != nil {
 		return err
@@ -114,12 +114,21 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	if err := os.Rename(tmp.Name(), dest); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "✓ Packed %s into %s: %s.\n", p.Name, a.short(dest), packedWords(nFiles, len(items["n8n"]), len(items["langflow"])))
+	fmt.Fprintf(a.Out, "✓ kingo-pod packed %s into %s. The file holds %s.\n", p.Name, a.short(dest), packedWords(nFiles, len(items["n8n"]), len(items["langflow"])))
 	for _, f := range snap.LeftOut {
-		fmt.Fprintf(a.Err, "! Not in it: %s, which has over %d MB, as in git.\n", f, project.MaxFile>>20)
+		fmt.Fprintf(a.Err, "! %s is not in the packed file, because it has over %d MB. kingo-pod leaves such big files out of git too.\n", f, project.MaxFile>>20)
 	}
-	fmt.Fprintf(a.Out, "  To load it into a project of %s: kp projects load %s\n", cmp.Or(p.Course, "no course"), quoteArg(a.short(dest)))
+	fmt.Fprintf(a.Out, "  To load it into %s, run: kp projects load %s\n", projectOf(p.Course), quoteArg(a.short(dest)))
 	return nil
+}
+
+// projectOf says which projects belong to course: "a project of the
+// course abp-fmba-2027", or "a project without a course" for "".
+func projectOf(course string) string {
+	if course == "" {
+		return "a project without a course"
+	}
+	return "a project of the course " + course
 }
 
 // courseFrom is the set of the apps' versions of u's course, if it has apps.
@@ -148,7 +157,7 @@ func (a *App) knownSecrets(p *project.Project) map[string]string {
 	out := map[string]string{}
 	if f, _, err := a.loadKeys(); err == nil {
 		for _, k := range f.Keys {
-			out["your key "+k.Name] = k.Value
+			out[fmt.Sprintf("your key %q", k.Name)] = k.Value
 		}
 	}
 	if p.Course == "" {
@@ -187,7 +196,7 @@ func nameOf(raw []byte, id string) string { return namedID(bytes.NewReader(raw),
 // (or, without a course, a commit), then the files, the workflows and the
 // flows, with their IDs.
 func (a *App) loadPacked(ctx context.Context, file, want string) error {
-	p, err := a.wantProject(want, "kingo-pod loads a packed file into a project. Go to its folder, or name it: kp projects load <file> <folder>")
+	p, err := a.wantProject(want, "kingo-pod can only load a packed file into a project. Go to its folder, or name it: kp projects load <file> <folder>")
 	if err != nil {
 		return err
 	}
@@ -202,11 +211,11 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 	}
 	pk, err := packed.Read(f, fi.Size())
 	if err != nil {
-		return fmt.Errorf("%s: %w", a.short(a.full(file)), err)
+		return fmt.Errorf("kingo-pod cannot load %s: %w", a.short(a.full(file)), err)
 	}
 	if pk.About.Course != p.Course {
-		return fmt.Errorf("%s is a project of %s; %s is of %s. Load it into a project of the same course",
-			a.short(a.full(file)), cmp.Or(pk.About.Course, "no course"), p.Name, cmp.Or(p.Course, "no course"))
+		return fmt.Errorf("%s comes from %s, but %s is %s. Load it into a project of the same course",
+			a.short(a.full(file)), projectOf(pk.About.Course), p.Name, projectOf(p.Course))
 	}
 	u := a.undoingFor(p)
 	sel := undoSel{parts: []string{partFiles}}
@@ -215,15 +224,15 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 			continue
 		}
 		if !u.hasApps() || !slices.Contains(u.spec.Apps.On, app) {
-			return fmt.Errorf("it holds %ss of %s, and the course %s has no %s", apps.ItemWord(app), partWords[app], p.Course, partWords[app])
+			return fmt.Errorf("the packed file holds %ss of %s, but the course %s has no %s", apps.ItemWord(app), partWords[app], p.Course, partWords[app])
 		}
 		sel.parts = append(sel.parts, app)
 	}
 	if u.hasApps() && newerSet(pk.About.Apps, u.spec.Apps.From) {
-		return fmt.Errorf("it comes from newer versions of the apps (those of kingo-pod %s), and n8n and Langflow cannot load into older ones. Update first: kp update", pk.About.Apps)
+		return fmt.Errorf("the packed file comes from newer versions of the apps, the ones of kingo-pod %s. n8n and Langflow cannot load it into older versions. Update kingo-pod first with: kp update", pk.About.Apps)
 	}
 
-	before := "How it was before: in git, in the commit before the load"
+	before := "Your files as they were before are in git, in the commit before the load"
 	unlock := func() {}
 	if p.Course != "" {
 		if before, unlock, err = a.saveFirst(ctx, u, sel, backup.Load, ""); err != nil {
@@ -243,7 +252,7 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 		fmt.Fprintf(a.Err, "! %s\n", n)
 	}
 	if err != nil {
-		return fmt.Errorf("your files did not all come in: %w. %s", err, before)
+		return fmt.Errorf("kingo-pod could not load all the files: %w. %s", err, before)
 	}
 	var failed []string
 	for _, app := range apps.ItemApps {
@@ -251,7 +260,7 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 		for _, e := range pk.Items[app] {
 			raw, err := e.Read()
 			if err != nil {
-				failed = append(failed, fmt.Sprintf("the %s %s: %v", apps.ItemWord(app), nameOf(raw, e.Name), err))
+				failed = append(failed, fmt.Sprintf("the %s %s did not load: %v", apps.ItemWord(app), nameOf(raw, e.Name), err))
 				continue
 			}
 			raws = append(raws, raw)
@@ -261,16 +270,16 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 		}
 		// all at once: n8n starts its command line once for them
 		if err := u.m.PutItems(ctx, *u.c, app, raws); err != nil {
-			failed = append(failed, fmt.Sprintf("%s: %v", partWords[app], err))
+			failed = append(failed, fmt.Sprintf("not all %ss went into %s: %v", apps.ItemWord(app), partWords[app], err))
 		}
 	}
-	fmt.Fprintf(a.Out, "✓ Loaded %s into %s: %s.\n", filepath.Base(file), p.Name, packedWords(len(taken.Wrote), len(pk.Items["n8n"]), len(pk.Items["langflow"])))
+	fmt.Fprintf(a.Out, "✓ kingo-pod loaded %s into %s: %s.\n", filepath.Base(file), p.Name, packedWords(len(taken.Wrote), len(pk.Items["n8n"]), len(pk.Items["langflow"])))
 	if len(taken.Saved) > 0 {
-		fmt.Fprintf(a.Out, "  Your own version of %s is in %s/.\n", count(len(taken.Saved), "file"), taken.Dir)
+		fmt.Fprintf(a.Out, "  kingo-pod kept your own version of %s in %s/.\n", count(len(taken.Saved), "file"), taken.Dir)
 	}
-	fmt.Fprintf(a.Out, "  %s\n", before)
+	fmt.Fprintf(a.Out, "  %s.\n", before)
 	if len(failed) > 0 {
-		return fmt.Errorf("not loaded: %s", strings.Join(failed, "; "))
+		return errors.New(sentences(failed))
 	}
 	return nil
 }

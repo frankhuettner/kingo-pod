@@ -33,7 +33,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	msg := fmt.Sprintf("%s %s: %d %s", e.Method, e.Path, e.Status, http.StatusText(e.Status))
+	msg := fmt.Sprintf("the answer to %s %s was %d %s", e.Method, e.Path, e.Status, http.StatusText(e.Status))
 	if e.Said != "" {
 		msg += ": " + e.Said
 	}
@@ -92,7 +92,7 @@ func (p api) once(ctx context.Context, method, path string, body, out any) error
 		return err
 	}
 	if int64(len(data)) > limit {
-		return fmt.Errorf("%s %s: the answer has more than %d MB", method, path, limit>>20)
+		return fmt.Errorf("the answer to %s %s has more than %d MB", method, path, limit>>20)
 	}
 	if resp.StatusCode/100 != 2 {
 		said := strings.Join(strings.Fields(string(data)), " ")
@@ -105,7 +105,7 @@ func (p api) once(ctx context.Context, method, path string, body, out any) error
 		return nil
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("%s %s: %w", method, path, err)
+		return fmt.Errorf("kingo-pod cannot read the answer to %s %s: %w", method, path, err)
 	}
 	return nil
 }

@@ -119,14 +119,14 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 	}
 	running := slices.ContainsFunc(states, func(s apps.AppState) bool { return s.State == "runs" || s.State == "starting" })
 	if !a.interactive() {
-		fmt.Fprintf(a.Out, "The apps of %s:\n", c.Name)
+		fmt.Fprintf(a.Out, "The course %s has these apps:\n", c.Name)
 		for _, s := range states {
 			fmt.Fprintln(a.Out, "  "+appLine(s))
 		}
 		if !running {
-			fmt.Fprintln(a.Out, "To start them: kp up")
+			fmt.Fprintln(a.Out, "Start them with: kp up")
 		} else if slices.Contains(c.On, "n8n") {
-			fmt.Fprintln(a.Out, "Your login for n8n: kp apps in a terminal, then n8n, then Show the login.")
+			fmt.Fprintln(a.Out, "To see your login for n8n, run kp apps in a terminal and pick n8n, then Show the login.")
 		}
 		return nil
 	}
@@ -211,7 +211,7 @@ func (a *App) moreMemory(ctx context.Context, m *apps.Manager, c apps.Course, ru
 	have, total := int(mc.Memory>>20), a.Laptop(ctx).MemTotal
 	sizes := memorySizes(have, apps.MachineCap(total), apps.MachineMemory(c), c.Name)
 	if len(sizes) == 0 {
-		fmt.Fprintf(a.Out, "Podman's machine has %s. This Mac cannot give it more: macOS keeps %s of its %s for itself.\n",
+		fmt.Fprintf(a.Out, "Podman's machine has %s. This Mac cannot give it more, because macOS keeps %s of its %s for itself.\n",
 			apps.GiB(have), apps.GiB(apps.MacKeeps), size(total, 1<<30))
 		return nil
 	}
@@ -265,7 +265,7 @@ func memorySizes(have, limit, want int, course string) []choice {
 
 // writeLogin shows n8n's login.
 func (a *App) writeLogin(url, email, password string) {
-	fmt.Fprintf(a.Out, "n8n: %s\n  Email:    %s\n  Password: %s\n", url, email, password)
+	fmt.Fprintf(a.Out, "Log in to n8n at %s with:\n  Email:    %s\n  Password: %s\n", url, email, password)
 }
 
 // manager is the manager of the apps of the course name, with this
@@ -317,11 +317,11 @@ func (a *App) offerPodman(course string) bool {
 		defer cancel()
 		v, err := m.Version(ctx)
 		if c, cerr := version.Compare(v, apps.MinPodman); err == nil && cerr == nil && c < 0 {
-			fmt.Fprintf(a.Err, "! Installed: Podman %s, which is older than %s, which the apps need. %s\n", v, apps.MinPodman, a.newerPodmanHow())
+			fmt.Fprintf(a.Err, "! kingo-pod installed Podman %s, but the apps need Podman %s or newer. %s\n", v, apps.MinPodman, a.newerPodmanHow())
 			return true
 		}
 	}
-	fmt.Fprintln(a.Out, "✓ Installed: Podman, which runs the apps.")
+	fmt.Fprintln(a.Out, "✓ kingo-pod installed Podman, which runs the apps.")
 	return true
 }
 
@@ -338,7 +338,7 @@ func (a *App) courseManager(c apps.Course, offer bool) (*apps.Manager, error) {
 	if !errors.Is(err, apps.ErrNoPodman) {
 		return m, err
 	}
-	return nil, fmt.Errorf("the apps of %s need Podman, which is not on this laptop. Get it with %s, then: kp up", c.Name, a.podmanHow())
+	return nil, fmt.Errorf("the apps of %s need Podman, which is not on this laptop. Get it with %s. Then run: kp up", c.Name, a.podmanHow())
 }
 
 // appsCourse is the course of the project want (see pick), with its apps.
@@ -361,7 +361,7 @@ func (a *App) wantProject(want, none string) (*project.Project, error) {
 		if p := a.findProject(l, want); p != nil {
 			return p, nil
 		}
-		return nil, fmt.Errorf("%s is no kingo-pod project. See yours: kp projects", a.short(a.full(want)))
+		return nil, fmt.Errorf("%s is not a kingo-pod project. You can see your projects with: kp projects", a.short(a.full(want)))
 	}
 	if p, _ := a.pick(l, a.cwd()); p != nil {
 		return p, nil
@@ -380,7 +380,7 @@ func (a *App) projectApps(p *project.Project) (apps.Course, error) {
 		return apps.Course{}, err
 	}
 	if cur == nil {
-		return apps.Course{}, fmt.Errorf("the course %s of %s is not on this laptop. Install it: kp install <its address>", p.Course, p.Name)
+		return apps.Course{}, fmt.Errorf("the course %s of the project %s is not on this laptop. Install it with: kp install <its address>", p.Course, p.Name)
 	}
 	if !cur.Spec.HasApps() {
 		return apps.Course{}, fmt.Errorf("the course %s has no apps", p.Course)
@@ -447,9 +447,9 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "✓ The apps of %s run. To stop them: kp down\n", c.Name)
+	fmt.Fprintf(a.Out, "✓ The apps of %s are running. You can stop them with: kp down\n", c.Name)
 	if slices.Contains(c.On, "n8n") {
-		fmt.Fprintln(a.Out, "  Your login for n8n: kp apps, then n8n, then Show the login.")
+		fmt.Fprintln(a.Out, "  To see your login for n8n, run kp apps and pick n8n, then Show the login.")
 	}
 	return nil
 }
@@ -474,10 +474,10 @@ func (a *App) upInstead(ctx context.Context, m *apps.Manager, c apps.Course, err
 		return err
 	}
 	if !a.interactive() {
-		return fmt.Errorf("%w. Stop them first: kp down", err)
+		return fmt.Errorf("%w. Stop them first with: kp down", err)
 	}
-	yes, qerr := a.confirmWith(fmt.Sprintf("The apps of %s run now. Stop them and start those of %s?", strings.Join(other.Courses, " and "), c.Name),
-		"Only one course's apps run at a time. Their data stays.")
+	yes, qerr := a.confirmWith(fmt.Sprintf("The apps of %s are running now. Stop them and start the apps of %s?", strings.Join(other.Courses, " and "), c.Name),
+		"Only the apps of one course can run at a time. Your data in the apps stays.")
 	if qerr != nil {
 		return qerr
 	}
@@ -521,7 +521,7 @@ func (a *App) startApps(ctx context.Context, p *project.Project) *startingApps {
 	}
 	m, err := a.courseManager(c, false)
 	if err != nil {
-		fmt.Fprintf(a.Err, "! %s. The agent starts without them.\n", upper(err.Error()))
+		fmt.Fprintf(a.Err, "! %s. The agent starts without the apps.\n", upper(err.Error()))
 		return nil
 	}
 	s := &startingApps{c: c, m: m, done: make(chan error, 1)}
@@ -545,7 +545,7 @@ func (s *startingApps) wait(ctx context.Context, a *App) {
 	select {
 	case err = <-s.done:
 	case <-time.After(time.Second):
-		fmt.Fprintf(a.Err, "  Starting the apps of %s …\n", s.c.Name)
+		fmt.Fprintf(a.Err, "  kingo-pod is starting the apps of %s …\n", s.c.Name)
 		err = <-s.done
 	}
 	s.mu.Lock()
@@ -559,9 +559,9 @@ func (s *startingApps) wait(ctx context.Context, a *App) {
 	case errors.Is(err, errNotChanged):
 		fmt.Fprintf(a.Err, "  The agent starts without the apps of %s.\n", s.c.Name)
 	case err != nil:
-		fmt.Fprintf(a.Err, "! The apps of %s did not start: %v. The agent starts without them. Why: kp logs · again: kp up\n", s.c.Name, err)
+		fmt.Fprintf(a.Err, "! The apps of %s did not start: %v. The agent starts without the apps.\n  kp logs shows why. kp up tries again.\n", s.c.Name, err)
 	default:
-		fmt.Fprintf(a.Err, "  ✓ The apps of %s run: kp apps\n", s.c.Name)
+		fmt.Fprintf(a.Err, "  ✓ The apps of %s are running. kp apps shows their addresses.\n", s.c.Name)
 	}
 }
 
@@ -569,7 +569,7 @@ func (s *startingApps) wait(ctx context.Context, a *App) {
 func (a *App) appsDown(ctx context.Context) error {
 	m, err := a.manager("")
 	if errors.Is(err, apps.ErrNoPodman) {
-		fmt.Fprintln(a.Out, "No apps run: Podman is not on this laptop.")
+		fmt.Fprintln(a.Out, "No apps are running, because Podman is not on this laptop.")
 		return nil
 	}
 	if err != nil {
@@ -578,7 +578,7 @@ func (a *App) appsDown(ctx context.Context) error {
 	if err := m.StopAll(ctx); err != nil {
 		return err
 	}
-	fmt.Fprintln(a.Out, "✓ The apps stopped; their data stays. To start them again: kp up")
+	fmt.Fprintln(a.Out, "✓ The apps are stopped now. Your data in the apps stays. Start them again with: kp up")
 	return nil
 }
 
@@ -595,7 +595,7 @@ func (a *App) appsLogs(ctx context.Context, args []string) error {
 	}
 	if len(args) == 1 {
 		if !slices.Contains(names, args[0]) {
-			return usageError{fmt.Sprintf("the course %s has no app %q; it has %s", c.Name, args[0], strings.Join(names, ", "))}
+			return usageError{fmt.Sprintf("the course %s has no app %q. Its apps are: %s", c.Name, args[0], strings.Join(names, ", "))}
 		}
 		names = args
 	}
@@ -651,7 +651,7 @@ func (a *App) removeApps(ctx context.Context, name string) error {
 		os.Remove(m.Secrets)
 		return nil
 	}
-	typed, asked, err := typedName(a, fmt.Sprintf("Delete the apps of %s and their data too: workflows, flows, its database? Type %s to delete them.", name, name), "Enter keeps them")
+	typed, asked, err := typedName(a, fmt.Sprintf("Delete the apps of %s and their data too? Their data is your workflows, your flows and the course's database. Type %s to delete them.", name, name), "Enter keeps them")
 	if err != nil {
 		return err
 	}
@@ -665,7 +665,7 @@ func (a *App) removeApps(ctx context.Context, name string) error {
 	if err := m.Remove(ctx, name); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "✓ Deleted the apps of %s and their data.\n", name)
+	fmt.Fprintf(a.Out, "✓ kingo-pod deleted the apps of %s and their data.\n", name)
 	return nil
 }
 
@@ -685,10 +685,10 @@ func (a *App) uninstallApps(ctx context.Context, all bool) {
 	if err := m.StopAll(ctx); err != nil {
 		fmt.Fprintf(a.Err, "! The apps did not stop: %v\n", err)
 	} else {
-		fmt.Fprintf(a.Out, "✓ Stopped the apps of %s.\n", strings.Join(names, " and "))
+		fmt.Fprintf(a.Out, "✓ kingo-pod stopped the apps of %s.\n", strings.Join(names, " and "))
 	}
 	if !all {
-		fmt.Fprintln(a.Out, "  Their data stays in Podman, for when kingo-pod comes again.")
+		fmt.Fprintln(a.Out, "  Your data in the apps stays in Podman, in case you install kingo-pod again.")
 		return
 	}
 	for _, name := range names {

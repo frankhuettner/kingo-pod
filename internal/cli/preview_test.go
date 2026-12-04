@@ -142,7 +142,7 @@ func TestCoursePreview(t *testing.T) {
 	}
 	contains(t, "err", r.err,
 		"✓ kingo-pod installed version 1.1.0 of the course abp-fmba-2027-preview. You had version 1.0.0.\n  What is new: Workbook 2 is new.\n  course-material/welcome.md\n  course-material/workbook-2.md\n",
-		"! These files of the course were changed: course-material/welcome.md. kingo-pod kept them in kingo-saved/2027-03-02-114000/")
+		"! These files of the course were changed in the project: course-material/welcome.md. kingo-pod kept the changed files in kingo-saved/2027-03-02-114000/")
 	if got := read(t, filepath.Join(dir, "kingo-saved", "2027-03-02-114000", "course-material", "welcome.md")); got != "my notes" {
 		t.Errorf("saved: %q", got)
 	}

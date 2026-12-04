@@ -109,7 +109,7 @@ func (a *App) undo(ctx context.Context, want, to, what string, executions bool) 
 	case to != "":
 		b, ok := momentNamed(list, to)
 		if !ok {
-			return fmt.Errorf("kingo-pod has no moment %q of %s. See them: kp undo", to, p.Course)
+			return fmt.Errorf("kingo-pod has no saved moment %q of %s. See the saved moments with: kp undo", to, p.Course)
 		}
 		return a.undoTo(ctx, u, b, what, false)
 	case !a.interactive():
@@ -127,7 +127,7 @@ func (a *App) backupProject(want string) (*project.Project, error) {
 		return nil, err
 	}
 	if p.Course == "" {
-		return nil, fmt.Errorf("the project %s has no course, and only a course's projects have backups. Its files are in git: kingo-pod commits them before and after each session", p.Name)
+		return nil, fmt.Errorf("the project %s has no course, and only the projects of a course have backups. Its files are in git, because kingo-pod commits them before and after each session", p.Name)
 	}
 	return p, nil
 }
@@ -165,11 +165,11 @@ func (a *App) writeMoments(u *undoing, list []backup.About) {
 		fmt.Fprintf(a.Out, "kingo-pod has saved no moment of %s yet. It saves one before each session.\n", u.p.Course)
 		return
 	}
-	fmt.Fprintf(a.Out, "The moments kingo-pod saved of %s:\n", u.p.Course)
+	fmt.Fprintf(a.Out, "kingo-pod saved these moments of %s:\n", u.p.Course)
 	for _, b := range list {
 		fmt.Fprintln(a.Out, "  "+a.moment(u, b))
 	}
-	fmt.Fprintln(a.Out, "To bring one back, or to start the apps anew: kp undo in a terminal.")
+	fmt.Fprintln(a.Out, "To bring one back, or to start the apps anew, run kp undo in a terminal.")
 }
 
 // undoShown is how many moments the menu shows before "Older moments".
@@ -212,16 +212,16 @@ func (a *App) undoMenu(ctx context.Context, u *undoing, list []backup.About, exe
 func (a *App) saveMoment(ctx context.Context, u *undoing, executions bool) error {
 	if u.c != nil {
 		if err := a.appsReady(ctx, u); err != nil {
-			fmt.Fprintf(a.Err, "! %v. kingo-pod saves your files without them.\n", upper(err.Error()))
+			fmt.Fprintf(a.Err, "! %v. kingo-pod saves only your files, without the data of the apps.\n", upper(err.Error()))
 		}
 	}
 	b, err := a.save(ctx, u.backUp(backup.Saved, executions))
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "✓ Saved: %s. To bring it back: kp undo\n", a.day(b.When))
+	fmt.Fprintf(a.Out, "✓ kingo-pod saved this moment. kp undo shows it as %s and can bring it back.\n", a.day(b.When))
 	for _, m := range b.Missing {
-		fmt.Fprintf(a.Err, "! Not in it: %s\n", m)
+		fmt.Fprintf(a.Err, "! %s.\n", upper(m))
 	}
 	return nil
 }
@@ -281,7 +281,7 @@ func (a *App) canGoBack(u *undoing, b backup.About) (parts []string, why string)
 	case u.c == nil:
 		why = "the apps' data cannot go back now: " + u.appsErr.Error()
 	case newerSet(b.Apps, u.c.From):
-		why = fmt.Sprintf("this moment is from newer versions of the apps (those of kingo-pod %s), and n8n and Langflow cannot go back to an older version", b.Apps)
+		why = fmt.Sprintf("this moment comes from newer versions of the apps, the ones of kingo-pod %s. n8n and Langflow cannot go back to an older version", b.Apps)
 	default:
 		parts = append(parts, dbs...)
 	}
@@ -301,7 +301,7 @@ func (a *App) undoTo(ctx context.Context, u *undoing, b backup.About, what strin
 		fmt.Fprintf(a.Err, "! %s.\n", upper(why))
 	}
 	if len(parts) == 0 {
-		return fmt.Errorf("nothing of %s can go back", a.day(b.When))
+		return fmt.Errorf("nothing of the moment %s can go back", a.day(b.When))
 	}
 	if ask {
 		var err error
@@ -316,7 +316,7 @@ func (a *App) undoTo(ctx context.Context, u *undoing, b backup.About, what strin
 	if ask {
 		say := "kingo-pod saves how it is now first, so kp undo can bring that back too."
 		if slices.Contains(sel.parts, partFiles) {
-			say += " Files you made since go too; that backup holds them."
+			say += " Files that you made since then go away too. That backup keeps them."
 		}
 		yes, err := a.confirmWith(fmt.Sprintf("Bring back %s as it was %s?", a.selWords(b, sel), a.day(b.When)), say)
 		if err != nil || !yes {
@@ -449,7 +449,7 @@ func pickWhat(b backup.About, parts []string, what string) (undoSel, error) {
 	case noun != "" || kind == partFiles:
 		return undoSel{kind: kind, id: id}, nil
 	}
-	return undoSel{}, fmt.Errorf("what goes back: everything, %s, or one of them with its ID or path (n8n/<id>, files/<path>)", strings.Join(parts, ", "))
+	return undoSel{}, fmt.Errorf("--what takes everything, %s, or one of them with its ID or path, such as n8n/<id> or files/<path>", strings.Join(parts, ", "))
 }
 
 // selWords name what goes back: "your files and n8n", "the workflow
@@ -495,7 +495,7 @@ func (a *App) saveFirst(ctx context.Context, u *undoing, sel undoSel, why, spare
 			return "", nil, fmt.Errorf("%w. Nothing changed", err)
 		}
 	}
-	fmt.Fprintln(a.Err, "  Saving how it is now …")
+	fmt.Fprintln(a.Err, "  kingo-pod is saving how your project is now …")
 	t := u.backUp(why, false)
 	t.spare = spare
 	now, err := a.save(ctx, t)
@@ -506,7 +506,7 @@ func (a *App) saveFirst(ctx context.Context, u *undoing, sel undoSel, why, spare
 		unlock()
 		return "", nil, fmt.Errorf("kingo-pod changed nothing, because it could not save how it is now first: %w", err)
 	}
-	return fmt.Sprintf("How it was before: kp undo, then %s (%s)", a.day(now.When), whyWords[now.Why]), unlock, nil
+	return fmt.Sprintf("To go back to how it was before, run kp undo and pick the moment %s %s", a.day(now.When), whyWords[now.Why]), unlock, nil
 }
 
 // covers says whether the backup now holds what sel changes, so that the
@@ -517,20 +517,35 @@ func covers(now backup.About, sel undoSel) error {
 		if p != partFiles {
 			part, what = backup.Database(p), "the database "+p
 		}
+		if now.Parts[part] == "" && len(now.Missing) > 0 {
+			return errors.New(sentences(now.Missing))
+		}
 		if now.Parts[part] == "" {
-			return fmt.Errorf("it lacks %s: %s", what, strings.Join(now.Missing, "; "))
+			return fmt.Errorf("the backup lacks %s", what)
 		}
 	}
 	return nil
 }
 
 // halfway is the error of an undo that stopped at err, after done went
-// through already (already: "Back", "Anew"); before says how to go back.
+// through already (already: "came back", "started anew"); before says how
+// to go back.
 func halfway(err error, already string, done []string, before string) error {
 	if len(done) > 0 {
-		return fmt.Errorf("%w. %s already: %s. %s", err, already, andList(done), before)
+		return fmt.Errorf("%w. These parts %s already: %s. %s", err, already, andList(done), before)
 	}
 	return fmt.Errorf("%w. %s", err, before)
+}
+
+// sentences joins clauses, each a whole sentence that starts in lower case
+// (what a backup lacks), into sentences: the first stays in lower case, as
+// an error starts.
+func sentences(list []string) string {
+	out := slices.Clone(list)
+	for i := 1; i < len(out); i++ {
+		out[i] = upper(out[i])
+	}
+	return strings.Join(out, ". ")
 }
 
 // bringBack brings sel of the moment b back, after it saved how it is now.
@@ -548,18 +563,18 @@ func (a *App) bringBack(ctx context.Context, u *undoing, b backup.About, sel und
 			err = a.restoreDatabase(ctx, u, b, p)
 		}
 		if err != nil {
-			return halfway(fmt.Errorf("%s did not come back: %w", partWords[p], err), "Back", done, before)
+			return halfway(fmt.Errorf("%s did not come back: %w", partWords[p], err), "came back", done, before)
 		}
 		done = append(done, partWords[p])
 	}
 	if sel.kind != "" {
 		if err := a.restoreItem(ctx, u, b, sel); err != nil {
-			return halfway(fmt.Errorf("%s did not come back: %w", a.selWords(b, sel), err), "Back", done, before)
+			return halfway(fmt.Errorf("%s did not come back: %w", a.selWords(b, sel), err), "came back", done, before)
 		}
 	}
-	fmt.Fprintf(a.Out, "✓ Back as it was %s: %s.\n  %s\n", a.day(b.When), a.selWords(b, sel), before)
+	fmt.Fprintf(a.Out, "✓ kingo-pod brought back %s from the moment %s.\n  %s.\n", a.selWords(b, sel), a.day(b.When), before)
 	if slices.Contains(sel.parts, partN8n) {
-		fmt.Fprintln(a.Out, "  Your login for n8n: kp apps, then n8n, then Show the login.")
+		fmt.Fprintln(a.Out, "  To see your login for n8n, run kp apps and pick n8n, then Show the login.")
 	}
 	return nil
 }
@@ -644,7 +659,7 @@ func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool)
 		if part, err = a.choose("Start what anew?  (↑ ↓ Enter, Esc to leave)", menu); err != nil {
 			return err
 		}
-		typed, _, err := typedName(a, fmt.Sprintf("Type %s to start %s anew. kingo-pod saves how it is now first; kp undo brings it back.", part, anewWords[part].label), "Enter changes nothing")
+		typed, _, err := typedName(a, fmt.Sprintf("Type %s to start %s anew. kingo-pod saves how it is now first. kp undo can bring that back.", part, anewWords[part].label), "Enter changes nothing")
 		if err != nil {
 			return err
 		}
@@ -662,7 +677,7 @@ func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool)
 	case part == "everything": // every part, also one [reset] leaves out
 		todo = all
 	case !slices.Contains(parts, part):
-		return fmt.Errorf("what starts anew: %s or everything", strings.Join(parts, ", "))
+		return fmt.Errorf("only %s or everything can start anew", strings.Join(parts, ", "))
 	}
 	return a.startAnew(ctx, u, todo, backup.Undo)
 }
@@ -682,13 +697,13 @@ func (a *App) startAnew(ctx context.Context, u *undoing, todo []string, why stri
 	var done []string
 	for _, p := range todo {
 		if err := u.m.Restore(ctx, *u.c, anewWords[p].db); err != nil {
-			return halfway(fmt.Errorf("%s did not start anew: %w", anewWords[p].label, err), "Anew", done, before)
+			return halfway(fmt.Errorf("%s did not start anew: %w", anewWords[p].label, err), "started anew", done, before)
 		}
 		done = append(done, anewWords[p].label)
 	}
-	fmt.Fprintf(a.Out, "✓ Anew, as at the course's start: %s. Your files stayed.\n  %s\n", andList(done), before)
+	fmt.Fprintf(a.Out, "✓ kingo-pod started %s anew, as at the start of the course. Your files stayed as they were.\n  %s.\n", andList(done), before)
 	if slices.Contains(todo, partN8n) {
-		fmt.Fprintln(a.Out, "  Your new login for n8n: kp apps, then n8n, then Show the login.")
+		fmt.Fprintln(a.Out, "  n8n has a new login now. To see it, run kp apps and pick n8n, then Show the login.")
 	}
 	return nil
 }

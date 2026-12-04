@@ -55,7 +55,7 @@ func TestUndo(t *testing.T) {
 	}
 	// + Save this moment: with the apps' data, so it starts them
 	r = l.run("", "undo", "--to", "now")
-	if r.code != 0 || r.out != "✓ Saved: today 11:40. To bring it back: kp undo\n" {
+	if r.code != 0 || r.out != "✓ kingo-pod saved this moment. kp undo shows it as today 11:40 and can bring it back.\n" {
 		t.Fatalf("save: %d %q %s", r.code, r.out, r.err)
 	}
 	list, _ := backup.List(l.places.Backups(course))
@@ -65,8 +65,8 @@ func TestUndo(t *testing.T) {
 	saved := filepath.Base(list[0].Dir)
 
 	r = l.run("", "undo")
-	contains(t, "the list", r.out, "The moments kingo-pod saved of "+course+":\n  today 11:40      saved by you\n  today 11:40      saved by you  (your files only)\n",
-		"To bring one back, or to start the apps anew: kp undo in a terminal.")
+	contains(t, "the list", r.out, "kingo-pod saved these moments of "+course+":\n  today 11:40      saved by you\n  today 11:40      saved by you  (your files only)\n",
+		"To bring one back, or to start the apps anew, run kp undo in a terminal.")
 
 	// your files: the changed one back, the new one gone; the moment
 	// before the undo holds them
@@ -82,7 +82,7 @@ func TestUndo(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("files: %s %s", r.out, r.err)
 	}
-	contains(t, "files", r.out, "✓ Back as it was today 11:40: your files.\n  How it was before: kp undo, then today 11:40 (before an undo)\n")
+	contains(t, "files", r.out, "✓ kingo-pod brought back your files from the moment today 11:40.\n  To go back to how it was before, run kp undo and pick the moment today 11:40 before an undo.\n")
 	if text := read(t, filepath.Join(dir, "notes.md")); text != "first" {
 		t.Errorf("notes.md: %q", text)
 	}
@@ -106,7 +106,7 @@ func TestUndo(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("third"), 0o644)
 	os.WriteFile(filepath.Join(dir, "other.md"), []byte("stays"), 0o644)
 	r = l.run("", "undo", "--to", saved, "--what", "files/notes.md")
-	contains(t, "one file", r.out, "✓ Back as it was today 11:40: the file notes.md.")
+	contains(t, "one file", r.out, "✓ kingo-pod brought back the file notes.md from the moment today 11:40.")
 	if read(t, filepath.Join(dir, "notes.md")) != "first" || read(t, filepath.Join(dir, "other.md")) != "stays" {
 		t.Error("one file: not as it should be")
 	}
@@ -117,7 +117,7 @@ func TestUndo(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("n8n: %s %s", r.out, r.err)
 	}
-	contains(t, "n8n", r.out, "✓ Back as it was today 11:40: n8n.", "Your login for n8n: kp apps, then n8n, then Show the login.")
+	contains(t, "n8n", r.out, "✓ kingo-pod brought back n8n from the moment today 11:40.", "To see your login for n8n, run kp apps and pick n8n, then Show the login.")
 	pg, n8n := "kingo-pod-"+course+"-postgres", "kingo-pod-"+course+"-n8n"
 	if !slices.ContainsFunc(f.inputs, func(in string) bool {
 		return strings.HasPrefix(in, "exec -i "+pg+" psql -U kingo -d n8n_kingo_back") && strings.Contains(in, "1\tn8n")
@@ -131,7 +131,7 @@ func TestUndo(t *testing.T) {
 	// everything: the files, and each database
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("again"), 0o644)
 	f.inputs = nil
-	if r := l.run("", "undo", "--to", saved, "--what", "everything"); r.code != 0 || !strings.Contains(r.out, "✓ Back as it was today 11:40: your files, n8n and classroom.") {
+	if r := l.run("", "undo", "--to", saved, "--what", "everything"); r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod brought back your files, n8n and classroom from the moment today 11:40.") {
 		t.Fatalf("everything: %d %s %s", r.code, r.out, r.err)
 	}
 	for _, db := range []string{"n8n", "classroom"} {
@@ -166,17 +166,17 @@ func TestUndo(t *testing.T) {
 	r = l.run("", "undo", "--to", saved, "--what", "files")
 	os.Chmod(locked, 0o644)
 	os.Remove(locked)
-	if r.code != 1 || !strings.Contains(r.err, "kingo-pod changed nothing, because it could not save how it is now first: it lacks your files") ||
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod changed nothing, because it could not save how it is now first: your files are not in the backup") ||
 		read(t, filepath.Join(dir, "notes.md")) != "unsaved" {
 		t.Errorf("unsaved files: %d %s", r.code, r.err)
 	}
 
 	// what the moment does not have
 	for _, c := range []struct{ to, what, msg string }{
-		{saved, "langflow", "what goes back: everything, files, n8n, classroom, or one of them"},
+		{saved, "langflow", "--what takes everything, files, n8n, classroom, or one of them"},
 		{saved, "n8n/nope", "the moment has no workflow nope"},
-		{"2020-01-01-000000-session", "files", "kingo-pod has no moment \"2020-01-01-000000-session\" of " + course},
-		{"beginning", "langflow", "what starts anew: n8n or everything"},
+		{"2020-01-01-000000-session", "files", "kingo-pod has no saved moment \"2020-01-01-000000-session\" of " + course},
+		{"beginning", "langflow", "only n8n or everything can start anew"},
 	} {
 		if r := l.run("", "undo", "--to", c.to, "--what", c.what); r.code != 1 || !strings.Contains(r.err, c.msg) {
 			t.Errorf("%s %s: %d %s", c.to, c.what, r.code, r.err)
@@ -189,7 +189,7 @@ func TestUndo(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("beginning: %s %s", r.out, r.err)
 	}
-	contains(t, "beginning", r.out, "✓ Anew, as at the course's start: n8n. Your files stayed.", "Your new login for n8n")
+	contains(t, "beginning", r.out, "✓ kingo-pod started n8n anew, as at the start of the course. Your files stayed as they were.", "n8n has a new login now.")
 	if slices.ContainsFunc(f.inputs, func(in string) bool { return strings.Contains(in, "-d n8n_kingo_back") }) {
 		t.Errorf("something went into the new database: %q", f.inputs)
 	}
@@ -223,7 +223,7 @@ func TestUndoBeginningWithCourseData(t *testing.T) {
 	r := l.run("", "course", "preview", src)
 	contains(t, "preview", r.out, "course-data/ changed. The classroom of the preview project keeps the data it has. To load the new data, run kp undo ~/kingo-pod-preview/abp-fmba-2027 and choose \"the beginning\", then \"course data\".\n")
 	r = l.run("", "undo", "--to", "beginning", "--what", "everything")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Anew, as at the course's start: n8n and course data. Your files stayed.") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod started n8n and course data anew, as at the start of the course. Your files stayed as they were.") {
 		t.Fatalf("everything: %d %s %s", r.code, r.out, r.err)
 	}
 	if !slices.ContainsFunc(f.inputs, func(in string) bool {
@@ -232,7 +232,7 @@ func TestUndoBeginningWithCourseData(t *testing.T) {
 	}) {
 		t.Errorf("the course data did not load: %q", f.inputs)
 	}
-	if r := l.run("", "undo", "--to", "beginning", "--what", "course-data"); r.code != 0 || !strings.Contains(r.out, "✓ Anew, as at the course's start: course data.") {
+	if r := l.run("", "undo", "--to", "beginning", "--what", "course-data"); r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod started course data anew, as at the start of the course.") {
 		t.Errorf("course data: %d %s %s", r.code, r.out, r.err)
 	}
 	// the same again: nothing to say
@@ -260,8 +260,8 @@ func TestUndoNewerApps(t *testing.T) {
 	text := read(t, about)
 	os.WriteFile(about, []byte(strings.Replace(text, `apps = '2.0.0'`, `apps = '9.9.9'`, 1)), 0o600)
 	r := l.run("", "undo", "--to", filepath.Base(list[0].Dir), "--what", "n8n")
-	if r.code != 1 || !strings.Contains(r.err, "! This moment is from newer versions of the apps (those of kingo-pod 9.9.9)") ||
-		!strings.Contains(r.err, "what goes back: everything, files, or one of them") {
+	if r.code != 1 || !strings.Contains(r.err, "! This moment comes from newer versions of the apps, the ones of kingo-pod 9.9.9.") ||
+		!strings.Contains(r.err, "--what takes everything, files, or one of them") {
 		t.Errorf("%d %s", r.code, r.err)
 	}
 }
@@ -273,7 +273,7 @@ func TestUndoWithoutCourse(t *testing.T) {
 		t.Fatal(r.err)
 	}
 	r := l.run("", "undo", dir)
-	if r.code != 1 || !strings.Contains(r.err, "the project mine has no course, and only a course's projects have backups") {
+	if r.code != 1 || !strings.Contains(r.err, "the project mine has no course, and only the projects of a course have backups") {
 		t.Errorf("%d %s", r.code, r.err)
 	}
 }
@@ -319,18 +319,18 @@ func TestKcLetsNewCourseDataWait(t *testing.T) {
 // covers: the backup before an undo must hold what the undo changes, also
 // for one item.
 func TestCovers(t *testing.T) {
-	now := backup.About{Parts: map[string]string{backup.Files: "a", backup.Database("n8n"): "b"}, Missing: []string{"Langflow: it does not run"}}
+	now := backup.About{Parts: map[string]string{backup.Files: "a", backup.Database("n8n"): "b"}, Missing: []string{"the database langflow is not in the backup: it went wrong"}}
 	for _, sel := range []undoSel{{parts: []string{partFiles, partN8n}}, {kind: partFiles, id: "a.md"}, {kind: partN8n, id: "wf1"}} {
 		if err := covers(now, sel); err != nil {
 			t.Errorf("%+v: %v", sel, err)
 		}
 	}
 	for _, sel := range []undoSel{{parts: []string{partFiles, partLangflow}}, {kind: partLangflow, id: "f1"}} {
-		if err := covers(now, sel); err == nil || err.Error() != "it lacks the database langflow: Langflow: it does not run" {
+		if err := covers(now, sel); err == nil || err.Error() != "the database langflow is not in the backup: it went wrong" {
 			t.Errorf("%+v: %v", sel, err)
 		}
 	}
-	if err := covers(backup.About{}, undoSel{kind: partFiles, id: "a.md"}); err == nil || !strings.HasPrefix(err.Error(), "it lacks your files") {
+	if err := covers(backup.About{}, undoSel{kind: partFiles, id: "a.md"}); err == nil || err.Error() != "the backup lacks your files" {
 		t.Errorf("no files: %v", err)
 	}
 }
@@ -375,7 +375,7 @@ func TestUndoWhileADumpFails(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("first"), 0o644)
 	f.dumpFails = true
 	r := l.run("", "undo", "--to", "now")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Saved: ") || !strings.Contains(r.err, "! Not in it: the database ") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod saved this moment.") || !strings.Contains(r.err, "! The database ") {
 		t.Fatalf("save: %d %s %s", r.code, r.out, r.err)
 	}
 	list, _ := backup.List(l.places.Backups(course))

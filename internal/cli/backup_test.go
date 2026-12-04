@@ -101,14 +101,14 @@ func TestKcBacksUp(t *testing.T) {
 	f.dumpFails = true
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("newer"), 0o644)
 	r = l.run("", "kpc")
-	if r.code != 0 || !strings.Contains(r.err, "! The backup before this session lacks the database classroom") {
+	if r.code != 0 || !strings.Contains(r.err, "! The backup before this session is not complete.\n  The database classroom is not in the backup: ") {
 		t.Errorf("a failed dump: %d\n%s", r.code, r.err)
 	}
 	f.dumpFails = false
 
 	// kingo backup: the student's own, also when nothing changed
 	r = l.run("", "backup")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Saved: ") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod saved the backup in ") {
 		t.Fatalf("kp backup: %d %s %s", r.code, r.out, r.err)
 	}
 	// (the test's clock stands still, so the list cannot tell which is newest)
@@ -133,7 +133,7 @@ func TestKcBacksUp(t *testing.T) {
 	}
 	list, _ = backup.List(backups)
 	i := slices.IndexFunc(list, func(b backup.About) bool { return b.Why == backup.Update })
-	if i < 0 || list[i].Parts[backup.Files] == "" || list[i].Parts[backup.Database("n8n")] == "" || !strings.Contains(out.String(), "Saving the apps' data") {
+	if i < 0 || list[i].Parts[backup.Files] == "" || list[i].Parts[backup.Database("n8n")] == "" || !strings.Contains(out.String(), "kingo-pod is saving the data of the apps") {
 		t.Errorf("before new versions: %+v\n%s", list, out)
 	}
 	f.dumpFails = true

@@ -126,9 +126,9 @@ func TestTemplateID(t *testing.T) {
 		{"langflow", `{"id":"` + flowID + `","name":"R"}`, flowID},
 		{"n8n", `{"name":"T"}`, `it has no "id"`},
 		{"n8n", `{"id":"../x","name":"T"}`, `its id "../x" has other characters`},
-		{"langflow", `{"id":"f1","name":"R"}`, `its id "f1" is no UUID`},
+		{"langflow", `{"id":"f1","name":"R"}`, `its id "f1" is not a UUID`},
 		{"n8n", `{"id":"tpl1"}`, `it has no "name"`},
-		{"n8n", `[`, "it is no JSON of a workflow"},
+		{"n8n", `[`, "it is not the JSON of a workflow"},
 	} {
 		got, err := TemplateID(tc.app, []byte(tc.data))
 		if err != nil {

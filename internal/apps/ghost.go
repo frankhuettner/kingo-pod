@@ -22,8 +22,9 @@ type GhostError struct {
 }
 
 func (e *GhostError) Error() string {
-	return fmt.Sprintf("%s cannot start: an unclean shutdown left a dead container of that name in Podman's storage, and Podman cannot remove it (%s). "+
-		"Your work is not in it. Send this to your teacher, and do not run podman system reset: that deletes the data of all apps", e.Name, e.Said)
+	return fmt.Sprintf("%s cannot start. An unclean shutdown left a dead container with that name in Podman's storage, and Podman cannot remove it. "+
+		"Podman said: %s. Your work is not in that container. Send this message to your teacher. "+
+		"Do not run podman system reset, because that deletes the data of all apps", e.Name, e.Said)
 }
 
 // healGhost removes the ghost called name, if there is one, and reports
@@ -62,7 +63,7 @@ func (m *Manager) healGhost(ctx context.Context, name string) (bool, error) {
 	// finds, while the name may still be taken
 	still, lerr := output(ctx, m.Podman, nil, "ps", "-a", "--external", "--format", "{{.Names}}")
 	if lerr == nil && !slices.Contains(strings.Fields(string(still)), name) {
-		m.say("Cleared what an unclean shutdown had left of %s.", name)
+		m.say("kingo-pod cleared what an unclean shutdown had left of %s.", name)
 		return true, nil
 	}
 	said := "it is still there"

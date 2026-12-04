@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -31,10 +32,10 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 		}
 		bearer := m.appAPI(c, "langflow", header("Authorization", "Bearer "+token.AccessToken))
 		if err := bearer.do(ctx, "POST", "/api/v1/api_key/", map[string]string{"name": "kingo-pod"}, &made); err != nil {
-			return fmt.Errorf("the API key: %w", err)
+			return fmt.Errorf("Langflow did not give an API key: %w", err)
 		}
 		if made.APIKey == "" {
-			return fmt.Errorf("the API key: Langflow gave none")
+			return errors.New("Langflow did not give an API key")
 		}
 		sec.Langflow.APIKey = made.APIKey
 		if err := save(); err != nil {
@@ -58,7 +59,7 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 			},
 			save)
 		if err != nil {
-			return fmt.Errorf("the variable %s: %w", k.Kind, err)
+			return fmt.Errorf("the variable %s did not go into Langflow: %w", k.Kind, err)
 		}
 	}
 	return nil

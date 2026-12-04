@@ -39,7 +39,7 @@ type File struct {
 
 // ErrTooMany: the files have more than MaxCommit together, too many to copy
 // at each start.
-var ErrTooMany = errors.New("too many files")
+var ErrTooMany = errors.New("the files of the project are too big together")
 
 // Snap reads which files of dir git would hold: as .gitignore (in every
 // folder) and .git/info/exclude say, without kingo's own lines and the
@@ -90,7 +90,7 @@ func snap(dir string, sums bool, outOfGit []string) (Snapshot, error) {
 			return nil
 		}
 		if total += fi.Size(); total > MaxCommit {
-			return fmt.Errorf("%w: more than %d MB", ErrTooMany, MaxCommit>>20)
+			return fmt.Errorf("%w. They have more than %d MB", ErrTooMany, MaxCommit>>20)
 		}
 		f := File{Path: name, Exec: fi.Mode()&0o111 != 0, Size: fi.Size()}
 		if sums {

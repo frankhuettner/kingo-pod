@@ -338,7 +338,7 @@ func TestKcLetsANewAppsVersionWait(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("update: %s %s", r.out, r.err)
 	}
-	contains(t, "update", r.out, "kingo-pod is downloading the apps of abp-fmba-2027.", "Got n8n", "✓ The apps of abp-fmba-2027 are on this laptop now.")
+	contains(t, "update", r.out, "kingo-pod is downloading the apps of abp-fmba-2027.", "n8n 2.47.7 is on this laptop now.", "✓ The apps of abp-fmba-2027 are on this laptop now.")
 	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.1.0" {
 		t.Errorf("courses.toml after update %+v", in)
 	}

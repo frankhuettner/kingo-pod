@@ -406,7 +406,7 @@ func TestKcWithCourse(t *testing.T) {
 	installCourse(t, l, dir, "abp-fmba-2027", "1.1.0", "Workbook 2 is new.", map[string]string{"course-material/workbook-2.md": "# Workbook 2\n"})
 	r = l.run("", "kpc", dir)
 	if r.code != 0 || !strings.Contains(r.err, "✓ kingo-pod installed version 1.1.0 of the course abp-fmba-2027. You had version 1.0.0.\n  What is new: Workbook 2 is new.\n  course-material/welcome.md\n  course-material/workbook-2.md\n") ||
-		!strings.Contains(r.err, "! These files of the course were changed: course-material/welcome.md. kingo-pod kept them in kingo-saved/2027-03-02-114000/") {
+		!strings.Contains(r.err, "! These files of the course were changed in the project: course-material/welcome.md. kingo-pod kept the changed files in kingo-saved/2027-03-02-114000/") {
 		t.Errorf("%d %s", r.code, r.err)
 	}
 	if v := courseVersion(t, l, dir); v != "1.1.0" {

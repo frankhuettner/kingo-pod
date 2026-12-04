@@ -251,7 +251,7 @@ func TestResetLogin(t *testing.T) {
 	}
 	// without PostgreSQL running
 	m.Podman = &fake{ps: "[]"}
-	if _, _, err := m.ResetLogin(ctx, c); err == nil || err.Error() != "the apps do not run. Start them first: kp up" {
+	if _, _, err := m.ResetLogin(ctx, c); err == nil || err.Error() != "the apps are not running. Start them first with: kp up" {
 		t.Errorf("got %v", err)
 	}
 }
@@ -267,7 +267,7 @@ func TestRestart(t *testing.T) {
 	if err := m.Restart(context.Background(), c, "n8n"); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.called("restart", "-t", "10", c.Container("n8n"))) != 1 || len(said) != 1 || !strings.HasPrefix(said[0], "✓ n8n: http://localhost:") {
+	if len(f.called("restart", "-t", "10", c.Container("n8n"))) != 1 || len(said) != 1 || !strings.HasPrefix(said[0], "✓ n8n is running at http://localhost:") {
 		t.Errorf("%v %v", f.calls, said)
 	}
 

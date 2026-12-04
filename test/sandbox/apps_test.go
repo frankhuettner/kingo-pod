@@ -168,7 +168,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 				t.Errorf("the backup before the session: %+v %v", list, err)
 			}
 			// (not "backup": the probe's answer has the folder's name)
-			if strings.Contains(out, "! The backup") {
+			if strings.Contains(out, "! The backup") || strings.Contains(out, "could not make the backup") {
 				t.Errorf("kpc said something about the backup:\n%s", out)
 			}
 		})

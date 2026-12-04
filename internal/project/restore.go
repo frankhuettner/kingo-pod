@@ -158,7 +158,7 @@ func BackFile(dir string, r io.Reader, name string) error {
 		return errStop
 	})
 	if err == nil && !found {
-		err = fmt.Errorf("%s is not in it: %w", name, fs.ErrNotExist)
+		err = fmt.Errorf("%s is not in the backup: %w", name, fs.ErrNotExist)
 	}
 	return err
 }
@@ -168,7 +168,7 @@ func BackFile(dir string, r io.Reader, name string) error {
 func putBack(root *os.Root, h *tar.Header, r io.Reader) (bool, error) {
 	data, err := io.ReadAll(io.LimitReader(r, h.Size))
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", h.Name, err)
+		return false, fmt.Errorf("kingo-pod cannot read %s in the backup: %w", h.Name, err)
 	}
 	perm := fs.FileMode(0o644)
 	if h.Mode&0o111 != 0 {
@@ -182,10 +182,10 @@ func putBack(root *os.Root, h *tar.Header, r io.Reader) (bool, error) {
 	// a link the agent put on the way is no way out, but it is no folder
 	// of the project either
 	if _, err := fsx.RealDir(root, path.Dir(h.Name), 0o755); err != nil {
-		return false, fmt.Errorf("%s: %w", h.Name, err)
+		return false, fmt.Errorf("kingo-pod could not make the folder of %s: %w", h.Name, err)
 	}
 	if err := fsx.WriteIn(root, h.Name, bytes.NewReader(data), perm, 0o755); err != nil {
-		return false, fmt.Errorf("%s: %w", h.Name, err)
+		return false, fmt.Errorf("kingo-pod could not put back %s: %w", h.Name, err)
 	}
 	return true, nil
 }

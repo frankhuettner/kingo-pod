@@ -394,7 +394,7 @@ func TestCollectTemplates(t *testing.T) {
 		{map[string]string{"app-templates/n8n/sub/x.json": "{}"}, "app-templates/n8n/sub is a folder in app-templates/n8n/"},
 		{map[string]string{"app-templates/n8n/x.txt": "x"}, "app-templates/n8n/x.txt is no .json file"},
 		{map[string]string{"app-templates/n8n/x.json": `{"name":"X"}`}, `app-templates/n8n/x.json: it has no "id"`},
-		{map[string]string{"app-templates/langflow/x.json": `{"id":"f1","name":"X"}`}, `app-templates/langflow/x.json: its id "f1" is no UUID`},
+		{map[string]string{"app-templates/langflow/x.json": `{"id":"f1","name":"X"}`}, `app-templates/langflow/x.json: its id "f1" is not a UUID`},
 		{map[string]string{"app-templates/n8n/a.json": `{"id":"t","name":"A"}`, "app-templates/n8n/b.json": `{"id":"t","name":"B"}`},
 			"app-templates/n8n/a.json and app-templates/n8n/b.json have the same id t"},
 	} {

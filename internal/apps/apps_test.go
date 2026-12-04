@@ -599,7 +599,7 @@ func TestUpWaitsForPostgres(t *testing.T) {
 	f = &fake{ps: "[]", notReady: 1000}
 	m := newManager(t, f)
 	m.PostgresWait = 50 * time.Millisecond
-	if err := m.Up(context.Background(), c); err == nil || err.Error() != "PostgreSQL did not get ready in 50ms. See: kp logs postgres" {
+	if err := m.Up(context.Background(), c); err == nil || err.Error() != "PostgreSQL was not ready after 50ms. See why with: kp logs postgres" {
 		t.Errorf("got %v", err)
 	}
 	if len(f.called("exec", "-i")) != 0 {
@@ -616,7 +616,7 @@ func TestUpNoticesAStoppedApp(t *testing.T) {
 	m.HTTP, m.Wait = &http.Client{}, time.Minute
 	start := time.Now()
 	err := m.Up(context.Background(), c)
-	if err == nil || err.Error() != "n8n stopped right after the start. See why: kp logs n8n" || time.Since(start) > 10*time.Second {
+	if err == nil || err.Error() != "n8n stopped right after the start. See why with: kp logs n8n" || time.Since(start) > 10*time.Second {
 		t.Errorf("after %s: %v", time.Since(start), err)
 	}
 }
@@ -630,7 +630,7 @@ func TestUpWithAnotherCourse(t *testing.T) {
 	f := &fake{ps: psOf(first, "abp-fmba-2027", "running")}
 	err := newManager(t, f).Up(context.Background(), c)
 	var other *OtherCourseError
-	if !errors.As(err, &other) || !slices.Equal(other.Courses, []string{"abp-fmba-2027"}) || !strings.Contains(err.Error(), "only one course's apps run at a time") {
+	if !errors.As(err, &other) || !slices.Equal(other.Courses, []string{"abp-fmba-2027"}) || !strings.Contains(err.Error(), "Only the apps of one course can run at a time") {
 		t.Fatalf("got %v", err)
 	}
 	if len(f.called("run")) != 0 {
@@ -698,7 +698,7 @@ func TestPodmanError(t *testing.T) {
 	c := postgresOnly(t)
 	f := &fake{ps: "[]", failOn: "run"}
 	err := newManager(t, f).Up(context.Background(), c)
-	if err == nil || err.Error() != "PostgreSQL: podman run -d: it went wrong" {
+	if err == nil || err.Error() != "PostgreSQL did not start: podman run -d failed: it went wrong" {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -781,7 +781,7 @@ func TestUpClearsAGhost(t *testing.T) {
 	if f.ghosts["kingo-pod-other-n8n"] != "def" {
 		t.Error("removed another course's ghost")
 	}
-	if !slices.Contains(said, "Cleared what an unclean shutdown had left of kingo-pod-om-2027-postgres.") {
+	if !slices.Contains(said, "kingo-pod cleared what an unclean shutdown had left of kingo-pod-om-2027-postgres.") {
 		t.Errorf("said %q", said)
 	}
 
@@ -789,7 +789,7 @@ func TestUpClearsAGhost(t *testing.T) {
 		f := &fake{ps: "[]", missing: map[string]bool{}, ghosts: map[string]string{"kingo-pod-om-2027-postgres": "abc"}, stuck: true}
 		err := newManager(t, f).Up(context.Background(), c)
 		var ge *GhostError
-		if !errors.As(err, &ge) || !strings.Contains(err.Error(), "directory not empty") || !strings.Contains(err.Error(), "do not run podman system reset") {
+		if !errors.As(err, &ge) || !strings.Contains(err.Error(), "directory not empty") || !strings.Contains(err.Error(), "Do not run podman system reset") {
 			t.Errorf("%v", err)
 		}
 		if len(f.called("rm", "abc")) != 1 || len(f.called("rm", "-f", "abc")) != 1 || len(f.called("run")) != 1 {

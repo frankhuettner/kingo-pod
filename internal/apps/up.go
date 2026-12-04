@@ -69,7 +69,7 @@ const FilesForApps = "files-for-apps"
 type OtherCourseError struct{ Courses []string }
 
 func (e *OtherCourseError) Error() string {
-	return fmt.Sprintf("the apps of %s run now; only one course's apps run at a time", strings.Join(e.Courses, " and "))
+	return fmt.Sprintf("the apps of %s are running now. Only the apps of one course can run at a time", strings.Join(e.Courses, " and "))
 }
 
 // PortError: a port the course needs is taken by another program.
@@ -79,7 +79,7 @@ type PortError struct {
 }
 
 func (e *PortError) Error() string {
-	return fmt.Sprintf("port %d, which %s needs, is taken by another program on this laptop. Stop that program, then start again", e.Port, e.App)
+	return fmt.Sprintf("port %d, which %s needs, is taken by another program on this laptop. Stop that program, then start the apps again", e.Port, e.App)
 }
 
 // others are the other courses whose apps run now.
@@ -165,7 +165,7 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	if m.changing(c, have) && m.BeforeNewVersions != nil {
 		was := wasCourse(c, have)
 		if err := m.startAsWere(ctx, was); err != nil {
-			return fmt.Errorf("the apps did not start in their old versions, to save their data before the new ones: %w", err)
+			return fmt.Errorf("the apps did not start in their old versions, so kingo-pod could not save their data before the new versions: %w", err)
 		}
 		if err := m.BeforeNewVersions(ctx, was); err != nil {
 			return fmt.Errorf("kingo-pod did not start the new versions of the apps, because it could not save their data first: %w", err)
@@ -193,7 +193,7 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 		args, env := m.runArgs(c, a, sec, keepID, ips)
 		began, err := m.start(ctx, c, a, img, args, env, find(have, c.Container(a.Name)))
 		if err != nil {
-			return fmt.Errorf("%s: %w", a.Label, err)
+			return fmt.Errorf("%s did not start: %w", a.Label, err)
 		}
 		switch {
 		case a.Name == "postgres":
@@ -206,7 +206,7 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 			// n8n then said "Database is not ready!" for minutes, while its
 			// readiness said 200 (CI run 47006015644)
 			if _, err := output(ctx, m.Podman, nil, "restart", "-t", "10", c.Container(a.Name)); err != nil {
-				return fmt.Errorf("%s: %w", a.Label, err)
+				return fmt.Errorf("%s did not restart: %w", a.Label, err)
 			}
 		}
 	}
@@ -243,7 +243,7 @@ func (m *Manager) setUpApp(ctx context.Context, c Course, a App, sec *Secrets) e
 		err = m.putTemplates(ctx, c, a.Name, sec, save)
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", a.Label, err)
+		return fmt.Errorf("kingo-pod could not set up %s: %w", a.Label, err)
 	}
 	return nil
 }
@@ -290,7 +290,7 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 	if ok, err := exists(ctx, m.Podman, "image", img.Ref()); err != nil {
 		return true, err
 	} else if !ok {
-		m.say("Getting %s %s …", a.Label, img.Tag)
+		m.say("kingo-pod is downloading %s %s …", a.Label, img.Tag)
 		if _, err := output(ctx, m.Podman, nil, "pull", "-q", img.Ref()); err != nil {
 			return true, err
 		}
@@ -368,7 +368,7 @@ func (m *Manager) network(ctx context.Context, c Course) (map[string]string, err
 		}
 		return ips, nil
 	}
-	return nil, fmt.Errorf("the network %s has no IPv4 subnet kingo-pod can use: %q", c.Network(), strings.TrimSpace(string(out)))
+	return nil, fmt.Errorf("the network %s has no IPv4 subnet that kingo-pod can use. Podman shows these subnets: %q", c.Network(), strings.TrimSpace(string(out)))
 }
 
 // runArgs is the podman run command line of a's container, without the
@@ -465,17 +465,17 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 	had := true
 	if len(files) > 0 {
 		if had, err = m.hasDatabase(ctx, c, "classroom"); err != nil {
-			return fmt.Errorf("PostgreSQL: %w", err)
+			return fmt.Errorf("kingo-pod could not check the database classroom: %w", err)
 		}
 		cut := false
 		if had {
 			if cut, err = m.cutOff(ctx, c, "classroom"); err != nil {
-				return fmt.Errorf("PostgreSQL: %w", err)
+				return fmt.Errorf("kingo-pod could not check the database classroom: %w", err)
 			}
 		}
 		if cut { // half the course data, and nothing of the student's yet
 			if err := m.dropDatabase(ctx, c, "classroom"); err != nil {
-				return fmt.Errorf("PostgreSQL: %w", err)
+				return fmt.Errorf("kingo-pod could not delete the half-loaded database classroom: %w", err)
 			}
 			had = false
 		}
@@ -489,7 +489,7 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 	// the apps start all the same: one wrong file of the course must not
 	// keep them down at each start (code review of 4g)
 	if err := m.loadCourseData(ctx, c, "classroom"); err != nil {
-		m.say("! The course data did not load: %v. kingo-pod tries again at the next start; if it fails again, tell your teacher.", err)
+		m.say("! The course data did not load: %v. kingo-pod tries again at the next start. If it fails again, tell your teacher.", err)
 		return nil
 	}
 	return m.roles(ctx, c, sec) // the rights in the schemas the course data made
@@ -499,7 +499,7 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 func (m *Manager) roles(ctx context.Context, c Course, sec Secrets) error {
 	// through stdin: a password on the command line shows in ps
 	if _, err := m.psql(ctx, c, "postgres", strings.NewReader(initSQL(sec))); err != nil {
-		return fmt.Errorf("PostgreSQL: the roles and databases: %w", err)
+		return fmt.Errorf("kingo-pod could not set up the roles and databases in PostgreSQL: %w", err)
 	}
 	return nil
 }
@@ -512,7 +512,7 @@ func (m *Manager) pgReady(ctx context.Context, c Course) error {
 	}
 	wait := cmp.Or(m.PostgresWait, 2*time.Minute)
 	if !poll(ctx, wait, ready) {
-		return fmt.Errorf("PostgreSQL did not get ready in %s. See: kp logs postgres", wait)
+		return fmt.Errorf("PostgreSQL was not ready after %s. See why with: kp logs postgres", wait)
 	}
 	return nil
 }
@@ -647,7 +647,7 @@ func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) e
 				return gone
 			}) && !gone {
 				if say {
-					m.say("✓ %s: http://localhost:%d", a.Label, c.HostPort(a))
+					m.say("✓ %s is running at http://localhost:%d", a.Label, c.HostPort(a))
 				}
 				return
 			}
@@ -663,11 +663,11 @@ func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) e
 	wg.Wait()
 	if len(stopped) > 0 {
 		slices.Sort(stopped)
-		return fmt.Errorf("%s stopped right after the start. See why: kp logs %s", strings.Join(stopped, " and "), stopped[0])
+		return fmt.Errorf("%s stopped right after the start. See why with: kp logs %s", strings.Join(stopped, " and "), stopped[0])
 	}
 	if len(late) > 0 {
 		slices.Sort(late)
-		return fmt.Errorf("%s did not answer in %s. It may still be starting; see: kp logs", strings.Join(late, " and "), m.Wait)
+		return fmt.Errorf("%s did not answer within %s. The apps may still be starting. See what they do with: kp logs", strings.Join(late, " and "), m.Wait)
 	}
 	return nil
 }
@@ -829,7 +829,7 @@ func (m *Manager) ResetLogin(ctx context.Context, c Course) (email, password str
 		return "", "", err
 	}
 	if k := find(list, c.Container("postgres")); k == nil || k.State != "running" {
-		return "", "", errors.New("the apps do not run. Start them first: kp up")
+		return "", "", errors.New("the apps are not running. Start them first with: kp up")
 	}
 	sec, err := LoadSecrets(m.Secrets)
 	if err != nil {

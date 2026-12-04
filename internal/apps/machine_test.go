@@ -139,7 +139,7 @@ func TestReadyMakesTheMachine(t *testing.T) {
 		if f.did("machine init --memory "+want+" --now") != 1 {
 			t.Errorf("%d GB: %v", total>>30, f.calls)
 		}
-		if len(*said) != 1 || !strings.HasPrefix((*said)[0], "Making Podman's machine, where the apps run, with ") {
+		if len(*said) != 1 || !strings.HasPrefix((*said)[0], "kingo-pod is making Podman's machine, where the apps run. The machine gets ") {
 			t.Errorf("said %q", *said)
 		}
 	}
@@ -154,7 +154,7 @@ func TestReadyStartsTheMachine(t *testing.T) {
 	if f.did("machine start podman-machine-default") != 1 || f.did("machine init") != 0 || f.did("ps") != 0 {
 		t.Errorf("calls: %v", f.calls)
 	}
-	if fmt.Sprint(*said) != "[Starting Podman's machine, where the apps run …]" {
+	if fmt.Sprint(*said) != "[kingo-pod is starting Podman's machine, where the apps run …]" {
 		t.Errorf("said %q", *said)
 	}
 
@@ -190,7 +190,7 @@ func TestReadyAfterSleep(t *testing.T) {
 		if f.did("machine stop podman-machine-default") != 1 || f.did("machine start podman-machine-default") != 1 || f.did("ps") != 2 {
 			t.Errorf("hang %t: %v", hang, f.calls)
 		}
-		if len(*said) != 1 || !strings.Contains((*said)[0], "as after the Mac slept. kingo-pod restarts it") {
+		if len(*said) != 1 || !strings.Contains((*said)[0], "This can happen after the Mac slept. kingo-pod restarts the machine") {
 			t.Errorf("said %q", *said)
 		}
 	}
@@ -293,7 +293,7 @@ func TestSetMemory(t *testing.T) {
 		f := &mac{exists: true, running: true, memory: 4 << 30, stuck: true}
 		m, _ := macManager(f, 16<<30)
 		err := m.SetMemory(context.Background(), 8192)
-		if err == nil || !strings.Contains(err.Error(), "did not start with 8 GB") || !strings.Contains(err.Error(), "so it has the memory it had again") {
+		if err == nil || !strings.Contains(err.Error(), "did not start with 8 GB") || !strings.Contains(err.Error(), "It runs again with the memory it had before") {
 			t.Errorf("%v", err)
 		}
 		if !slices.Equal(f.setTo, []string{"8192", "4096"}) || !f.running {
@@ -305,7 +305,7 @@ func TestSetMemory(t *testing.T) {
 		f := &mac{exists: true, running: true, stuck: true}
 		m, _ := macManager(f, 16<<30)
 		err := m.SetMemory(context.Background(), 8192)
-		if err == nil || !strings.Contains(err.Error(), "nor with the memory it had") || !slices.Equal(f.setTo, []string{"8192"}) {
+		if err == nil || !strings.Contains(err.Error(), "It did not start with the memory it had before either") || !slices.Equal(f.setTo, []string{"8192"}) {
 			t.Errorf("%v, set %v", err, f.setTo)
 		}
 	})

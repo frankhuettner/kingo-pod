@@ -93,16 +93,16 @@ func (m *Manager) Pull(ctx context.Context, c Course) error {
 		if have {
 			continue
 		}
-		m.say("Getting %s %s …", a.Label, img.Tag)
+		m.say("kingo-pod is downloading %s %s …", a.Label, img.Tag)
 		wg.Go(func() {
 			_, err := output(ctx, m.Podman, nil, "pull", "-q", img.Ref())
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", a.Label, err))
+				errs = append(errs, fmt.Errorf("kingo-pod could not download %s: %w", a.Label, err))
 				return
 			}
-			m.say("Got %s %s", a.Label, img.Tag)
+			m.say("%s %s is on this laptop now.", a.Label, img.Tag)
 		})
 	}
 	wg.Wait()

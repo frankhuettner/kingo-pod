@@ -133,11 +133,11 @@ func (m *Manager) loadCourseData(ctx context.Context, c Course, db string) error
 	if err := m.markDatabase(ctx, c, db, quoteLiteral(loadingMark)); err != nil {
 		return err
 	}
-	m.say("Loading the course data into classroom …")
+	m.say("kingo-pod is loading the course data into the database classroom …")
 	for _, f := range files {
 		if err := m.loadOne(ctx, c, db, f); err != nil {
 			m.dropDatabase(ctx, c, db)
-			return fmt.Errorf("%s/%s: %w", filepath.Base(c.Data), f, err)
+			return fmt.Errorf("the file %s/%s did not load: %w", filepath.Base(c.Data), f, err)
 		}
 	}
 	return m.markDatabase(ctx, c, db, "NULL")
@@ -188,7 +188,7 @@ func (m *Manager) loadOne(ctx context.Context, c Course, db, name string) error 
 			return err
 		}
 		if n > 0 {
-			return fmt.Errorf("line %d starts with \\, a command of psql; course data runs SQL only", n)
+			return fmt.Errorf("line %d starts with \\. That makes it a command of psql, but course data runs only SQL", n)
 		}
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return err
@@ -197,7 +197,7 @@ func (m *Manager) loadOne(ctx context.Context, c Course, db, name string) error 
 	if strings.HasSuffix(name, ".csv") {
 		schema, table, ok := CSVTable(name)
 		if !ok {
-			return errors.New("the name is no table")
+			return errors.New("its name does not say which table it goes into")
 		}
 		r := bufio.NewReader(f)
 		if bom, _ := r.Peek(3); string(bom) == "\xef\xbb\xbf" { // Excel's
@@ -205,7 +205,7 @@ func (m *Manager) loadOne(ctx context.Context, c Course, db, name string) error 
 		}
 		head, err := csv.NewReader(r).Read()
 		if err != nil {
-			return fmt.Errorf("its first line: %w", err)
+			return fmt.Errorf("kingo-pod cannot read its first line: %w", err)
 		}
 		cols := make([]string, len(head))
 		for i, h := range head {

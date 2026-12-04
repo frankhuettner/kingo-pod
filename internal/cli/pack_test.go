@@ -35,8 +35,8 @@ func TestPackAndLoad(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("ours"), 0o644)
 	r := l.run("", "projects", "pack", dir)
 	file := filepath.Join(downloads, "abp-fmba-2027-preview-2027-03-02-1140.zip")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Packed abp-fmba-2027-preview into ~/Downloads/"+filepath.Base(file)+": ") ||
-		!strings.Contains(r.out, " and 1 workflow.\n  To load it into a project of "+course+": kp projects load ~/Downloads/"+filepath.Base(file)+"\n") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod packed abp-fmba-2027-preview into ~/Downloads/"+filepath.Base(file)+". The file holds ") ||
+		!strings.Contains(r.out, " and 1 workflow.\n  To load it into a project of the course "+course+", run: kp projects load ~/Downloads/"+filepath.Base(file)+"\n") {
 		t.Fatalf("pack: %d %s %s", r.code, r.out, r.err)
 	}
 	p := readPacked(t, file)
@@ -57,8 +57,8 @@ func TestPackAndLoad(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("changed"), 0o644)
 	f.inputs = nil
 	r = l.run("", "projects", "load", file, dir)
-	if r.code != 0 || !strings.Contains(r.out, "✓ Loaded "+filepath.Base(file)+" into abp-fmba-2027-preview: 1 file and 1 workflow.\n  Your own version of 1 file is in kingo-saved/") ||
-		!strings.Contains(r.out, "How it was before: kp undo, then today 11:40 (before a load)") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod loaded "+filepath.Base(file)+" into abp-fmba-2027-preview: 1 file and 1 workflow.\n  kingo-pod kept your own version of 1 file in kingo-saved/") ||
+		!strings.Contains(r.out, "To go back to how it was before, run kp undo and pick the moment today 11:40 before a load.") {
 		t.Fatalf("load: %d %s %s", r.code, r.out, r.err)
 	}
 	if read(t, filepath.Join(dir, "notes.md")) != "ours" {
@@ -82,7 +82,7 @@ func TestPackAndLoad(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "secret.md"), []byte("OPENROUTER="+goodKey), 0o644)
 	os.Remove(file)
 	r = l.run("", "projects", "pack", dir)
-	if r.code == 0 || !strings.Contains(r.err, "kingo-pod packed nothing, because a key it knows is in it: secret.md holds your key course key.") {
+	if r.code == 0 || !strings.Contains(r.err, "kingo-pod packed nothing, because the project holds a key that kingo-pod knows: secret.md holds your key \"course key\".") {
 		t.Errorf("a key: %d %s %s", r.code, r.out, r.err)
 	}
 	if entries, _ := os.ReadDir(downloads); len(entries) != 0 {
@@ -111,12 +111,12 @@ func TestLoadOtherCourse(t *testing.T) {
 		t.Fatalf("pack: %s %s", r.out, r.err)
 	}
 	file := filepath.Join(l.places.Home, "Downloads", "other-2027-03-02-1140.zip")
-	if r := l.run("", "projects", "load", file, dir); r.code == 0 || !strings.Contains(r.err, "is a project of no course; abp-fmba-2027-preview is of abp-fmba-2027-preview") {
+	if r := l.run("", "projects", "load", file, dir); r.code == 0 || !strings.Contains(r.err, "comes from a project without a course, but abp-fmba-2027-preview is a project of the course abp-fmba-2027-preview") {
 		t.Errorf("other course: %d %s %s", r.code, r.out, r.err)
 	}
 	os.WriteFile(filepath.Join(other, "plan.md"), []byte("changed"), 0o644)
 	r := l.run("", "projects", "load", file, other)
-	if r.code != 0 || read(t, filepath.Join(other, "plan.md")) != "the plan" || !strings.Contains(r.out, "How it was before: in git, in the commit before the load") {
+	if r.code != 0 || read(t, filepath.Join(other, "plan.md")) != "the plan" || !strings.Contains(r.out, "Your files as they were before are in git, in the commit before the load.") {
 		t.Errorf("no course: %d %s %s", r.code, r.out, r.err)
 	}
 }

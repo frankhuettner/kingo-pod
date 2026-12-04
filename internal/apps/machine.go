@@ -122,24 +122,24 @@ func (m *Manager) Ready(ctx context.Context, c Course) error {
 		if limit := MachineCap(m.memTotal()); limit > 0 {
 			mib = max(min(mib, limit), 2048)
 		}
-		m.say("Making Podman's machine, where the apps run, with %s of memory. Only this once; it takes a few minutes …", GiB(mib))
+		m.say("kingo-pod is making Podman's machine, where the apps run. The machine gets %s of memory. kingo-pod does this only once, and it takes a few minutes …", GiB(mib))
 		_, err := output(ctx, m.Podman, nil, "machine", "init", "--memory", strconv.Itoa(mib), "--now")
 		return err
 	}
 	if !mc.Running {
-		m.say("Starting Podman's machine, where the apps run …")
+		m.say("kingo-pod is starting Podman's machine, where the apps run …")
 		_, err := output(ctx, m.Podman, nil, "machine", "start", mc.Name)
 		return err
 	}
 	if m.podmanAnswers(ctx) == nil {
 		return nil
 	}
-	m.say("Podman's machine runs but does not answer, as after the Mac slept. kingo-pod restarts it …")
+	m.say("Podman's machine is running, but it does not answer. This can happen after the Mac slept. kingo-pod restarts the machine …")
 	if err := m.restart(ctx, mc.Name); err != nil {
 		return err
 	}
 	if err := m.podmanAnswers(ctx); err != nil {
-		return fmt.Errorf("Podman's machine does not answer, even after a restart: %w. Try: podman machine stop, then: podman machine start", err)
+		return fmt.Errorf("Podman's machine does not answer, even after a restart: %w. Try these two commands: podman machine stop, then podman machine start", err)
 	}
 	return nil
 }
@@ -207,7 +207,7 @@ func (m *Manager) Foreign(ctx context.Context) ([]string, error) {
 }
 
 // ErrNoMachine: there is no machine yet whose memory could change.
-var ErrNoMachine = errors.New("Podman has no machine yet. kingo-pod makes it when the apps start: kp up")
+var ErrNoMachine = errors.New("Podman has no machine yet. kingo-pod makes it when you start the apps with: kp up")
 
 // SetMemory gives Podman's machine mib of memory. Podman changes it only
 // while the machine stands still ("unable to change settings unless vm is
@@ -236,7 +236,7 @@ func (m *Manager) SetMemory(ctx context.Context, mib int) error {
 	}
 	if _, err := output(ctx, m.Podman, nil, "machine", "set", "--memory", strconv.Itoa(mib), mc.Name); err != nil {
 		if _, again := output(ctx, m.Podman, nil, "machine", "start", mc.Name); again != nil {
-			return fmt.Errorf("%w; and the machine did not start again. Try: podman machine start", err)
+			return fmt.Errorf("%w. The machine did not start again either. Try: podman machine start", err)
 		}
 		return err
 	}
@@ -248,7 +248,7 @@ func (m *Manager) SetMemory(ctx context.Context, mib int) error {
 		output(ctx, m.Podman, nil, "machine", "set", "--memory", had, mc.Name)
 	}
 	if _, again := output(ctx, m.Podman, nil, "machine", "start", mc.Name); again != nil {
-		return fmt.Errorf("Podman's machine did not start with %s (%w), nor with the memory it had. Try: podman machine start", GiB(mib), err)
+		return fmt.Errorf("Podman's machine did not start with %s: %w. It did not start with the memory it had before either. Try: podman machine start", GiB(mib), err)
 	}
-	return fmt.Errorf("Podman's machine did not start with %s (%w), so it has the memory it had again", GiB(mib), err)
+	return fmt.Errorf("Podman's machine did not start with %s: %w. It runs again with the memory it had before", GiB(mib), err)
 }

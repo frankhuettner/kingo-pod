@@ -56,7 +56,7 @@ func TestCourseData(t *testing.T) {
 	if got := classroomSQL(f); !slices.Equal(got, want) {
 		t.Errorf("classroom:\n%q\nwant\n%q", got, want)
 	}
-	if !slices.Contains(said, "Loading the course data into classroom …") {
+	if !slices.Contains(said, "kingo-pod is loading the course data into the database classroom …") {
 		t.Errorf("said: %q", said)
 	}
 	// classroom is there: the next start loads nothing
@@ -101,8 +101,8 @@ func TestCourseDataFails(t *testing.T) {
 	if err := m.Up(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(said, `! The course data did not load: course-data/02-views.sql: psql:<stdin>:1: ERROR:  syntax error at or near "x". `+
-		`kingo-pod tries again at the next start; if it fails again, tell your teacher.`) {
+	if !slices.Contains(said, `! The course data did not load: the file course-data/02-views.sql did not load: psql:<stdin>:1: ERROR:  syntax error at or near "x". `+
+		`kingo-pod tries again at the next start. If it fails again, tell your teacher.`) {
 		t.Errorf("said: %q", said)
 	}
 	if f.dbs["classroom"] {
@@ -214,7 +214,7 @@ func TestRestoreFails(t *testing.T) {
 	c, f, m, _, _ := upWithApps(t)
 	f.failSQL, f.calls = "broken", nil
 	err := m.Restore(context.Background(), c, "n8n", strings.NewReader("a broken dump"))
-	if err == nil || !strings.Contains(err.Error(), "it did not go back into PostgreSQL, so it stays as it was") {
+	if err == nil || !strings.Contains(err.Error(), "the database n8n did not go back into PostgreSQL, so it stays as it was") {
 		t.Fatalf("%v", err)
 	}
 	if len(f.called("stop")) != 0 || !f.dbs["n8n"] || f.dbs["n8n_kingo_back"] {
@@ -227,7 +227,7 @@ func TestRestoreSwapFails(t *testing.T) {
 	c, f, m, _, _ := upWithApps(t)
 	f.failSQL, f.calls = `RENAME TO "n8n_kingo_old"`, nil
 	err := m.Restore(context.Background(), c, "n8n", strings.NewReader("the dump"))
-	if err == nil || !strings.Contains(err.Error(), "it did not go back into PostgreSQL, so it stays as it was") {
+	if err == nil || !strings.Contains(err.Error(), "the database n8n did not go back into PostgreSQL, so it stays as it was") {
 		t.Fatalf("%v", err)
 	}
 	if len(f.called("stop")) != 1 || len(f.called("start", "kingo-pod-om-2027-n8n")) != 1 || !f.dbs["n8n"] || f.dbs["n8n_kingo_back"] {
@@ -247,7 +247,7 @@ func TestRestoreCtrlC(t *testing.T) {
 	}
 	f.calls = nil
 	err := m.Restore(context.Background(), c, "n8n", strings.NewReader("the dump"))
-	if err == nil || err.Error() != "Ctrl-C stopped kingo-pod once the database was back; to set n8n up again: kp up" {
+	if err == nil || err.Error() != "Ctrl-C stopped kingo-pod after the database was back. To set up n8n again, run: kp up" {
 		t.Fatalf("%v", err)
 	}
 	if len(f.called("start", "kingo-pod-om-2027-n8n")) != 1 || !f.dbs["n8n"] || f.dbs["n8n_kingo_back"] {
@@ -293,7 +293,7 @@ func TestPsqlCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(said, func(s string) bool {
-		return strings.HasPrefix(s, `! The course data did not load: course-data/03-more.sql: line 2 starts with \, a command of psql; course data runs SQL only.`)
+		return strings.HasPrefix(s, `! The course data did not load: the file course-data/03-more.sql did not load: line 2 starts with \. That makes it a command of psql, but course data runs only SQL.`)
 	}) || slices.ContainsFunc(f.sql, func(l string) bool { return strings.Contains(l, "DROP TABLE x") }) {
 		t.Errorf("said %q, sql %q", said, f.sql)
 	}
@@ -385,7 +385,7 @@ func TestPutWorkflow(t *testing.T) {
 		t.Error("an inactive workflow came back active, or not at all")
 	}
 	for _, raw := range []string{`{"id":"../x"}`, `{"name":"no ID"}`} {
-		if err := m.PutItem(ctx, c, "n8n", strings.NewReader(raw)); err == nil || err.Error() != "workflow 1 of 1: its file is damaged" {
+		if err := m.PutItem(ctx, c, "n8n", strings.NewReader(raw)); err == nil || err.Error() != "the file of workflow 1 of 1 is damaged" {
 			t.Errorf("%s: %v", raw, err)
 		}
 	}
@@ -424,7 +424,7 @@ func TestPutWorkflows(t *testing.T) {
 		[]byte(`{"id":"wa","name":"A2","active":true,"nodes":[]}`),
 		[]byte(`{"id":"wd","name":"REFUSED","active":true,"nodes":[]}`),
 	})
-	if err == nil || !strings.Contains(err.Error(), "the workflow wd: ") || strings.Contains(err.Error(), "wa") {
+	if err == nil || !strings.Contains(err.Error(), "the workflow wd did not go into n8n: ") || strings.Contains(err.Error(), "wa") {
 		t.Errorf("one refused: %v", err)
 	}
 	if w := n8n.Workflow("wa"); w["name"] != "A2" || w["active"] != true || n8n.Workflow("wd") != nil {

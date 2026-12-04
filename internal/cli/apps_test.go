@@ -261,8 +261,8 @@ func TestAppsUp(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
-	contains(t, "err", r.err, fmt.Sprintf("✓ n8n: http://localhost:%d\n", port))
-	contains(t, "out", r.out, "✓ The apps of abp-fmba-2027-preview run. To stop them: kp down\n")
+	contains(t, "err", r.err, fmt.Sprintf("✓ n8n is running at http://localhost:%d\n", port))
+	contains(t, "out", r.out, "✓ The apps of abp-fmba-2027-preview are running. You can stop them with: kp down\n")
 	for _, want := range [][]string{
 		{"run", "-d", "--name", "kingo-pod-abp-fmba-2027-preview-postgres"},
 		{"run", "-d", "--name", "kingo-pod-abp-fmba-2027-preview-n8n"},
@@ -309,7 +309,7 @@ func TestAppsUpWithAnotherCourse(t *testing.T) {
 	f := &fakePodman{ps: `[{"Names":["kingo-pod-om-2027-n8n"],"Id":"a","State":"running","Labels":{"io.kp.course":"om-2027","io.kp.app":"n8n"}}]`}
 	l.podman = f
 	r := l.run("", "up")
-	if r.code != 1 || !strings.Contains(r.err, "the apps of om-2027 run now; only one course's apps run at a time. Stop them first: kp down") {
+	if r.code != 1 || !strings.Contains(r.err, "the apps of om-2027 are running now. Only the apps of one course can run at a time. Stop them first with: kp down") {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
 	if f.called("run") != 0 {
@@ -319,7 +319,7 @@ func TestAppsUpWithAnotherCourse(t *testing.T) {
 	if r.code != 0 || f.called("stop", "-t", "10", "kingo-pod-om-2027-n8n") != 1 {
 		t.Fatalf("down: %d %s %s %v", r.code, r.out, r.err, f.calls)
 	}
-	contains(t, "out", r.out, "✓ The apps stopped; their data stays. To start them again: kp up")
+	contains(t, "out", r.out, "✓ The apps are stopped now. Your data in the apps stays. Start them again with: kp up")
 }
 
 func TestAppsWithoutPodman(t *testing.T) {
@@ -328,11 +328,11 @@ func TestAppsWithoutPodman(t *testing.T) {
 	for goos, how := range map[string]string{"linux": "sudo apt-get install -y podman", "darwin": "the installer from podman.io (once, with your admin password)"} {
 		l.goos = goos
 		r := l.run("", "up")
-		if r.code != 1 || !strings.Contains(r.err, "the apps of abp-fmba-2027-preview need Podman, which is not on this laptop. Get it with "+how+", then: kp up") {
+		if r.code != 1 || !strings.Contains(r.err, "the apps of abp-fmba-2027-preview need Podman, which is not on this laptop. Get it with "+how+". Then run: kp up") {
 			t.Errorf("%s: %d %s", goos, r.code, r.err)
 		}
 	}
-	if r := l.run("", "down"); r.code != 0 || !strings.Contains(r.out, "No apps run: Podman is not on this laptop.") {
+	if r := l.run("", "down"); r.code != 0 || !strings.Contains(r.out, "No apps are running, because Podman is not on this laptop.") {
 		t.Errorf("down: %d %s %s", r.code, r.out, r.err)
 	}
 }
@@ -350,7 +350,7 @@ func TestAppsNeedACourseWithApps(t *testing.T) {
 	if r := l.run("", "up", "~/kingo-pod-preview/om-2027"); r.code != 1 || !strings.Contains(r.err, "the course om-2027-preview has no apps") {
 		t.Errorf("no apps: %d %s", r.code, r.err)
 	}
-	if r := l.run("", "up", "~/nowhere"); r.code != 1 || !strings.Contains(r.err, "~/nowhere is no kingo-pod project") {
+	if r := l.run("", "up", "~/nowhere"); r.code != 1 || !strings.Contains(r.err, "~/nowhere is not a kingo-pod project") {
 		t.Errorf("no project: %d %s", r.code, r.err)
 	}
 }
@@ -360,7 +360,7 @@ func TestAppsLogs(t *testing.T) {
 	appsCoursePreview(t, l, "abp-fmba-2027")
 	f := &fakePodman{}
 	l.podman = f
-	if r := l.run("", "logs", "langflow"); r.code != 2 || !strings.Contains(r.err, `the course abp-fmba-2027-preview has no app "langflow"; it has postgres, n8n`) {
+	if r := l.run("", "logs", "langflow"); r.code != 2 || !strings.Contains(r.err, `the course abp-fmba-2027-preview has no app "langflow". Its apps are: postgres, n8n`) {
 		t.Errorf("%d %s", r.code, r.err)
 	}
 	if r := l.run("", "logs"); r.code != 0 || f.called("logs", "--tail", "100", "--names", "kingo-pod-abp-fmba-2027-preview-postgres", "kingo-pod-abp-fmba-2027-preview-n8n") != 1 {
@@ -412,15 +412,15 @@ func TestAppsList(t *testing.T) {
 		t.Fatalf("%d %s", r.code, r.err)
 	}
 	for _, want := range []string{
-		"The apps of abp-fmba-2027-preview:\n",
+		"The course abp-fmba-2027-preview has these apps:\n",
 		fmt.Sprintf("  PostgreSQL  localhost:%d", port-5678+5432),
 		fmt.Sprintf("  n8n         %-23s runs\n", fmt.Sprintf("http://localhost:%d", port)),
-		"Your login for n8n: kp apps in a terminal, then n8n, then Show the login.",
+		"To see your login for n8n, run kp apps in a terminal and pick n8n, then Show the login.",
 	} {
 		contains(t, "out", r.out, want)
 	}
 	f.ps = "[]"
-	if r := l.run("", "apps"); !strings.Contains(r.out, "not started yet") || !strings.Contains(r.out, "To start them: kp up") {
+	if r := l.run("", "apps"); !strings.Contains(r.out, "not started yet") || !strings.Contains(r.out, "Start them with: kp up") {
 		t.Errorf("%s", r.out)
 	}
 }
@@ -526,7 +526,7 @@ func TestKcStartsTheApps(t *testing.T) {
 	// without Podman
 	r := l.run("", "kpc")
 	started("without Podman", r)
-	if !strings.Contains(r.err, "need Podman") || !strings.Contains(r.err, "The agent starts without them") {
+	if !strings.Contains(r.err, "need Podman") || !strings.Contains(r.err, "The agent starts without the apps") {
 		t.Errorf("without Podman: %s", r.err)
 	}
 
@@ -554,7 +554,7 @@ func TestKcStartsTheApps(t *testing.T) {
 	}}
 	r = l.run("", "kpc")
 	started("the apps start", r)
-	if !strings.Contains(r.err, "✓ The apps of "+course+" run") {
+	if !strings.Contains(r.err, "✓ The apps of "+course+" are running") {
 		t.Errorf("the apps start: %s", r.err)
 	}
 	sec, _ := apps.LoadSecrets(l.places.AppsSecrets(course))
@@ -754,7 +754,7 @@ func TestInstallGetsTheApps(t *testing.T) {
 			pulls++
 		}
 	}
-	if pulls != 2 || !strings.Contains(out.String(), "Got n8n") || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are on this laptop now. Together they take 2.8 GB.") {
+	if pulls != 2 || !strings.Contains(out.String(), "n8n 2.47.7 is on this laptop now.") || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are on this laptop now. Together they take 2.8 GB.") {
 		t.Errorf("%d pulls:\n%s", pulls, out)
 	}
 	// they are here: nothing to say
@@ -769,7 +769,7 @@ func TestInstallGetsTheApps(t *testing.T) {
 	l.podman = f
 	a, out = l.app()
 	a.getApps(context.Background(), p)
-	making := "Making Podman's machine, where the apps run, with 2.5 GB of memory. Only this once; it takes a few minutes …\n"
+	making := "kingo-pod is making Podman's machine, where the apps run. The machine gets 2.5 GB of memory. kingo-pod does this only once, and it takes a few minutes …\n"
 	if !strings.HasPrefix(out.String(), making) || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are on this laptop now.") ||
 		f.called("machine", "init", "--memory", "2560", "--now") != 1 {
 		t.Errorf("no machine:\n%s\n%v", out, f.calls)
@@ -843,7 +843,7 @@ func TestRemoveTheApps(t *testing.T) {
 	// another course's
 	typed = course
 	a, out = l.app()
-	if err := a.removeApps(context.Background(), course); err != nil || !strings.Contains(out.String(), "✓ Deleted the apps of "+course) {
+	if err := a.removeApps(context.Background(), course); err != nil || !strings.Contains(out.String(), "✓ kingo-pod deleted the apps of "+course) {
 		t.Fatalf("the name: %v %s", err, out)
 	}
 	want := [][]string{
@@ -863,7 +863,7 @@ func TestRemoveTheApps(t *testing.T) {
 	// uninstall stops the apps of every course; their data stays
 	f.calls = nil
 	r = l.run("", "uninstall", "--yes")
-	if !strings.Contains(r.out, "✓ Stopped the apps of "+course+" and om-2027") || !strings.Contains(r.out, "Their data stays in Podman") {
+	if !strings.Contains(r.out, "✓ kingo-pod stopped the apps of "+course+" and om-2027") || !strings.Contains(r.out, "Your data in the apps stays in Podman") {
 		t.Errorf("uninstall: %s %s", r.out, r.err)
 	}
 	if !slices.ContainsFunc(f.calls, func(c []string) bool { return c[0] == "stop" }) {

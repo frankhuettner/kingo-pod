@@ -74,7 +74,7 @@ func TestFreePortGvproxyKept(t *testing.T) {
 	if f.did(body) != 1 || f.did("unexpose") != 1 {
 		t.Errorf("calls: %q", f.calls)
 	}
-	if fmt.Sprint(*said) != fmt.Sprintf("[Freed port %d, which Podman's machine still held for a container that is gone.]", port) {
+	if fmt.Sprint(*said) != fmt.Sprintf("[kingo-pod freed port %d. Podman's machine still held it for a container that is gone.]", port) {
 		t.Errorf("said %q", *said)
 	}
 

@@ -101,7 +101,7 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 		}
 		owner := map[string]string{"email": sec.N8n.Email, "firstName": "kingo", "lastName": "student", "password": sec.N8n.Password}
 		if err := rest.do(ctx, "POST", "/rest/owner/setup", owner, nil); err != nil {
-			return fmt.Errorf("the account: %w", err)
+			return fmt.Errorf("n8n did not make the account: %w", err)
 		}
 	}
 	login := func() error {
@@ -118,7 +118,7 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 		err = login()
 	}
 	if err != nil {
-		return fmt.Errorf("the login: %w", err)
+		return fmt.Errorf("the login to n8n failed: %w", err)
 	}
 
 	var scopes struct {
@@ -137,7 +137,7 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 	for _, k := range objects(old, "id", "label") {
 		if k["label"] == "kingo-pod" || k["label"] == "agent (kingo-pod)" {
 			if err := rest.do(ctx, "DELETE", "/rest/api-keys/"+k["id"], nil, nil); err != nil {
-				return fmt.Errorf("the old API key %s: %w", k["label"], err)
+				return fmt.Errorf("n8n did not delete the old API key %q: %w", k["label"], err)
 			}
 		}
 	}
@@ -156,10 +156,10 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 		}
 		body := map[string]any{"label": k.label, "expiresAt": nil, "scopes": slices.DeleteFunc(slices.Clone(scopes.Data), func(s string) bool { return !k.scope(s) })}
 		if err := rest.do(ctx, "POST", "/rest/api-keys", body, &made); err != nil {
-			return fmt.Errorf("the API key %s: %w", k.label, err)
+			return fmt.Errorf("n8n did not make the API key %q: %w", k.label, err)
 		}
 		if made.Data.RawAPIKey == "" {
-			return fmt.Errorf("the API key %s: n8n gave none", k.label)
+			return fmt.Errorf("n8n did not give the API key %q", k.label)
 		}
 		*k.into = made.Data.RawAPIKey
 		if err := save(); err != nil {
@@ -183,11 +183,11 @@ func (m *Manager) resetN8nLogin(ctx context.Context, c Course, sec *Secrets, sav
 	sql := fmt.Sprintf(`UPDATE "user" SET password = '%s', "mfaEnabled" = false WHERE "roleSlug" = 'global:owner' RETURNING email;`, hash)
 	out, err := m.psql(ctx, c, "n8n", strings.NewReader(sql), "-At")
 	if err != nil {
-		return fmt.Errorf("a new password: %w", err)
+		return fmt.Errorf("kingo-pod could not give n8n a new password: %w", err)
 	}
 	email, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	if email == "" {
-		return errors.New("a new password: n8n has no account")
+		return errors.New("kingo-pod could not give n8n a new password, because n8n has no account")
 	}
 	sec.N8n.Email, sec.N8n.Password = email, pw
 	return save()
@@ -247,7 +247,7 @@ func (m *Manager) n8nCredentials(ctx context.Context, key api, have []n8nListed,
 			func() error { return key.do(ctx, "PATCH", "/api/v1/credentials/"+have[i].ID, want, nil) },
 			save)
 		if err != nil {
-			return fmt.Errorf("the credential %s: %w", want.Name, err)
+			return fmt.Errorf("the credential %s did not go into n8n: %w", want.Name, err)
 		}
 	}
 	return nil

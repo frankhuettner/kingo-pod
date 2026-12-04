@@ -72,7 +72,7 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 				err = mk.PartSummed(backup.Files, snap.Sum, func(w io.Writer) error { return snap.Pack(t.dir, w) })
 			}
 			if err != nil {
-				mk.Miss("your files: " + err.Error())
+				mk.Miss("your files are not in the backup: " + err.Error())
 			}
 		})
 	}
@@ -101,11 +101,11 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, m *apps.Manager, executions bool, dumps *sync.WaitGroup) (dbErr func() error) {
 	running, err := m.Running(ctx, c)
 	if err != nil {
-		mk.Miss("the apps' data: Podman did not answer")
+		mk.Miss("the data of the apps is not in the backup, because Podman did not answer")
 		return func() error { return err }
 	}
 	if !running["postgres"] {
-		mk.Miss("the apps' data: they do not run")
+		mk.Miss("the data of the apps is not in the backup, because the apps are not running")
 		return func() error { return nil } // nothing changed since they stopped
 	}
 	var begun sync.WaitGroup
@@ -119,9 +119,9 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 			defer began() // also when it failed before it began
 			err := mk.Part(part, sum, func(w io.Writer) error { return m.Dump(ctx, c, db, args, w, began) })
 			if err != nil {
-				mk.Miss("the database " + db + ": " + err.Error())
+				mk.Miss("the database " + db + " is not in the backup: " + err.Error())
 				mu.Lock()
-				failed = errors.Join(failed, fmt.Errorf("the database %s: %w", db, err))
+				failed = errors.Join(failed, fmt.Errorf("kingo-pod could not save the database %s: %w", db, err))
 				mu.Unlock()
 			}
 		})
@@ -143,9 +143,9 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 			continue
 		}
 		app, _ := apps.Lookup(name)
-		what := fmt.Sprintf("%s's %ss", app.Label, app.Item) // "n8n's workflows"
+		what := fmt.Sprintf("the %ss of %s", app.Item, app.Label) // "the workflows of n8n"
 		if !running[name] {
-			mk.Miss(what + " as files: it does not run")
+			mk.Miss(fmt.Sprintf("%s are not in the backup as files, because %s is not running", what, app.Label))
 			continue
 		}
 		items.Go(func() {
@@ -157,7 +157,7 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 				}
 			}
 			if err != nil {
-				mk.Miss(what + " as files: " + err.Error())
+				mk.Miss(what + " are not in the backup as files: " + err.Error())
 			}
 		})
 	}
@@ -178,9 +178,12 @@ func (b *backingUp) wait(a *App, what string) {
 	<-b.done
 	switch {
 	case b.err != nil:
-		fmt.Fprintf(a.Err, "! The backup %s did not work: %v\n", what, b.err)
+		fmt.Fprintf(a.Err, "! kingo-pod could not make the backup %s: %v\n", what, b.err)
 	case b.kept && len(b.about.Missing) > 0:
-		fmt.Fprintf(a.Err, "! The backup %s lacks %s.\n", what, strings.Join(b.about.Missing, "; "))
+		fmt.Fprintf(a.Err, "! The backup %s is not complete.\n", what)
+		for _, m := range b.about.Missing {
+			fmt.Fprintf(a.Err, "  %s.\n", upper(m))
+		}
 	}
 }
 
@@ -195,7 +198,7 @@ func (a *App) sessionBackup(ctx context.Context, p *project.Project, outOfGit []
 	if s != nil {
 		t.apps, t.m = &s.c, s.m
 	}
-	slow := time.AfterFunc(2*time.Second, func() { fmt.Fprintln(a.Err, "  Saving your work before the session …") })
+	slow := time.AfterFunc(2*time.Second, func() { fmt.Fprintln(a.Err, "  kingo-pod is saving your work before the session …") })
 	b, err := a.startBackup(ctx, t)
 	slow.Stop()
 	if err != nil {
@@ -216,7 +219,7 @@ func (a *App) backupBeforeNewVersions(ctx context.Context, c apps.Course, m *app
 			t.version, t.dir, t.outOfGit = p.CourseVersion, p.Dir, pc.OutOfGit()
 		}
 	}
-	m.Say("Saving the apps' data before their new versions …")
+	m.Say("kingo-pod is saving the data of the apps before it starts their new versions …")
 	b, err := a.startBackup(ctx, t)
 	if err != nil {
 		return err
@@ -255,9 +258,9 @@ func (a *App) backupNow(ctx context.Context, want string, executions bool) error
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "✓ Saved: %s\n", a.short(about.Dir))
+	fmt.Fprintf(a.Out, "✓ kingo-pod saved the backup in %s\n", a.short(about.Dir))
 	for _, m := range about.Missing {
-		fmt.Fprintf(a.Err, "! Not in it: %s\n", m)
+		fmt.Fprintf(a.Err, "! %s.\n", upper(m))
 	}
 	return nil
 }

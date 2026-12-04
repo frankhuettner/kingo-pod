@@ -83,9 +83,9 @@ type PodmanError struct {
 func (e *PodmanError) Error() string {
 	what := "podman " + strings.Join(e.Args[:min(2, len(e.Args))], " ")
 	if e.Said != "" {
-		return what + ": " + e.Said
+		return what + " failed: " + e.Said
 	}
-	return what + ": " + e.Err.Error()
+	return what + " failed: " + e.Err.Error()
 }
 
 func (e *PodmanError) Unwrap() error { return e.Err }
@@ -149,7 +149,7 @@ func ps(ctx context.Context, r Runner, args ...string) ([]psRow, error) {
 	var rows []psRow
 	if len(bytes.TrimSpace(out)) > 0 {
 		if err := json.Unmarshal(out, &rows); err != nil {
-			return nil, fmt.Errorf("podman ps: %w", err)
+			return nil, fmt.Errorf("kingo-pod cannot read the answer of podman ps: %w", err)
 		}
 	}
 	return slices.DeleteFunc(rows, func(c psRow) bool { return len(c.Names) == 0 }), nil

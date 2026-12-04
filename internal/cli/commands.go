@@ -88,7 +88,7 @@ func (a *App) findCall(root *cobra.Command, args []string) (*courseCall, error) 
 		}
 		seen[p.Course] = true
 		if c := a.courseOf(p.Course); c != nil && c.Commands[args[0]].Run != "" {
-			return nil, fmt.Errorf("kp %s is a command of the course %s. Run it in the folder of its project, %s, or: kp %s %s",
+			return nil, fmt.Errorf("kp %s is a command of the course %s. Run it in the folder of its project, %s, or run: kp %s %s",
 				args[0], p.Course, a.short(p.Dir), p.Course, args[0])
 		}
 	}
@@ -101,19 +101,19 @@ func (a *App) callOf(l *project.List, c *course.Course, rest []string) (*courseC
 	names := slices.Sorted(maps.Keys(c.Commands))
 	switch {
 	case !c.HasCommands():
-		return nil, usageError{fmt.Sprintf("the course %s has no commands of its own. kingo-pod's: kp help", c.Name)}
+		return nil, usageError{fmt.Sprintf("the course %s has no commands of its own. kp help shows the commands of kingo-pod", c.Name)}
 	case p == nil:
 		addr := "<its address>"
 		if in := a.installed(c.Name); in != nil && in.Address != "" {
 			addr = quoteArg(in.Address)
 		}
-		return nil, fmt.Errorf("the course %s has no project now, and its commands work on one. To make one: kp install %s", c.Name, addr)
+		return nil, fmt.Errorf("the course %s has no project now, and its commands need one. Make one with: kp install %s", c.Name, addr)
 	case len(rest) == 0:
 		return nil, usageError{fmt.Sprintf("kp %s needs one of its commands: %s", c.Name, strings.Join(names, ", "))}
 	}
 	cmd, ok := c.Commands[rest[0]]
 	if !ok {
-		return nil, usageError{fmt.Sprintf("the course %s has no command %s. Its commands: %s", c.Name, rest[0], strings.Join(names, ", "))}
+		return nil, usageError{fmt.Sprintf("the course %s has no command %s. Its commands are: %s", c.Name, rest[0], strings.Join(names, ", "))}
 	}
 	return &courseCall{name: rest[0], cmd: cmd, course: c, project: p, args: rest[1:]}, nil
 }
@@ -124,7 +124,7 @@ func (a *App) callOf(l *project.List, c *course.Course, rest []string) (*courseC
 func (a *App) runCall(call *courseCall) error {
 	file := filepath.Join(call.course.Dir, filepath.FromSlash(call.cmd.Run))
 	if fi, err := os.Lstat(file); err != nil || !fi.Mode().IsRegular() {
-		return fmt.Errorf("the course %s lacks %s, the file of kp %s. Tell your teacher", call.project.Course, call.cmd.Run, call.name)
+		return fmt.Errorf("the course %s lacks the file %s, which kp %s runs. Tell your teacher", call.project.Course, call.cmd.Run, call.name)
 	}
 	dir := cmp.Or(a.cwd(), call.project.Dir)
 	argv := append([]string{"sh", file}, call.args...)

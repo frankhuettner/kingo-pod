@@ -45,7 +45,7 @@ func (m *Manager) freePort(ctx context.Context, a App, port int) error {
 		return nil
 	}
 	if m.GOOS == "darwin" && m.releaseForward(ctx, port) && poll(ctx, 2*time.Second, func() bool { return portFree(port) }) {
-		m.say("Freed port %d, which Podman's machine still held for a container that is gone.", port)
+		m.say("kingo-pod freed port %d. Podman's machine still held it for a container that is gone.", port)
 		return nil
 	}
 	return &PortError{App: a.Label, Port: port}

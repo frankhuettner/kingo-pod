@@ -33,7 +33,7 @@ func TemplateID(app string, data []byte) (string, error) {
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal(data, &t); err != nil {
-		return "", fmt.Errorf("it is no JSON of a %s: %w", ItemWord(app), err)
+		return "", fmt.Errorf("it is not the JSON of a %s: %w", ItemWord(app), err)
 	}
 	switch {
 	case t.ID == "":
@@ -41,7 +41,7 @@ func TemplateID(app string, data []byte) (string, error) {
 	case !safeID(t.ID):
 		return "", fmt.Errorf("its id %q has other characters than a to z, 0 to 9, - and _", t.ID)
 	case app == "langflow" && !uuidForm.MatchString(t.ID):
-		return "", fmt.Errorf("its id %q is no UUID, as Langflow gives each flow", t.ID)
+		return "", fmt.Errorf("its id %q is not a UUID. Langflow gives each flow a UUID", t.ID)
 	case strings.TrimSpace(t.Name) == "":
 		return "", errors.New(`it has no "name"`)
 	}
@@ -77,7 +77,7 @@ func (m *Manager) putTemplates(ctx context.Context, c Course, app string, sec *S
 		}
 		p, err := m.template(ctx, key, c, app, raw, sec, save)
 		if err != nil {
-			return fmt.Errorf("the template %s: %w", e.Name(), err)
+			return fmt.Errorf("the template %s did not go in: %w", e.Name(), err)
 		}
 		if p != nil {
 			puts, raws = append(puts, *p), append(raws, p.raw)
@@ -106,7 +106,7 @@ func (m *Manager) putTemplates(ctx context.Context, c Course, app string, sec *S
 		}
 	}
 	if putErr != nil {
-		return fmt.Errorf("the templates: %w", putErr)
+		return fmt.Errorf("not all templates went in: %w", putErr)
 	}
 	return nil
 }

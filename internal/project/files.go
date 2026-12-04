@@ -179,7 +179,7 @@ func readOwn(root *os.Root, name string) ([]byte, error) {
 }
 
 func linkNote(name string) string {
-	return name + " was a link. kingo-pod wrote its own file in its place; what the link pointed to is untouched."
+	return name + " was a link. kingo-pod wrote its own file in its place. What the link pointed to stays as it was."
 }
 
 func writeIfChanged(root *os.Root, name, content string) error {
@@ -426,7 +426,7 @@ func writeGitignore(root *os.Root, c *Course) (note string, err error) {
 	}
 	text, err := withBlock(string(old), c)
 	if err != nil {
-		return "", fmt.Errorf("%s: %v. Put back the line kingo-pod needs, or delete both, then start again", filepath.Join(root.Name(), ".gitignore"), err)
+		return "", fmt.Errorf("kingo-pod cannot update %s, because %v. Put back the line kingo-pod needs, or delete both of its lines, then start again", filepath.Join(root.Name(), ".gitignore"), err)
 	}
 	if text == string(old) && note == "" {
 		return "", nil

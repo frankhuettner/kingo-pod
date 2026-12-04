@@ -60,7 +60,7 @@ func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.
 	for _, part := range parts {
 		if _, err := m.psql(ctx, c, tmp, notValid(part, logs)); err != nil {
 			m.dropDatabase(ctx, c, tmp)
-			return fmt.Errorf("it did not go back into PostgreSQL, so it stays as it was: %w", err)
+			return fmt.Errorf("the database %s did not go back into PostgreSQL, so it stays as it was: %w", db, err)
 		}
 	}
 	if isApp {
@@ -82,7 +82,7 @@ func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.
 		err := m.swap(ctx, c, db, tmp, old)
 		if err != nil {
 			m.dropDatabase(ctx, c, tmp)
-			err = fmt.Errorf("it did not go back into PostgreSQL, so it stays as it was: %w", err)
+			err = fmt.Errorf("the database %s did not go back into PostgreSQL, so it stays as it was: %w", db, err)
 		} else {
 			m.dropDatabase(ctx, c, old) // a failure leaves it to the next Restore
 			// the rights on the database and in it, as at each start
@@ -103,9 +103,9 @@ func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.
 	case err != nil:
 		return err
 	case stopped && isApp:
-		return fmt.Errorf("Ctrl-C stopped kingo-pod once the database was back; to set %s up again: kp up", app.Label)
+		return fmt.Errorf("Ctrl-C stopped kingo-pod after the database was back. To set up %s again, run: kp up", app.Label)
 	case stopped:
-		return errors.New("Ctrl-C stopped kingo-pod once the database was back")
+		return errors.New("Ctrl-C stopped kingo-pod after the database was back")
 	case !isApp:
 		return nil
 	}
@@ -300,7 +300,7 @@ func (m *Manager) putWorkflows(ctx context.Context, c Course, key api, raws [][]
 	for i, raw := range raws {
 		w := workflow{raw: raw}
 		if err := json.Unmarshal(raw, &w); err != nil || !safeID(w.ID) {
-			errs = append(errs, fmt.Errorf("workflow %d of %d: its file is damaged", i+1, len(raws)))
+			errs = append(errs, fmt.Errorf("the file of workflow %d of %d is damaged", i+1, len(raws)))
 			continue
 		}
 		ws = append(ws, w)
@@ -316,13 +316,13 @@ func (m *Manager) putWorkflows(ctx context.Context, c Course, key api, raws [][]
 	for _, w := range ws {
 		raw, err := ownCredentials(w.raw, have)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("the workflow %s: its file is damaged", w.ID))
+			errs = append(errs, fmt.Errorf("the file of the workflow %s is damaged", w.ID))
 			continue
 		}
 		// the running n8n does not see the import: the triggers of the
 		// workflow there now go first (code review of 4g)
 		if err := key.do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/deactivate", nil, nil); err != nil && status(err) != http.StatusNotFound {
-			errs = append(errs, fmt.Errorf("the workflow %s: %w", w.ID, err))
+			errs = append(errs, fmt.Errorf("n8n did not deactivate the workflow %s: %w", w.ID, err))
 			continue
 		}
 		w.raw = raw
@@ -342,7 +342,7 @@ func (m *Manager) putWorkflows(ctx context.Context, c Course, key api, raws [][]
 		var in []workflow
 		for _, w := range ready {
 			if err := importAll([]workflow{w}); err != nil {
-				errs = append(errs, fmt.Errorf("the workflow %s: %w", w.ID, err))
+				errs = append(errs, fmt.Errorf("the workflow %s did not go into n8n: %w", w.ID, err))
 			} else {
 				in = append(in, w)
 			}
@@ -352,7 +352,7 @@ func (m *Manager) putWorkflows(ctx context.Context, c Course, key api, raws [][]
 	for _, w := range ready {
 		if w.Active {
 			if err := key.do(ctx, "POST", "/api/v1/workflows/"+w.ID+"/activate", nil, nil); err != nil {
-				errs = append(errs, fmt.Errorf("the workflow %s: %w", w.ID, err))
+				errs = append(errs, fmt.Errorf("n8n did not activate the workflow %s: %w", w.ID, err))
 			}
 		}
 	}
@@ -375,7 +375,7 @@ func putFlow(ctx context.Context, key api, raw []byte) error {
 		return errors.New("the file of a flow is damaged")
 	}
 	if err := putFlowAs(ctx, key, id, f); err != nil {
-		return fmt.Errorf("the flow %s: %w", id, err)
+		return fmt.Errorf("the flow %s did not go into Langflow: %w", id, err)
 	}
 	return nil
 }

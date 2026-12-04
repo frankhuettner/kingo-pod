@@ -73,7 +73,7 @@ func Take(dir string, files []Incoming, now time.Time) (Taken, error) {
 		}
 		data, err := f.Read()
 		if err != nil {
-			return out, fmt.Errorf("%s: %w", f.Name, err)
+			return out, fmt.Errorf("kingo-pod cannot read %s in the packed file: %w", f.Name, err)
 		}
 		perm := fs.FileMode(0o644)
 		if f.Exec {
@@ -83,7 +83,7 @@ func Take(dir string, files []Incoming, now time.Time) (Taken, error) {
 		notes, err := realDir(root, path.Dir(f.Name))
 		out.Notes = append(out.Notes, notes...)
 		if err != nil {
-			return out, fmt.Errorf("%s: %w", f.Name, err)
+			return out, fmt.Errorf("kingo-pod could not make the folder of %s: %w", f.Name, err)
 		}
 		fi, err := root.Lstat(f.Name)
 		switch {
@@ -91,7 +91,7 @@ func Take(dir string, files []Incoming, now time.Time) (Taken, error) {
 		case err != nil:
 			return out, err
 		case fi.IsDir():
-			return out, fmt.Errorf("%s is a folder in the project, and a file in the packed file", f.Name)
+			return out, fmt.Errorf("%s is a folder in the project, but a file in the packed file", f.Name)
 		default: // a file, or a link the agent put there
 			if sum, _, err := fsx.HashIn(root, f.Name); err == nil && fi.Mode().IsRegular() && sum == sha(data) && fi.Mode().Perm()&0o111 == perm&0o111 {
 				continue
@@ -99,12 +99,12 @@ func Take(dir string, files []Incoming, now time.Time) (Taken, error) {
 			notes, err := moveToSaved(root, out.Dir, f.Name)
 			out.Notes = append(out.Notes, notes...)
 			if err != nil {
-				return out, fmt.Errorf("%s: %w", f.Name, err)
+				return out, fmt.Errorf("kingo-pod could not move your version of %s aside: %w", f.Name, err)
 			}
 			out.Saved = append(out.Saved, f.Name)
 		}
 		if err := fsx.WriteIn(root, f.Name, bytes.NewReader(data), perm, 0o755); err != nil {
-			return out, fmt.Errorf("%s: %w", f.Name, err)
+			return out, fmt.Errorf("kingo-pod could not write %s: %w", f.Name, err)
 		}
 		out.Wrote = append(out.Wrote, f.Name)
 	}

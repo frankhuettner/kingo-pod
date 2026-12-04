@@ -205,7 +205,7 @@ func TestCourseNewVersion(t *testing.T) {
 	if !slices.Equal(res.Placed.Changed, want) || !slices.Equal(res.Placed.Saved, []string{"course-material/welcome.md"}) {
 		t.Errorf("changed %v saved %v", res.Placed.Changed, res.Placed.Saved)
 	}
-	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "These files of the course were changed: course-material/welcome.md. kingo-pod kept them in kingo-saved/") {
+	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "These files of the course were changed in the project: course-material/welcome.md. kingo-pod kept the changed files in kingo-saved/") {
 		t.Errorf("notes %v", res.Notes)
 	}
 	list, _ := loadWritten(tc.written)

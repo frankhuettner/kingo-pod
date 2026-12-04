@@ -75,7 +75,7 @@ func TestCourseCommand(t *testing.T) {
 	l.cwd = newProject(t, l, "other")
 	l.exec = nil
 	r = l.run("", "hello")
-	if r.code != 1 || l.exec != nil || !strings.Contains(r.err, "kp hello is a command of the course abp-fmba-2027. Run it in the folder of its project, ~/projects/practice, or: kp abp-fmba-2027 hello") {
+	if r.code != 1 || l.exec != nil || !strings.Contains(r.err, "kp hello is a command of the course abp-fmba-2027. Run it in the folder of its project, ~/projects/practice, or run: kp abp-fmba-2027 hello") {
 		t.Errorf("elsewhere: %d %s", r.code, r.err)
 	}
 	if r = l.run("", name, "hello", "x"); r.code != 0 || !slices.Equal(l.exec, []string{"sh", file, "x"}) || l.execDir != l.cwd {
@@ -83,7 +83,7 @@ func TestCourseCommand(t *testing.T) {
 	}
 	for args, want := range map[string]string{
 		name:          "kp abp-fmba-2027 needs one of its commands: hello",
-		name + " bye": "the course abp-fmba-2027 has no command bye. Its commands: hello",
+		name + " bye": "the course abp-fmba-2027 has no command bye. Its commands are: hello",
 		"bye":         `"bye" is not a kingo-pod command`,
 	} {
 		if r = l.run("", strings.Fields(args)...); r.code != 2 || !strings.Contains(r.err, want) {
@@ -95,7 +95,7 @@ func TestCourseCommand(t *testing.T) {
 	list, _ := project.Load(l.places.ProjectsFile())
 	list.ByCourse(name).Course = ""
 	list.Save(l.places.ProjectsFile())
-	if r = l.run("", name, "hello"); r.code != 1 || !strings.Contains(r.err, "the course abp-fmba-2027 has no project now, and its commands work on one. To make one: kp install <its address>") {
+	if r = l.run("", name, "hello"); r.code != 1 || !strings.Contains(r.err, "the course abp-fmba-2027 has no project now, and its commands need one. Make one with: kp install <its address>") {
 		t.Errorf("no project: %d %s", r.code, r.err)
 	}
 	list.Projects[0].Course = name
@@ -104,7 +104,7 @@ func TestCourseCommand(t *testing.T) {
 	// a file the course lacks
 	os.Remove(file)
 	l.cwd = dir
-	if r = l.run("", "hello"); r.code != 1 || !strings.Contains(r.err, "the course abp-fmba-2027 lacks commands/hello.sh, the file of kp hello. Tell your teacher") {
+	if r = l.run("", "hello"); r.code != 1 || !strings.Contains(r.err, "the course abp-fmba-2027 lacks the file commands/hello.sh, which kp hello runs. Tell your teacher") {
 		t.Errorf("no file: %d %s", r.code, r.err)
 	}
 }
