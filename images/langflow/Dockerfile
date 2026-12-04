@@ -7,12 +7,19 @@ USER root
 # Only what the image lacks, each by version and hash, no resolving here
 # (requirements.txt, made against base.txt): a new build cannot fetch other
 # versions, and what the image holds stays as it is. pip check then makes
-# sure that the two fit together.
+# sure that the two fit together: no complaint that the image did not have
+# before, but for the one package left out on purpose, ragas'
+# scikit-network (see requirements.txt).
 COPY requirements.txt /tmp/kingo/requirements.txt
-RUN uv pip install --no-cache --compile-bytecode --require-hashes --no-deps \
-        --python /app/.venv/bin/python -r /tmp/kingo/requirements.txt \
- && uv pip check --python /app/.venv/bin/python \
- && rm -rf /tmp/kingo
+RUN py=/app/.venv/bin/python; cd /tmp/kingo \
+ && (uv pip check --python "$py" 2>&1 || true) | grep requires | sort > before.txt \
+ && uv pip install --no-cache --compile-bytecode --require-hashes --no-deps \
+        --python "$py" -r requirements.txt \
+ && (uv pip check --python "$py" 2>&1 || true) | grep requires \
+        | grep -v '`ragas` requires `scikit-network`' | sort > after.txt \
+ && echo "pip check, the image alone:" && cat before.txt \
+ && echo "pip check, new:" && ! comm -13 before.txt after.txt | grep . \
+ && cd / && rm -rf /tmp/kingo
 
 # The build fails here, not in a student's flow, when a package does not
 # import.

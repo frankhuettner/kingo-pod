@@ -4,7 +4,7 @@ importing after a new huggingface-hub; plan of step 6, part 6c)."""
 
 import importlib
 
-for name in ["ragas", "statsmodels.api", "langchain_openai", "nemoguardrails", "transformers",
+for name in ["ragas", "ragas.metrics", "statsmodels.api", "langchain_openai", "nemoguardrails", "transformers",
              "qdrant_client", "lfx_bundles.qdrant.qdrant", "langflow"]:
     importlib.import_module(name)
     print("imports:", name)

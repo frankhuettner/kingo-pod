@@ -27,7 +27,6 @@ gives them on free of charge, for teaching.
 - `langflow`: Langflow is under the MIT License
   (<https://github.com/langflow-ai/langflow/blob/main/LICENSE>). The added
   packages: ragas, NeMo Guardrails, datasets, diskcache and fastembed
-  (Apache-2.0); statsmodels and patsy (BSD); scikit-network (BSD);
-  lfx-bundles, instructor, marshmallow, dataclasses-json, formulaic,
+  (Apache-2.0); statsmodels and patsy (BSD); lfx-bundles, instructor, marshmallow, dataclasses-json, formulaic,
   interface-meta, narwhals, mmh3, py-rust-stemmers, simpleeval,
   typing-inspect, aiohttp-retry and appdirs (MIT).
