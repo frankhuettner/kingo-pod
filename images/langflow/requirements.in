@@ -5,8 +5,9 @@
 # component"); without scikit-network, see requirements.txt
 ragas
 statsmodels
-# Yanbo's guardrails
-nemoguardrails
+# Yanbo's guardrails, the version of kingo 1.x: every version since 0.18
+# says Python <3.14, though it imports and starts on 3.14 (check.py)
+nemoguardrails==0.24.1
 # Langflow's component Qdrant, which its official image leaves out
 # (docs.langflow.org/bundles-qdrant)
 lfx-bundles[qdrant]

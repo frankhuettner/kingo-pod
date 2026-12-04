@@ -8,15 +8,15 @@ USER root
 # (requirements.txt, made against base.txt): a new build cannot fetch other
 # versions, and what the image holds stays as it is. pip check then makes
 # sure that the two fit together: no complaint that the image did not have
-# before, but for the one package left out on purpose, ragas'
-# scikit-network (see requirements.txt).
+# before, but for two on purpose (see requirements.txt): ragas wants
+# scikit-network, left out, and NeMo Guardrails says Python <3.14.
 COPY requirements.txt /tmp/kingo/requirements.txt
 RUN py=/app/.venv/bin/python; cd /tmp/kingo \
  && (uv pip check --python "$py" 2>&1 || true) | grep requires | sort > before.txt \
  && uv pip install --no-cache --compile-bytecode --require-hashes --no-deps \
         --python "$py" -r requirements.txt \
  && (uv pip check --python "$py" 2>&1 || true) | grep requires \
-        | grep -v '`ragas` requires `scikit-network`' | sort > after.txt \
+        | grep -v -e '`ragas` requires `scikit-network`' -e '`nemoguardrails` requires Python' | sort > after.txt \
  && echo "pip check, the image alone:" && cat before.txt \
  && echo "pip check, new:" && ! comm -13 before.txt after.txt | grep . \
  && cd / && rm -rf /tmp/kingo

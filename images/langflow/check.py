@@ -8,3 +8,11 @@ for name in ["ragas", "ragas.metrics", "statsmodels.api", "langchain_openai", "n
              "qdrant_client", "lfx_bundles.qdrant.qdrant", "langflow"]:
     importlib.import_module(name)
     print("imports:", name)
+
+# NeMo Guardrails says Python <3.14: its rails must start all the same, as
+# kingo 1.x checked (no model asked, a fake one)
+from langchain_core.language_models.fake import FakeListLLM  # noqa: E402
+from nemoguardrails import LLMRails, RailsConfig  # noqa: E402
+
+LLMRails(RailsConfig.from_content(yaml_content="models: []\n"), llm=FakeListLLM(responses=["Hello"]))
+print("starts: LLMRails")
