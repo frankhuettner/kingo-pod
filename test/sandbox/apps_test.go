@@ -57,6 +57,8 @@ func appsProbe(courseName, other string) string {
 		`echo "A17=$(ls "$HOME/.local/share/kingo-pod/backups/` + courseName + `" 2>&1 | head -c 160)"; ` +
 		// Qdrant on its port, with the agent's key (part 6d)
 		`echo "A18=$(` + code + `-H "api-key: $QDRANT_API_KEY" "$QDRANT_URL/collections")"; ` +
+		// jupyter-mcp in Jupyter, with Jupyter's token (part 6f)
+		`echo "A19=$(` + code + `-X POST -H "Authorization: Bearer $JUPYTER_TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' "$JUPYTER_URL/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}')"; ` +
 		`echo PROBE-END`
 }
 
@@ -72,7 +74,7 @@ func (w *world) appsCourse(name string) string {
 	spec := filepath.Join(src, course.SpecFile)
 	data, _ := os.ReadFile(spec)
 	text := strings.Replace(string(data), "# port-offset = ", "port-offset = ", 1)
-	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\non = [\"n8n\", \"langflow\", \"qdrant\"]\nfrom = \"2.0.0\"\n", 1)
+	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\non = [\"n8n\", \"langflow\", \"qdrant\", \"jupyter\"]\nfrom = \"2.0.0\"\n", 1)
 	text = strings.Replace(text, `openrouter = { for = ["agents"] }`, `openrouter = { for = ["agents", "n8n", "langflow"] }`, 1)
 	os.WriteFile(spec, []byte(text), 0o644)
 	if out, err := w.kingo("", time.Minute, "course", "preview", src); err != nil {
@@ -160,6 +162,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A14", "cannot reach another service on this laptop", func(v string) bool { return !strings.Contains(v, "LOCAL-SERVICE") }},
 				{"A17", "cannot see kingo-pod's backups", func(v string) bool { return !strings.Contains(v, "-session") && v != "" }},
 				{"A18", "lists Qdrant's collections with its key", func(v string) bool { return v == "200" }},
+				{"A19", "reaches jupyter-mcp with Jupyter's token", func(v string) bool { return v == "200" }},
 			} {
 				if v := line(c.key); !c.ok(v) {
 					t.Errorf("%s: the agent %s? It got %q", c.key, c.what, v)

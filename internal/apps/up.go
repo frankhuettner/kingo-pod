@@ -265,22 +265,34 @@ func (m *Manager) setUpApp(ctx context.Context, c Course, a App, sec *Secrets) e
 	return nil
 }
 
-// filesForApps makes files-for-apps/ in the project a real folder. The
-// agent can write in the project: a link there would hand the apps
+// filesForApps makes files-for-apps/ in the project a real folder, and
+// each folder of the project an app works in (App.Folder: notebooks/).
+// The agent can write in the project: a link there would hand the apps
 // whatever it points to, such as the student's home folder, since Podman
-// follows it when it mounts the folder, at each start of n8n and Langflow:
-// so before each.
+// follows it when it mounts the folder, at each start of the apps: so
+// before each.
 func (m *Manager) filesForApps(c Course) error {
 	root, err := os.OpenRoot(c.Dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	links, err := fsx.RealDir(root, FilesForApps, 0o755)
-	for _, l := range links {
-		m.say("! %s", fsx.LinkNote(l))
+	folders := []string{FilesForApps}
+	for _, a := range c.Apps() {
+		if name, _, ok := strings.Cut(a.Folder, ":"); ok {
+			folders = append(folders, name)
+		}
 	}
-	return err
+	for _, f := range folders {
+		links, err := fsx.RealDir(root, f, 0o755)
+		for _, l := range links {
+			m.say("! %s", fsx.LinkNote(l))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // find is the container called name in list, or nil.
@@ -420,6 +432,9 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 	}
 	if a.Files {
 		args = append(args, "-v", filepath.Join(c.Dir, FilesForApps)+":/"+FilesForApps)
+	}
+	if name, inside, ok := strings.Cut(a.Folder, ":"); ok {
+		args = append(args, "-v", filepath.Join(c.Dir, name)+":"+inside)
 	}
 	if h := appHooks[a.Name].files; h != nil {
 		for _, inside := range slices.Sorted(maps.Keys(h(runCtx{m: m, c: c, a: a, sec: sec}))) {

@@ -147,7 +147,15 @@ type Apps struct {
 	Env map[string]string
 	// Ports are the apps' ports on the laptop that the sandbox opens.
 	Ports []int
+	// MCP are the apps' MCP servers, by name: jupyter-mcp in Jupyter (plan
+	// of step 6, part 6f).
+	MCP map[string]MCP
 }
+
+// MCP is an MCP server of an app: its address, and the variable of Env
+// whose token goes as Bearer. The agents' settings name the variable,
+// never the token.
+type MCP struct{ URL, TokenVar string }
 
 // Plan is everything kingo does to start the agent.
 type Plan struct {
@@ -466,6 +474,22 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	}
 
 	argv := []string{"--settings", settingsFile}
+	if e.Apps != nil && len(e.Apps.MCP) > 0 {
+		// the apps' MCP servers; Claude Code fills ${VAR} in a file of
+		// --mcp-config from its environment (Claude Code Docs, MCP,
+		// "Environment variable expansion")
+		servers := map[string]any{}
+		for name, m := range e.Apps.MCP {
+			servers[name] = map[string]any{"type": "http", "url": m.URL, "headers": map[string]string{"Authorization": "Bearer ${" + m.TokenVar + "}"}}
+		}
+		data, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		mcpFile := filepath.Join(f.cfg, "kingo-mcp.json")
+		p.Files[mcpFile] = append(data, '\n')
+		argv = append(argv, "--mcp-config", mcpFile)
+	}
 	switch {
 	case r.Yolo:
 		argv = append(argv, "--dangerously-skip-permissions")
@@ -603,6 +627,16 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 			map[string]string{"action": "provider.use", "resource": "*", "effect": "deny"},
 			map[string]string{"action": "provider.use", "resource": "openrouter", "effect": "allow"},
 		},
+	}
+	if e.Apps != nil && len(e.Apps.MCP) > 0 {
+		// the apps' MCP servers (OpenCode 2.4.3, schema/src/mcp.ts:
+		// RemoteConfig); no OAuth, the token is Jupyter's own
+		servers := map[string]any{}
+		for name, m := range e.Apps.MCP {
+			servers[name] = map[string]any{"type": "remote", "url": m.URL, "oauth": false,
+				"headers": map[string]string{"Authorization": "Bearer {env:" + m.TokenVar + "}"}}
+		}
+		conf["mcp"] = map[string]any{"servers": servers}
 	}
 	data, err := json.MarshalIndent(conf, "", "  ")
 	if err != nil {

@@ -78,7 +78,14 @@ func (a *App) agentApps(p *project.Project) *agent.Apps {
 		return nil
 	}
 	access := apps.AgentAccess(c, sec)
-	return &agent.Apps{Env: access.Env, Ports: access.Ports}
+	out := &agent.Apps{Env: access.Env, Ports: access.Ports}
+	for name, m := range access.MCP {
+		if out.MCP == nil {
+			out.MCP = map[string]agent.MCP{}
+		}
+		out.MCP[name] = agent.MCP{URL: m.URL, TokenVar: m.TokenVar}
+	}
+	return out
 }
 
 // stateWords say an app's state as the student reads it.
@@ -176,7 +183,8 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 	url := fmt.Sprintf("http://localhost:%d%s", c.HostPort(app), app.Page)
 	switch do {
 	case "open":
-		return a.openURL(url)
+		sec, _ := apps.LoadSecrets(a.Places.AppsSecrets(c.Name))
+		return a.openURL(fmt.Sprintf("http://localhost:%d%s", c.HostPort(app), apps.OpenPage(app, sec)))
 	case "restart":
 		return m.Restart(ctx, c, app.Name)
 	case "login":

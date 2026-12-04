@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 )
@@ -41,6 +42,28 @@ type hooks struct {
 	login func(sec Secrets) [][2]string
 	// reset gives the app a new login, after kp apps asked.
 	reset *reset
+	// open is where kp apps opens the app, logged in: path and query;
+	// nil: App.Page.
+	open func(sec Secrets) string
+	// mcp is the app's MCP server for the agent: its path on the app's
+	// port, and the variable of the agent's environment that holds the
+	// token it sends as Bearer; "": none.
+	mcp struct{ path, tokenVar string }
+}
+
+// MCP is an MCP server of an app for the agent, as Claude Code and OpenCode
+// are told of it: the variable's name, never the token itself.
+type MCP struct {
+	URL      string // "http://127.0.0.1:10916/mcp"
+	TokenVar string // "JUPYTER_TOKEN"
+}
+
+// OpenPage is where kp apps opens the app a, logged in with sec.
+func OpenPage(a App, sec Secrets) string {
+	if h := appHooks[a.Name].open; h != nil {
+		return h(sec)
+	}
+	return a.Page
 }
 
 // reset is how kp apps gives an app a new login: the question, the line
@@ -100,6 +123,7 @@ var appHooks = map[string]hooks{}
 type Access struct {
 	Env   map[string]string
 	Ports []int
+	MCP   map[string]MCP // by name: "jupyter"
 }
 
 // AgentAccess is the agent's way to the apps of c, with the secrets sec.
@@ -117,6 +141,12 @@ func AgentAccess(c Course, sec Secrets) Access {
 		maps.Copy(out.Env, env)
 		if p := c.HostPort(a); p > 0 {
 			out.Ports = append(out.Ports, p)
+		}
+		if m := h.mcp; m.path != "" {
+			if out.MCP == nil {
+				out.MCP = map[string]MCP{}
+			}
+			out.MCP[a.Name] = MCP{URL: fmt.Sprintf("http://127.0.0.1:%d%s", c.HostPort(a), m.path), TokenVar: m.tokenVar}
 		}
 	}
 	return out

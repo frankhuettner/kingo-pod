@@ -71,7 +71,7 @@ func TestSets(t *testing.T) {
 	if _, err := (Course{Name: "x", From: "9.9.9"}).Image("n8n"); err == nil || !strings.Contains(err.Error(), "kp update") {
 		t.Errorf("unknown set: %v", err)
 	}
-	if got := Choosable("2.0.0"); !slices.Equal(got, []string{"n8n", "langflow", "qdrant", "cloudbeaver"}) {
+	if got := Choosable("2.0.0"); !slices.Equal(got, []string{"n8n", "langflow", "qdrant", "cloudbeaver", "jupyter"}) {
 		t.Errorf("Choosable: %v", got)
 	}
 	if Choosable("9.9.9") != nil {

@@ -41,6 +41,9 @@ type App struct {
 	KeepID string
 	// Files: the app reads and writes the project's files-for-apps/.
 	Files bool
+	// Folder is a folder of the project the app works in, and where the
+	// app sees it: "notebooks:/home/jovyan/work"; "": none.
+	Folder string
 	// With is the app this one comes along with: it starts when that one
 	// is on, and a course does not name it (a sidecar). "": none.
 	With string
@@ -116,6 +119,13 @@ var table = []App{
 	// PostgreSQL, so no backup takes it
 	{Name: "cloudbeaver", Label: "CloudBeaver", Port: 8978, Health: "/", Data: "/opt/cloudbeaver/workspace", Memory: 768,
 		Secrets: []Secret{{Name: "password", Named: "your password for CloudBeaver", Login: true}}},
+	// notebooks in Python and Julia for optimization, the agent's way in
+	// through jupyter-mcp (part 6f; jupyter.go); the notebooks live in the
+	// project, so git, backups and packed files hold them; /api answers
+	// without the token
+	{Name: "jupyter", Label: "Jupyter", Port: 8888, Health: "/api", Page: "/lab", Folder: "notebooks:/home/jovyan/work",
+		KeepID: "1000:100", Memory: 1536,
+		Secrets: []Secret{{Name: "token", Named: "the token for Jupyter"}}},
 }
 
 // ItemApps are the apps that hold items (see App.Item).

@@ -236,6 +236,36 @@ func testClassroom(t *testing.T, sec apps.Secrets) {
 
 const n8nURL, langflowURL, qdrantURL = "http://127.0.0.1:7706", "http://127.0.0.1:9888", "http://127.0.0.1:8361"
 
+// mcpCall sends one JSON-RPC message to jupyter-mcp with the token (""
+// none) and the session; it returns the status, the session the server
+// named, and the answer, JSON or a stream of events.
+func mcpCall(token, session, body string) (int, string, string) {
+	req, _ := http.NewRequest("POST", "http://127.0.0.1:10916/mcp", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if session != "" {
+		req.Header.Set("Mcp-Session-Id", session)
+	}
+	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	if err != nil {
+		return 0, "", err.Error()
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, resp.Header.Get("Mcp-Session-Id"), string(data)
+}
+
+// notebook is a notebook of one code cell in the kernel kernel.
+func notebook(kernel, lang, code string) string {
+	data, _ := json.Marshal(map[string]any{"nbformat": 4, "nbformat_minor": 5,
+		"metadata": map[string]any{"kernelspec": map[string]string{"name": kernel, "display_name": kernel, "language": lang}},
+		"cells":    []any{map[string]any{"cell_type": "code", "id": "c1", "metadata": map[string]any{}, "outputs": []any{}, "execution_count": nil, "source": code}}})
+	return string(data)
+}
+
 // qdrantCall asks Qdrant with the key of sec.
 func qdrantCall(sec apps.Secrets, method, path, body string) (int, string) {
 	return call(http.DefaultClient, method, qdrantURL+path, body, "api-key", sec.Get("qdrant", "api-key"))
@@ -383,7 +413,7 @@ func dumpDiff(t *testing.T, a, b backup.About, part string) string {
 
 func TestAppsInPodman(t *testing.T) {
 	w := newWorld(t)
-	dir := w.course("apps-2027", `["n8n", "langflow", "qdrant", "cloudbeaver"]`) // ports +2028
+	dir := w.course("apps-2027", `["n8n", "langflow", "qdrant", "cloudbeaver", "jupyter"]`) // ports +2028
 	c := "apps-2027-preview"
 	pg, n8n, lf := "kingo-pod-"+c+"-postgres", "kingo-pod-"+c+"-n8n", "kingo-pod-"+c+"-langflow"
 	runners := "kingo-pod-" + c + "-n8n-runners"
@@ -399,6 +429,7 @@ func TestAppsInPodman(t *testing.T) {
 		"kingo-pod is downloading n8n code runner 2.47.7-kingo1 …", "✓ n8n code runner is running",
 		"kingo-pod is downloading Qdrant v1.20.3 …", "✓ Qdrant is running at http://localhost:8361",
 		"kingo-pod is downloading CloudBeaver 26.3.0 …", "✓ CloudBeaver is running at http://localhost:11006",
+		"kingo-pod is downloading Jupyter 2026-12-03-kingo1 …", "✓ Jupyter is running at http://localhost:10916",
 		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("up did not say %q", want)
@@ -411,7 +442,7 @@ func TestAppsInPodman(t *testing.T) {
 		t.Error("an app does not answer")
 	}
 	first := w.ids(c)
-	if len(first) != 6 { // with n8n's runners (part 6b), Qdrant (6d) and CloudBeaver (6e)
+	if len(first) != 7 { // with n8n's runners (part 6b), Qdrant (6d), CloudBeaver (6e) and Jupyter (6f)
 		t.Fatalf("containers: %v", first)
 	}
 	// what the images take on disk, for what kp status and doctor say
@@ -665,6 +696,58 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		if _, out, _ := w.kingo(dir, "apps"); !strings.Contains(out, "CloudBeaver") {
 			t.Errorf("kp apps:\n%s", out)
+		}
+	})
+
+	t.Run("Jupyter, with its token, Python and Julia, and jupyter-mcp", func(t *testing.T) {
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		token := sec.Get("jupyter", "token")
+		box := "kingo-pod-" + c + "-jupyter"
+		if code, _ := call(http.DefaultClient, "GET", "http://127.0.0.1:10916/api/contents", ""); code != 403 && code != 401 {
+			t.Errorf("Jupyter without its token: %d", code)
+		}
+		if code, out := call(http.DefaultClient, "GET", "http://127.0.0.1:10916/api/contents/work", "", "Authorization", "token "+token); code != 200 {
+			t.Errorf("Jupyter with its token: %d %.200s", code, out)
+		}
+		// the notebooks live in the project, the student's own files
+		milp := "import pyomo.environ as pyo\nm = pyo.ConcreteModel()\nm.x = pyo.Var(domain=pyo.NonNegativeIntegers, bounds=(0, 10))\n" +
+			"m.y = pyo.Var(domain=pyo.NonNegativeIntegers, bounds=(0, 10))\nm.profit = pyo.Objective(expr=5 * m.x + 4 * m.y, sense=pyo.maximize)\n" +
+			"m.a = pyo.Constraint(expr=6 * m.x + 4 * m.y <= 24)\nm.b = pyo.Constraint(expr=m.x + 2 * m.y <= 6)\n" +
+			"pyo.SolverFactory('appsi_highs').solve(m)\nimport psycopg\nprint('python', pyo.value(m.profit), psycopg.connect().execute('SELECT current_user').fetchone()[0])"
+		jl := "using JuMP, HiGHS\nm = Model(HiGHS.Optimizer)\nset_silent(m)\n@variable(m, 0 <= x <= 10, Int)\n@variable(m, 0 <= y <= 10, Int)\n" +
+			"@objective(m, Max, 5x + 4y)\n@constraint(m, 6x + 4y <= 24)\n@constraint(m, x + 2y <= 6)\noptimize!(m)\nprintln(\"julia \", objective_value(m))"
+		os.WriteFile(filepath.Join(dir, "notebooks", "python.ipynb"), []byte(notebook("python3", "python", milp)), 0o644)
+		os.WriteFile(filepath.Join(dir, "notebooks", "julia.ipynb"), []byte(notebook("julia-1.12", "julia", jl)), 0o644)
+		for name, want := range map[string]string{"python": "python 20.0 agent", "julia": "julia 20.0"} {
+			start := time.Now()
+			out, err := w.podman("", "exec", box, "jupyter", "nbconvert", "--to", "notebook", "--execute", "--stdout", "work/"+name+".ipynb")
+			t.Logf("%s ran in %s", name, time.Since(start).Round(time.Second))
+			if err != nil || !strings.Contains(out, want) {
+				t.Errorf("%s: %v %.1500s", name, err, out)
+			}
+		}
+		w.podmanOut(t, "exec", box, "touch", "/home/jovyan/work/made-in-jupyter.txt")
+		if fi, err := os.Stat(filepath.Join(dir, "notebooks", "made-in-jupyter.txt")); err != nil {
+			t.Errorf("a file Jupyter made: %v", err)
+		} else if uid, ok := statUID(fi); !ok || uid != uint32(os.Getuid()) {
+			t.Errorf("a file Jupyter made belongs to %d", uid)
+		}
+		// no key for models in there
+		if env := w.podmanOut(t, "exec", box, "env"); strings.Contains(env, "OPENROUTER") || strings.Contains(env, "sk-or-") {
+			t.Error("a key for models in Jupyter")
+		}
+		// jupyter-mcp: with Jupyter's token only
+		if code, _, out := mcpCall("", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"kingo-test","version":"1"}}}`); code != 401 && code != 403 {
+			t.Errorf("jupyter-mcp without the token: %d %.300s", code, out)
+		}
+		code, session, out := mcpCall(token, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"kingo-test","version":"1"}}}`)
+		if code != 200 || !strings.Contains(out, "serverInfo") {
+			t.Fatalf("jupyter-mcp: %d %.500s", code, out)
+		}
+		mcpCall(token, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+		code, _, out = mcpCall(token, session, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+		if code != 200 || !strings.Contains(out, "execute_code") || !strings.Contains(out, "list_notebooks") {
+			t.Errorf("jupyter-mcp's tools: %d %.800s", code, out)
 		}
 	})
 
