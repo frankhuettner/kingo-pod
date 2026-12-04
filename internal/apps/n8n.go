@@ -38,6 +38,40 @@ func agentScope(s string) bool {
 	return false
 }
 
+func init() {
+	appHooks["n8n"] = hooks{
+		env: n8nEnv,
+		setUp: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
+			return m.setUpN8n(ctx, c, sec, save)
+		},
+		agent: func(c Course, a App, sec Secrets) map[string]string {
+			if sec.N8n.AgentKey == "" {
+				return nil
+			}
+			// the agent's key, with fewer scopes than kingo's (part 4c)
+			return map[string]string{"N8N_BASE_URL": fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a)), "N8N_API_KEY": sec.N8n.AgentKey}
+		},
+	}
+}
+
+// n8nEnv is n8n's environment.
+func n8nEnv(r runCtx) map[string]string {
+	return map[string]string{
+		"DB_TYPE": "postgresdb", "DB_POSTGRESDB_HOST": r.c.Container("postgres"), "DB_POSTGRESDB_PORT": "5432",
+		"DB_POSTGRESDB_DATABASE": "n8n", "DB_POSTGRESDB_USER": "n8n", "DB_POSTGRESDB_PASSWORD": r.sec.Postgres.N8n,
+		// no N8N_ENCRYPTION_KEY: n8n makes one and keeps it in its
+		// volume (n8n Docs, "Set a custom encryption key")
+		"N8N_SECURE_COOKIE":       "false", // http on this laptop
+		"N8N_DIAGNOSTICS_ENABLED": "false", "N8N_VERSION_NOTIFICATIONS_ENABLED": "false",
+		"N8N_PERSONALIZATION_ENABLED": "false",
+		"N8N_RUNNERS_ENABLED":         "true", "N8N_RUNNERS_MAX_OLD_SPACE_SIZE": "512",
+		"N8N_RESTRICT_FILE_ACCESS_TO": "/" + FilesForApps,
+		// the address n8n shows for webhooks: the laptop's port, not 5678
+		"WEBHOOK_URL":      fmt.Sprintf("http://localhost:%d/", r.c.HostPort(r.a)),
+		"GENERIC_TIMEZONE": r.m.TZ,
+	}
+}
+
 // n8nPassword is a password n8n takes: 8 to 64 characters, with a capital
 // letter and a digit.
 func n8nPassword() string { return "Kingo2-" + password()[:16] }

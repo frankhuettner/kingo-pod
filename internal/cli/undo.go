@@ -261,8 +261,27 @@ const (
 	partClassroom = "classroom"
 )
 
-// partWords name the parts for the student.
-var partWords = map[string]string{partFiles: "your files", partN8n: "n8n", partLangflow: "Langflow", partClassroom: "classroom"}
+// partWords name the parts for the student: also each app with its own
+// database, by its label.
+var partWords = func() map[string]string {
+	out := map[string]string{partFiles: "your files", partClassroom: "classroom"}
+	for _, a := range dbApps() {
+		out[a.Name] = a.Label
+	}
+	return out
+}()
+
+// dbApps are the apps with a database of their own, which kp undo brings
+// back, in the order of the table.
+func dbApps() []apps.App {
+	var out []apps.App
+	for _, name := range apps.All() {
+		if a, _ := apps.Lookup(name); a.DB {
+			out = append(out, a)
+		}
+	}
+	return out
+}
 
 // canGoBack are the parts of b that can go back now, and why the apps'
 // data cannot, if it cannot.
@@ -271,7 +290,11 @@ func (a *App) canGoBack(u *undoing, b backup.About) (parts []string, why string)
 		parts = append(parts, partFiles)
 	}
 	var dbs []string
-	for _, db := range []string{partN8n, partLangflow, partClassroom} {
+	var all []string
+	for _, a := range dbApps() {
+		all = append(all, a.Name)
+	}
+	for _, db := range append(all, partClassroom) {
 		if b.Parts[backup.Database(db)] != "" && u.hasApps() && (db == partClassroom || slices.Contains(u.spec.Apps.On, db)) {
 			dbs = append(dbs, db)
 		}
@@ -333,13 +356,10 @@ func (a *App) chooseWhat(u *undoing, b backup.About, parts []string) (string, er
 		menu = append(menu, choice{fmt.Sprintf("%-27s %s", "Everything", a.selWords(b, undoSel{parts: parts})), "everything"})
 	}
 	for _, p := range parts {
-		switch p {
-		case partFiles:
+		if p == partFiles {
 			menu = append(menu, choice{"Your files only", partFiles})
-		case partN8n:
-			menu = append(menu, choice{fmt.Sprintf("%-27s %s", "n8n only", "workflows and credentials"), partN8n})
-		case partLangflow:
-			menu = append(menu, choice{fmt.Sprintf("%-27s %s", "Langflow only", "flows and variables"), partLangflow})
+		} else if a, ok := apps.Lookup(p); ok && a.Holds != "" {
+			menu = append(menu, choice{fmt.Sprintf("%-27s %s", a.Label+" only", a.Holds), p})
 		}
 	}
 	items, err := a.undoItems(u, b, parts)
@@ -617,12 +637,18 @@ func (a *App) restoreItem(ctx context.Context, u *undoing, b backup.About, sel u
 
 // The parts the beginning can start anew, besides everything, with the
 // database each starts anew.
-var anewWords = map[string]struct{ label, goes, db string }{
-	partN8n:           {"n8n", "an empty n8n: your workflows and credentials go", partN8n},
-	partLangflow:      {"Langflow", "an empty Langflow: your flows go", partLangflow},
-	course.DataFolder: {"course data", "classroom as the course brings it: what workflows wrote there goes", partClassroom},
-	"everything":      {"everything", "", ""}, // what goes: everythingGoes
-}
+var anewWords = func() map[string]struct{ label, goes, db string } {
+	out := map[string]struct{ label, goes, db string }{
+		course.DataFolder: {"course data", "classroom as the course brings it: what workflows wrote there goes", partClassroom},
+		"everything":      {"everything", "", ""}, // what goes: everythingGoes
+	}
+	for _, a := range dbApps() {
+		if a.Anew != "" {
+			out[a.Name] = struct{ label, goes, db string }{a.Label, a.Anew, a.Name}
+		}
+	}
+	return out
+}()
 
 // everythingGoes says what "everything" starts anew, of all the parts: also
 // those [reset] leaves out, so the menu names them (code review of 4g).

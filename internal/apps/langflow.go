@@ -5,7 +5,40 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
+
+func init() {
+	appHooks["langflow"] = hooks{
+		env: langflowEnv,
+		setUp: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
+			return m.setUpLangflow(ctx, c, sec, save)
+		},
+		agent: func(c Course, a App, sec Secrets) map[string]string {
+			if sec.Langflow.APIKey == "" {
+				return nil
+			}
+			// kingo's own key: Langflow has only one (part 4c)
+			return map[string]string{"LANGFLOW_BASE_URL": fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a)), "LANGFLOW_API_KEY": sec.Langflow.APIKey}
+		},
+	}
+}
+
+// langflowEnv is Langflow's environment.
+func langflowEnv(r runCtx) map[string]string {
+	pg := r.c.Container("postgres")
+	return map[string]string{
+		"LANGFLOW_DATABASE_URL": fmt.Sprintf("postgresql://langflow:%s@%s:5432/langflow", r.sec.Postgres.Langflow, pg),
+		// no LANGFLOW_SECRET_KEY: Langflow makes one and keeps it in
+		// its config folder, the volume
+		"LANGFLOW_AUTO_LOGIN": "true",
+		"LANGFLOW_CONFIG_DIR": "/app/data", "LANGFLOW_HOST": "0.0.0.0", "LANGFLOW_PORT": "7860",
+		"DO_NOT_TRACK": "true",
+		// flows may call the course's other apps, and files-for-apps/
+		"LANGFLOW_SSRF_ALLOWED_HOSTS":         strings.Join([]string{pg, r.c.Container("n8n"), "localhost", "127.0.0.1", "host.containers.internal"}, ","),
+		"LANGFLOW_RESTRICT_LOCAL_FILE_ACCESS": "false",
+	}
+}
 
 // langflowVar is a global variable as Langflow lists it.
 type langflowVar struct {

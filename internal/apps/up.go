@@ -146,6 +146,9 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	for _, a := range c.Apps() {
 		if k := find(have, c.Container(a.Name)); k == nil || k.State != "running" {
 			stopped = true
+			if a.Port == 0 {
+				continue
+			}
 			if err := m.freePort(ctx, a, c.HostPort(a)); err != nil {
 				return err
 			}
@@ -201,7 +204,7 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 			if err := m.preparePostgres(ctx, c, sec); err != nil {
 				return err
 			}
-		case pgBegan && !began:
+		case pgBegan && !began && a.DB:
 			// it ran on with its connection to the PostgreSQL that went:
 			// n8n then said "Database is not ready!" for minutes, while its
 			// readiness said 200 (CI run 47006015644)
@@ -233,11 +236,8 @@ func (m *Manager) setUp(ctx context.Context, c Course, sec Secrets) error {
 func (m *Manager) setUpApp(ctx context.Context, c Course, a App, sec *Secrets) error {
 	save := func() error { return SaveSecrets(m.Secrets, *sec) }
 	var err error
-	switch a.Name {
-	case "n8n":
-		err = m.setUpN8n(ctx, c, sec, save)
-	case "langflow":
-		err = m.setUpLangflow(ctx, c, sec, save)
+	if h := appHooks[a.Name]; h.setUp != nil {
+		err = h.setUp(ctx, m, c, sec, save)
 	}
 	if err == nil {
 		err = m.putTemplates(ctx, c, a.Name, sec, save)
@@ -299,15 +299,17 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 		if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", "10", name); err != nil {
 			return true, err
 		}
-		if now.State == "running" { // it held the port until now
+		if now.State == "running" && a.Port > 0 { // it held the port until now
 			if err := m.freePort(ctx, a, c.HostPort(a)); err != nil {
 				return true, err
 			}
 		}
 	}
 	// --ignore: one that is there stays as it is
-	if _, err := output(ctx, m.Podman, nil, "volume", "create", "--ignore", "--label", labelCourse+"="+c.Name, c.Volume(a.Name)); err != nil {
-		return true, err
+	if a.Data != "" {
+		if _, err := output(ctx, m.Podman, nil, "volume", "create", "--ignore", "--label", labelCourse+"="+c.Name, c.Volume(a.Name)); err != nil {
+			return true, err
+		}
 	}
 	// the passwords in a file, not on the command line, where ps shows them
 	if err := os.MkdirAll(m.Temp, 0o700); err != nil {
@@ -354,17 +356,21 @@ func (m *Manager) network(ctx context.Context, c Course) (map[string]string, err
 	}
 	for _, f := range strings.Fields(string(out)) {
 		p, err := netip.ParsePrefix(f)
-		if err != nil || !p.Addr().Is4() || p.Bits() > 28 {
+		if err != nil || !p.Addr().Is4() {
 			continue
 		}
 		ips := map[string]string{}
-		ip := p.Masked().Addr()
+		ip, last := p.Masked().Addr(), netip.Addr{}
 		for range 10 {
 			ip = ip.Next()
 		}
 		for _, a := range table {
-			ips[a.Name] = ip.String()
+			ips[a.Name], last = ip.String(), ip
 			ip = ip.Next()
+		}
+		// the last app's, and one after it: the broadcast address is no host's
+		if !p.Contains(last) || !p.Contains(ip) {
+			continue
 		}
 		return ips, nil
 	}
@@ -382,57 +388,28 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 	args = []string{"run", "-d", "--name", c.Container(a.Name),
 		"--label", labelCourse + "=" + c.Name, "--label", labelApp + "=" + a.Name,
 		"--network", c.Network(), "--ip", ips[a.Name],
-		"-p", fmt.Sprintf("127.0.0.1:%d:%d", c.HostPort(a), a.Port),
-		"-v", c.Volume(a.Name) + ":" + a.Data,
 	}
+	if a.Port > 0 {
+		args = append(args, "-p", fmt.Sprintf("127.0.0.1:%d:%d", c.HostPort(a), a.Port))
+	}
+	if a.Data != "" {
+		args = append(args, "-v", c.Volume(a.Name)+":"+a.Data)
+	}
+	// not the sidecars: a container stays as it is when one comes along
 	for _, other := range c.Apps() {
-		if other.Name != a.Name {
+		if other.Name != a.Name && other.With == "" {
 			args = append(args, "--add-host", c.Container(other.Name)+":"+ips[other.Name])
 		}
 	}
-	if a.KeepID {
+	if a.Files {
 		args = append(args, "-v", filepath.Join(c.Dir, FilesForApps)+":/"+FilesForApps)
-		if keepID {
-			args = append(args, "--userns", "keep-id:uid=1000,gid=1000")
-		}
+	}
+	if uid, gid, ok := strings.Cut(a.KeepID, ":"); ok && keepID {
+		args = append(args, "--userns", "keep-id:uid="+uid+",gid="+gid)
 	}
 	vars := map[string]string{"TZ": m.TZ}
-	pg := c.Container("postgres")
-	switch a.Name {
-	case "postgres":
-		maps.Copy(vars, map[string]string{
-			"POSTGRES_USER": "kingo", "POSTGRES_PASSWORD": sec.Postgres.Kingo, "POSTGRES_DB": "postgres",
-			// initdb trusts 127.0.0.1 without a password, unless told (CI run
-			// 46554529623: a wrong password let agent in)
-			"POSTGRES_INITDB_ARGS": "--auth-host=scram-sha-256",
-		})
-	case "n8n":
-		maps.Copy(vars, map[string]string{
-			"DB_TYPE": "postgresdb", "DB_POSTGRESDB_HOST": pg, "DB_POSTGRESDB_PORT": "5432",
-			"DB_POSTGRESDB_DATABASE": "n8n", "DB_POSTGRESDB_USER": "n8n", "DB_POSTGRESDB_PASSWORD": sec.Postgres.N8n,
-			// no N8N_ENCRYPTION_KEY: n8n makes one and keeps it in its
-			// volume (n8n Docs, "Set a custom encryption key")
-			"N8N_SECURE_COOKIE":       "false", // http on this laptop
-			"N8N_DIAGNOSTICS_ENABLED": "false", "N8N_VERSION_NOTIFICATIONS_ENABLED": "false",
-			"N8N_PERSONALIZATION_ENABLED": "false",
-			"N8N_RUNNERS_ENABLED":         "true", "N8N_RUNNERS_MAX_OLD_SPACE_SIZE": "512",
-			"N8N_RESTRICT_FILE_ACCESS_TO": "/" + FilesForApps,
-			// the address n8n shows for webhooks: the laptop's port, not 5678
-			"WEBHOOK_URL":      fmt.Sprintf("http://localhost:%d/", c.HostPort(a)),
-			"GENERIC_TIMEZONE": m.TZ,
-		})
-	case "langflow":
-		maps.Copy(vars, map[string]string{
-			"LANGFLOW_DATABASE_URL": fmt.Sprintf("postgresql://langflow:%s@%s:5432/langflow", sec.Postgres.Langflow, pg),
-			// no LANGFLOW_SECRET_KEY: Langflow makes one and keeps it in
-			// its config folder, the volume
-			"LANGFLOW_AUTO_LOGIN": "true",
-			"LANGFLOW_CONFIG_DIR": "/app/data", "LANGFLOW_HOST": "0.0.0.0", "LANGFLOW_PORT": "7860",
-			"DO_NOT_TRACK": "true",
-			// flows may call the course's other apps, and files-for-apps/
-			"LANGFLOW_SSRF_ALLOWED_HOSTS":         strings.Join([]string{pg, c.Container("n8n"), "localhost", "127.0.0.1", "host.containers.internal"}, ","),
-			"LANGFLOW_RESTRICT_LOCAL_FILE_ACCESS": "false",
-		})
+	if h := appHooks[a.Name]; h.env != nil {
+		maps.Copy(vars, h.env(runCtx{m: m, c: c, a: a, sec: sec}))
 	}
 	for _, k := range slices.Sorted(maps.Keys(vars)) {
 		if vars[k] != "" {
@@ -624,6 +601,11 @@ END $$;
 // runs: one that stopped never answers.
 var stoppedEvery = 5 * time.Second
 
+// settleFor is how long waitFor gives an app without an address to stop
+// right after its start, if it would (n8n's runners, Mail): it has nothing
+// to ask whether it is ready (plan of step 6).
+var settleFor = 3 * time.Second
+
 // waitFor waits until each of apps answers; say: and says so. An app whose
 // container stopped it waits for no longer.
 func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) error {
@@ -632,6 +614,24 @@ func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) e
 	var late, stopped []string
 	for _, a := range apps {
 		if a.Health == "" {
+			if a.Port == 0 {
+				wg.Go(func() {
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(settleFor):
+					}
+					if m.running(ctx, c.Container(a.Name)) {
+						if say {
+							m.say("✓ %s is running", a.Label)
+						}
+						return
+					}
+					mu.Lock()
+					defer mu.Unlock()
+					stopped = append(stopped, a.Name)
+				})
+			}
 			continue
 		}
 		wg.Go(func() {
@@ -806,7 +806,7 @@ func (m *Manager) Restart(ctx context.Context, c Course, name string) error {
 	}
 	var on []App
 	for _, b := range c.Apps() {
-		if k := find(have, c.Container(b.Name)); b.Name != name && k != nil && k.State == "running" {
+		if k := find(have, c.Container(b.Name)); b.DB && k != nil && k.State == "running" {
 			if _, err := output(ctx, m.Podman, nil, "restart", "-t", "10", k.Name); err != nil {
 				return err
 			}

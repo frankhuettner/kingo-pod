@@ -36,6 +36,9 @@ type Secrets struct {
 	Langflow struct {
 		APIKey string `toml:"api-key"`
 	} `toml:"langflow"`
+	// App are the apps' own secrets (App.Secrets): "n8n-runners" →
+	// "auth-token" → the token.
+	App map[string]map[string]string `toml:"app,omitempty"`
 	// Sums of what kingo put into the apps last: "n8n openrouter" → the
 	// sum of the credential. kingo puts it again only when it changed.
 	Sums map[string]string `toml:"sums,omitempty"`
@@ -73,6 +76,20 @@ func EnsureSecrets(path string) (Secrets, error) {
 	for _, v := range []*string{&s.Postgres.Kingo, &s.Postgres.N8n, &s.Postgres.Langflow, &s.Postgres.Student, &s.Postgres.Agent} {
 		fill(v, password)
 	}
+	for _, a := range table {
+		for _, x := range a.Secrets {
+			if s.Get(a.Name, x.Name) != "" {
+				continue
+			}
+			if s.App == nil {
+				s.App = map[string]map[string]string{}
+			}
+			if s.App[a.Name] == nil {
+				s.App[a.Name] = map[string]string{}
+			}
+			s.App[a.Name][x.Name], changed = password(), true
+		}
+	}
 	if !changed {
 		return s, nil
 	}
@@ -82,13 +99,22 @@ func EnsureSecrets(path string) (Secrets, error) {
 // Named are the passwords and keys in s, by what they are, as the student
 // reads it: "the agent's key for n8n".
 func (s Secrets) Named() map[string]string {
-	return map[string]string{
+	out := map[string]string{
 		"kingo-pod's key for n8n": s.N8n.KingoKey, "the agent's key for n8n": s.N8n.AgentKey, "your password for n8n": s.N8n.Password,
 		"the key for Langflow": s.Langflow.APIKey, "a password of PostgreSQL": s.Postgres.Student,
 		"the agent's password for PostgreSQL": s.Postgres.Agent, "kingo-pod's password for PostgreSQL": s.Postgres.Kingo,
 		"n8n's password for PostgreSQL": s.Postgres.N8n, "Langflow's password for PostgreSQL": s.Postgres.Langflow,
 	}
+	for _, a := range table {
+		for _, x := range a.Secrets {
+			out[x.Named] = s.Get(a.Name, x.Name)
+		}
+	}
+	return out
 }
+
+// Get is the app app's own secret called name; "" when there is none yet.
+func (s Secrets) Get(app, name string) string { return s.App[app][name] }
 
 // slot names one thing kingo keeps in the app app: "n8n openrouter".
 func slot(app, name string) string { return app + " " + name }

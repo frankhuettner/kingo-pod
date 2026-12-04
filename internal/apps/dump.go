@@ -42,7 +42,7 @@ const ExecutionTables = "execution*"
 func (c Course) Databases() []Database {
 	out := []Database{{Name: "classroom"}}
 	for _, a := range c.Apps() {
-		if a.Name != "postgres" { // its own database is no app's
+		if a.DB {
 			out = append(out, Database{Name: a.Name, Logs: a.Logs, Noise: a.Noise})
 		}
 	}

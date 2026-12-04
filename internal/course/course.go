@@ -46,9 +46,9 @@ const TemplatesFolder = "app-templates"
 // Parts are the folders a course holds.
 var Parts = append(slices.Clone(Folders), DataFolder, TemplatesFolder, CommandsFolder)
 
-// Targets are who may use a key of the course: the agents, and Langflow
-// and n8n, which come with the apps (step 4 of the build).
-var Targets = []string{"agents", "langflow", "n8n"}
+// Targets are who may use a key of the course: the agents, and the apps
+// that take keys for models (apps.App.Keys: Langflow and n8n).
+var Targets = append([]string{"agents"}, slices.Sorted(slices.Values(apps.KeyApps("")))...)
 
 // later are the parts of kingo-course.toml that a later kingo brings: this
 // kingo cannot do them yet (Skizze, "Kurs machen").
@@ -94,7 +94,7 @@ func (s Spec) ResetParts(hasData bool) []string {
 // and its course data if it has some (hasData). "the beginning" starts
 // them all with "everything".
 func (s Spec) AnewParts(hasData bool) []string {
-	out := slices.Clone(s.Apps.On)
+	out := slices.DeleteFunc(slices.Clone(s.Apps.On), func(name string) bool { a, _ := apps.Lookup(name); return a.Anew == "" })
 	if hasData {
 		out = append(out, DataFolder)
 	}

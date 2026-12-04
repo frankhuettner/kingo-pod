@@ -77,18 +77,8 @@ func (a *App) agentApps(p *project.Project) *agent.Apps {
 	if err != nil || sec.Postgres.Agent == "" {
 		return nil
 	}
-	out := &agent.Apps{PGPassword: sec.Postgres.Agent, N8nKey: sec.N8n.AgentKey, LangflowKey: sec.Langflow.APIKey}
-	for _, app := range c.Apps() {
-		switch {
-		case app.Name == "postgres":
-			out.PGPort = c.HostPort(app)
-		case app.Name == "n8n" && out.N8nKey != "":
-			out.N8nPort = c.HostPort(app)
-		case app.Name == "langflow" && out.LangflowKey != "":
-			out.LangflowPort = c.HostPort(app)
-		}
-	}
-	return out
+	access := apps.AgentAccess(c, sec)
+	return &agent.Apps{Env: access.Env, Ports: access.Ports}
 }
 
 // stateWords say an app's state as the student reads it.
@@ -97,7 +87,10 @@ var stateWords = map[string]string{"runs": "runs", "starting": "starting …", "
 // appLine is an app with its address and its state.
 func appLine(s apps.AppState) string {
 	where := fmt.Sprintf("http://localhost:%d", s.Port)
-	if s.Health == "" {
+	switch {
+	case s.Port == 0: // n8n's runners: no address
+		where = ""
+	case s.Health == "":
 		where = fmt.Sprintf("localhost:%d", s.Port)
 	}
 	return fmt.Sprintf("%-11s %-23s %s", s.Label, where, stateWords[s.State])
@@ -418,7 +411,7 @@ func (a *App) appKeys(p *project.Project, spec *course.Spec) ([]apps.Key, error)
 		if !ok {
 			continue
 		}
-		to := slices.Clone(apps.Choosable(spec.Apps.From))
+		to := apps.KeyApps(spec.Apps.From)
 		if use, ok := spec.Keys[kind]; ok {
 			to = slices.DeleteFunc(to, func(app string) bool { return !slices.Contains(use.For, app) })
 		}

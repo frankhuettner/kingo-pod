@@ -141,12 +141,12 @@ type Env struct {
 // to this laptop opens every service here to the agent (Frank, 1 Dec:
 // option B; docs/sandbox.md).
 type Apps struct {
-	N8nPort      int    // 0: the course has no n8n
-	N8nKey       string // the agent's, with fewer scopes than kingo's
-	LangflowPort int    // 0: no Langflow
-	LangflowKey  string
-	PGPort       int
-	PGPassword   string // the role agent's
+	// Env are the variables that lead to the apps: PGHOST and PGPASSWORD
+	// (the role agent's), N8N_BASE_URL and N8N_API_KEY (the agent's key,
+	// with fewer scopes than kingo's), …
+	Env map[string]string
+	// Ports are the apps' ports on the laptop that the sandbox opens.
+	Ports []int
 }
 
 // Plan is everything kingo does to start the agent.
@@ -287,20 +287,8 @@ func Build(r Request, e Env) (Plan, error) {
 		set["KINGO_OPEN_LAPTOP"] = "1"
 	}
 	if a := e.Apps; a != nil {
-		// psql finds PostgreSQL by these (kingo 1.4); the agent knows only
-		// its own role's password
-		set["PGHOST"], set["PGPORT"], set["PGUSER"], set["PGDATABASE"], set["PGPASSWORD"] =
-			"127.0.0.1", strconv.Itoa(a.PGPort), "agent", "classroom", a.PGPassword
-		p.Profile.Ports = append(p.Profile.Ports, a.PGPort)
-		for _, app := range []struct {
-			name, key string
-			port      int
-		}{{"N8N", a.N8nKey, a.N8nPort}, {"LANGFLOW", a.LangflowKey, a.LangflowPort}} {
-			if app.port > 0 {
-				set[app.name+"_BASE_URL"], set[app.name+"_API_KEY"] = fmt.Sprintf("http://127.0.0.1:%d", app.port), app.key
-				p.Profile.Ports = append(p.Profile.Ports, app.port)
-			}
-		}
+		maps.Copy(set, a.Env)
+		p.Profile.Ports = append(p.Profile.Ports, a.Ports...)
 	}
 	// every variable kingo sets reaches the agent, but nono's own
 	p.Profile.Vars = append(p.Profile.Vars, slices.DeleteFunc(slices.Sorted(maps.Keys(set)), func(k string) bool { return k == "NONO_NO_SAVE_PROMPT" })...)

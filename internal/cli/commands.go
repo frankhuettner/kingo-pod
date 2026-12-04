@@ -154,12 +154,16 @@ func (a *App) callEnv(call *courseCall) []string {
 	if s := call.course.Spec; s.HasApps() {
 		c := specApps(call.project.Course, &s)
 		for _, app := range c.Apps() {
-			url := fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(app))
-			if app.Name == "postgres" {
-				url = fmt.Sprintf("postgresql://127.0.0.1:%d/classroom", c.HostPort(app))
+			// a shell reads no "-" in a name: KINGO_JUPYTER_MCP_URL
+			key := "KINGO_" + strings.ToUpper(strings.ReplaceAll(app.Name, "-", "_"))
+			switch {
+			case app.Port == 0: // no address
+			case app.Name == "postgres":
+				set = append(set, [2]string{key + "_URL", fmt.Sprintf("postgresql://127.0.0.1:%d/classroom", c.HostPort(app))})
+			default:
+				set = append(set, [2]string{key + "_URL", fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(app))})
 			}
-			key := "KINGO_" + strings.ToUpper(app.Name)
-			set = append(set, [2]string{key + "_URL", url}, [2]string{key + "_CONTAINER", c.Container(app.Name)})
+			set = append(set, [2]string{key + "_CONTAINER", c.Container(app.Name)})
 		}
 		if a.FindPodman != nil {
 			if path, err := a.FindPodman(); err == nil {

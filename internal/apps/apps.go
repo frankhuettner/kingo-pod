@@ -17,11 +17,13 @@ import (
 
 // App is one app kingo can run.
 type App struct {
-	Name   string // as a course names it: "n8n"
-	Label  string // as kingo shows it: "Langflow"
-	Port   int    // inside the container, and the standard port on the laptop
+	Name  string // as a course names it: "n8n"
+	Label string // as kingo shows it: "Langflow"
+	// Port is inside the container, and the standard port on the laptop;
+	// 0: the app publishes nothing (n8n's runners, plan of step 6).
+	Port   int
 	Health string // the address that answers 200 when the app is ready; "" for PostgreSQL
-	Data   string // where its volume sits inside the container
+	Data   string // where its volume sits inside the container; "": no volume
 	// Item is what the app holds one by one, as the student calls it:
 	// "workflow"; "" for none. kingo backs items up, packs them and puts
 	// them back one by one, and a course's templates are items.
@@ -31,19 +33,47 @@ type App struct {
 	Memory int
 	// Logs and Noise are tables of the app's database (see Database).
 	Logs, Noise []string
-	// KeepID: the app runs as user 1000, and under rootless Podman that
-	// user must be the student, so that what it writes in files-for-apps/
-	// belongs to the student (kingo 1.6; probe 1 of step 4).
-	KeepID bool
+	// KeepID is the user the app runs as, "uid:gid". Under rootless Podman
+	// that user must be the student, so that what it writes in the project
+	// belongs to the student (kingo 1.6; probe 1 of step 4). "": as the
+	// image says.
+	KeepID string
+	// Files: the app reads and writes the project's files-for-apps/.
+	Files bool
+	// With is the app this one comes along with: it starts when that one
+	// is on, and a course does not name it (a sidecar). "": none.
+	With string
+	// DB: the app keeps its data in its own database of PostgreSQL, named
+	// as the app. A backup dumps it, and kp undo brings it back.
+	DB bool
+	// Keys: the app gets the project's keys for models (Skizze, "Keys für
+	// Langflow und n8n"). Never an app in which the agent can run code.
+	Keys bool
+	// Anew says what starting the app anew means, as the student reads it
+	// in kp undo ("an empty n8n: …"); Holds what kp undo brings back of it
+	// ("workflows and credentials"). "": kp undo does not offer it.
+	Anew, Holds string
+	// Secrets are the app's own passwords and keys, which kingo makes on
+	// this laptop (see Secrets.App).
+	Secrets []Secret
+}
+
+// Secret is one of an app's own passwords or keys.
+type Secret struct {
+	Name  string // in the secrets file: "auth-token"
+	Named string // as the student reads it: "the token of n8n's runners"
 }
 
 // table holds every app a set may name, PostgreSQL first: the others need
-// it.
+// it. New apps come at the end only: an app's address in the course's
+// network follows its place here (see Manager.network). A sidecar comes
+// after its app.
 var table = []App{
 	{Name: "postgres", Label: "PostgreSQL", Port: 5432, Data: "/var/lib/postgresql/data", Memory: 2048},
-	{Name: "n8n", Label: "n8n", Port: 5678, Health: "/healthz/readiness", Data: "/home/node/.n8n", Item: "workflow", KeepID: true,
-		Memory: 512,
-		Logs:   []string{ExecutionTables, "insights_raw", "insights_by_period"},
+	{Name: "n8n", Label: "n8n", Port: 5678, Health: "/healthz/readiness", Data: "/home/node/.n8n", Item: "workflow",
+		KeepID: "1000:1000", Files: true, DB: true, Keys: true, Memory: 512,
+		Anew: "an empty n8n: your workflows and credentials go", Holds: "workflows and credentials",
+		Logs: []string{ExecutionTables, "insights_raw", "insights_by_period"},
 		// what n8n 2.47.7 wrote by itself between two backups (CI run
 		// 46858599710): the account's updatedAt, its own trusted source's
 		// timestamp; and when an API key was last used, kingo's own at each
@@ -51,9 +81,10 @@ var table = []App{
 		// the student makes still counts (code review of step 5)
 		Noise: []string{"workflow_statistics", "processed_data", "invalid_auth_token", "user", "trusted_source",
 			"user_api_keys.updatedAt", "user_api_keys.lastUsedAt"}},
-	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", Item: "flow", KeepID: true,
-		Memory: 1536,
-		Logs:   []string{"vertex_build", "transaction"},
+	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", Item: "flow",
+		KeepID: "1000:1000", Files: true, DB: true, Keys: true, Memory: 1536,
+		Anew: "an empty Langflow: your flows go", Holds: "flows and variables",
+		Logs: []string{"vertex_build", "transaction"},
 		// Langflow 1.13.2 (CI runs 46858599710, 46860816784): its key's
 		// last use, its scheduler's leases, and its examples, which it
 		// makes anew at each start, with new IDs; they belong to no user.
@@ -76,6 +107,15 @@ func itemApps() []string {
 
 // ItemWord is what the app app holds one by one: "workflow".
 func ItemWord(app string) string { a, _ := Lookup(app); return a.Item }
+
+// All are the names of every app kingo can run, in the order of the table.
+func All() []string {
+	out := make([]string, len(table))
+	for i, a := range table {
+		out[i] = a.Name
+	}
+	return out
+}
 
 // Lookup is the app called name.
 func Lookup(name string) (App, bool) {
@@ -103,6 +143,14 @@ var setsTOML []byte
 var sets map[string]map[string]Image
 
 func init() {
+	for i, a := range table {
+		if a.With == "" {
+			continue
+		}
+		if j := slices.IndexFunc(table, func(b App) bool { return b.Name == a.With }); j < 0 || j > i {
+			panic(fmt.Sprintf("apps: %s comes along with %s, which must come before it in the table", a.Name, a.With))
+		}
+	}
 	if err := toml.Unmarshal(setsTOML, &sets); err != nil {
 		panic("apps.toml: " + err.Error())
 	}
@@ -138,7 +186,19 @@ func Latest() string { s := Sets(); return s[len(s)-1] }
 func Choosable(from string) []string {
 	var out []string
 	for _, a := range table {
-		if _, ok := sets[from][a.Name]; ok && a.Name != "postgres" {
+		if _, ok := sets[from][a.Name]; ok && a.Name != "postgres" && a.With == "" {
+			out = append(out, a.Name)
+		}
+	}
+	return out
+}
+
+// KeyApps are the apps that may get the project's keys for models, of all
+// a set from may have; from "": of all kingo can run.
+func KeyApps(from string) []string {
+	var out []string
+	for _, a := range table {
+		if _, ok := sets[from][a.Name]; a.Keys && (ok || from == "") {
 			out = append(out, a.Name)
 		}
 	}
@@ -174,13 +234,19 @@ type Key struct {
 	Apps  []string // which apps get it: "n8n", "langflow"
 }
 
-// Apps are PostgreSQL and the chosen apps, in the order they start.
+// Apps are PostgreSQL, the chosen apps and the sidecars that come along
+// with them in the course's set, in the order they start.
 func (c Course) Apps() []App {
 	var out []App
 	for _, a := range table {
-		if a.Name == "postgres" || slices.Contains(c.On, a.Name) {
-			out = append(out, a)
+		_, inSet := sets[c.From][a.Name]
+		switch {
+		case a.Name == "postgres", a.With == "" && slices.Contains(c.On, a.Name):
+		case a.With != "" && inSet && slices.ContainsFunc(out, func(b App) bool { return b.Name == a.With }):
+		default:
+			continue
 		}
+		out = append(out, a)
 	}
 	return out
 }
@@ -208,14 +274,22 @@ func (c Course) Network() string { return "kingo-pod-" + c.Name }
 // HostPort is where app answers on the laptop: its standard port plus the
 // course's offset, so that two courses do not take the same ports (Skizze,
 // "Ports").
-func (c Course) HostPort(a App) int { return a.Port + c.Offset }
+// 0 for an app that publishes nothing.
+func (c Course) HostPort(a App) int {
+	if a.Port == 0 {
+		return 0
+	}
+	return a.Port + c.Offset
+}
 
 // Ports are the ports on the laptop of every app kingo can run, for a
 // course with offset.
 func Ports(offset int) []int {
 	var out []int
 	for _, a := range table {
-		out = append(out, a.Port+offset)
+		if a.Port > 0 {
+			out = append(out, a.Port+offset)
+		}
 	}
 	return out
 }

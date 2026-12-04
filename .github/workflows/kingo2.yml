@@ -131,6 +131,28 @@ jobs:
       - run: test/apps/podman-setup.sh
       - run: go test -tags apps -v -timeout 25m ./test/apps
 
+  # The apps the last release started stay as they are when this kingo-pod
+  # starts them (test/apps/upgrade_test.go; plan of step 6, part 6-0).
+  apps-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/apps/podman-setup.sh
+      - name: the last release's kp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list -R "$GITHUB_REPOSITORY" -L 30 --json tagName -q '[.[] | select(.tagName | startswith("v2."))][0].tagName')
+          echo "the last release: $tag"
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p kp-linux-amd64 -D "$RUNNER_TEMP/old"
+          chmod +x "$RUNNER_TEMP/old/kp-linux-amd64"
+          echo "KP_OLD=$RUNNER_TEMP/old/kp-linux-amd64" >> "$GITHUB_ENV"
+      - run: go test -tags apps -v -timeout 25m -run TestUpAfterTheLastRelease ./test/apps
+
   # The agents and the course's apps (test/sandbox/apps_test.go): the real
   # nono, Claude Code and OpenCode, with n8n, Langflow and PostgreSQL in
   # Podman. Linux only, as the job apps.
