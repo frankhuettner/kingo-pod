@@ -45,18 +45,25 @@ func (a *App) writeHelp(w io.Writer, root *cobra.Command, all bool) {
 		}
 	}
 	if kc, _, err := root.Find([]string{"kpc"}); err == nil && kc != root {
-		// Frank, 4 Dec 2026: "hilfe und menu verständlich halten (kann kurz
-		// sein wenn klar)"
-		// sein wenn klar)"; each line on its own, for "the same" is lost
-		// when a line wraps ("text verschiebt oft im terminal")
-		line(w, "kpc", "start Claude Code with your API key")
-		line(w, "kpo", "start OpenCode with your API key")
-		line(w, "kpcy", "start Claude Code with your API key; it acts without asking")
-		line(w, "kpoy", "start OpenCode with your API key; it acts without asking")
-		line(w, "kpcl", "start Claude Code with your Claude login")
-		line(w, "kpcyl", "start Claude Code with your login; it acts without asking")
-		line(w, "--read <folder>", "with kpc or kpo: the agent may read this folder too")
-		line(w, "--write <folder>", "with kpc or kpo: the agent may change this folder too")
+		// the agents in a section of their own, each line on its own, for
+		// "the same" is lost when a line wraps (Frank, 4 Dec 2026: "hilfe
+		// und menu verständlich halten (kann kurz sein wenn klar)", "'the
+		// same' ist ganz grosser mist (text verschiebt oft im terminal)",
+		// "als eigener abschnitt"; for y: "sag auch ('yolo')")
+		fmt.Fprintln(w, "Start an agent in your project:")
+		for _, l := range [][2]string{
+			{"kpc", "start Claude Code with your API key"},
+			{"kpo", "start OpenCode with your API key"},
+			{"kpcy", "start Claude Code with your API key; it acts without asking (yolo)"},
+			{"kpoy", "start OpenCode with your API key; it acts without asking (yolo)"},
+			{"kpcl", "start Claude Code with your Claude login"},
+			{"kpcyl", "start Claude Code with your login; it acts without asking (yolo)"},
+		} {
+			fmt.Fprintf(w, "  %-7s %s\n", l[0], l[1])
+		}
+		fmt.Fprintln(w, "  --read <folder>: the agent may also read this folder (after kpc or kpo)")
+		fmt.Fprintln(w, "  --write <folder>: the agent may also change this folder (after kpc or kpo)")
+		fmt.Fprintln(w, "\nCommands:")
 	}
 	for _, c := range student {
 		line(w, "kp "+c.Name(), c.Short)
