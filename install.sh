@@ -22,11 +22,11 @@
 # build); the sums below still decide.
 set -eu
 
-version="2.0.0-rc.9"
-sha256_darwin_arm64="0e7f71c0aa05f9b1a0b7f98cb5d866d3d58939fb1b645a47041ddfd3e55da675"
-sha256_darwin_amd64="88186f3b53100f87daca41a1ecab790eba085a2ec581f5553f137fa225f6e18e"
-sha256_linux_arm64="4a64fc1c4bc585d020fe00bf239d7fef8d7ad416b1b7ed18174c89fc2dc642c0"
-sha256_linux_amd64="fbc3274379bff20748fc0fccad03bceb9976c82330ca21e961a7e3e38e0c2441"
+version="2.0.0-rc.10"
+sha256_darwin_arm64="63e4b87d9c71fd8652a46cfebbc5586beebd9601032af154b5693e074e266f28"
+sha256_darwin_amd64="bad741eaa32a2731d2201a20da5cc8fadb36044441c8bb955417a60177bf232a"
+sha256_linux_arm64="bfea969dcd77b814909fe4320651978bd8b996f16971093941c9cc1ed9d429c6"
+sha256_linux_amd64="4758b75a12f6c4230bcafa83fa49716053a211a4a2c35f7c42deda2a21c05a16"
 next=""
 next_sha256_darwin_arm64=""
 next_sha256_darwin_amd64=""
