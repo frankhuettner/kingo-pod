@@ -1,0 +1,10 @@
+# What the course needs in Langflow beyond its official image (kingo 1.x:
+# langflow/class-requirements.txt and requirements.txt; plan of step 6,
+# part 6c). langchain-openai is in the image already (1.4.1, see base.txt).
+ragas
+statsmodels
+# Yanbo's guardrails
+nemoguardrails
+# Langflow's component Qdrant, which its official image leaves out
+# (docs.langflow.org/bundles-qdrant)
+lfx-bundles[qdrant]
