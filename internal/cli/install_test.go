@@ -21,6 +21,7 @@ import (
 // does, from a map the test fills: path → file on this laptop.
 type courseServer struct {
 	mu    sync.Mutex
+	dir   string // the test's own folder for the served copies
 	files map[string]string
 	// asked are the requests, each as its path and its If-None-Match
 	asked []string
@@ -46,7 +47,9 @@ func (s *courseServer) put(path, file string) {
 	if err != nil {
 		panic(err)
 	}
-	copy := filepath.Join(os.TempDir(), "kingo-served-"+strings.ReplaceAll(path, "/", "_"))
+	// in the test's own folder: a fixed place in os.TempDir() let two test
+	// runs at the same time serve each other's packages
+	copy := filepath.Join(s.dir, "served-"+strings.ReplaceAll(path, "/", "_"))
 	os.WriteFile(copy, data, 0o644)
 	s.files[path] = copy
 }
@@ -101,7 +104,7 @@ func (s *courseServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // tlsServer starts the course server for the laptop.
 func tlsServer(t *testing.T, l *laptop) *courseServer {
-	s := &courseServer{files: map[string]string{}}
+	s := &courseServer{dir: t.TempDir(), files: map[string]string{}}
 	l.tls = httptest.NewTLSServer(s)
 	t.Cleanup(l.tls.Close)
 	return s
