@@ -545,7 +545,8 @@ func TestAppsInPodman(t *testing.T) {
 			t.Fatalf("secrets: %v %v", err, sec.N8n.Email)
 		}
 		ids := credentials(t, sec)
-		if ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" || len(ids) != 2 {
+		// and the way to Qdrant (part 6d)
+		if ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" || ids["qdrant qdrantApi"] == "" || len(ids) != 3 {
 			t.Errorf("credentials: %v", ids)
 		}
 		testClassroom(t, sec)
@@ -608,7 +609,8 @@ func TestAppsInPodman(t *testing.T) {
 		// Langflow's Python finds it by its name in the course's network
 		got := w.podmanOut(t, "exec", "-e", "KEY="+sec.Get("qdrant", "api-key"), lf, "/app/.venv/bin/python", "-c",
 			"import os, qdrant_client; print(qdrant_client.QdrantClient(url='http://kingo-pod-"+c+"-qdrant:6333', api_key=os.environ['KEY']).count('notes').count)")
-		if got != "3" {
+		// the last line: onnxruntime and qdrant_client warn before it
+		if lines := strings.Split(strings.TrimSpace(got), "\n"); lines[len(lines)-1] != "3" {
 			t.Errorf("Langflow counts %q points", got)
 		}
 		// statistics stay off
