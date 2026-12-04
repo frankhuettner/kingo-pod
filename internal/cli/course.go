@@ -83,7 +83,7 @@ func (a *App) courseNew(want string) error {
 	}
 	_, made, err := course.NewKey(keyPath, name, a.Now())
 	if err != nil {
-		return fmt.Errorf("kingo-pod made the course folder, but not your signing key: %w", err)
+		return fmt.Errorf("kingo-pod made the course folder, but it could not make your signing key: %w", err)
 	}
 
 	fmt.Fprintf(a.Out, "✓ kingo-pod made the course %s in %s:\n", name, a.short(dir))
@@ -104,12 +104,12 @@ func (a *App) courseNew(want string) error {
 	}
 	fmt.Fprintln(a.Out)
 	fmt.Fprintf(a.Out, "Next: open %s and fill the folders.\n", filepath.Join(a.short(dir), course.SpecFile))
-	fmt.Fprintf(a.Out, "How to publish the course, step by step, with pictures: open %s in your browser.\n", filepath.Join(a.short(dir), course.HowToFile))
+	fmt.Fprintf(a.Out, "The page %s shows how to publish the course, step by step, with pictures. Open it in your browser.\n", filepath.Join(a.short(dir), course.HowToFile))
 	return nil
 }
 
 func (a *App) sayNewKey(name, keyPath string) {
-	fmt.Fprintf(a.Out, "✓ Your signing key for %s: %s\n", name, a.short(keyPath))
+	fmt.Fprintf(a.Out, "✓ kingo-pod made your signing key for %s and saved it in %s.\n", name, a.short(keyPath))
 	fmt.Fprintln(a.Out, "  Keep a copy in a safe place, such as your password manager. Without it,")
 	fmt.Fprintln(a.Out, "  no new version reaches the students who installed the course.")
 	fmt.Fprintf(a.Out, "  This command shows the key as one line of text for your password manager:\n    kp course keys show %s\n", name)
@@ -147,7 +147,7 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 
 	a.showBuild(c, last)
 	if a.interactive() {
-		what := "kingo-pod signs it with your key; then you upload it."
+		what := "kingo-pod signs the package with your signing key. Then you upload it."
 		if key == nil {
 			// a key from the other computer must come first: a new key
 			// locks out the students who have the course (Frank, 4 Dec
@@ -183,7 +183,7 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 		Public: head.Public, Encrypted: head.Encrypted, PasswordCheck: check, Files: c.Files,
 	})
 	if err != nil {
-		return fmt.Errorf("kingo-pod built %s, but cannot note it in %s: %w", a.short(out), course.BuiltFile, err)
+		return fmt.Errorf("kingo-pod built %s, but it could not save a note about this build in %s: %w", a.short(out), course.BuiltFile, err)
 	}
 
 	// as Frank sketched it (4 Dec 2026: "kingo buidl the course package
@@ -255,7 +255,7 @@ func (a *App) courseDir(args []string) (string, error) {
 			return dir, nil
 		}
 		if dir == a.Places.Home || dir == filepath.Dir(dir) {
-			return "", fmt.Errorf("kingo-pod found no course in %s: no %s there or above. Name the course folder, for example: kp course build ~/courses/abp-fmba-2027",
+			return "", fmt.Errorf("kingo-pod found no course in %s, because there is no %s in this folder or in a folder above it. Name the course folder, for example: kp course build ~/courses/abp-fmba-2027",
 				a.short(start), course.SpecFile)
 		}
 	}
@@ -272,7 +272,7 @@ func (a *App) buildKey(name, keyPath string, last *course.Built) (*course.Key, e
 	case err != nil:
 		return nil, err
 	case last != nil && course.FingerprintOf(last.Public) != course.Fingerprint(key.Public):
-		return nil, fmt.Errorf("your signing key for %s (%s) is not the one that signed the last package (%s), so your students' kingo-pod would not take the new package. If you have the right key in your password manager, put it in place with: kp course keys add --replace",
+		return nil, fmt.Errorf("your signing key for %s is not the one that signed the last package, so your students' kingo-pod would not take the new package. Your key has the fingerprint %s. The last package was signed with the key that has the fingerprint %s. If you have the right key in your password manager, put it in place with: kp course keys add --replace",
 			name, course.Fingerprint(key.Public), course.FingerprintOf(last.Public))
 	}
 	return key, nil
@@ -282,10 +282,15 @@ func (a *App) buildKey(name, keyPath string, last *course.Built) (*course.Key, e
 // one, or, for the first, each file; and what stays out.
 func (a *App) showBuild(c *course.Contents, last *course.Built) {
 	added, changed, gone := c.Since(last)
-	if last == nil {
-		fmt.Fprintf(a.Out, "%s %s, the first version, with these %d files:\n", c.Name, c.Spec.Version, len(c.Files))
-	} else {
-		fmt.Fprintf(a.Out, "%s %s; the version you built before was %s (%s):\n", c.Name, c.Spec.Version, last.Version, when(last.When, a.Now()))
+	same := last != nil && len(added)+len(changed)+len(gone) == 0
+	fmt.Fprintf(a.Out, "You are about to build version %s of the course %s.\n", c.Spec.Version, c.Name)
+	switch {
+	case last == nil:
+		fmt.Fprintf(a.Out, "It is the first version, and it has these %d files:\n", len(c.Files))
+	case same:
+		fmt.Fprintf(a.Out, "Your last build was version %s (%s).\n", last.Version, when(last.When, a.Now()))
+	default:
+		fmt.Fprintf(a.Out, "Your last build was version %s (%s). Since then, these files are new, changed or gone:\n", last.Version, when(last.When, a.Now()))
 	}
 	for _, g := range []struct {
 		label string
@@ -303,12 +308,13 @@ func (a *App) showBuild(c *course.Contents, last *course.Built) {
 			fmt.Fprintf(a.Out, "  %s%s\n", label, name)
 		}
 	}
-	if last != nil && len(added)+len(changed)+len(gone) == 0 {
-		fmt.Fprintf(a.Out, "  No file changed since %s.\n", last.Version)
+	if same {
+		fmt.Fprintf(a.Out, "  No file changed since version %s.\n", last.Version)
 	}
 	a.sayLeft(c)
 	if last != nil && c.Spec.Changes == last.Changes {
-		fmt.Fprintf(a.Out, "! changes still says what it said for %s: %q\n", last.Version, last.Changes)
+		fmt.Fprintf(a.Out, "! %s still has the sentence of version %s in changes: %q\n", course.SpecFile, last.Version, last.Changes)
+		fmt.Fprintln(a.Out, "  Your students see this sentence when the new version arrives, so it should say what is new.")
 	}
 	fmt.Fprintln(a.Out)
 }
@@ -317,8 +323,13 @@ func (a *App) showBuild(c *course.Contents, last *course.Built) {
 // what kingo warns of.
 func (a *App) sayLeft(c *course.Contents) {
 	if len(c.Left) > 0 {
-		fmt.Fprintf(a.Out, "Not for your students: %s. Only %s and the three folders go to them, without hidden files.\n",
-			strings.Join(c.Left, ", "), course.SpecFile)
+		fmt.Fprintf(a.Out, "Your students do not get %s: %s.\n", leftWhat(c.Left), strings.Join(c.Left, ", "))
+		var parts []string
+		for _, p := range course.Parts {
+			parts = append(parts, p+"/")
+		}
+		fmt.Fprintf(a.Out, "They get only %s and the folders %s and %s. Hidden files always stay out.\n",
+			course.SpecFile, strings.Join(parts[:len(parts)-1], ", "), parts[len(parts)-1])
 	}
 	for _, w := range c.Warnings {
 		fmt.Fprintln(a.Out, "! "+w)
@@ -339,16 +350,16 @@ func (a *App) buildPassword(name string, last *course.Built, change bool) (passw
 		case locked && last.HasPassword(password):
 			return password, last.PasswordCheck, nil
 		case locked:
-			fmt.Fprintln(a.Out, "! A new password: your students type it once, at their next update.")
+			fmt.Fprintln(a.Out, "! The course gets a new password. Your students type it once, when they get the new version.")
 		case last != nil:
-			fmt.Fprintf(a.Out, "! The files of %s you built before have no password; whoever has one keeps it.\n", name)
+			fmt.Fprintf(a.Out, "! The packages of %s that you built before have no password. Anyone who has one of them can still open it.\n", name)
 		}
 	case locked:
-		if password, err = a.askSecret(fmt.Sprintf("Password of %s (the one your students have)", name)); err != nil {
+		if password, err = a.askSecret(fmt.Sprintf("Type the password of %s, the one that your students have", name)); err != nil {
 			return "", "", err
 		}
 		if !last.HasPassword(password) {
-			return "", "", fmt.Errorf("that is not the password of %s %s. To give the course a new one: kp course build --password", name, last.Version)
+			return "", "", fmt.Errorf("that is not the password of version %s of %s. To give the course a new password, run: kp course build --password", last.Version, name)
 		}
 		return password, last.PasswordCheck, nil
 	default:
@@ -368,7 +379,7 @@ func (a *App) newCoursePassword() (string, error) {
 		}
 		return p, err
 	}
-	how, err := a.choose("A password for the course", []choice{
+	how, err := a.choose("How should the course get its password?", []choice{
 		{"Let kingo-pod make one (recommended)", "make"},
 		{"Type my own", "own"},
 	})
@@ -377,25 +388,47 @@ func (a *App) newCoursePassword() (string, error) {
 	}
 	if how == "make" {
 		p := course.NewPassword()
-		fmt.Fprintf(a.Out, "The password: %s\n", p)
+		fmt.Fprintf(a.Out, "kingo-pod made this password: %s\n", p)
 		fmt.Fprintln(a.Out, "Keep it in your password manager. Your students type it once, when they install the course.")
 		return p, nil
 	}
-	p, err := a.askSecret("Password (at least 10 characters)")
+	p, err := a.askSecret("Type the password. It needs at least 10 characters.")
 	if err != nil {
 		return "", err
 	}
 	if err := course.CheckPassword(p); err != nil {
 		return "", err
 	}
-	again, err := a.askSecret("The same password again")
+	again, err := a.askSecret("Type the same password again")
 	if err != nil {
 		return "", err
 	}
 	if again != p {
-		return "", errors.New("the two passwords differ; nothing changed")
+		return "", errors.New("the two passwords are not the same. Nothing changed")
 	}
 	return p, nil
+}
+
+// leftWhat names what stays away from the students: "this file", "these
+// folders", "these files and folders".
+func leftWhat(left []string) string {
+	dirs := 0
+	for _, l := range left {
+		if strings.HasSuffix(l, "/") {
+			dirs++
+		}
+	}
+	switch {
+	case len(left) == 1 && dirs == 1:
+		return "this folder"
+	case len(left) == 1:
+		return "this file"
+	case dirs == len(left):
+		return "these folders"
+	case dirs > 0:
+		return "these files and folders"
+	}
+	return "these files"
 }
 
 // fileSize says a file's size: "3 KB", "2.1 MB".

@@ -129,7 +129,7 @@ func TestLoadKeyRefuses(t *testing.T) {
 		t.Errorf("other public: %v", err)
 	}
 	os.WriteFile(path, []byte("course = 'abp-fmba-2027'\nprivate = 'xyz'\npublic = ''\n"), 0o600)
-	if _, err := LoadKey(path, "abp-fmba-2027"); err == nil || !strings.Contains(err.Error(), "private is damaged") {
+	if _, err := LoadKey(path, "abp-fmba-2027"); err == nil || !strings.Contains(err.Error(), "its private half is damaged") {
 		t.Errorf("damaged: %v", err)
 	}
 }

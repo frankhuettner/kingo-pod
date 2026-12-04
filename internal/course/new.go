@@ -19,73 +19,84 @@ import (
 // explain each part, and one example in each folder (plan of step 3, 3a).
 // "NAME" stands for the course's name.
 var starter = map[string]string{
-	SpecFile: `# The course NAME, for kingo-pod. Its name is the name of this folder.
-# Lines that start with # are notes for you; kingo-pod skips them.
+	SpecFile: `# This file describes the course NAME for kingo-pod. The name of the course
+# is the name of this folder.
+# Lines that start with # are notes for you. kingo-pod skips them.
 
-# What students see when they install the course, and in kp status.
+# Students see the title when they install the course, and in kp status.
 title = "NAME"
 
-# Raise the version before each new file for your students:
-# 1.0.0, then 1.0.1 for a fix, 1.1.0 for new material.
+# Raise the version before each new package for your students. For example,
+# go from 1.0.0 to 1.0.1 for a fix, and to 1.1.0 for new material.
 version = "1.0.0"
 
-# One sentence on what is new in this version. kingo-pod shows it to the
-# students when the version arrives.
+# Write one sentence on what is new in this version. kingo-pod shows it to
+# the students when the version arrives.
 changes = "First version."
 
-# Only for a course with apps ([apps] at the end): moves the apps' ports,
-# so that two courses never take the same ones. kingo-pod took the year in the
-# name, else this year, plus the place of the first letter in the alphabet.
+# Only a course with apps ([apps] at the end) needs port-offset. It moves
+# the ports of the apps, so that two courses never take the same ones.
+# kingo-pod took the year in the name of the course, or else this year, and
+# added the place of the first letter in the alphabet.
 # Langflow then answers on 7860 + OFFSET = LANGFLOWPORT.
 # port-offset = OFFSET
 
-# The keys the course needs. kingo-pod asks each student once, checks the key,
-# and keeps it on the laptop, outside the project.
-# for: who uses the key: "agents" (Claude Code, OpenCode), "langflow", "n8n".
+# These are the keys the course needs. kingo-pod asks each student once for
+# each key, checks the key, and keeps it on the laptop, outside the project.
+# for says who uses the key: "agents" (Claude Code, OpenCode), "langflow"
+# or "n8n".
 # The agents never see the key itself. Langflow gets it as a global
-# variable, n8n as a credential, each named like the kind ("openrouter");
-# there, a flow or a workflow can read it.
+# variable, and n8n gets it as a credential. Both are named like the kind of
+# the key, for example "openrouter". A flow or a workflow can read the key
+# there.
 [keys]
 openrouter = { for = ["agents"] }
 
-# Lines that kingo-pod adds to each project's .gitignore, so that git skips
-# these files, for example big data files: lines = ["data/raw/"]
+# kingo-pod adds these lines to the .gitignore of each project, so that git
+# skips these files, for example big data files: lines = ["data/raw/"]
 # kingo-pod does not take a line that starts with !.
 [gitignore]
 lines = []
 
-# The apps kingo-pod runs for the course, in Podman on each laptop, with their
-# own data: "n8n" and "langflow"; PostgreSQL always comes along. Students
-# need Podman for them. To give the course apps, take out the # in front of
-# the three lines, and in front of port-offset above.
-# from: the app versions as kingo-pod SET runs them. A newer kingo-pod keeps them
-# until you change from.
+# These are the apps that kingo-pod runs for the course, in Podman on each
+# laptop, with their own data. The apps are "n8n" and "langflow". PostgreSQL
+# always comes along. Students need Podman for the apps. To give the course
+# apps, take out the # in front of the three lines, and in front of
+# port-offset above.
+# from names the app versions that kingo-pod SET runs. A newer kingo-pod
+# keeps these versions until you change from.
 # [apps]
 # on = ["n8n", "langflow"]
 # from = "SET"
 
-# What kp undo offers to start anew, at "the beginning": n8n, langflow,
-# and course-data, the tables of course-data/. Without [reset], all the
-# course has; "everything" is always there.
+# [reset] says what kp undo offers to start anew, at "the beginning": n8n,
+# langflow, and course-data, which means the tables of course-data/. Without
+# [reset], kp undo offers all the parts that the course has. "everything" is
+# always there.
 # [reset]
 # parts = ["n8n", "langflow", "course-data"]
 
-# The course's tables for the database classroom: put .sql files into
-# course-data/ (kingo-pod runs them by name), and .csv files named like their
-# table (mails.csv goes into mails, mail.inbox.csv into mail.inbox; the
-# first line names the columns). kingo-pod loads them at the apps' first start.
+# The tables of the course go into the database classroom. Put .sql files
+# into course-data/, and kingo-pod runs them in the order of their names.
+# Put .csv files there too, each named like its table: mails.csv goes into
+# the table mails, and mail.inbox.csv goes into mail.inbox. The first line
+# of a .csv file names the columns. kingo-pod loads the files when the apps
+# start for the first time.
 
-# Workflows and flows for the apps: put them into app-templates/n8n/ and
-# app-templates/langflow/, as .json files the way the apps' APIs give them
-# (kp projects pack writes them so). kingo-pod puts them in at the apps' next
-# start, with their IDs; a new version replaces a copy the student did not
-# change, else it comes beside it as "… (course v2.0.0)".
+# Workflows and flows for the apps go into app-templates/n8n/ and
+# app-templates/langflow/. Put them there as .json files, the way the APIs
+# of the apps give them. kp projects pack writes them that way. kingo-pod
+# puts them into the apps at their next start, with their IDs. A new version
+# of the course replaces a copy that the student did not change. Next to a
+# copy that the student changed, kingo-pod puts the new one, as
+# "… (course v2.0.0)".
 
-# Commands for the students' terminal: kingo-pod mail runs commands/mail.sh
-# with sh, with the student's rights and outside the sandbox, in the folder
-# the student is in. It gets KINGO_COURSE, KINGO_PROJECT (the project's
-# folder) and, with apps, their addresses, such as KINGO_N8N_URL. A new or
-# changed command waits for kp update, which shows it first.
+# Commands for the students' terminal go into [commands]. kp mail runs
+# commands/mail.sh with sh, with the student's rights and outside the
+# sandbox, in the folder the student is in. The command gets KINGO_COURSE,
+# KINGO_PROJECT (the project's folder) and, with apps, their addresses, such
+# as KINGO_N8N_URL. A new or changed command waits for kp update, which
+# shows it first.
 # [commands]
 # mail = { run = "commands/mail.sh", about = "check the course mailbox" }
 `,
@@ -154,11 +165,11 @@ func New(dir string, year int) error {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
 		if fi, serr := os.Stat(dir); serr == nil && !fi.IsDir() {
-			return fmt.Errorf("%s is a file. kp course new makes a new folder: name another one", dir)
+			return fmt.Errorf("%s is a file. kp course new makes a new folder, so name another one", dir)
 		}
 		return err
 	case len(entries) > 0:
-		return fmt.Errorf("%s is not empty. kp course new makes a new folder, to keep your files safe: name another one", dir)
+		return fmt.Errorf("%s is not empty. kp course new only makes a new folder, so that your files stay safe. Name another folder", dir)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

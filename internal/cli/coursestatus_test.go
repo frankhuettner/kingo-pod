@@ -36,7 +36,7 @@ func TestStatusAndUpdateWithCourse(t *testing.T) {
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "Claude too.", "", nil))
 	l.run("", "kpc")
 	r = l.run("", "status")
-	contains(t, "status", r.out, "abp-fmba-2027 1.1.0 waits: it needs a key for Anthropic. Get it: kp update",
+	contains(t, "status", r.out, "Version 1.1.0 of the course abp-fmba-2027 is ready. kingo-pod did not put it in yet, because it needs a key for Anthropic. Run kp update to get it",
 		"  Course     abp-fmba-2027 1.0.0 · 1.1.0 waits: it needs a key for Anthropic. Get it: kp update\n")
 
 	r = l.run("", "update", "--programs")
@@ -82,15 +82,15 @@ func TestUpdateAsksTheNewPassword(t *testing.T) {
 func TestDoctorAsksTheCourse(t *testing.T) {
 	l, srv, _ := installedCourse(t)
 	r := l.run("", "doctor")
-	contains(t, "doctor", r.out, "Course abp-fmba-2027 1.0.0; its server answers")
+	contains(t, "doctor", r.out, "The server of the course abp-fmba-2027 answers. You have version 1.0.0\n")
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.1.0", "More.", "", nil))
 	r = l.run("", "doctor")
-	contains(t, "doctor", r.out, "and has 1.1.0: kpc gets it at its next start")
+	contains(t, "doctor", r.out, "The server of the course abp-fmba-2027 answers. You have version 1.0.0. The server has version 1.1.0, and kpc gets it at its next start")
 	srv.mu.Lock()
 	srv.files = map[string]string{}
 	srv.mu.Unlock()
 	r = l.run("", "doctor")
-	contains(t, "doctor", r.out, "kingo-pod cannot reach the course abp-fmba-2027 at "+l.tls.URL+"/abp-fmba-2027.kp: the server answered 404. kpc starts with the 1.0.0 you have")
+	contains(t, "doctor", r.out, "kingo-pod could not check the course abp-fmba-2027 at "+l.tls.URL+"/abp-fmba-2027.kp: the server answered with the error 404. kpc starts the course with the version you have, 1.0.0")
 }
 
 // Removing the course's project keeps the course without a question;

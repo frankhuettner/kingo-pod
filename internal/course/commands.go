@@ -49,9 +49,9 @@ func CheckCommandName(name string) error {
 	}
 	switch {
 	case !ok:
-		return fmt.Errorf("%q cannot be the name of a command: 2 to 20 characters, a to z, 0 to 9 and -, starting with a letter, such as mail", name)
+		return fmt.Errorf("%q cannot be the name of a command. A name has 2 to 20 characters: a to z, 0 to 9 and -. It starts with a letter. An example is mail", name)
 	case slices.Contains(KingoCommands, name):
-		return fmt.Errorf("%q is a command of kingo-pod itself (kp %s). Name yours another way", name, name)
+		return fmt.Errorf("%q is a command of kingo-pod itself: kp %s. Name your command another way", name, name)
 	}
 	return nil
 }
@@ -60,21 +60,21 @@ func CheckCommandName(name string) error {
 func checkCommands(s Spec, lines lineMap) error {
 	fail := lines.fail
 	if len(s.Commands) > MaxCommands {
-		return fail(fmt.Sprintf("[commands]: at most %d commands", MaxCommands), "commands")
+		return fail(fmt.Sprintf("[commands] names more than %d commands. A course may have at most %d", MaxCommands, MaxCommands), "commands")
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Commands)) {
 		c := s.Commands[name]
 		if err := CheckCommandName(name); err != nil {
-			return fail("[commands] "+err.Error(), "commands", name)
+			return fail(err.Error(), "commands", name)
 		}
 		if c.Run == "" {
-			return fail(fmt.Sprintf(`[commands] %s: say which file it runs, for example %s = { run = "%s/%s.sh", about = "…" }`, name, name, CommandsFolder, name), "commands", name)
+			return fail(fmt.Sprintf(`say which file the command %s runs, for example %s = { run = "%s/%s.sh", about = "…" }`, name, name, CommandsFolder, name), "commands", name)
 		}
 		if !strings.HasPrefix(c.Run, CommandsFolder+"/") || path.Clean(c.Run) != c.Run || checkPath(c.Run, false) != "" {
-			return fail(fmt.Sprintf(`[commands] %s: run = %q must name a file in %s/, such as "%s/%s.sh"`, name, c.Run, CommandsFolder, CommandsFolder, name), "commands", name, "run")
+			return fail(fmt.Sprintf(`the command %s runs %q, but run must name a file in %s/, such as "%s/%s.sh"`, name, c.Run, CommandsFolder, CommandsFolder, name), "commands", name, "run")
 		}
 		if err := CheckText(c.About, 80); err != nil {
-			return fail(fmt.Sprintf("[commands] %s: about: %v. Write one line on what it does; kp help all shows it", name, err), "commands", name, "about")
+			return fail(fmt.Sprintf("the about line of the command %s %v. Write one line on what the command does. kp help all shows it", name, err), "commands", name, "about")
 		}
 	}
 	return nil

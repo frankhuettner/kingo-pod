@@ -48,7 +48,7 @@ func (a *App) coursePreview(args []string, fresh bool) error {
 		p = nil
 	case p != nil && p.CourseVersion != "":
 		if cmp, err := version.Compare(c.Spec.Version, p.CourseVersion); err == nil && cmp < 0 {
-			return fmt.Errorf("%s says version %s, lower than %s in the preview project. Your students' kingo-pod never goes back to a lower version. To see the course anew: kp course preview --fresh",
+			return fmt.Errorf("%s says version %s, but the preview project has the higher version %s already. Your students' kingo-pod never goes back to a lower version. To make a new preview project, as a new student gets it, run: kp course preview --fresh",
 				course.SpecFile, c.Spec.Version, p.CourseVersion)
 		}
 	}
@@ -81,11 +81,11 @@ func (a *App) coursePreview(args []string, fresh bool) error {
 	}
 	a.sayLeft(c)
 	if newData {
-		fmt.Fprintf(a.Out, "%s/ changed. The preview's classroom keeps what it has; to load the new: kp undo %s, then the beginning, then course data\n",
+		fmt.Fprintf(a.Out, "%s/ changed. The classroom of the preview project keeps the data it has. To load the new data, run kp undo %s and choose \"the beginning\", then \"course data\".\n",
 			course.DataFolder, quoteArg(a.short(p.Dir)))
 	}
 	fmt.Fprintf(a.Out, "\nOpen the preview project as your students will: kpc %s\n", quoteArg(a.short(p.Dir)))
-	fmt.Fprintln(a.Out, "Your students get the course only from the file: kp course build")
+	fmt.Fprintln(a.Out, "Your students get the course only from the package that kp course build makes.")
 	return nil
 }
 
@@ -122,7 +122,7 @@ func (a *App) previewAgain(l *project.List, p *project.Project) error {
 	case len(placed.Changed) == 0:
 		fmt.Fprintf(a.Err, "✓ Nothing changed in %s %s since your last preview.\n", p.Course, spec.Version)
 	default:
-		fmt.Fprintf(a.Err, "✓ %s %s again, with what changed since your last preview:\n", p.Course, spec.Version)
+		fmt.Fprintf(a.Err, "✓ kingo-pod put version %s of %s into the preview project again. These files changed since your last preview:\n", spec.Version, p.Course)
 		a.sayFiles(placed.Changed)
 	}
 	p.CourseVersion = spec.Version

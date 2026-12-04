@@ -66,16 +66,16 @@ func (a *App) courseKeysShow(name string) error {
 }
 
 func (a *App) courseKeysAdd(replace bool) error {
-	line, err := a.askSecret("Paste the line with your signing key (it stays hidden), then press Enter")
+	line, err := a.askSecret("Paste the line with your signing key, then press Enter. The line stays hidden on the screen.")
 	if err != nil {
 		return err
 	}
 	if line == "" {
-		return errors.New("no line given; nothing changed")
+		return errors.New("kingo-pod got no line. Nothing changed")
 	}
 	key, err := course.ParseLine(line)
 	if err != nil {
-		return fmt.Errorf("%w; nothing changed", err)
+		return fmt.Errorf("%w. Nothing changed", err)
 	}
 	path := a.Places.CourseKey(key.Course)
 	fp := course.Fingerprint(key.Public)
@@ -91,7 +91,7 @@ func (a *App) courseKeysAdd(replace bool) error {
 		}
 		if !replace {
 			if !a.interactive() {
-				return fmt.Errorf("this computer has %s. The line holds the key with the fingerprint %s. To put the key from the line in its place: kp course keys add --replace; nothing changed", what, fp)
+				return fmt.Errorf("this computer has %s. The line holds the key with the fingerprint %s. Nothing changed. To put the key from the line in its place, run: kp course keys add --replace", what, fp)
 			}
 			yes, err := a.confirmWith(fmt.Sprintf("This computer has %s. Put the key from the line, with the fingerprint %s, in its place?", what, fp),
 				"kingo-pod keeps the old key in a file beside it.")
@@ -147,7 +147,7 @@ func (a *App) courseKeysMenu() error {
 		return err
 	}
 	if !yes {
-		fmt.Fprintln(a.Out, "Nothing shown.")
+		fmt.Fprintln(a.Out, "kingo-pod did not show the key.")
 		return nil
 	}
 	return a.courseKeysShow(picked)
@@ -157,13 +157,13 @@ func (a *App) writeCourseKeys(w io.Writer, names []string) {
 	if len(names) == 0 {
 		fmt.Fprintln(w, "This computer has no signing keys yet. kp course new makes one, together with a new course.")
 	} else {
-		fmt.Fprintf(w, "Your signing keys, in %s:\n", a.short(a.Places.CourseKeys()))
+		fmt.Fprintf(w, "kingo-pod keeps your signing keys in %s:\n", a.short(a.Places.CourseKeys()))
 		for _, name := range names {
 			fmt.Fprintf(w, "  %-28s %s\n", name, a.courseKeyLine(name))
 		}
-		fmt.Fprintln(w, "To see a key as one line of text for your password manager: kp course keys show <course>")
+		fmt.Fprintln(w, "To see a key as one line of text for your password manager, run: kp course keys show <course>")
 	}
-	fmt.Fprintln(w, "To add a key from another computer: kp course keys add")
+	fmt.Fprintln(w, "To add a key from another computer, run: kp course keys add")
 }
 
 // courseKeyLine is what the list says of the key: its fingerprint.

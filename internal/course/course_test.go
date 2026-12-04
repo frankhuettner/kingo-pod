@@ -79,62 +79,62 @@ func contains(list []string, s string) bool {
 func TestParseErrors(t *testing.T) {
 	head := "title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n"
 	cases := []struct{ doc, want string }{
-		{"title = \"ABP\"\nversion = \"1.0\"\nchanges = \"New.\"\n", `line 2: version "1.0" is not a version`},
-		{"title = \"ABP\"\nchanges = \"New.\"\n", "kingo-pod-course.toml: version: missing"},
-		{"title = \"ABP\"\nversion = \"v1.0.0\"\nchanges = \"New.\"\n", `line 2: version "v1.0.0"`},
-		{"title = \"\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title: missing"},
-		{"version = \"1.0.0\"\nchanges = \"New.\"\n", "kingo-pod-course.toml: title: missing"},
-		{head + "titel = \"x\"\n", `line 4: kingo-pod does not know "titel"`},
+		{"title = \"ABP\"\nversion = \"1.0\"\nchanges = \"New.\"\n", `on line 2 of kingo-pod-course.toml, the version "1.0" is not a version`},
+		{"title = \"ABP\"\nchanges = \"New.\"\n", "in kingo-pod-course.toml, the version is missing"},
+		{"title = \"ABP\"\nversion = \"v1.0.0\"\nchanges = \"New.\"\n", `on line 2 of kingo-pod-course.toml, the version "v1.0.0"`},
+		{"title = \"\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "on line 1 of kingo-pod-course.toml, the title is missing"},
+		{"version = \"1.0.0\"\nchanges = \"New.\"\n", "in kingo-pod-course.toml, the title is missing"},
+		{head + "titel = \"x\"\n", `on line 4 of kingo-pod-course.toml, kingo-pod does not know "titel". Check how it is spelled.`},
 		// the course's commands (part 4i)
-		{"title = \"ABP\" \nversion = \"1.0.0\"\nchanges = \"New.\"\n\n[commands]\nmail = \"x\"\n", `line 6: [commands] mail: write it as mail = { run = "commands/mail.sh", about = "what it does" }`},
-		{head + "[commands]\nMail = { run = \"commands/m.sh\", about = \"x\" }\n", `line 5: [commands] "Mail" cannot be the name of a command`},
-		{head + "[commands]\nmail- = { run = \"commands/m.sh\", about = \"x\" }\n", `line 5: [commands] "mail-" cannot be the name of a command`},
-		{head + "[commands]\nup = { run = \"commands/up.sh\", about = \"x\" }\n", `line 5: [commands] "up" is a command of kingo-pod itself (kp up)`},
-		{head + "[commands]\nmail = { about = \"x\" }\n", "line 5: [commands] mail: say which file it runs"},
-		{head + "[commands]\nmail = { run = \"mail.sh\", about = \"x\" }\n", `line 5: [commands] mail: run = "mail.sh" must name a file in commands/`},
+		{"title = \"ABP\" \nversion = \"1.0.0\"\nchanges = \"New.\"\n\n[commands]\nmail = \"x\"\n", `on line 6 of kingo-pod-course.toml, write [commands] mail like this: mail = { run = "commands/mail.sh", about = "what it does" }`},
+		{head + "[commands]\nMail = { run = \"commands/m.sh\", about = \"x\" }\n", `on line 5 of kingo-pod-course.toml, "Mail" cannot be the name of a command`},
+		{head + "[commands]\nmail- = { run = \"commands/m.sh\", about = \"x\" }\n", `on line 5 of kingo-pod-course.toml, "mail-" cannot be the name of a command`},
+		{head + "[commands]\nup = { run = \"commands/up.sh\", about = \"x\" }\n", `on line 5 of kingo-pod-course.toml, "up" is a command of kingo-pod itself: kp up.`},
+		{head + "[commands]\nmail = { about = \"x\" }\n", "on line 5 of kingo-pod-course.toml, say which file the command mail runs"},
+		{head + "[commands]\nmail = { run = \"mail.sh\", about = \"x\" }\n", `on line 5 of kingo-pod-course.toml, the command mail runs "mail.sh", but run must name a file in commands/`},
 		{head + "[commands]\nmail = { run = \"commands/../x.sh\", about = \"x\" }\n", "must name a file in commands/"},
 		{head + "[commands]\nmail = { run = \"commands/.mail.sh\", about = \"x\" }\n", "must name a file in commands/"},
 		{head + "[commands]\nmail = { run = \"commands\", about = \"x\" }\n", "must name a file in commands/"},
-		{head + "[commands]\nmail = { run = \"commands/mail.sh\" }\n", "line 5: [commands] mail: about: missing. Write one line on what it does"},
-		{head + "[commands.mail]\nrun = \"commands/mail.sh\"\nabout = \"x\"\nshell = \"bash\"\n", `line 7: kingo-pod does not know "commands.mail.shell"`},
+		{head + "[commands]\nmail = { run = \"commands/mail.sh\" }\n", "on line 5 of kingo-pod-course.toml, the about line of the command mail is missing. Write one line on what the command does"},
+		{head + "[commands.mail]\nrun = \"commands/mail.sh\"\nabout = \"x\"\nshell = \"bash\"\n", `on line 7 of kingo-pod-course.toml, kingo-pod does not know "commands.mail.shell"`},
 		// the apps (plan of step 4)
-		{head + "[apps]\non = [\"n8n\"]\n", "line 4: [apps]: from is missing"},
-		{head + "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "line 4: port-offset: a course with apps needs one"},
-		{head + "port-offset = 30000\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "line 4: port-offset: a course with apps needs one from 1 to 24907"},
-		{head + "port-offset = 2028\n[apps]\non = [\"postgres\"]\nfrom = \"2.0.0\"\n", "line 6: [apps] on: PostgreSQL always comes along"},
-		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"2.0.0\"\n", `line 6: [apps] on: the app versions of kingo-pod 2.0.0 have no app "jupyter"; they have "n8n", "langflow"`},
-		{head + "port-offset = 2028\n[apps]\non = [\"n8n\", \"n8n\"]\nfrom = \"2.0.0\"\n", `line 6: [apps] on: "n8n" twice`},
-		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nmore = [\"langflow\"]\nfrom = \"2.0.0\"\n", "line 7: [apps] more comes with a later kingo-pod"},
-		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0\"\n", `line 7: [apps] from: "2.0" is not a kp version`},
-		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n", "line 7: [apps] from: this kingo-pod does not know the app versions of kingo-pod 9.0.0; it knows 2.0.0"},
+		{head + "[apps]\non = [\"n8n\"]\n", "on line 4 of kingo-pod-course.toml, from is missing in [apps]"},
+		{head + "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "on line 4 of kingo-pod-course.toml, a course with apps needs a port-offset"},
+		{head + "port-offset = 30000\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "on line 4 of kingo-pod-course.toml, a course with apps needs a port-offset from 1 to 24907"},
+		{head + "port-offset = 2028\n[apps]\non = [\"postgres\"]\nfrom = \"2.0.0\"\n", "on line 6 of kingo-pod-course.toml, on in [apps] names \"postgres\", but PostgreSQL always comes along"},
+		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"2.0.0\"\n", `on line 6 of kingo-pod-course.toml, on in [apps] names the app "jupyter", but the app versions of kingo-pod 2.0.0 have no such app. They have "n8n", "langflow"`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\", \"n8n\"]\nfrom = \"2.0.0\"\n", `on line 6 of kingo-pod-course.toml, on in [apps] names "n8n" twice`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nmore = [\"langflow\"]\nfrom = \"2.0.0\"\n", "on line 7 of kingo-pod-course.toml, [apps] more comes with a later kingo-pod"},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0\"\n", `on line 7 of kingo-pod-course.toml, from in [apps] says "2.0", which is not a version of kingo-pod`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n", "on line 7 of kingo-pod-course.toml, from in [apps] names the app versions of kingo-pod 9.0.0, but this kingo-pod does not know them. It knows those of kingo-pod 2.0.0"},
 		// a later set may bring an app this kingo does not know: newer kingo
-		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"9.0.0\"\n", "line 7: [apps] from: this kingo-pod does not know the app versions of kingo-pod 9.0.0"},
-		{head + "[apps]\nfrom = \"2.0.0\"\n", "line 5: [apps]: from without apps"},
+		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"9.0.0\"\n", "on line 7 of kingo-pod-course.toml, from in [apps] names the app versions of kingo-pod 9.0.0"},
+		{head + "[apps]\nfrom = \"2.0.0\"\n", "on line 5 of kingo-pod-course.toml, [apps] has from, but it names no apps"},
 		// what the beginning offers (part 4g)
-		{head + "[reset]\nparts = []\n", "line 4: [reset]: a course without apps has nothing to start anew"},
-		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n[reset]\nparts = [\"everything\"]\n", `line 9: [reset] parts: "everything" is always there`},
-		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n[reset]\nparts = [\"langflow\"]\n", `line 9: [reset] parts: "langflow" is no part of this course. It may name "n8n", "course-data"`},
-		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n[reset]\nparts = [\"n8n\", \"n8n\"]\n", `line 9: [reset] parts: "n8n" twice`},
-		{"title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n[keys]\nopenrouter = { for = [\"agents\"], name = \"x\" }\n", `line 5: kingo-pod does not know "keys.openrouter.name"`},
-		{"title = \"ABP\u202egnp.exe\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title: holds a character that does not show"},
-		{"title = \"ABP \\u001b[2J\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title: holds a character that does not show"},
-		{"title = \"" + strings.Repeat("a", 81) + "\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title: at most 80 characters"},
-		{"title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"\"\"\nNew.\nAnd more.\"\"\"\n", "line 3: changes: holds a character that does not show"},
-		{"title = \"ABP\"\nversion = \"1.0.0\"\n", "changes: missing. Write one sentence"},
-		{head + "\n[keys]\nopenrouter = { for = [\"agents\"] }\nnaver = { for = [\"agents\"] }\n", "line 7: naver: kingo-pod cannot give a key of this kind to the agents yet; it can for openrouter, anthropic"},
-		{head + "\n[keys]\nopenrouter = { for = [\"agents\", \"agents\"] }\n", `line 6: openrouter: "agents" twice`},
-		{head + "\n[keys]\nopenrouter = { for = [\"chat\"] }\n", `line 6: openrouter: "chat" is not one of "agents", "langflow", "n8n"`},
-		{head + "\n[keys]\nopenrouter = {}\n", "line 6: openrouter: say who uses the key"},
-		{head + "\n[keys]\nOpenRouter = { for = [\"n8n\"] }\n", `line 6: "OpenRouter" cannot name a kind of key`},
-		{head + "\n[keys.openrouter]\nfor = [\"chat\"]\n", `line 6: openrouter: "chat" is not one of`},
-		{head + "\n[gitignore]\nlines = [\"data/\", \"!.env\"]\n", `line 6: [gitignore] lines: "!.env" starts with !`},
+		{head + "[reset]\nparts = []\n", "on line 4 of kingo-pod-course.toml, the course has [reset], but a course without apps has nothing to start anew"},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n[reset]\nparts = [\"everything\"]\n", `on line 9 of kingo-pod-course.toml, parts in [reset] names "everything", but "everything" is always there`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n[reset]\nparts = [\"langflow\"]\n", `on line 9 of kingo-pod-course.toml, parts in [reset] names "langflow", which is not a part of this course. It may name "n8n", "course-data"`},
+		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n[reset]\nparts = [\"n8n\", \"n8n\"]\n", `on line 9 of kingo-pod-course.toml, parts in [reset] names "n8n" twice`},
+		{"title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n[keys]\nopenrouter = { for = [\"agents\"], name = \"x\" }\n", `on line 5 of kingo-pod-course.toml, kingo-pod does not know "keys.openrouter.name"`},
+		{"title = \"ABP\u202egnp.exe\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "on line 1 of kingo-pod-course.toml, the title holds a character that does not show"},
+		{"title = \"ABP \\u001b[2J\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "on line 1 of kingo-pod-course.toml, the title holds a character that does not show"},
+		{"title = \"" + strings.Repeat("a", 81) + "\"\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "on line 1 of kingo-pod-course.toml, the title is longer than 80 characters"},
+		{"title = \"ABP\"\nversion = \"1.0.0\"\nchanges = \"\"\"\nNew.\nAnd more.\"\"\"\n", "on line 3 of kingo-pod-course.toml, the sentence in changes holds a character that does not show"},
+		{"title = \"ABP\"\nversion = \"1.0.0\"\n", "in kingo-pod-course.toml, the sentence in changes is missing. Write one sentence"},
+		{head + "\n[keys]\nopenrouter = { for = [\"agents\"] }\nnaver = { for = [\"agents\"] }\n", "on line 7 of kingo-pod-course.toml, kingo-pod cannot give a key of the kind naver to the agents yet. It can give them keys of these kinds: openrouter, anthropic"},
+		{head + "\n[keys]\nopenrouter = { for = [\"agents\", \"agents\"] }\n", `on line 6 of kingo-pod-course.toml, the key openrouter names "agents" twice`},
+		{head + "\n[keys]\nopenrouter = { for = [\"chat\"] }\n", `on line 6 of kingo-pod-course.toml, the key openrouter is for "chat", which kingo-pod does not know. A key can be for one of these: "agents", "langflow", "n8n"`},
+		{head + "\n[keys]\nopenrouter = {}\n", "on line 6 of kingo-pod-course.toml, say who uses the key openrouter"},
+		{head + "\n[keys]\nOpenRouter = { for = [\"n8n\"] }\n", `on line 6 of kingo-pod-course.toml, "OpenRouter" cannot name a kind of key`},
+		{head + "\n[keys.openrouter]\nfor = [\"chat\"]\n", `on line 6 of kingo-pod-course.toml, the key openrouter is for "chat"`},
+		{head + "\n[gitignore]\nlines = [\"data/\", \"!.env\"]\n", `on line 6 of kingo-pod-course.toml, the line "!.env" in [gitignore] starts with !`},
 		{head + "\n[gitignore]\nlines = [\"  !.env\"]\n", "starts with !"},
-		{head + "\n[gitignore]\nlines = [\"\"]\n", "line 6: [gitignore] lines: an empty line"},
-		{head + "\n[gitignore]\nlines = [\"# kingo-pod: end\"]\n", `line 6: [gitignore] lines: "# kingo-pod: end": kingo-pod marks its own lines so`},
-		{head + "\n[gitignore]\nlines = [\"a\\nb\"]\n", "line 6: [gitignore] lines: \"a\\nb\" holds a character that does not show"},
-		{"title = \"ABP\nversion = \"1.0.0\"\n", "line 1: "},
-		{"title = 3\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "line 1: title has the wrong kind of value"},
-		{head + "title = \"again\"\n", "line 4: "},
+		{head + "\n[gitignore]\nlines = [\"\"]\n", "on line 6 of kingo-pod-course.toml, [gitignore] has an empty line"},
+		{head + "\n[gitignore]\nlines = [\"# kingo-pod: end\"]\n", `on line 6 of kingo-pod-course.toml, the line "# kingo-pod: end" in [gitignore] starts like the lines that kingo-pod marks as its own`},
+		{head + "\n[gitignore]\nlines = [\"a\\nb\"]\n", "on line 6 of kingo-pod-course.toml, the line \"a\\nb\" in [gitignore] holds a character that does not show"},
+		{"title = \"ABP\nversion = \"1.0.0\"\n", "on line 1 of kingo-pod-course.toml, kingo-pod cannot read this line."},
+		{"title = 3\nversion = \"1.0.0\"\nchanges = \"New.\"\n", "on line 1 of kingo-pod-course.toml, the value of title has the wrong kind."},
+		{head + "title = \"again\"\n", "on line 4 of kingo-pod-course.toml, "},
 	}
 	for _, c := range cases {
 		_, err := Parse([]byte(c.doc))
@@ -166,7 +166,7 @@ func TestCheckName(t *testing.T) {
 	}
 	for _, name := range []string{"", "a", "ABP", "Abp", "-ab", "ab-", "1abc", "ab--c", "abp-preview", "a b", "a_b", "a.b",
 		"ü-kurs", strings.Repeat("a", 29), "..", "a/b"} {
-		if err := CheckName(name); err == nil || !strings.Contains(err.Error(), "For example: abp-fmba-2027") {
+		if err := CheckName(name); err == nil || !strings.Contains(err.Error(), "An example is abp-fmba-2027") {
 			t.Errorf("%q: %v", name, err)
 		}
 	}
@@ -250,7 +250,7 @@ func TestTooManyCommands(t *testing.T) {
 	for i := 0; i <= MaxCommands; i++ {
 		doc += fmt.Sprintf("c%d = { run = \"commands/c%d.sh\", about = \"x\" }\n", i, i)
 	}
-	if _, err := Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), "line 4: [commands]: at most 20 commands") {
+	if _, err := Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), "on line 4 of kingo-pod-course.toml, [commands] names more than 20 commands") {
 		t.Errorf("%v", err)
 	}
 }

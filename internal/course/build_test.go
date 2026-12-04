@@ -258,8 +258,8 @@ func TestBuilt(t *testing.T) {
 	}
 
 	for v, msg := range map[string]string{
-		"1.2.0":      "says version 1.2.0, and the version you built before was 1.2.0. Raise it: 1.2.1 for a fix, 1.3.0 for new material, then build again",
-		"1.1.9":      "the version you built before was 1.2.0. Raise it",
+		"1.2.0":      "says version 1.2.0, but the version you built before was 1.2.0. Each new package needs a higher version. Raise the version, for example to 1.2.1 for a fix or to 1.3.0 for new material. Then build again",
+		"1.1.9":      "the version you built before was 1.2.0. Each new package needs a higher version. Raise the version",
 		"1.2.0-rc.1": "the version you built before was 1.2.0",
 	} {
 		if err := b.CheckVersion(v); err == nil || !strings.Contains(err.Error(), msg) {
@@ -280,7 +280,7 @@ func TestBuilt(t *testing.T) {
 	}
 	os.Remove(filepath.Join(dir, BuiltFile))
 	os.Symlink(filepath.Join(t.TempDir(), "x"), filepath.Join(dir, BuiltFile))
-	if _, err := LoadBuilt(dir); err == nil || !strings.Contains(err.Error(), "is no file (a link?)") {
+	if _, err := LoadBuilt(dir); err == nil || !strings.Contains(err.Error(), "is not a normal file. Maybe it is a link.") {
 		t.Errorf("link: %v", err)
 	}
 }
@@ -340,13 +340,13 @@ func TestCollectCourseData(t *testing.T) {
 	dir = newCourse(t)
 	withApps(t, dir, "")
 	write(t, dir, "course-data/a.sql", "CREATE TABLE a (id int);\n\\c n8n\n")
-	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), `course-data/a.sql: line 2 starts with \, a command of psql; course data runs SQL only`) {
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), `line 2 of course-data/a.sql starts with \, so psql would take it as a command of its own. Course data may hold SQL only`) {
 		t.Errorf("psql command: %v", err)
 	}
 	// without apps no classroom
 	dir = newCourse(t)
 	write(t, dir, "course-data/a.sql", "x")
-	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "course-data/ needs apps: its tables go into the apps' PostgreSQL") {
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "course-data/ needs apps, because its tables go into the PostgreSQL of the apps") {
 		t.Errorf("without apps: %v", err)
 	}
 	// [reset] names course data the course does not have
@@ -413,7 +413,7 @@ func TestCollectTemplates(t *testing.T) {
 	write(t, dir, "app-templates/langflow/reply.json", flow)
 	spec, _ := os.ReadFile(filepath.Join(dir, SpecFile))
 	os.WriteFile(filepath.Join(dir, SpecFile), []byte(strings.Replace(string(spec), `"n8n", "langflow"`, `"n8n"`, 1)), 0o644)
-	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "app-templates/langflow/reply.json: the course has no langflow in [apps] on") {
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "app-templates/langflow/reply.json is a template for langflow, but on in [apps] of kingo-pod-course.toml does not name langflow") {
 		t.Errorf("no langflow: %v", err)
 	}
 }
@@ -425,7 +425,7 @@ func TestCollectCommands(t *testing.T) {
 	spec := filepath.Join(dir, SpecFile)
 	data, _ := os.ReadFile(spec)
 	os.WriteFile(spec, append(data, "\n[commands]\nmail = { run = \"commands/mail.sh\", about = \"check the course mailbox\" }\n"...), 0o644)
-	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "[commands] mail runs commands/mail.sh, which the course does not hold") {
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "the command mail in [commands] runs commands/mail.sh, but the course does not hold that file") {
 		t.Errorf("without its file: %v", err)
 	}
 	write(t, dir, "commands/mail.sh", "echo mail\n")

@@ -38,7 +38,7 @@ type keyFile struct {
 }
 
 var keyHeader = template.Must(template.New("").Parse(
-	`# The signing key of the course {{.Course}}, {{.How}} on {{.Day}}.
+	`# This is the signing key of the course {{.Course}}. It was {{.How}} on {{.Day}}.
 # kp course build signs each package for your students with it, and their
 # kingo-pod takes only packages signed with it.
 #
@@ -110,7 +110,7 @@ func writeKey(path string, k *Key, how string, now time.Time) error {
 func SetAside(path string, now time.Time) (string, error) {
 	aside := path + ".replaced-" + now.Format("2006-01-02-150405")
 	if _, err := os.Lstat(aside); err == nil {
-		return "", fmt.Errorf("%s is there already; try again in a second", aside)
+		return "", fmt.Errorf("%s is there already. Try again in a second", aside)
 	}
 	return aside, os.Rename(path, aside)
 }
@@ -149,12 +149,12 @@ func LoadKey(path, course string) (*Key, error) {
 	}
 	seed, err := base64.StdEncoding.DecodeString(f.Private)
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, bad("private is damaged")
+		return nil, bad("its private half is damaged")
 	}
 	priv := ed25519.NewKeyFromSeed(seed)
 	pub := priv.Public().(ed25519.PublicKey)
 	if f.Public != base64.StdEncoding.EncodeToString(pub) {
-		return nil, bad("public and private do not belong together")
+		return nil, bad("its public half and its private half do not belong together")
 	}
 	return &Key{Course: course, Public: pub, private: priv}, nil
 }

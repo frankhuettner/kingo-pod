@@ -25,7 +25,7 @@ func TestCourseKeysToAnotherComputer(t *testing.T) {
 	fp := course.Fingerprint(key.Public)
 
 	r := a.run("", "course", "keys")
-	if r.code != 0 || !strings.Contains(r.out, "Your signing keys, in ~/.config/kingo-pod/course-keys:\n  abp-fmba-2027                fingerprint "+fp+"\n") ||
+	if r.code != 0 || !strings.Contains(r.out, "kingo-pod keeps your signing keys in ~/.config/kingo-pod/course-keys:\n  abp-fmba-2027                fingerprint "+fp+"\n") ||
 		!strings.Contains(r.out, "kp course keys show <course>") {
 		t.Errorf("list: %d\n%s%s", r.code, r.out, r.err)
 	}
@@ -78,7 +78,7 @@ func TestCourseKeysToAnotherComputer(t *testing.T) {
 	wrong, _, _ := course.NewKey(path, "abp-fmba-2027", b.newApp("", nil, nil, nil).Now())
 	r = b.run(line+"\n", "course", "keys", "add")
 	if r.code != 1 || !strings.Contains(r.err, "this computer has another signing key for abp-fmba-2027, with the fingerprint "+course.Fingerprint(wrong.Public)) ||
-		!strings.Contains(r.err, "kp course keys add --replace; nothing changed") {
+		!strings.Contains(r.err, "Nothing changed. To put the key from the line in its place, run: kp course keys add --replace") {
 		t.Errorf("another key: %d %s", r.code, r.err)
 	}
 	setVersion(t, dirB, "1.0.2", "Another fix.")

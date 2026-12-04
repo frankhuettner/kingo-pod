@@ -73,7 +73,7 @@ func Collect(dir string) (*Contents, error) {
 	add := func(name string, d fs.DirEntry) error {
 		switch {
 		case d.Type()&fs.ModeSymlink != 0:
-			return fmt.Errorf("%s is a link. A course package holds no links: put the file itself there", name)
+			return fmt.Errorf("%s is a link. A course package holds no links, so put the file itself in its place", name)
 		case d.IsDir():
 			if why := checkPath(name, true); why != "" {
 				return fmt.Errorf("%s %s", name, why)
@@ -155,21 +155,21 @@ func Collect(dir string) (*Contents, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Commands)) {
 		if _, ok := out.Files[c.Commands[name].Run]; !ok {
-			return nil, fmt.Errorf("[commands] %s runs %s, which the course does not hold", name, c.Commands[name].Run)
+			return nil, fmt.Errorf("the command %s in [commands] runs %s, but the course does not hold that file", name, c.Commands[name].Run)
 		}
 	}
 	if !c.HasCommands() && slices.ContainsFunc(slices.Collect(maps.Keys(out.Files)), func(f string) bool { return strings.HasPrefix(f, CommandsFolder+"/") }) {
-		out.Warnings = append(out.Warnings, fmt.Sprintf("%s/ holds files, but [commands] in %s names none, so no student can run them", CommandsFolder, SpecFile))
+		out.Warnings = append(out.Warnings, fmt.Sprintf("%s/ holds files, but [commands] in %s names none, so no student can run them.", CommandsFolder, SpecFile))
 	}
 	switch {
 	case hasData && !c.HasApps():
-		return nil, fmt.Errorf("%s/ needs apps: its tables go into the apps' PostgreSQL. Name them in [apps] of %s", DataFolder, SpecFile)
+		return nil, fmt.Errorf("%s/ needs apps, because its tables go into the PostgreSQL of the apps. Name the apps in [apps] of %s", DataFolder, SpecFile)
 	case !hasData && slices.Contains(c.Reset.Parts, DataFolder):
 		return nil, fmt.Errorf(`[reset] parts names %q, but %s/ holds no .sql or .csv file`, DataFolder, DataFolder)
 	}
 	if brief > briefFiles || briefSize > briefBytes {
 		out.Warnings = append(out.Warnings, fmt.Sprintf(
-			"ai-briefing/ holds %d files (%d KB). The AI reads it at the start of each session: keep it short, and put the rest into course-material/",
+			"ai-briefing/ holds %d files (%d KB). The AI reads it at the start of each session, so keep it short. Put the rest into course-material/.",
 			brief, (briefSize+1023)>>10))
 	}
 	return out, nil
@@ -288,7 +288,7 @@ func (c *Contents) Pack(out string, key *Key, password string) (*Head, error) {
 		return nil, err
 	}
 	if err := c.verify(file, n, key, password); err != nil {
-		return nil, fmt.Errorf("kingo-pod built a package it does not take itself: %w", err)
+		return nil, fmt.Errorf("kingo-pod built the package, but its own test of the package failed: %w", err)
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -380,7 +380,7 @@ func (c *Contents) verify(r io.ReaderAt, size int64, key *Key, password string) 
 		return err
 	}
 	if !maps.Equal(u.Files, c.Files) {
-		return errors.New("its files are not the course's")
+		return errors.New("the files in the package differ from the files in the course folder")
 	}
 	return nil
 }
@@ -405,7 +405,7 @@ type Built struct {
 
 const builtHeader = `# kp course build wrote this file. It remembers the last course package:
 # its version, its key and its files, so that the next build shows what is
-# new. Keep it with the course, also in git; it holds no secret.
+# new. Keep it with the course, also in git. It holds no secret.
 
 `
 
@@ -424,7 +424,7 @@ func LoadBuilt(dir string) (*Built, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s in %s is no file (a link?). Delete it, then build again", BuiltFile, dir)
+		return nil, fmt.Errorf("%s in %s is not a normal file. Maybe it is a link. Delete it, then build again", BuiltFile, dir)
 	}
 	data, err := root.ReadFile(BuiltFile)
 	if err != nil {
@@ -457,12 +457,12 @@ func (b *Built) CheckVersion(v string) error {
 	if err != nil || cmp > 0 {
 		return err
 	}
-	raise := "Raise the version"
+	raise := "Raise the version, then build again"
 	var x, y, z int
 	if n, _ := fmt.Sscanf(b.Version, "%d.%d.%d", &x, &y, &z); n == 3 && fmt.Sprintf("%d.%d.%d", x, y, z) == b.Version {
-		raise = fmt.Sprintf("Raise it: %d.%d.%d for a fix, %d.%d.0 for new material", x, y, z+1, x, y+1)
+		raise = fmt.Sprintf("Raise the version, for example to %d.%d.%d for a fix or to %d.%d.0 for new material. Then build again", x, y, z+1, x, y+1)
 	}
-	return fmt.Errorf("%s says version %s, and the version you built before was %s. %s, then build again", SpecFile, v, b.Version, raise)
+	return fmt.Errorf("%s says version %s, but the version you built before was %s. Each new package needs a higher version. %s", SpecFile, v, b.Version, raise)
 }
 
 // NewPasswordCheck makes the PasswordCheck for password.
@@ -546,7 +546,7 @@ func sqlOnly(root *os.Root, f string) error {
 	defer r.Close()
 	n, err := apps.PsqlCommand(r)
 	if err == nil && n > 0 {
-		err = fmt.Errorf("%s: line %d starts with \\, a command of psql; course data runs SQL only. Write it as SQL", f, n)
+		err = fmt.Errorf("line %d of %s starts with \\, so psql would take it as a command of its own. Course data may hold SQL only. Write the line as SQL", n, f)
 	}
 	return err
 }
@@ -562,7 +562,7 @@ func checkTemplates(root *os.Root, c *Spec, files map[string]string) error {
 		}
 		app := parts[1]
 		if !slices.Contains(c.Apps.On, app) {
-			return fmt.Errorf("%s: the course has no %s in [apps] on of %s", f, app, SpecFile)
+			return fmt.Errorf("%s is a template for %s, but on in [apps] of %s does not name %s", f, app, SpecFile, app)
 		}
 		data, err := root.ReadFile(f)
 		if err != nil {
@@ -573,7 +573,7 @@ func checkTemplates(root *os.Root, c *Spec, files map[string]string) error {
 			return fmt.Errorf("%s: %w", f, err)
 		}
 		if other, ok := seen[app+"/"+id]; ok {
-			return fmt.Errorf("%s and %s have the same id %s; each template needs its own", other, f, id)
+			return fmt.Errorf("%s and %s have the same id %s. Each template needs an id of its own", other, f, id)
 		}
 		seen[app+"/"+id] = f
 	}

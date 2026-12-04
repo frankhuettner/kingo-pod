@@ -25,10 +25,10 @@ func TestCourseNew(t *testing.T) {
 	for _, want := range []string{
 		"✓ kingo-pod made the course abp-fmba-2027 in ~/courses/abp-fmba-2027:",
 		"course-material/", "ai-briefing/", "ai-skills/",
-		"✓ Your signing key for abp-fmba-2027: ~/.config/kingo-pod/course-keys/abp-fmba-2027.key",
+		"✓ kingo-pod made your signing key for abp-fmba-2027 and saved it in ~/.config/kingo-pod/course-keys/abp-fmba-2027.key.",
 		"Keep a copy in a safe place",
 		"Next: open ~/courses/abp-fmba-2027/kingo-pod-course.toml",
-		"How to publish the course, step by step, with pictures: open ~/courses/abp-fmba-2027/HOW-TEACHERS-PUBLISH-THIS-COURSE.html in your browser.",
+		"The page ~/courses/abp-fmba-2027/HOW-TEACHERS-PUBLISH-THIS-COURSE.html shows how to publish the course, step by step, with pictures. Open it in your browser.",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("out lacks %q:\n%s", want, r.out)
@@ -165,8 +165,9 @@ func TestCourseBuild(t *testing.T) {
 	}
 	key, _ := course.LoadKey(l.places.CourseKey("abp-fmba-2027"), "abp-fmba-2027")
 	for _, want := range []string{
-		"abp-fmba-2027 1.0.0, the first version, with these 4 files:\n  ai-briefing/about-the-course.md\n",
-		"Not for your students: README.md, course-material/.env. Only kingo-pod-course.toml and the three folders go to them",
+		"You are about to build version 1.0.0 of the course abp-fmba-2027.\nIt is the first version, and it has these 4 files:\n  ai-briefing/about-the-course.md\n",
+		"Your students do not get these files: README.md, course-material/.env.\n" +
+			"They get only kingo-pod-course.toml and the folders course-material/, ai-briefing/, ai-skills/, course-data/, app-templates/ and commands/. Hidden files always stay out.\n",
 		"✓ kingo-pod built the course package abp-fmba-2027.kp\n  Version:      1.0.0\n  Folder:       ~/courses/abp-fmba-2027\n  Files:        4 (",
 		" KB)\n  Password:     none\n  Signed:       with your signing key, ~/.config/kingo-pod/course-keys/abp-fmba-2027.key\n" +
 			"                You need this key to make a legitimate change to this course.\n                Don't share it with others.\n" +
@@ -180,7 +181,7 @@ func TestCourseBuild(t *testing.T) {
 			t.Errorf("out lacks %q:\n%s", want, r.out)
 		}
 	}
-	if strings.Contains(r.out, "Your signing key") {
+	if strings.Contains(r.out, "kingo-pod made your signing key") {
 		t.Errorf("course new made the key already:\n%s", r.out)
 	}
 	file := filepath.Join(dir, "abp-fmba-2027.kp")
@@ -199,7 +200,7 @@ func TestCourseBuild(t *testing.T) {
 
 	// the same version again
 	r = l.run("", "course", "build", "~/courses/abp-fmba-2027")
-	if r.code != 1 || !strings.Contains(r.err, "kingo-pod-course.toml says version 1.0.0, and the version you built before was 1.0.0. Raise it: 1.0.1 for a fix, 1.1.0 for new material") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod-course.toml says version 1.0.0, but the version you built before was 1.0.0. Each new package needs a higher version. Raise the version, for example to 1.0.1 for a fix or to 1.1.0 for new material. Then build again") {
 		t.Errorf("same version: %d %s", r.code, r.err)
 	}
 
@@ -212,10 +213,10 @@ func TestCourseBuild(t *testing.T) {
 		t.Fatalf("code %d: %s %s", r.code, r.out, r.err)
 	}
 	for _, want := range []string{
-		"abp-fmba-2027 1.1.0; the version you built before was 1.0.0 (today 11:40):\n",
+		"You are about to build version 1.1.0 of the course abp-fmba-2027.\nYour last build was version 1.0.0 (today 11:40). Since then, these files are new, changed or gone:\n",
 		"  New      course-material/workbook-1.md\n",
 		"  Changed  course-material/welcome.md\n  Changed  kingo-pod-course.toml\n",
-		"! The files of abp-fmba-2027 you built before have no password; whoever has one keeps it.",
+		"! The packages of abp-fmba-2027 that you built before have no password. Anyone who has one of them can still open it.",
 		"  Files:        5 (", "  Password:     yes\n",
 	} {
 		if !strings.Contains(r.out, want) {
@@ -233,7 +234,7 @@ func TestCourseBuild(t *testing.T) {
 	// the next build keeps the password, and takes only the right one
 	setVersion(t, dir, "1.1.1", "A fix.")
 	r = l.run("k7mq-x2pd-9hfa-3rtx\n", "course", "build")
-	if r.code != 1 || !strings.Contains(r.err, "that is not the password of abp-fmba-2027 1.1.0. To give the course a new one: kp course build --password") {
+	if r.code != 1 || !strings.Contains(r.err, "that is not the password of version 1.1.0 of abp-fmba-2027. To give the course a new password, run: kp course build --password") {
 		t.Errorf("wrong password: %d %s", r.code, r.err)
 	}
 	r = l.run("", "course", "build")
@@ -241,7 +242,7 @@ func TestCourseBuild(t *testing.T) {
 		t.Errorf("no password: %d %s", r.code, r.err)
 	}
 	r = l.run("k7mq-x2pd-9hfa-3rtw\n", "course", "build")
-	if r.code != 0 || !strings.Contains(r.out, "No file changed since 1.1.0.") && !strings.Contains(r.out, "Changed  kingo-pod-course.toml") ||
+	if r.code != 0 || !strings.Contains(r.out, "Your last build was version 1.1.0 (today 11:40).\n  No file changed since version 1.1.0.") && !strings.Contains(r.out, "Changed  kingo-pod-course.toml") ||
 		!strings.Contains(r.out, "  Password:     yes\n") {
 		t.Errorf("right password: %d %s %s", r.code, r.out, r.err)
 	}
@@ -272,7 +273,7 @@ func TestCourseBuildKeepsTheKey(t *testing.T) {
 	}
 	// a course folder from a colleague, built never: the first build makes the key
 	r := l.run("", "course", "build", "~/courses/om-2027")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Your signing key for om-2027: ~/.config/kingo-pod/course-keys/om-2027.key") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod made your signing key for om-2027 and saved it in ~/.config/kingo-pod/course-keys/om-2027.key.") {
 		t.Fatalf("first: %d %s %s", r.code, r.out, r.err)
 	}
 	keyPath := l.places.CourseKey("om-2027")
@@ -290,7 +291,7 @@ func TestCourseBuildKeepsTheKey(t *testing.T) {
 	}
 	course.NewKey(keyPath, "om-2027", time.Now())
 	r = l.run("", "course", "build", "~/courses/om-2027")
-	if r.code != 1 || !strings.Contains(r.err, "is not the one that signed the last package ("+course.Fingerprint(first.Public)+")") {
+	if r.code != 1 || !strings.Contains(r.err, "The last package was signed with the key that has the fingerprint "+course.Fingerprint(first.Public)+".") {
 		t.Errorf("another key: %d %s", r.code, r.err)
 	}
 	os.Remove(keyPath)
@@ -305,7 +306,7 @@ func TestCourseBuildRefuses(t *testing.T) {
 	l.cwd = filepath.Join(l.places.Home, "Desktop")
 	os.MkdirAll(l.cwd, 0o755)
 	r := l.run("", "course", "build")
-	if r.code != 1 || !strings.Contains(r.err, "kingo-pod found no course in ~/Desktop: no kingo-pod-course.toml there or above") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod found no course in ~/Desktop, because there is no kingo-pod-course.toml in this folder or in a folder above it") {
 		t.Errorf("no course: %d %s", r.code, r.err)
 	}
 	r = l.run("", "course", "new", "~/courses/abp-fmba-2027")

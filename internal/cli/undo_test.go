@@ -221,7 +221,7 @@ func TestUndoBeginningWithCourseData(t *testing.T) {
 	os.MkdirAll(filepath.Join(src, "course-data"), 0o755)
 	os.WriteFile(filepath.Join(src, "course-data", "mails.csv"), []byte("id\n1\n"), 0o644)
 	r := l.run("", "course", "preview", src)
-	contains(t, "preview", r.out, "course-data/ changed. The preview's classroom keeps what it has; to load the new: kp undo ~/kingo-pod-preview/abp-fmba-2027, then the beginning, then course data")
+	contains(t, "preview", r.out, "course-data/ changed. The classroom of the preview project keeps the data it has. To load the new data, run kp undo ~/kingo-pod-preview/abp-fmba-2027 and choose \"the beginning\", then \"course data\".\n")
 	r = l.run("", "undo", "--to", "beginning", "--what", "everything")
 	if r.code != 0 || !strings.Contains(r.out, "✓ Anew, as at the course's start: n8n and course data. Your files stayed.") {
 		t.Fatalf("everything: %d %s %s", r.code, r.out, r.err)

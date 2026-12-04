@@ -70,7 +70,7 @@ func (a *App) courseFinding(p *project.Project) finding {
 		return finding{}
 	}
 	if st := course.LoadState(a.Places.CourseState(p.Course)); st.Waits != nil {
-		return finding{warn, fmt.Sprintf("%s %s waits: %s. Get it: kp update", p.Course, st.Waits.Version, st.Waits.Why)}
+		return finding{warn, fmt.Sprintf("Version %s of the course %s is ready. kingo-pod did not put it in yet, because %s. Run kp update to get it", st.Waits.Version, p.Course, st.Waits.Why)}
 	}
 	return finding{}
 }
@@ -94,19 +94,19 @@ func (a *App) courseFindings(ctx context.Context) []finding {
 	var out []finding
 	for _, in := range list.Courses {
 		if in.Address == "" {
-			out = append(out, finding{good, fmt.Sprintf("Course %s %s, from a file", in.Name, in.Version)})
+			out = append(out, finding{good, fmt.Sprintf("You installed the course %s %s from a package file. A new version comes only with kp install and the new package", in.Name, in.Version)})
 			continue
 		}
 		h, err := a.askCourse(ctx, in.Address)
 		switch {
 		case err != nil:
-			out = append(out, finding{warn, fmt.Sprintf("kingo-pod cannot reach the course %s at %s: %v. kpc starts with the %s you have", in.Name, in.Address, err, in.Version)})
+			out = append(out, finding{warn, fmt.Sprintf("kingo-pod could not check the course %s at %s: %v. kpc starts the course with the version you have, %s", in.Name, in.Address, err, in.Version)})
 		case h.Course != in.Name || h.Public != in.Public:
-			out = append(out, finding{warn, fmt.Sprintf("The address of the course %s holds another course or another teacher's file (%s, key %s)", in.Name, h.Course, course.FingerprintOf(h.Public))})
+			out = append(out, finding{warn, fmt.Sprintf("The address of the course %s holds another course, or a package with another teacher's key. The package there is %s, signed with the key %s. kpc starts the course with the version you have. Ask your teacher about the address", in.Name, h.Course, course.FingerprintOf(h.Public))})
 		default:
-			text := fmt.Sprintf("Course %s %s; its server answers", in.Name, in.Version)
+			text := fmt.Sprintf("The server of the course %s answers. You have version %s", in.Name, in.Version)
 			if c, err := version.Compare(h.Version, in.Version); err == nil && c > 0 {
-				text += fmt.Sprintf(" and has %s: kpc gets it at its next start", h.Version)
+				text += fmt.Sprintf(". The server has version %s, and kpc gets it at its next start", h.Version)
 			}
 			out = append(out, finding{good, text})
 		}
@@ -123,7 +123,7 @@ func (a *App) askCourse(ctx context.Context, addr string) (course.Head, error) {
 	case err != nil:
 		return course.Head{}, err
 	case ans.status != http.StatusOK:
-		return course.Head{}, fmt.Errorf("the server answered %d", ans.status)
+		return course.Head{}, fmt.Errorf("the server answered with the error %d", ans.status)
 	}
 	ans.body.Close()
 	if ans.headErr != nil {

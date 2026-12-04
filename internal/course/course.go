@@ -163,17 +163,18 @@ func (e *LaterError) Error() string {
 		return at(e.Line, e.What)
 	}
 	if e.Known {
-		return at(e.Line, fmt.Sprintf("%s comes with a later kingo-pod; this one cannot do it yet. Put # in front of its lines for now", e.Field))
+		return at(e.Line, fmt.Sprintf("%s comes with a later kingo-pod. This kingo-pod cannot do it yet. Put # in front of its lines for now", e.Field))
 	}
-	return at(e.Line, fmt.Sprintf("kingo-pod does not know %q. Check how it is spelled; if a newer kingo-pod knows it: kp update", e.Field))
+	return at(e.Line, fmt.Sprintf("kingo-pod does not know %q. Check how it is spelled. A newer kingo-pod may know it. To get the newest kingo-pod, run: kp update", e.Field))
 }
 
-// at puts the file and the line in front of msg: "kingo-course.toml, line 7: …".
+// at puts the file and the line in front of msg: "on line 7 of
+// kingo-pod-course.toml, …".
 func at(line int, msg string) string {
 	if line <= 0 {
-		return SpecFile + ": " + msg
+		return "in " + SpecFile + ", " + msg
 	}
-	return fmt.Sprintf("%s, line %d: %s", SpecFile, line, msg)
+	return fmt.Sprintf("on line %d of %s, %s", line, SpecFile, msg)
 }
 
 // Parse reads and checks kingo-course.toml. Each error names its line.
@@ -201,9 +202,11 @@ func Parse(data []byte) (Spec, error) {
 			switch {
 			case strings.HasPrefix(msg, "cannot decode TOML") && len(bad.Key()) == 2 && bad.Key()[0] == "commands":
 				name := bad.Key()[1]
-				msg = fmt.Sprintf(`[commands] %s: write it as %s = { run = "%s/%s.sh", about = "what it does" }`, name, name, CommandsFolder, name)
+				msg = fmt.Sprintf(`write [commands] %s like this: %s = { run = "%s/%s.sh", about = "what it does" }`, name, name, CommandsFolder, name)
 			case strings.HasPrefix(msg, "cannot decode TOML") && len(bad.Key()) > 0:
-				msg = strings.Join(bad.Key(), ".") + ` has the wrong kind of value: text goes in quotes ("1.0.0"), a list in [ ]`
+				msg = "the value of " + strings.Join(bad.Key(), ".") + ` has the wrong kind. Text goes in quotes, such as "1.0.0", and a list goes in [ ]`
+			default:
+				msg = "kingo-pod cannot read this line. The TOML reader says: " + msg
 			}
 			return s, errors.New(at(row, msg))
 		}
@@ -213,20 +216,20 @@ func Parse(data []byte) (Spec, error) {
 	fail := lines.fail
 
 	if err := CheckText(s.Title, 80); err != nil {
-		return s, fail("title: "+err.Error(), "title")
+		return s, fail("the title "+err.Error(), "title")
 	}
 	switch {
 	case s.Version == "":
-		return s, fail(`version: missing. Write one, for example version = "1.0.0"`, "version")
+		return s, fail(`the version is missing. Write one, for example version = "1.0.0"`, "version")
 	case !validVersion(s.Version):
-		return s, fail(fmt.Sprintf("version %q is not a version like 1.0.0 or 1.2.3", s.Version), "version")
+		return s, fail(fmt.Sprintf("the version %q is not a version like 1.0.0 or 1.2.3", s.Version), "version")
 	}
 	if err := CheckText(s.Changes, 300); err != nil {
-		return s, fail("changes: "+err.Error()+". Write one sentence on what is new in this version", "changes")
+		return s, fail("the sentence in changes "+err.Error()+". Write one sentence there on what is new in this version", "changes")
 	}
 
 	if len(s.Keys) > 20 {
-		return s, fail("[keys]: at most 20 keys", "keys")
+		return s, fail("[keys] names more than 20 keys. A course may have at most 20", "keys")
 	}
 	for _, kind := range slices.Sorted(maps.Keys(s.Keys)) {
 		use := s.Keys[kind]
@@ -234,16 +237,16 @@ func Parse(data []byte) (Spec, error) {
 			return s, fail(err.Error(), "keys", kind)
 		}
 		if len(use.For) == 0 {
-			return s, fail(fmt.Sprintf(`%s: say who uses the key, for example %s = { for = ["agents"] }`, kind, kind), "keys", kind)
+			return s, fail(fmt.Sprintf(`say who uses the key %s, for example %s = { for = ["agents"] }`, kind, kind), "keys", kind)
 		}
 		for i, t := range use.For {
 			switch {
 			case !slices.Contains(Targets, t):
-				return s, fail(fmt.Sprintf("%s: %q is not one of %s", kind, t, strings.Join(quoted(Targets), ", ")), "keys", kind, "for")
+				return s, fail(fmt.Sprintf("the key %s is for %q, which kingo-pod does not know. A key can be for one of these: %s", kind, t, strings.Join(quoted(Targets), ", ")), "keys", kind, "for")
 			case slices.Contains(use.For[:i], t):
-				return s, fail(fmt.Sprintf("%s: %q twice", kind, t), "keys", kind, "for")
+				return s, fail(fmt.Sprintf("the key %s names %q twice", kind, t), "keys", kind, "for")
 			case t == "agents" && !slices.Contains(keys.ForAgents, kind):
-				return s, fail(fmt.Sprintf("%s: kingo-pod cannot give a key of this kind to the agents yet; it can for %s", kind, strings.Join(keys.ForAgents, ", ")), "keys", kind, "for")
+				return s, fail(fmt.Sprintf("kingo-pod cannot give a key of the kind %s to the agents yet. It can give them keys of these kinds: %s", kind, strings.Join(keys.ForAgents, ", ")), "keys", kind, "for")
 			}
 		}
 	}
@@ -259,20 +262,20 @@ func Parse(data []byte) (Spec, error) {
 	}
 
 	if len(s.Ignore.Lines) > 200 {
-		return s, fail("[gitignore] lines: at most 200 lines", "gitignore", "lines")
+		return s, fail("[gitignore] has more than 200 lines. It may have at most 200", "gitignore", "lines")
 	}
 	for _, l := range s.Ignore.Lines {
 		switch {
 		case strings.TrimSpace(l) == "":
-			return s, fail("[gitignore] lines: an empty line. Take it out", "gitignore", "lines")
+			return s, fail("[gitignore] has an empty line. Take it out", "gitignore", "lines")
 		case strings.HasPrefix(strings.TrimSpace(l), "!"):
-			return s, fail(fmt.Sprintf("[gitignore] lines: %q starts with !, which would bring files back into git, maybe .env. kingo-pod does not take such lines", l), "gitignore", "lines")
+			return s, fail(fmt.Sprintf("the line %q in [gitignore] starts with !. Such a line would bring files back into git, maybe .env, so kingo-pod does not take it", l), "gitignore", "lines")
 		case strings.HasPrefix(strings.TrimSpace(l), "# kingo-pod"):
-			return s, fail(fmt.Sprintf("[gitignore] lines: %q: kingo-pod marks its own lines so. Write it another way", l), "gitignore", "lines")
+			return s, fail(fmt.Sprintf("the line %q in [gitignore] starts like the lines that kingo-pod marks as its own. Write it another way", l), "gitignore", "lines")
 		case len(l) > 200:
-			return s, fail("[gitignore] lines: a line has more than 200 characters", "gitignore", "lines")
+			return s, fail("a line in [gitignore] has more than 200 characters", "gitignore", "lines")
 		case strings.ContainsFunc(l, hidden):
-			return s, fail(fmt.Sprintf("[gitignore] lines: %q holds a character that does not show, such as a line break", l), "gitignore", "lines")
+			return s, fail(fmt.Sprintf("the line %q in [gitignore] holds a character that does not show, such as a line break", l), "gitignore", "lines")
 		}
 	}
 	return s, nil
@@ -285,30 +288,30 @@ func checkApps(s Spec, lines lineMap) error {
 	fail := lines.fail
 	if !s.HasApps() {
 		if s.Apps.From != "" {
-			return fail(`[apps]: from without apps. Name them, for example on = ["n8n", "langflow"]`, "apps", "from")
+			return fail(`[apps] has from, but it names no apps. Name them, for example on = ["n8n", "langflow"]`, "apps", "from")
 		}
 		return nil
 	}
 	// the set first: it says which apps there are
 	switch {
 	case s.Apps.From == "":
-		return fail(fmt.Sprintf(`[apps]: from is missing: the app versions the course runs, for example from = %q`, apps.Latest()), "apps")
+		return fail(fmt.Sprintf(`from is missing in [apps]. It names the app versions that the course runs, for example from = %q`, apps.Latest()), "apps")
 	case !validVersion(s.Apps.From):
-		return fail(fmt.Sprintf("[apps] from: %q is not a kp version like 2.0.0", s.Apps.From), "apps", "from")
+		return fail(fmt.Sprintf("from in [apps] says %q, which is not a version of kingo-pod like 2.0.0", s.Apps.From), "apps", "from")
 	case !apps.HasSet(s.Apps.From):
 		return &LaterError{Line: lines.of("apps", "from"), Known: true,
-			What: fmt.Sprintf("[apps] from: this kingo-pod does not know the app versions of kingo-pod %s; it knows %s. If you meant a newer kingo-pod: kp update",
+			What: fmt.Sprintf("from in [apps] names the app versions of kingo-pod %s, but this kingo-pod does not know them. It knows those of kingo-pod %s. If you meant a newer kingo-pod, get it with: kp update",
 				s.Apps.From, strings.Join(apps.Sets(), ", "))}
 	}
 	choosable := apps.Choosable(s.Apps.From)
 	for i, a := range s.Apps.On {
 		switch {
 		case a == "postgres":
-			return fail(`[apps] on: PostgreSQL always comes along; take "postgres" out`, "apps", "on")
+			return fail(`on in [apps] names "postgres", but PostgreSQL always comes along. Take "postgres" out`, "apps", "on")
 		case !slices.Contains(choosable, a):
-			return fail(fmt.Sprintf("[apps] on: the app versions of kingo-pod %s have no app %q; they have %s", s.Apps.From, a, strings.Join(quoted(choosable), ", ")), "apps", "on")
+			return fail(fmt.Sprintf("on in [apps] names the app %q, but the app versions of kingo-pod %s have no such app. They have %s", a, s.Apps.From, strings.Join(quoted(choosable), ", ")), "apps", "on")
 		case slices.Contains(s.Apps.On[:i], a):
-			return fail(fmt.Sprintf("[apps] on: %q twice", a), "apps", "on")
+			return fail(fmt.Sprintf("on in [apps] names %q twice", a), "apps", "on")
 		}
 	}
 	if s.PortOffset <= 0 || s.PortOffset > apps.MaxOffset {
@@ -316,7 +319,7 @@ func checkApps(s Spec, lines lineMap) error {
 		if s.PortOffset == 0 { // missing: the line of [apps]
 			where = []string{"apps"}
 		}
-		return fail(fmt.Sprintf("port-offset: a course with apps needs one from 1 to %d, so that its ports do not meet other courses'. kp course new writes one", apps.MaxOffset), where...)
+		return fail(fmt.Sprintf("a course with apps needs a port-offset from 1 to %d, so that its ports do not meet the ports of other courses. kp course new writes one", apps.MaxOffset), where...)
 	}
 	return nil
 }
@@ -328,16 +331,16 @@ func checkReset(s Spec, lines lineMap) error {
 		return nil
 	}
 	if !s.HasApps() {
-		return fail(`[reset]: a course without apps has nothing to start anew. Take [reset] out, or name the apps in [apps]`, "reset")
+		return fail(`the course has [reset], but a course without apps has nothing to start anew. Take [reset] out, or name the apps in [apps]`, "reset")
 	}
 	for i, p := range s.Reset.Parts {
 		switch {
 		case p == "everything":
-			return fail(`[reset] parts: "everything" is always there; take it out`, "reset", "parts")
+			return fail(`parts in [reset] names "everything", but "everything" is always there. Take it out`, "reset", "parts")
 		case !slices.Contains(s.AnewParts(true), p):
-			return fail(fmt.Sprintf("[reset] parts: %q is no part of this course. It may name %s", p, strings.Join(quoted(s.AnewParts(true)), ", ")), "reset", "parts")
+			return fail(fmt.Sprintf("parts in [reset] names %q, which is not a part of this course. It may name %s", p, strings.Join(quoted(s.AnewParts(true)), ", ")), "reset", "parts")
 		case slices.Contains(s.Reset.Parts[:i], p):
-			return fail(fmt.Sprintf("[reset] parts: %q twice", p), "reset", "parts")
+			return fail(fmt.Sprintf("parts in [reset] names %q twice", p), "reset", "parts")
 		}
 	}
 	return nil
@@ -362,7 +365,7 @@ func CheckName(name string) error {
 	if slices.Contains(KingoCommands, name) {
 		// kingo abp-fmba-2027 mail names the course: none is called like a
 		// command of kingo (Skizze, "Befehle": "kein Kurs heißt wie ein Befehl")
-		return fmt.Errorf("%q cannot be the name of a course: kingo-pod has a command of that name. Name the folder another way, for example abp-fmba-2027", name)
+		return fmt.Errorf("%q cannot be the name of a course, because kingo-pod has a command of that name. Name the folder another way, for example abp-fmba-2027", name)
 	}
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
@@ -372,21 +375,22 @@ func CheckName(name string) error {
 	if ok {
 		return nil
 	}
-	return fmt.Errorf("%q cannot be the name of a course. The name of a course is the name of its folder: "+
-		"2 to 28 characters, a to z, 0 to 9 and -, starting with a letter, not ending in -preview. For example: abp-fmba-2027", name)
+	return fmt.Errorf("%q cannot be the name of a course. The name of a course is the name of its folder. "+
+		"It has 2 to 28 characters: a to z, 0 to 9 and -. It starts with a letter and does not end in -preview. An example is abp-fmba-2027", name)
 }
 
 // CheckText says whether s can be a line that kingo shows: not empty, at
 // most max characters, and nothing that does not show or that turns text
 // around, so that a course cannot hide or fake a part of what kingo says.
+// Its error goes after the name of the line: "the title is missing".
 func CheckText(s string, max int) error {
 	switch {
 	case strings.TrimSpace(s) == "":
-		return errors.New("missing")
+		return errors.New("is missing")
 	case !utf8.ValidString(s):
-		return errors.New("not valid text (UTF-8)")
+		return errors.New("is not valid UTF-8 text")
 	case utf8.RuneCountInString(s) > max:
-		return fmt.Errorf("at most %d characters", max)
+		return fmt.Errorf("is longer than %d characters", max)
 	case strings.ContainsFunc(s, hidden):
 		return errors.New("holds a character that does not show, such as a line break")
 	}

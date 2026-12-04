@@ -83,9 +83,9 @@ func TestCoursePreview(t *testing.T) {
 	contains(t, "err", r.err, "✓ The course abp-fmba-2027-preview 1.0.0 is in abp-fmba-2027-preview now.")
 	contains(t, "out", r.out,
 		"✓ abp-fmba-2027-preview is a kingo-pod project now (~/kingo-pod-preview/abp-fmba-2027).",
-		"Not for your students: README.md. Only kingo-pod-course.toml and the three folders go to them",
+		"Your students do not get this file: README.md.\nThey get only kingo-pod-course.toml and the folders",
 		"Open the preview project as your students will: kpc ~/kingo-pod-preview/abp-fmba-2027\n",
-		"Your students get the course only from the file: kp course build")
+		"Your students get the course only from the package that kp course build makes.")
 	if fi, err := os.Stat(welcome); err != nil || fi.Mode().Perm() != 0o444 {
 		t.Errorf("welcome.md: %v %v", fi, err)
 	}
@@ -124,7 +124,7 @@ func TestCoursePreview(t *testing.T) {
 	// a change at the same version: the preview project gets the folder as it is
 	os.WriteFile(filepath.Join(src, "course-material", "welcome.md"), []byte("Welcome, v2.\n"), 0o644)
 	r = l.run("", "course", "preview", "~/courses/abp-fmba-2027")
-	if r.code != 0 || !strings.Contains(r.err, "✓ abp-fmba-2027-preview 1.0.0 again, with what changed since your last preview:\n  course-material/welcome.md\n") {
+	if r.code != 0 || !strings.Contains(r.err, "✓ kingo-pod put version 1.0.0 of abp-fmba-2027-preview into the preview project again. These files changed since your last preview:\n  course-material/welcome.md\n") {
 		t.Errorf("same version: %d %s %s", r.code, r.out, r.err)
 	}
 	if got := read(t, welcome); got != "Welcome, v2.\n" {
@@ -157,7 +157,7 @@ func TestCoursePreview(t *testing.T) {
 	// back to a lower version: as for the students, no
 	setVersion(t, src, "1.0.5", "A fix.")
 	r = l.run("", "course", "preview", "~/courses/abp-fmba-2027")
-	if r.code != 1 || !strings.Contains(r.err, "kingo-pod-course.toml says version 1.0.5, lower than 1.1.0 in the preview project. Your students' kingo-pod never goes back to a lower version. To see the course anew: kp course preview --fresh") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod-course.toml says version 1.0.5, but the preview project has the higher version 1.1.0 already. Your students' kingo-pod never goes back to a lower version. To make a new preview project, as a new student gets it, run: kp course preview --fresh") {
 		t.Errorf("lower: %d %s", r.code, r.err)
 	}
 
