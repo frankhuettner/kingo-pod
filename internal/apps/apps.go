@@ -73,7 +73,9 @@ var table = []App{
 	{Name: "n8n", Label: "n8n", Port: 5678, Health: "/healthz/readiness", Data: "/home/node/.n8n", Item: "workflow",
 		KeepID: "1000:1000", Files: true, DB: true, Keys: true, Memory: 512,
 		Anew: "an empty n8n: your workflows and credentials go", Holds: "workflows and credentials",
-		Logs: []string{ExecutionTables, "insights_raw", "insights_by_period"},
+		// insights_*: n8n's counts of its runs, with insights_metadata
+		// since 2.47 (CI run 47408713886)
+		Logs: []string{ExecutionTables, "insights_*"},
 		// what n8n 2.47.7 wrote by itself between two backups (CI run
 		// 46858599710): the account's updatedAt, its own trusted source's
 		// timestamp; and when an API key was last used, kingo's own at each

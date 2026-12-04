@@ -537,17 +537,19 @@ func TestAppsInPodman(t *testing.T) {
 	t.Run("the Code node runs in its own container, with Python and solvers", func(t *testing.T) {
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
 		key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
-		// Python with HiGHS and Pyomo, then JavaScript, behind a webhook
+		// Python with HiGHS and Pyomo, then JavaScript, behind a webhook.
+		// Not m.obj: n8n refuses the attribute obj before the code runs
+		// ("Access to attribute 'obj' is disallowed", CI run 47408713886)
 		py := "import highspy\nimport pyomo.environ as pyo\n" +
 			"h = highspy.Highs()\nh.setOptionValue('output_flag', False)\n" +
 			"x = h.addIntegral(lb=0, ub=10)\ny = h.addIntegral(lb=0, ub=10)\n" +
 			"h.addConstr(6 * x + 4 * y <= 24)\nh.addConstr(x + 2 * y <= 6)\nh.maximize(5 * x + 4 * y)\n" +
 			"m = pyo.ConcreteModel()\nm.x = pyo.Var(domain=pyo.NonNegativeIntegers, bounds=(0, 10))\n" +
 			"m.y = pyo.Var(domain=pyo.NonNegativeIntegers, bounds=(0, 10))\n" +
-			"m.obj = pyo.Objective(expr=5 * m.x + 4 * m.y, sense=pyo.maximize)\n" +
+			"m.profit = pyo.Objective(expr=5 * m.x + 4 * m.y, sense=pyo.maximize)\n" +
 			"m.a = pyo.Constraint(expr=6 * m.x + 4 * m.y <= 24)\nm.b = pyo.Constraint(expr=m.x + 2 * m.y <= 6)\n" +
 			"pyo.SolverFactory('appsi_highs').solve(m)\n" +
-			"return [{'json': {'highs': h.getInfo().objective_function_value, 'pyomo': pyo.value(m.obj)}}]\n"
+			"return [{'json': {'highs': h.getInfo().objective_function_value, 'pyomo': pyo.value(m.profit)}}]\n"
 		node := func(id, name, typ string, version int, params map[string]any) map[string]any {
 			return map[string]any{"id": id, "name": name, "type": typ, "typeVersion": version, "position": []int{0, 0}, "parameters": params}
 		}
@@ -1063,7 +1065,7 @@ func TestAppsInPodman(t *testing.T) {
 
 	t.Run("kp apps", func(t *testing.T) {
 		code, out, _ := w.kingo(dir, "apps")
-		for _, want := range []string{"PostgreSQL  localhost:7460", "n8n         http://localhost:7706", "Langflow    http://localhost:9888"} {
+		for _, want := range []string{"PostgreSQL      localhost:7460", "n8n             http://localhost:7706", "Langflow        http://localhost:9888"} {
 			if i := strings.Index(out, want); code != 0 || i < 0 || !strings.HasPrefix(strings.TrimSpace(strings.SplitN(out[i+len(want):], "\n", 2)[0]), "runs") {
 				t.Errorf("%d: no %q that runs in\n%s", code, want, out)
 			}
