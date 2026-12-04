@@ -26,16 +26,17 @@ USER ${NB_UID}
 # holds stays (--freeze-installed). Then the Python packages, each by
 # version and hash, no resolving (requirements.txt, made against
 # base.txt). pip check: no complaint that the image did not have before.
-COPY --chown=${NB_UID}:${NB_GID} requirements.txt /tmp/kingo/requirements.txt
-RUN cd /tmp/kingo \
- && (pip check 2>&1 || true) | sort > before.txt \
- && mamba install --yes --quiet --freeze-installed -c conda-forge "ipopt=3.14.20" "cyipopt=1.7.0" \
- && mamba clean --all --force-pkgs-dirs --yes \
- && pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt \
- && (pip check 2>&1 || true) | sort > after.txt \
- && echo "pip check, the image alone:" && cat before.txt \
- && echo "pip check, new:" && ! comm -13 before.txt after.txt | grep -v '^No broken requirements found' | grep . \
- && cd / && rm -rf /tmp/kingo \
+# (in /tmp, which everyone writes: a folder COPY or WORKDIR makes is root's)
+COPY --chown=${NB_UID}:${NB_GID} requirements.txt /tmp/kingo-requirements.txt
+RUN (pip check 2>&1 || true) | sort > /tmp/kingo-before.txt \
+ && cat /tmp/kingo-before.txt
+RUN mamba install --yes --freeze-installed -c conda-forge "ipopt=3.14.20" "cyipopt=1.7.0" \
+ && mamba clean --all --force-pkgs-dirs --yes
+RUN pip install --no-cache-dir --require-hashes --no-deps -r /tmp/kingo-requirements.txt \
+ && (pip check 2>&1 || true) | sort > /tmp/kingo-after.txt \
+ && echo "pip check, the image alone:" && cat /tmp/kingo-before.txt \
+ && echo "pip check, new:" && ! comm -13 /tmp/kingo-before.txt /tmp/kingo-after.txt | grep -v '^No broken requirements found' | grep . \
+ && rm /tmp/kingo-* \
  && fix-permissions "${CONDA_DIR}" "/home/${NB_USER}"
 
 # Julia's packages, by the versions of Manifest.toml, in a depot every
@@ -55,13 +56,14 @@ RUN case "$(uname -m)" in \
 
 # The build fails here, not in a student's notebook, when a solver does
 # not solve or jupyter-mcp is not in Jupyter.
-COPY --chown=${NB_UID}:${NB_GID} check.py check.jl /tmp/kingo-check/
-RUN python /tmp/kingo-check/check.py \
- && julia /tmp/kingo-check/check.jl \
+COPY --chown=${NB_UID}:${NB_GID} check.py /tmp/kingo-check.py
+COPY --chown=${NB_UID}:${NB_GID} check.jl /tmp/kingo-check.jl
+RUN python /tmp/kingo-check.py \
+ && julia /tmp/kingo-check.jl \
  && jupyter server extension list 2>&1 | tee /tmp/extensions.txt \
  && grep -q 'jupyter_mcp_server.*enabled' /tmp/extensions.txt \
  && jupyter kernelspec list \
- && rm -rf /tmp/kingo-check /tmp/extensions.txt
+ && rm /tmp/kingo-check.py /tmp/kingo-check.jl /tmp/extensions.txt
 
 LABEL org.opencontainers.image.source="https://github.com/frankhuettner/kingo-pod" \
       org.opencontainers.image.description="Jupyter with Python and Julia for optimization, and jupyter-mcp, for kingo-pod"
