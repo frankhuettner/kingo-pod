@@ -26,7 +26,7 @@ USER ${NB_UID}
 # holds stays (--freeze-installed). Then the Python packages, each by
 # version and hash, no resolving (requirements.txt, made against
 # base.txt). pip check: no complaint that the image did not have before.
-COPY requirements.txt /tmp/kingo/requirements.txt
+COPY --chown=${NB_UID}:${NB_GID} requirements.txt /tmp/kingo/requirements.txt
 RUN cd /tmp/kingo \
  && (pip check 2>&1 || true) | sort > before.txt \
  && mamba install --yes --quiet --freeze-installed -c conda-forge "ipopt=3.14.20" "cyipopt=1.7.0" \
