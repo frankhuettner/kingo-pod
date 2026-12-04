@@ -833,3 +833,16 @@ func TestUpClearsAGhost(t *testing.T) {
 		}
 	})
 }
+
+// What kp status and kp doctor say the images take, before the download
+// (plan of step 6, part 6i): each row's measured size.
+func TestDiskNeed(t *testing.T) {
+	if got := DiskNeed([]string{"postgres", "n8n", "n8n-runners"}); got != (479+1300+940)<<20 {
+		t.Errorf("%d", got)
+	}
+	for _, a := range table {
+		if a.Disk == 0 {
+			t.Errorf("%s has no size", a.Name)
+		}
+	}
+}

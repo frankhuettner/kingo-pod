@@ -44,6 +44,10 @@ type App struct {
 	// Folder is a folder of the project the app works in, and where the
 	// app sees it: "notebooks:/home/jovyan/work"; "": none.
 	Folder string
+	// Disk is what the app's image takes on the disk, in MB, as Podman
+	// reports it (CI run 47437201293): for what kp status and kp doctor
+	// say before the download (plan of step 6, part 6i).
+	Disk int
 	// With is the app this one comes along with: it starts when that one
 	// is on, and a course does not name it (a sidecar). "": none.
 	With string
@@ -76,9 +80,9 @@ type Secret struct {
 // network follows its place here (see Manager.network). A sidecar comes
 // after its app.
 var table = []App{
-	{Name: "postgres", Label: "PostgreSQL", Port: 5432, Data: "/var/lib/postgresql/data", Memory: 2048},
+	{Name: "postgres", Label: "PostgreSQL", Port: 5432, Data: "/var/lib/postgresql/data", Memory: 2048, Disk: 479},
 	{Name: "n8n", Label: "n8n", Port: 5678, Health: "/healthz/readiness", Data: "/home/node/.n8n", Item: "workflow",
-		KeepID: "1000:1000", Files: true, DB: true, Keys: true, Memory: 512,
+		KeepID: "1000:1000", Files: true, DB: true, Keys: true, Memory: 512, Disk: 1300,
 		Anew: "an empty n8n: your workflows and credentials go", Holds: "workflows and credentials",
 		// insights_*: n8n's counts of its runs, with insights_metadata
 		// since 2.47 (CI run 47408713886)
@@ -93,7 +97,7 @@ var table = []App{
 		Noise: []string{"workflow_statistics", "workflow_statistics_delta", "processed_data", "invalid_auth_token", "user", "trusted_source",
 			"user_api_keys.updatedAt", "user_api_keys.lastUsedAt"}},
 	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", Item: "flow",
-		KeepID: "1000:1000", Files: true, DB: true, Keys: true, Memory: 1536,
+		KeepID: "1000:1000", Files: true, DB: true, Keys: true, Memory: 1536, Disk: 2660,
 		Anew: "an empty Langflow: your flows go", Holds: "flows and variables",
 		Logs: []string{"vertex_build", "transaction"},
 		// Langflow 1.13.2 (CI runs 46858599710, 46860816784): its key's
@@ -107,30 +111,30 @@ var table = []App{
 	// files and environment hold no secret but this token. It shares the
 	// course's network, as the Code node did inside n8n. With Python and
 	// solvers (images/n8n-runners).
-	{Name: "n8n-runners", Label: "n8n code runner", With: "n8n", Memory: 512,
+	{Name: "n8n-runners", Label: "n8n code runner", With: "n8n", Memory: 512, Disk: 940,
 		Secrets: []Secret{{Name: "auth-token", Named: "the token between n8n and its runners"}}},
 	// the course's database of vectors (part 6d; qdrant.go); /readyz
 	// answers without the key (Qdrant's source, src/actix/mod.rs)
-	{Name: "qdrant", Label: "Qdrant", Port: 6333, Health: "/readyz", Page: "/dashboard", Data: "/qdrant/storage", Memory: 512,
+	{Name: "qdrant", Label: "Qdrant", Port: 6333, Health: "/readyz", Page: "/dashboard", Data: "/qdrant/storage", Memory: 512, Disk: 199,
 		Anew: "an empty Qdrant: your collections go", Holds: "collections",
 		Secrets: []Secret{{Name: "api-key", Named: "the key for Qdrant"}}},
 	// the course's SQL workbench in the browser (part 6e; cloudbeaver.go);
 	// its workspace holds settings and saved queries, the data stays in
 	// PostgreSQL, so no backup takes it
-	{Name: "cloudbeaver", Label: "CloudBeaver", Port: 8978, Health: "/", Data: "/opt/cloudbeaver/workspace", Memory: 768,
+	{Name: "cloudbeaver", Label: "CloudBeaver", Port: 8978, Health: "/", Data: "/opt/cloudbeaver/workspace", Memory: 768, Disk: 709,
 		Secrets: []Secret{{Name: "password", Named: "your password for CloudBeaver", Login: true}}},
 	// notebooks in Python and Julia for optimization, the agent's way in
 	// through jupyter-mcp (part 6f; jupyter.go); the notebooks live in the
 	// project, so git, backups and packed files hold them; /api answers
 	// without the token
 	{Name: "jupyter", Label: "Jupyter", Port: 8888, Health: "/api", Page: "/lab", Folder: "notebooks:/home/jovyan/work",
-		KeepID: "1000:100", Memory: 1536,
+		KeepID: "1000:100", Memory: 1536, Disk: 6090,
 		Secrets: []Secret{{Name: "token", Named: "the token for Jupyter"}}},
 	// the mailbox of the mail assistant (part 6g; mail.go): no port, no web
 	// page, kp mail; its volume holds the account, which no backup takes:
 	// the mailbox at the provider is the source. Its roles in PostgreSQL
 	// are kingo 1.x's, which the workshop's workflows and flows use.
-	{Name: "mail", Label: "Mail", Data: "/data", Memory: 256,
+	{Name: "mail", Label: "Mail", Data: "/data", Memory: 256, Disk: 96,
 		Secrets: []Secret{
 			{Name: "container", Named: "the mail service's password for PostgreSQL"},
 			{Name: "n8n", Named: "n8n's password for the mail tables"},
@@ -347,6 +351,18 @@ func Ports(offset int) []int {
 		}
 	}
 	return out
+}
+
+// DiskNeed is what the images of the apps names take on the disk, in
+// bytes.
+func DiskNeed(names []string) int64 {
+	var mb int64
+	for _, n := range names {
+		if a, ok := Lookup(n); ok {
+			mb += int64(a.Disk)
+		}
+	}
+	return mb << 20
 }
 
 // MaxOffset keeps every port under 32768, below the ports the system hands

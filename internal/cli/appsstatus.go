@@ -180,10 +180,6 @@ func (a *App) appsRows(al *appsLook) []string {
 	return out
 }
 
-// imagesRoom is about the room the images of a course with n8n, Langflow
-// and PostgreSQL take (probe 4-0: 4.3 GB, Langflow 2.6 GB), with a margin.
-const imagesRoom = 5e9
-
 // appsFindings are what the apps of the courses on this laptop need (plan
 // of step 4, part 4d): Podman, new enough; under Linux the IDs that
 // rootless Podman gives its containers; on a Mac its machine; and room for
@@ -225,12 +221,15 @@ func (a *App) appsFindings(ctx context.Context, lk *looked) []finding {
 	}
 	for _, c := range cs {
 		_, missing, err := m.Images(ctx, c)
+		// what the missing images take, as measured (apps.App.Disk); the
+		// download needs a margin beside it
+		need := apps.DiskNeed(missing)
 		switch {
 		case err != nil || len(missing) == 0:
-		case lk.laptop.DiskTotal > 0 && lk.laptop.DiskFree < imagesRoom:
-			out = append(out, finding{bad, fmt.Sprintf("The apps of %s are not downloaded yet, and they need about 4.3 GB. Only %s are free. To make room, delete files that you no longer need%s", c.Name, size(lk.laptop.DiskFree, 1e9), trash(a.GOOS))})
+		case lk.laptop.DiskTotal > 0 && float64(lk.laptop.DiskFree) < float64(need)*1.2:
+			out = append(out, finding{bad, fmt.Sprintf("The apps of %s are not downloaded yet, and they need about %s. Only %s are free. To make room, delete files that you no longer need%s", c.Name, size(uint64(need), 1e9), size(lk.laptop.DiskFree, 1e9), trash(a.GOOS))})
 		default:
-			out = append(out, finding{warn, fmt.Sprintf("The apps of %s are not downloaded yet. They take about 4.3 GB. kpc gets them at its next start. To get them now, run: kp up", c.Name)})
+			out = append(out, finding{warn, fmt.Sprintf("The apps of %s are not downloaded yet. They take about %s. kpc gets them at its next start. To get them now, run: kp up", c.Name, size(uint64(need), 1e9))})
 		}
 	}
 	return out

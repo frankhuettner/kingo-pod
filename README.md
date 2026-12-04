@@ -145,9 +145,21 @@ what the sandbox allows for it: `docs/sandbox.md`.
 
 ## Apps
 
-A course can bring apps: n8n and Langflow, with PostgreSQL. kingo-pod runs
+A course can bring apps, with PostgreSQL always beside them. kingo-pod runs
 them in Podman, each course in its own network and with its own data, and
-without Podman's socket. In `kingo-pod-course.toml`:
+without Podman's socket. The apps:
+
+| App | What for | On disk |
+|---|---|---|
+| `n8n` | workflows; its Code node runs in a container of its own, with Python, HiGHS, Pyomo and PuLP | 2.2 GB |
+| `langflow` | flows; with ragas, statsmodels, NeMo Guardrails and the component Qdrant | 2.7 GB |
+| `qdrant` | a database of vectors, with a key of its own | 0.2 GB |
+| `cloudbeaver` | an SQL workbench in the browser, with the connection `classroom` | 0.7 GB |
+| `jupyter` | notebooks in Python and Julia (JuMP, HiGHS, Ipopt); the agent works in them through jupyter-mcp | 6.1 GB |
+| `mail` | the mailbox of the mail assistant: a course's, or your own (`kp mail`) | 0.1 GB |
+
+PostgreSQL takes 0.5 GB. A course should name only the apps it needs. In
+`kingo-pod-course.toml`:
 
 ```toml
 port-offset = 2028   # the apps' ports: standard + offset (Langflow 9888)
@@ -170,8 +182,16 @@ from = "2.0.0"       # the app versions as kingo-pod 2.0.0 runs them
   in; `kp down` stops them, and their data stays; `kp logs [<app>]`
   shows what they wrote last.
 - `kp apps` lists them with their addresses and states; in a terminal,
-  pick one to open it in the browser or restart it, and for n8n to see
-  your login or give it a new password (your workflows stay).
+  pick one to open it in the browser (Jupyter logged in, Qdrant on its
+  dashboard) or restart it, to see its login (n8n, CloudBeaver, Qdrant's
+  key, Jupyter's token), or for n8n and CloudBeaver to give it a new one.
+- `kp mail` sets up the mail service's account: a mailbox made for the
+  course, from which kingo-pod sends what you approved in n8n, and only to
+  your own address; or your own mailbox, from which it never sends, and
+  where workflows may change mails or put drafts only after you turned
+  that on with `kp mail` (both start off). The agent reads the mail tables
+  of a course's mailbox, never those of your own. The course's case goes
+  into `mail-case/` of the course.
 - Only one course's apps run at a time.
 - `files-for-apps/` in the project is `/files-for-apps` in n8n and
   Langflow; what they write there belongs to you.
@@ -181,13 +201,23 @@ from = "2.0.0"       # the app versions as kingo-pod 2.0.0 runs them
 - kingo-pod sets the apps up: your account in n8n, and the project's keys,
   named by their kind (`openrouter`): in n8n as credentials, each only for
   its provider's address, and in Langflow as global variables. n8n also
-  gets `classroom`, the course's database. A key goes to the apps the
-  course names in `for`; a kind the course does not name goes to all.
+  gets `classroom`, the course's database, and the ways to Qdrant
+  (credential `qdrant`) and to the mail tables (credential `mail`);
+  Langflow gets `qdrant_url` and `qdrant`. A key goes to the apps the
+  course names in `for`; a kind the course does not name goes to all. No
+  key for models goes into n8n's code runner or into Jupyter, where the
+  agent could run code.
+- The agent reaches each app on its port with a key of its own: n8n with
+  fewer rights than yours, Langflow, Qdrant, and Jupyter, whose notebooks
+  it uses through jupyter-mcp (Claude Code and OpenCode are told of it by
+  the name of the variable, never the token). Jupyter reads PostgreSQL as
+  the agent's role. `notebooks/` in the project is Jupyter's folder.
 - n8n and Langflow keep the keys that lock their data in their own data,
   so nothing is lost if kingo-pod's file with the passwords goes.
 - On a Mac the apps run in Podman's machine. kingo-pod makes it when there is
-  none (`podman-machine-default`, with the memory the course's apps want:
-  4 GB for n8n and Langflow, as kingo 1.x measured; macOS keeps 3 GB),
+  none (`podman-machine-default`, with the memory the course's apps want,
+  from 2 GB for PostgreSQL alone up to 7.5 GB with every app; macOS
+  keeps 3 GB),
   starts it when it stopped, and restarts it when it runs but does not
   answer, as after the Mac slept. `kp apps` → "Give the apps more
   memory" gives it more; the machine and everything in it stop for a
@@ -223,6 +253,8 @@ databases:
 
 - the databases `classroom`, `n8n` and `langflow`, as `pg_dump` writes
   them, without n8n's executions and Langflow's logs;
+- Qdrant's collections, each as a snapshot of Qdrant's, made only when it
+  changed;
 - n8n's workflows and Langflow's flows, each as a JSON file;
 - the project's files as git would hold them, read without `.git/`, which
   the agent can change.

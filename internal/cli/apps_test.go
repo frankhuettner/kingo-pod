@@ -698,7 +698,8 @@ func TestDoctorWithApps(t *testing.T) {
 	subIDFiles = []string{ids, ids}
 	l.podman = &fakePodman{noImages: true}
 	os.WriteFile(ids, []byte("other:100000:65536\n"), 0o644)
-	if out := doctor(); !strings.Contains(out, "none for mina") || !strings.Contains(out, "not downloaded yet") {
+	// the course's images, as measured: PostgreSQL, n8n and its runner
+	if out := doctor(); !strings.Contains(out, "none for mina") || !strings.Contains(out, "not downloaded yet") || !strings.Contains(out, "about 2.9 GB") {
 		t.Errorf("no IDs, no images:\n%s", out)
 	}
 	os.WriteFile(ids, []byte("other:100000:65536\nmina:165536:65536\n"), 0o644)

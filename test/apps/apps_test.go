@@ -511,6 +511,8 @@ func TestAppsInPodman(t *testing.T) {
 	}
 	// what the images take on disk, for what kp status and doctor say
 	t.Logf("the images:\n%s", w.podmanOut(t, "images", "--format", "{{.Repository}}:{{.Tag}} {{.Size}}"))
+	// what each app takes in memory once it runs, for App.Memory (part 6i)
+	t.Logf("memory after the start:\n%s", w.podmanOut(t, "stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}"))
 
 	t.Run("a second up changes nothing", func(t *testing.T) {
 		code, _, errOut := w.kingo(dir, "up")
