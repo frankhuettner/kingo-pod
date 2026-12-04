@@ -135,7 +135,7 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 		return err
 	}
 	for _, k := range objects(old, "id", "label") {
-		if k["label"] == "kingo" || k["label"] == "agent (kingo pod)" {
+		if k["label"] == "kingo pod" || k["label"] == "agent (kingo pod)" {
 			if err := rest.do(ctx, "DELETE", "/rest/api-keys/"+k["id"], nil, nil); err != nil {
 				return fmt.Errorf("the old API key %s: %w", k["label"], err)
 			}
@@ -146,7 +146,7 @@ func (m *Manager) n8nKeys(ctx context.Context, c Course, sec *Secrets, save func
 		into  *string
 		scope func(string) bool
 	}{
-		{"kingo", &sec.N8n.KingoKey, func(string) bool { return true }},
+		{"kingo pod", &sec.N8n.KingoKey, func(string) bool { return true }},
 		{"agent (kingo pod)", &sec.N8n.AgentKey, agentScope},
 	} {
 		var made struct {
