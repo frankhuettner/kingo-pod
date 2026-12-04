@@ -247,6 +247,10 @@ def make_test_mail(n, address):
 
 
 def deliver_test(paths, cfg, n):
+    # the case's test mails never go into an own mailbox: its next sync would carry them to the provider
+    # (code review of kingo-pod's step 6), as the seed (cli.py) refuses it
+    if getattr(cfg, "own", False):
+        raise RuntimeError("the course's test mails never go into your own mailbox")
     message_id, raw = make_test_mail(n, cfg.address)
     name = f"{int(time.time())}.{os.getpid()}_{secrets.token_hex(3)}.{socket.gethostname()}"
     _deliver(paths.folder(INBOX), name, raw, sub="new")

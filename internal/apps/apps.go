@@ -35,6 +35,10 @@ type App struct {
 	Memory int
 	// Logs and Noise are tables of the app's database (see Database).
 	Logs, Noise []string
+	// Stop is how many seconds Podman gives the app to stop before it ends
+	// it; 0: 10. Mail's 60 are longer than its SMTP timeout (30 s), so that
+	// it finishes the mail it is sending (images/mail/Dockerfile).
+	Stop int
 	// KeepID is the user the app runs as, "uid:gid". Under rootless Podman
 	// that user must be the student, so that what it writes in the project
 	// belongs to the student (kingo 1.6; probe 1 of step 4). "": as the
@@ -142,7 +146,7 @@ var table = []App{
 	// page, kp mail; its volume holds the account, which no backup takes:
 	// the mailbox at the provider is the source. Its roles in PostgreSQL
 	// are kingo 1.x's, which the workshop's workflows and flows use.
-	{Name: "mail", Label: "Mail", Data: "/data", Memory: 256, Disk: 96,
+	{Name: "mail", Label: "Mail", Data: "/data", Memory: 256, Disk: 96, Stop: 60,
 		CourseFolder: "mail-case:/opt/case", Classroom: []string{"sync_state"},
 		Secrets: []Secret{
 			{Name: "container", Named: "the mail service's password for PostgreSQL"},

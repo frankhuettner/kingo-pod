@@ -13,7 +13,7 @@
 --   processed   n8n claims a mail per workflow, then writes its result
 --   sync_state  the container
 --   seeded      the container, when `kingo mail seed` put the case mailbox into an account
---   calendar    `kingo up` makes it a copy of the course case's (case/calendar.csv); n8n and
+--   calendar    `kp up` makes it a copy of the course's mail-case/calendar.csv; n8n and
 --               Langflow read
 --   chunks      n8n embeds the mails ("Einbetten"), `kingo mail seed` loads the case documents;
 --               Langflow searches, "Draft Reply" without the internal rows (row level security)

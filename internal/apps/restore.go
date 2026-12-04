@@ -74,7 +74,8 @@ func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.
 	}
 	stopped, err := m.shield(ctx, func(ctx context.Context, m *Manager) error {
 		if isApp {
-			if _, err := output(ctx, m.Podman, nil, "stop", "-t", "10", c.Container(db)); err != nil {
+			a, _ := Lookup(db)
+			if _, err := output(ctx, m.Podman, nil, "stop", "-t", a.wait(), c.Container(db)); err != nil {
 				m.dropDatabase(ctx, c, tmp)
 				return err
 			}

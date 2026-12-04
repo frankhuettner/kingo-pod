@@ -306,7 +306,7 @@ func (a *App) manager(name string) (*apps.Manager, error) {
 		}
 		runner = apps.Podman{Path: path}
 	}
-	return &apps.Manager{
+	m := &apps.Manager{
 		Podman: runner, GOOS: a.GOOS,
 		Secrets: a.Places.AppsSecrets(name), Temp: a.Places.AppsTemp(), Lock: a.Places.AppsLock(),
 		TZ:       timeZone(a.Getenv),
@@ -315,7 +315,11 @@ func (a *App) manager(name string) (*apps.Manager, error) {
 		Wait:     5 * time.Minute,
 		Settle:   a.AppsSettle,
 		MemTotal: func() uint64 { return a.Laptop(context.Background()).MemTotal },
-	}, nil
+	}
+	// a backup before new versions, whatever starts the apps: kp up, kc,
+	// kp mail forget, a new login of CloudBeaver (code review of step 6)
+	m.BeforeNewVersions = func(ctx context.Context, was apps.Course) error { return a.backupBeforeNewVersions(ctx, was, m) }
+	return m, nil
 }
 
 // offerPodman offers to install Podman under Linux (Ubuntu, WSL) for the
@@ -499,10 +503,9 @@ func loginHint(c apps.Course, where string) string {
 	return fmt.Sprintf("To see your logins for %s, run kp apps%s and pick the app, then Show the login.", andList(labels), where)
 }
 
-// upLocked starts c's apps, with a backup before new versions; Up takes
-// the lock of all apps (up and down).
+// upLocked starts c's apps, with a backup before new versions (manager);
+// Up takes the lock of all apps (up and down).
 func (a *App) upLocked(ctx context.Context, m *apps.Manager, c apps.Course) error {
-	m.BeforeNewVersions = func(ctx context.Context, was apps.Course) error { return a.backupBeforeNewVersions(ctx, was, m) }
 	return m.Up(ctx, c)
 }
 

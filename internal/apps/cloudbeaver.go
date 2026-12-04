@@ -76,12 +76,11 @@ func init() {
 // resetCloudBeaver makes CloudBeaver anew, with a new password: kp up
 // makes one again in place of the one that goes (EnsureSecrets).
 func resetCloudBeaver(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
-	delete(sec.App["cloudbeaver"], "password")
-	sec.forget("cloudbeaver")
-	if err := save(); err != nil {
-		return err
-	}
-	return m.anew(ctx, c, "cloudbeaver", 10)
+	return m.anew(ctx, c, "cloudbeaver", func() error {
+		delete(sec.App["cloudbeaver"], "password")
+		sec.forget("cloudbeaver")
+		return save()
+	})
 }
 
 // errCloudBeaverLogin is CloudBeaver refusing kingo-pod's login: its

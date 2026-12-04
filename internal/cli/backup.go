@@ -162,14 +162,16 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 		})
 	}
 	// what an app without a database of its own keeps: Qdrant's
-	// collections, each as a snapshot made only when it changed (part 6d)
+	// collections, each as a snapshot made only when it changed (part 6d).
+	// With the dumps, as a snapshot is a moment's, like pg_dump's: the
+	// session need not wait for it (code review of step 6).
 	for _, app := range c.Snapshots() {
 		what := fmt.Sprintf("the %s of %s", app.Holds, app.Label) // "the collections of Qdrant"
 		if !running[app.Name] {
 			mk.Miss(fmt.Sprintf("%s are not in the backup, because %s is not running", what, app.Label))
 			continue
 		}
-		items.Go(func() {
+		dumps.Go(func() {
 			var names []string
 			err := m.BackUp(ctx, c, app.Name, func(name, sum string, write func(io.Writer) error) error {
 				names = append(names, name)

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"time"
 )
 
 // Qdrant, the course's database of vectors (plan of step 6, part 6d): on
@@ -91,13 +92,16 @@ func qdrantCollections(ctx context.Context, key api) ([]string, error) {
 }
 
 // qdrantPage is how many points qdrantSum asks for at once.
-var qdrantPage = 1000
+var qdrantPage = 10000
 
 // qdrantSum is the sum of what the collection name holds: its settings,
 // and the id and version of each point, which a change of the point's
 // vector or payload raises (Qdrant's API: ScoredPoint.version). Without
 // the vectors, which can be large (an efficiency review of step 6), and
-// without the snapshot's own bytes, which differ each time.
+// without the snapshot's own bytes, which differ each time. The points in
+// the order of their ids, whatever order the pages came in; when the pages
+// missed one (fewer than Qdrant counts), the sum is one of its own, so
+// that a snapshot is made (code review of step 6).
 func qdrantSum(ctx context.Context, key api, name string) (string, error) {
 	path := "/collections/" + url.PathEscape(name)
 	var info struct {
@@ -108,8 +112,15 @@ func qdrantSum(ctx context.Context, key api, name string) (string, error) {
 	if err := key.do(ctx, "GET", path, nil, &info); err != nil {
 		return "", err
 	}
-	h := sha256.New()
-	h.Write(info.Result.Config)
+	var count struct {
+		Result struct {
+			Count int `json:"count"`
+		} `json:"result"`
+	}
+	if err := key.do(ctx, "POST", path+"/points/count", map[string]any{"exact": true}, &count); err != nil {
+		return "", err
+	}
+	versions := map[string]int64{}
 	for offset := 0; ; offset += qdrantPage {
 		var answer struct {
 			Result struct {
@@ -125,13 +136,26 @@ func qdrantSum(ctx context.Context, key api, name string) (string, error) {
 			return "", err
 		}
 		for _, p := range answer.Result.Points {
-			fmt.Fprintf(h, "\n%v %d", p.ID, p.Version)
+			versions[fmt.Sprint(p.ID)] = p.Version
 		}
 		if len(answer.Result.Points) < qdrantPage {
-			return hex.EncodeToString(h.Sum(nil)), nil
+			break
 		}
 	}
+	h := sha256.New()
+	h.Write(info.Result.Config)
+	if len(versions) != count.Result.Count {
+		fmt.Fprintf(h, "\nmissed points at %s", time.Now())
+	}
+	for _, id := range slices.Sorted(maps.Keys(versions)) {
+		fmt.Fprintf(h, "\n%s %d", id, versions[id])
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
+
+// qdrantSlow is how long a snapshot may take to be made or to go back
+// into Qdrant: it grows with the collection.
+const qdrantSlow = 30 * time.Minute
 
 // backUpQdrant keeps each of Qdrant's collections: a snapshot of it, made
 // only when its sum is new.
@@ -162,7 +186,9 @@ func qdrantSnapshot(ctx context.Context, m *Manager, key api, name string, w io.
 			Name string `json:"name"`
 		} `json:"result"`
 	}
-	if err := key.do(ctx, "POST", path+"?wait=true", nil, &made); err != nil {
+	slow := key
+	slow.wait = qdrantSlow
+	if err := slow.do(ctx, "POST", path+"?wait=true", nil, &made); err != nil {
 		return err
 	}
 	file := path + "/" + url.PathEscape(made.Result.Name)
@@ -180,6 +206,8 @@ func restoreQdrant(ctx context.Context, m *Manager, c Course, sec Secrets, files
 		return err
 	}
 	name := c.Container("qdrant")
+	slow := key
+	slow.wait = qdrantSlow
 	for i, coll := range slices.Sorted(maps.Keys(files)) {
 		// Qdrant's own folder for snapshots, in the container, not in the
 		// volume
@@ -187,7 +215,7 @@ func restoreQdrant(ctx context.Context, m *Manager, c Course, sec Secrets, files
 		if _, err := output(ctx, m.Podman, nil, "cp", files[coll], name+":"+inside); err != nil {
 			return fmt.Errorf("the collection %s did not go into Qdrant: %w", coll, err)
 		}
-		err := key.do(ctx, "PUT", "/collections/"+url.PathEscape(coll)+"/snapshots/recover?wait=true",
+		err := slow.do(ctx, "PUT", "/collections/"+url.PathEscape(coll)+"/snapshots/recover?wait=true",
 			map[string]string{"location": "file://" + inside, "priority": "snapshot"}, nil)
 		output(context.WithoutCancel(ctx), m.Podman, nil, "exec", name, "rm", "-f", inside)
 		if err != nil {

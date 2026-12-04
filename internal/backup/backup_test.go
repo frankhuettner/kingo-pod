@@ -396,8 +396,12 @@ func TestSnapshotList(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "snapshots"), 0o700)
 	os.WriteFile(filepath.Join(dir, filepath.FromSlash(Snapshots("qdrant"))), SnapshotList(names), 0o600)
 	files, err := About{Dir: dir}.SnapshotFiles("qdrant")
-	if err != nil || len(files) != 2 || files["a b/c ü"] != filepath.Join(dir, "snapshots", "qdrant", "a%20b%2Fc%20%C3%BC.snapshot") {
+	if err != nil || len(files) != 2 || files["a b/c ü"] != filepath.Join(dir, filepath.FromSlash(Snapshot("qdrant", "a b/c ü"))) {
 		t.Errorf("%v %v", files, err)
+	}
+	// two names apart only in case: two files, also on macOS
+	if a, b := Snapshot("qdrant", "Notes"), Snapshot("qdrant", "notes"); strings.EqualFold(a, b) || strings.ContainsAny(a[len("snapshots/qdrant/"):], "/ ") {
+		t.Errorf("%s %s", a, b)
 	}
 	// none: an empty Qdrant
 	os.WriteFile(filepath.Join(dir, filepath.FromSlash(Snapshots("qdrant"))), SnapshotList(nil), 0o600)

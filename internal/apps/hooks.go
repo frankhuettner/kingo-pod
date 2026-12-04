@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 )
@@ -101,7 +102,11 @@ func (m *Manager) ResetLogin(ctx context.Context, c Course, name string) ([][2]s
 	if err != nil {
 		return nil, err
 	}
-	if err := appHooks[name].reset.do(ctx, m, c, &sec, func() error { return SaveSecrets(m.Secrets, sec) }); err != nil {
+	r := appHooks[name].reset
+	if r == nil {
+		return nil, fmt.Errorf("kingo-pod cannot give %s a new login", name)
+	}
+	if err := r.do(ctx, m, c, &sec, func() error { return SaveSecrets(m.Secrets, sec) }); err != nil {
 		return nil, err
 	}
 	if sec, err = LoadSecrets(m.Secrets); err != nil { // as the reset left it

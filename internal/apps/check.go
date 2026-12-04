@@ -143,7 +143,7 @@ func (m *Manager) Remove(ctx context.Context, name string) error {
 		return err
 	}
 	if len(ks) > 0 {
-		if _, err := output(ctx, m.Podman, nil, append([]string{"rm", "-f", "-t", "10"}, ks...)...); err != nil {
+		if err := stopEach(ctx, m.Podman, []string{"rm", "-f"}, ks); err != nil {
 			return err
 		}
 	}

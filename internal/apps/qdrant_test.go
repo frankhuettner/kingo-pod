@@ -26,6 +26,7 @@ type fakeQdrant struct {
 	recovered   []string // "name location"
 	deleted     []string // snapshots and collections that went
 	snapshots   int
+	hidden      int // points Qdrant counts that the pages do not give
 }
 
 func (q *fakeQdrant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +51,8 @@ func (q *fakeQdrant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"collections": list})
 	case r.Method == "GET" && len(parts) == 2:
 		reply(map[string]any{"status": "green", "config": map[string]any{"params": map[string]any{"vectors": map[string]any{"size": 2}}}})
+	case r.Method == "POST" && len(parts) == 4 && parts[3] == "count":
+		reply(map[string]any{"count": len(q.collections[name]) + q.hidden})
 	case r.Method == "POST" && len(parts) == 4 && parts[3] == "query":
 		var body struct{ Limit, Offset int }
 		json.NewDecoder(r.Body).Decode(&body)
@@ -142,6 +145,13 @@ func TestQdrantBackUp(t *testing.T) {
 	q.collections["notes"][1] = `{"id":2,"version":5,"vector":[0.3,0.5],"payload":{"t":"b"}}`
 	if _, now, _ := backUp(false); now["notes"] == sums["notes"] || now["a b/c ü"] != sums["a b/c ü"] {
 		t.Errorf("sums after a change: %v, before %v", now, sums)
+	}
+	// pages that missed a point: a sum of its own each time, so a snapshot
+	q.hidden = 1
+	_, one, _ := backUp(false)
+	_, two, _ := backUp(false)
+	if one["notes"] == two["notes"] {
+		t.Errorf("a missed point, the same sum: %v", one)
 	}
 }
 

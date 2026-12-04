@@ -209,6 +209,8 @@ type fake struct {
 	sql     []string
 	onSQL   func(db, sql string)
 	failSQL string
+	// answers: what psql's -c answers, by a part of its SQL
+	answers map[string]string
 	// imported sees what n8n import:workflow reads; an import that reads
 	// refuse fails, as n8n's does for a workflow it cannot take
 	imported func(raw string)
@@ -274,6 +276,11 @@ func (f *fake) psql(args []string, stdin string, out, errOut io.Writer) error {
 		}
 		if f.onSQL != nil {
 			f.onSQL(db, c)
+		}
+		for part, answer := range f.answers {
+			if strings.Contains(c, part) {
+				fmt.Fprintln(out, answer)
+			}
 		}
 	}
 	if len(cmds) == 0 && f.onSQL != nil {

@@ -22,6 +22,9 @@ type api struct {
 	base   string      // "http://127.0.0.1:7706"
 	header http.Header // sent with every request: the key
 	limit  int64       // how much of an answer it reads; 0: 8 MB
+	// wait is how long one request may take; 0: 30 seconds. Longer for
+	// what grows with the data: a snapshot of Qdrant's.
+	wait time.Duration
 }
 
 // APIError is an answer of an app that kingo did not want.
@@ -98,7 +101,7 @@ func (p api) download(ctx context.Context, path string, w io.Writer) error {
 
 // once is one request of do.
 func (p api) once(ctx context.Context, method, path string, body, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(p.wait, 30*time.Second))
 	defer cancel()
 	resp, err := p.request(ctx, method, path, body)
 	if err != nil {

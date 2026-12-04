@@ -904,6 +904,26 @@ func TestAppsInPodman(t *testing.T) {
 			t.Errorf("drafts on: %d %s %s", code, out, errOut)
 		}
 		waitFor(draft, "drafted")
+
+		// kp mail forget: the own mailbox's mails leave classroom with the
+		// note, and the agent reads the (empty) tables again (code review of
+		// step 6)
+		if got := sql("SELECT to_regclass('n8n_workshop_mail.own_mailbox') IS NOT NULL"); got != "t" {
+			t.Errorf("no note of the own mailbox: %q", got)
+		}
+		if code, out, errOut := w.kingoIn(dir, "yes\n", "mail", "forget"); code != 0 || !strings.Contains(out, "kingo-pod forgot the account") {
+			t.Fatalf("kp mail forget: %d %s %s", code, out, errOut)
+		}
+		if got := sql("SELECT (SELECT count(*) FROM n8n_workshop_mail.outbox) || ' ' || (to_regclass('n8n_workshop_mail.own_mailbox') IS NULL)"); got != "0 true" {
+			t.Errorf("after kp mail forget: %q", got)
+		}
+		if n, err := asAgent("SELECT count(*) FROM n8n_workshop_mail.outbox"); err != nil || n != "0" {
+			t.Errorf("the agent after kp mail forget: %q %v", n, err)
+		}
+		// mailctl says so, and ends with 1
+		if _, out, _ := w.kingo(dir, "mail", "status"); !strings.Contains(out, "Not set up yet") {
+			t.Errorf("kp mail status after forget: %s", out)
+		}
 	})
 
 	t.Run("the Code node runs in its own container, with Python and solvers", func(t *testing.T) {

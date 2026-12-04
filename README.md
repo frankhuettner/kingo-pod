@@ -189,9 +189,13 @@ from = "2.0.0"       # the app versions as kingo-pod 2.0.0 runs them
   course, from which kingo-pod sends what you approved in n8n, and only to
   your own address; or your own mailbox, from which it never sends, and
   where workflows may change mails or put drafts only after you turned
-  that on with `kp mail` (both start off). The agent reads the mail tables
-  of a course's mailbox, never those of your own. The course's case goes
-  into `mail-case/` of the course.
+  that on with `kp mail` (both start off). The agent's own role in
+  PostgreSQL reads the mail tables of a course's mailbox, but not those
+  of your own, also not after `kp undo`. Workflows in n8n and flows in
+  Langflow do read them, and the agent can build and run those with its
+  keys. `kp mail forget` removes your own mailbox's mails from
+  `classroom`. The course's case goes into `mail-case/` of the course,
+  with its calendar in `mail-case/calendar.csv`.
 - Only one course's apps run at a time.
 - `files-for-apps/` in the project is `/files-for-apps` in n8n and
   Langflow; what they write there belongs to you.

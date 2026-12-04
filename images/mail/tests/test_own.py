@@ -82,6 +82,10 @@ class OwnMailbox(unittest.TestCase):
         self.assertTrue(said(conn, changes.ORGANIZE_OFF), conn.sql)
         self.assertFalse(any("status = 'done'" in q or "status = 'failed'" in q for q, _ in conn.sql), conn.sql)
 
+    def test_no_test_mails(self):
+        with self.assertRaisesRegex(RuntimeError, "never go into your own mailbox"):
+            case.deliver_test(None, config(own=True, course_mode=False), 1)
+
     def test_no_course_mode(self):
         self.assertFalse(case.course_mode(config(own=True, course_mode=False)))
         self.assertTrue(case.course_mode(config()))

@@ -120,12 +120,41 @@ func (m *Manager) StopAll(ctx context.Context) error {
 			names = append(names, k.Name)
 		}
 	}
-	if len(names) == 0 {
-		return nil
-	}
-	_, err = output(ctx, m.Podman, nil, append([]string{"stop", "-t", "10"}, names...)...)
-	return err
+	return stopEach(ctx, m.Podman, []string{"stop"}, names)
 }
+
+// stopEach runs "podman <verb> -t <seconds>" for the containers names,
+// each with its app's time to stop (App.Stop): the slower first, so that
+// Mail can note what it sent while PostgreSQL still runs.
+func stopEach(ctx context.Context, r Runner, verb, names []string) error {
+	by := map[int][]string{}
+	for _, name := range names {
+		a, _ := appOf(name)
+		by[a.stopSeconds()] = append(by[a.stopSeconds()], name)
+	}
+	for _, s := range slices.Backward(slices.Sorted(maps.Keys(by))) {
+		if _, err := output(ctx, r, nil, slices.Concat(verb, []string{"-t", strconv.Itoa(s)}, by[s])...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// appOf is the app of the container name: "kingo-pod-<course>-<app>".
+func appOf(name string) (App, bool) {
+	for _, a := range table {
+		if strings.HasSuffix(name, "-"+a.Name) {
+			return a, true
+		}
+	}
+	return App{}, false
+}
+
+// stopSeconds is how long Podman gives the app to stop (App.Stop).
+func (a App) stopSeconds() int { return cmp.Or(a.Stop, 10) }
+
+// wait is a's stopSeconds for podman's -t.
+func (a App) wait() string { return strconv.Itoa(a.stopSeconds()) }
 
 // Up starts the course's apps, making what is missing: secrets, network,
 // volumes, containers, PostgreSQL's roles and databases. A container made
@@ -222,7 +251,7 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 			// it ran on with its connection to the PostgreSQL that went:
 			// n8n then said "Database is not ready!" for minutes, while its
 			// readiness said 200 (CI run 47006015644)
-			if _, err := output(ctx, m.Podman, nil, "restart", "-t", "10", c.Container(a.Name)); err != nil {
+			if _, err := output(ctx, m.Podman, nil, "restart", "-t", a.wait(), c.Container(a.Name)); err != nil {
 				return fmt.Errorf("%s did not restart: %w", a.Label, err)
 			}
 			began[a.Name] = true
@@ -326,7 +355,7 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 		}
 	}
 	if now != nil { // made another way: anew, with the same volume
-		if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", "10", name); err != nil {
+		if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", a.wait(), name); err != nil {
 			return true, err
 		}
 		if now.State == "running" && a.Port > 0 { // it held the port until now
@@ -459,13 +488,26 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 	return args, env
 }
 
-// anew makes the app called name anew: its container (given grace
-// seconds to stop) and its volume go, then Up makes and sets them up.
-func (m *Manager) anew(ctx context.Context, c Course, name string, grace int) error {
-	if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", strconv.Itoa(grace), c.Container(name)); err != nil {
+// anew makes the app called name anew: its container and its volume go,
+// then, after the app's then, Up makes and sets them up (with the backup
+// before new versions, BeforeNewVersions). Nothing goes while another
+// course's apps run, as Up would not start this course's.
+func (m *Manager) anew(ctx context.Context, c Course, name string, then func() error) error {
+	have, err := containers(ctx, m.Podman)
+	if err != nil {
+		return err
+	}
+	if others := others(have, c); len(others) > 0 {
+		return &OtherCourseError{Courses: others}
+	}
+	a, _ := Lookup(name)
+	if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", a.wait(), c.Container(name)); err != nil {
 		return err
 	}
 	if _, err := output(ctx, m.Podman, nil, "volume", "rm", "-f", c.Volume(name)); err != nil {
+		return err
+	}
+	if err := then(); err != nil {
 		return err
 	}
 	return m.Up(ctx, c)
@@ -865,7 +907,7 @@ func (m *Manager) Restart(ctx context.Context, c Course, name string) error {
 	if err := m.filesForApps(c); err != nil {
 		return err
 	}
-	if _, err := output(ctx, m.Podman, nil, "restart", "-t", "10", c.Container(name)); err != nil {
+	if _, err := output(ctx, m.Podman, nil, "restart", "-t", a.wait(), c.Container(name)); err != nil {
 		return err
 	}
 	if name != "postgres" {
@@ -883,7 +925,7 @@ func (m *Manager) Restart(ctx context.Context, c Course, name string) error {
 	var on []App
 	for _, b := range c.Apps() {
 		if k := find(have, c.Container(b.Name)); b.DB && k != nil && k.State == "running" {
-			if _, err := output(ctx, m.Podman, nil, "restart", "-t", "10", k.Name); err != nil {
+			if _, err := output(ctx, m.Podman, nil, "restart", "-t", b.wait(), k.Name); err != nil {
 				return err
 			}
 			on = append(on, b)

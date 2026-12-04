@@ -65,9 +65,12 @@ const snapshots = "snapshots/"
 func Snapshots(app string) string { return snapshots + app + ".txt" }
 
 // Snapshot is the part of the thing name of the app app (a collection of
-// Qdrant), as the app gave it: "snapshots/qdrant/<name>.snapshot".
+// Qdrant), as the app gave it: "snapshots/qdrant/<sum of name>.snapshot".
+// The name's sum, not the name: macOS takes "Notes" and "notes" for one
+// file (code review of step 6).
 func Snapshot(app, name string) string {
-	return snapshots + app + "/" + url.PathEscape(name) + ".snapshot"
+	h := sha256.Sum256([]byte(name))
+	return snapshots + app + "/" + hex.EncodeToString(h[:16]) + ".snapshot"
 }
 
 // SnapshotList is what the part Snapshots holds for the names.
