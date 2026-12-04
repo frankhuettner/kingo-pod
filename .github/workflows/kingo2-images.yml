@@ -1,0 +1,138 @@
+# kingo-pod's own container images (images/, plan of step 6, part 6a): each
+# folder built natively for amd64 and arm64, no QEMU, pushed by digest to
+# ghcr.io/<owner>/kingo-pod-<folder>, then one index for both. The digest
+# of the index goes into internal/apps/apps.toml by hand, in a commit of
+# its own: kingo-pod loads every image by digest.
+name: kingo 2.0 images
+
+on:
+  push:
+    branches: [feature/kingo-2.0]
+    paths: ["images/**", ".github/workflows/kingo2-images.yml"]
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "the image to build, a folder in images/; empty: every image"
+        required: false
+        default: ""
+
+# never cancelled halfway: a run that stopped could leave one platform
+# pushed and no index
+concurrency:
+  group: kingo2-images-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # which images to build: the folders this push changed, or by hand the
+  # one named, or every one
+  which:
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: list
+        env:
+          WANT: ${{ inputs.image }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          all=$(cd images && for d in */; do [ -f "$d/Dockerfile" ] && echo "${d%/}"; done)
+          changed() { git diff --name-only "$BEFORE" HEAD; }
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            list=${WANT:-$all}
+          elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null || changed | grep -qx .github/workflows/kingo2-images.yml; then
+            list=$all
+          else
+            list=$(changed | sed -n 's|^images/\([^/]*\)/.*|\1|p' | sort -u)
+          fi
+          json=$(for d in $list; do [ -f "images/$d/Dockerfile" ] && echo "$d"; done | jq -R . | jq -cs .)
+          echo "images: $json"
+          echo "images=$json" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: which
+    if: needs.which.outputs.images != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.which.outputs.images) }}
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: build and push by digest
+        env:
+          IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          name="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/kingo-pod-$IMAGE"
+          docker buildx create --use --name kingo
+          # no provenance: the index then holds the two images only
+          docker buildx build "images/$IMAGE" --platform "linux/$ARCH" --provenance=false \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --output "type=image,name=$name,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file meta.json
+          digest=$(jq -r '."containerimage.digest"' meta.json)
+          echo "$ARCH: $name@$digest"
+          mkdir -p digests && echo "$digest" > "digests/$ARCH"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.image }}-${{ matrix.arch }}
+          path: digests/
+
+  merge:
+    needs: [which, build]
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.which.outputs.images) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-${{ matrix.image }}-*
+          merge-multiple: true
+          path: digests
+      - name: log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: one index for both platforms
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          owner=${GITHUB_REPOSITORY_OWNER,,}
+          name="ghcr.io/$owner/kingo-pod-$IMAGE"
+          tag=$(cat "images/$IMAGE/tag")
+          docker buildx imagetools create -t "$name:$tag" \
+            --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            "$name@$(cat digests/amd64)" "$name@$(cat digests/arm64)"
+          digest=$(docker buildx imagetools inspect "$name:$tag" --format '{{json .Manifest}}' | jq -r .digest)
+          {
+            echo "### $IMAGE"
+            echo '```toml'
+            echo "repo = \"$name\""
+            echo "tag = \"$tag\""
+            echo "digest = \"$digest\""
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=$IMAGE::$name:$tag@$digest"
+          # students pull without a login: a new package on ghcr.io starts
+          # private, and its owner makes it public once
+          token=$(curl -s "https://ghcr.io/token?scope=repository:$owner/kingo-pod-$IMAGE:pull" | jq -r '.token // empty')
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+            -H "Accept: application/vnd.oci.image.index.v1+json" "https://ghcr.io/v2/$owner/kingo-pod-$IMAGE/manifests/$digest")
+          if [ "$code" != 200 ]; then
+            echo "::warning title=$IMAGE is private::Make the package public once, in its settings on GitHub, or podman pull fails without a login (answer $code)"
+          fi
