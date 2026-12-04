@@ -157,6 +157,7 @@
     <h4>The signature is like the wax that seals the parcel</h4>
     <p>When kingo-pod builds a package, it seals the package with your key, like a parcel with wax.</p>
     <p>If someone changes the package later, this is like opening the parcel: the wax breaks. The kingo-pod of your students sees this and refuses the package.</p>
+    <p>Reading the package does not break the wax. The kingo-pod of your students reads the package when it installs the course, and the seal stays whole. Only a change breaks it.</p>
     <p class="rule">You do not need to do anything for this.</p>
   </div>
   <div class="card fp">
@@ -195,7 +196,36 @@
 <p>Everyone can download a package from a public place. If you want only your students to read the material, give the course a password:</p>
 <pre>kp course build --password</pre>
 <p>kingo-pod then makes a password for you, or you type your own password. kingo-pod encrypts the material with this password. Keep the password in your password manager and give it to your students. Your students type it once, when they install the course.</p>
-<p>The name of the course, its version and its fingerprint can still be read without the password.</p>
+
+<svg viewBox="0 0 880 190" role="img" aria-label="The parcel with the wax seal, a combination lock on its string, and a label on the outside">
+  <polygon points="380,50 404,30 524,30 500,50" fill="#e8b97f" stroke="#7c4a1e" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="500,50 524,30 524,116 500,140" fill="#b8814a" stroke="#7c4a1e" stroke-width="1.5" stroke-linejoin="round"/>
+  <rect x="380" y="50" width="120" height="90" fill="#d9a066" stroke="#7c4a1e" stroke-width="1.5"/>
+  <path d="M424,50 v90 M380,90 h120 M424,50 L448,30 M500,90 L524,70" stroke="#7c2d12" stroke-width="2.5" fill="none"/>
+  <path d="M424,72 q13,-2 18,7 q9,8 2,19 q-2,12 -16,11 q-11,4 -18,-6 q-10,-6 -4,-18 q2,-12 18,-13 z" fill="#b91c1c"/>
+  <text x="425" y="98" text-anchor="middle" font-size="18" fill="#fecaca">★</text>
+  <rect x="386" y="110" width="30" height="22" rx="2" fill="#fff" stroke="#7c4a1e"/>
+  <path d="M391,117 h20 M391,122 h20 M391,127 h12" stroke="#9ca3af" stroke-width="1.5"/>
+  <path d="M455,104 v-14 a11,11 0 0 1 22,0 v14" fill="none" stroke="#4b5563" stroke-width="4"/>
+  <rect x="449" y="102" width="34" height="34" rx="4" fill="#1f2937"/>
+  <rect x="453" y="111" width="8" height="16" fill="#f9fafb"/><rect x="462" y="111" width="8" height="16" fill="#f9fafb"/><rect x="471" y="111" width="8" height="16" fill="#f9fafb"/>
+  <text x="457" y="123" text-anchor="middle" font-size="10" font-family="Menlo, monospace" fill="#111827">3</text>
+  <text x="466" y="123" text-anchor="middle" font-size="10" font-family="Menlo, monospace" fill="#111827">7</text>
+  <text x="475" y="123" text-anchor="middle" font-size="10" font-family="Menlo, monospace" fill="#111827">1</text>
+  <line x1="300" y1="84" x2="404" y2="88" stroke="#9ca3af" stroke-width="1.5"/>
+  <text x="294" y="80" text-anchor="end" font-size="15" fill="#991b1b" font-weight="700">the seal:</text>
+  <text x="294" y="99" text-anchor="end" font-size="15" fill="#991b1b">who made the package</text>
+  <line x1="300" y1="135" x2="386" y2="122" stroke="#9ca3af" stroke-width="1.5"/>
+  <text x="294" y="131" text-anchor="end" font-size="15" fill="#374151" font-weight="700">the label:</text>
+  <text x="294" y="150" text-anchor="end" font-size="15" fill="#374151">name, version, fingerprint</text>
+  <line x1="580" y1="120" x2="485" y2="120" stroke="#9ca3af" stroke-width="1.5"/>
+  <text x="586" y="116" font-size="15" fill="#1f2937" font-weight="700">the lock:</text>
+  <text x="586" y="135" font-size="15" fill="#1f2937">who may look inside</text>
+</svg>
+
+<p>The password is like the code of a combination lock on the parcel. The lock decides who may look inside. The seal decides who may make a new version. The lock and the seal do not depend on each other. A package can have both.</p>
+<p>All your students get the same code. So the lock keeps out people outside the course, but not the students of the course. A student who knows the password still cannot make a version that the other students accept, because only you have the key.</p>
+<p>The name of the course, its version and its fingerprint can still be read without the password. They are like the label on the outside of the parcel.</p>
 
 </body>
 </html>
