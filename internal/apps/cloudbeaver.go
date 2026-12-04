@@ -46,15 +46,26 @@ func init() {
 		},
 		// whether CloudBeaver still takes the password: its workspace holds
 		// the one of its first start
+		// once for each password: CloudBeaver refuses logins that come
+		// often ("Too frequent authentication requests", CI run
+		// 47425678451), and a login that worked keeps working
 		setUp: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
+			sum := sumOf(sec.Get("cloudbeaver", "password"))
+			if sec.Sums[slot("cloudbeaver", "login")] == sum {
+				return nil
+			}
 			_, err := m.cloudBeaverLogin(ctx, c, *sec)
-			if errors.Is(err, ErrCloudBeaverLogin) {
+			switch {
+			case errors.Is(err, ErrCloudBeaverLogin):
 				// the other apps work: kp up says so and goes on; the new
 				// login waits for the student's yes, as saved queries go
 				m.say("! %s.", err)
-				return nil
+			case err != nil:
+				m.say("! kingo-pod could not check the login of CloudBeaver: %v.", err)
+			default:
+				return sec.note(slot("cloudbeaver", "login"), sum, save)
 			}
-			return err
+			return nil
 		},
 		login: func(sec Secrets) [][2]string {
 			if pw := sec.Get("cloudbeaver", "password"); pw != "" {
@@ -135,7 +146,9 @@ func (m *Manager) cloudBeaverLogin(ctx context.Context, c Course, sec Secrets) (
 	err := gql.query(ctx, `query($c: Object) { authLogin(provider: "local", credentials: $c) { authStatus } }`, map[string]any{"c": creds}, &out)
 	var refused *gqlError
 	switch {
-	case errors.As(err, &refused) && strings.Contains(refused.said, "Invalid user name or password"):
+	// "User authentication failed: Invalid user credentials" (CloudBeaver
+	// 26.3, CI run 47425678451); its local provider's own words
+	case errors.As(err, &refused) && (strings.Contains(refused.said, "Invalid user credentials") || strings.Contains(refused.said, "Invalid user name or password")):
 		return gql, ErrCloudBeaverLogin
 	case err != nil:
 		return gql, err

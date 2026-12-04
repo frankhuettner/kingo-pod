@@ -25,6 +25,7 @@ type fakeCloudBeaver struct {
 	password string
 	conns    map[string]map[string]any // id -> config
 	calls    []string                  // the mutations, by name
+	logins   int
 }
 
 func (f *fakeCloudBeaver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -44,10 +45,11 @@ func (f *fakeCloudBeaver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(req.Query, "authLogin") && !strings.HasPrefix(req.Query, "query"):
 		fail("Validation error (FieldUndefined@[authLogin]) : Field 'authLogin' in type 'Mutation' is undefined")
 	case strings.Contains(req.Query, "authLogin"):
+		f.logins++
 		creds, _ := req.Variables["c"].(map[string]any)
 		sum := md5.Sum([]byte(f.password))
 		if creds["user"] != CloudBeaverUser || creds["password"] != strings.ToUpper(hex.EncodeToString(sum[:])) {
-			fail("Invalid user name or password")
+			fail("User authentication failed:\nInvalid user credentials")
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: "cb-session-id", Value: "s1", Path: "/"})
@@ -99,8 +101,13 @@ func TestCloudBeaverLogin(t *testing.T) {
 	sec.App = map[string]map[string]string{"cloudbeaver": {"password": "Kingo2-abc"}}
 	ctx := context.Background()
 	setUp := appHooks["cloudbeaver"].setUp
-	if err := setUp(ctx, m, c, &sec, func() error { return nil }); err != nil || len(said) != 0 {
-		t.Errorf("the right password: %v %v", err, said)
+	if err := setUp(ctx, m, c, &sec, func() error { return nil }); err != nil || len(said) != 0 || cb.logins != 1 {
+		t.Errorf("the right password: %v %v %d", err, said, cb.logins)
+	}
+	// once it worked, kp up does not ask again: CloudBeaver refuses logins
+	// that come often
+	if err := setUp(ctx, m, c, &sec, func() error { return nil }); err != nil || cb.logins != 1 {
+		t.Errorf("again: %v, %d logins", err, cb.logins)
 	}
 	// a workspace with another password: kp up says the way out, and goes on
 	sec.App["cloudbeaver"]["password"] = "Kingo2-other"
