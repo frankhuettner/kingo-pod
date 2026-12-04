@@ -167,7 +167,7 @@ func TestCourseBuild(t *testing.T) {
 	for _, want := range []string{
 		"You are about to build version 1.0.0 of the course abp-fmba-2027.\nIt is the first version, and it has these 4 files:\n  ai-briefing/about-the-course.md\n",
 		"Your students do not get these files: README.md, course-material/.env.\n" +
-			"They get only kingo-pod-course.toml and the folders course-material/, ai-briefing/, ai-skills/, course-data/, app-templates/ and commands/. Hidden files always stay out.\n",
+			"They get only kingo-pod-course.toml and the folders course-material/, ai-briefing/, ai-skills/, course-data/, app-templates/, commands/ and mail-case/. Hidden files always stay out.\n",
 		"✓ kingo-pod built the course package abp-fmba-2027.kp\n  Version:      1.0.0\n  Folder:       ~/courses/abp-fmba-2027\n  Files:        4 (",
 		" KB)\n  Password:     none\n  Signed:       with your signing key, ~/.config/kingo-pod/course-keys/abp-fmba-2027.key\n" +
 			"                You need this key to make a legitimate change to this course.\n                Don't share it with others.\n" +

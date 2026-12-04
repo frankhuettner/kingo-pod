@@ -441,6 +441,12 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 			args = append(args, "-v", m.appFile(c, a, inside)+":"+inside+":ro")
 		}
 	}
+	if h := appHooks[a.Name].folders; h != nil {
+		folders := h(c)
+		for _, here := range slices.Sorted(maps.Keys(folders)) {
+			args = append(args, "-v", here+":"+folders[here]+":ro")
+		}
+	}
 	if uid, gid, ok := strings.Cut(a.KeepID, ":"); ok && keepID {
 		args = append(args, "--userns", "keep-id:uid="+uid+",gid="+gid)
 	}

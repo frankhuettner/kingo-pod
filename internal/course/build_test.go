@@ -424,17 +424,17 @@ func TestCollectCommands(t *testing.T) {
 	dir := newCourse(t)
 	spec := filepath.Join(dir, SpecFile)
 	data, _ := os.ReadFile(spec)
-	os.WriteFile(spec, append(data, "\n[commands]\nmail = { run = \"commands/mail.sh\", about = \"check the course mailbox\" }\n"...), 0o644)
-	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "the command mail in [commands] runs commands/mail.sh, but the course does not hold that file") {
+	os.WriteFile(spec, append(data, "\n[commands]\nletters = { run = \"commands/letters.sh\", about = \"check the course mailbox\" }\n"...), 0o644)
+	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "the command letters in [commands] runs commands/letters.sh, but the course does not hold that file") {
 		t.Errorf("without its file: %v", err)
 	}
-	write(t, dir, "commands/mail.sh", "echo mail\n")
+	write(t, dir, "commands/letters.sh", "echo letters\n")
 	write(t, dir, "commands/lib/mail.py", "print('mail')\n")
 	c, err := Collect(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Files["commands/mail.sh"] == "" || c.Files["commands/lib/mail.py"] == "" || len(c.Warnings) != 0 {
+	if c.Files["commands/letters.sh"] == "" || c.Files["commands/lib/mail.py"] == "" || len(c.Warnings) != 0 {
 		t.Errorf("files %v, warnings %v", c.Files, c.Warnings)
 	}
 

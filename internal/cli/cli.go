@@ -198,7 +198,7 @@ func (a *App) commands() []*cobra.Command {
 		[]*cobra.Command{a.statusCmd(), a.projectsCmd(), a.keysCmd(), a.undoCmd(), a.updateCmd(), a.doctorCmd(), a.installCmd()},
 		a.setupCmds(),
 		a.appsCmds(),
-		[]*cobra.Command{a.courseCmd(), a.backupCmd()})
+		[]*cobra.Command{a.mailCmd(), a.courseCmd(), a.backupCmd()})
 }
 
 // isWSL reports whether this Linux runs inside Windows (WSL sets

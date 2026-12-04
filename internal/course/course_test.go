@@ -57,7 +57,7 @@ func TestStarterIsGood(t *testing.T) {
 	if !strings.Contains(files[SpecFile], "# port-offset = 2028\n") || !strings.Contains(files[SpecFile], "Langflow then answers on 7860 + 2028 = 9888") ||
 		!strings.Contains(files[SpecFile], "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n") ||
 		!strings.Contains(files[SpecFile], "# [reset]\n# parts = [\"n8n\", \"langflow\", \"course-data\"]\n") ||
-		!strings.Contains(files[SpecFile], "# [commands]\n# mail = { run = \"commands/mail.sh\", about = \"check the course mailbox\" }\n") {
+		!strings.Contains(files[SpecFile], "# [commands]\n# check = { run = \"commands/check.sh\", about = \"check your answers\" }\n") {
 		t.Errorf("kingo-pod-course.toml does not say what comes later")
 	}
 	// no year in the name: the year kingo course new runs in
@@ -86,17 +86,17 @@ func TestParseErrors(t *testing.T) {
 		{"version = \"1.0.0\"\nchanges = \"New.\"\n", "in kingo-pod-course.toml, the title is missing"},
 		{head + "titel = \"x\"\n", `on line 4 of kingo-pod-course.toml, kingo-pod does not know "titel". Check how it is spelled.`},
 		// the course's commands (part 4i)
-		{"title = \"ABP\" \nversion = \"1.0.0\"\nchanges = \"New.\"\n\n[commands]\nmail = \"x\"\n", `on line 6 of kingo-pod-course.toml, write [commands] mail like this: mail = { run = "commands/mail.sh", about = "what it does" }`},
+		{"title = \"ABP\" \nversion = \"1.0.0\"\nchanges = \"New.\"\n\n[commands]\nletters = \"x\"\n", `on line 6 of kingo-pod-course.toml, write [commands] letters like this: letters = { run = "commands/letters.sh", about = "what it does" }`},
 		{head + "[commands]\nMail = { run = \"commands/m.sh\", about = \"x\" }\n", `on line 5 of kingo-pod-course.toml, "Mail" cannot be the name of a command`},
-		{head + "[commands]\nmail- = { run = \"commands/m.sh\", about = \"x\" }\n", `on line 5 of kingo-pod-course.toml, "mail-" cannot be the name of a command`},
+		{head + "[commands]\nletters- = { run = \"commands/m.sh\", about = \"x\" }\n", `on line 5 of kingo-pod-course.toml, "letters-" cannot be the name of a command`},
 		{head + "[commands]\nup = { run = \"commands/up.sh\", about = \"x\" }\n", `on line 5 of kingo-pod-course.toml, "up" is a command of kingo-pod itself: kp up.`},
-		{head + "[commands]\nmail = { about = \"x\" }\n", "on line 5 of kingo-pod-course.toml, say which file the command mail runs"},
-		{head + "[commands]\nmail = { run = \"mail.sh\", about = \"x\" }\n", `on line 5 of kingo-pod-course.toml, the command mail runs "mail.sh", but run must name a file in commands/`},
-		{head + "[commands]\nmail = { run = \"commands/../x.sh\", about = \"x\" }\n", "must name a file in commands/"},
-		{head + "[commands]\nmail = { run = \"commands/.mail.sh\", about = \"x\" }\n", "must name a file in commands/"},
-		{head + "[commands]\nmail = { run = \"commands\", about = \"x\" }\n", "must name a file in commands/"},
-		{head + "[commands]\nmail = { run = \"commands/mail.sh\" }\n", "on line 5 of kingo-pod-course.toml, the about line of the command mail is missing. Write one line on what the command does"},
-		{head + "[commands.mail]\nrun = \"commands/mail.sh\"\nabout = \"x\"\nshell = \"bash\"\n", `on line 7 of kingo-pod-course.toml, kingo-pod does not know "commands.mail.shell"`},
+		{head + "[commands]\nletters = { about = \"x\" }\n", "on line 5 of kingo-pod-course.toml, say which file the command letters runs"},
+		{head + "[commands]\nletters = { run = \"letters.sh\", about = \"x\" }\n", `on line 5 of kingo-pod-course.toml, the command letters runs "letters.sh", but run must name a file in commands/`},
+		{head + "[commands]\nletters = { run = \"commands/../x.sh\", about = \"x\" }\n", "must name a file in commands/"},
+		{head + "[commands]\nletters = { run = \"commands/.letters.sh\", about = \"x\" }\n", "must name a file in commands/"},
+		{head + "[commands]\nletters = { run = \"commands\", about = \"x\" }\n", "must name a file in commands/"},
+		{head + "[commands]\nletters = { run = \"commands/letters.sh\" }\n", "on line 5 of kingo-pod-course.toml, the about line of the command letters is missing. Write one line on what the command does"},
+		{head + "[commands.letters]\nrun = \"commands/letters.sh\"\nabout = \"x\"\nshell = \"bash\"\n", `on line 7 of kingo-pod-course.toml, kingo-pod does not know "commands.letters.shell"`},
 		// the apps (plan of step 4)
 		{head + "[apps]\non = [\"n8n\"]\n", "on line 4 of kingo-pod-course.toml, from is missing in [apps]"},
 		{head + "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "on line 4 of kingo-pod-course.toml, a course with apps needs a port-offset"},

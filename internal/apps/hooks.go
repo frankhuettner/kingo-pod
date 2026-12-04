@@ -19,6 +19,9 @@ type hooks struct {
 	// what they hold: kingo-pod writes them beside the secrets file before
 	// each start and mounts each read-only.
 	files func(r runCtx) map[string]string
+	// folders are folders of this laptop the app reads, read-only: where,
+	// and where it sees them (Mail: the course's mail-case/).
+	folders func(c Course) map[string]string
 	// setUp makes what the app needs once it answers, and notes in the
 	// secrets file at once what it made (save).
 	setUp func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error

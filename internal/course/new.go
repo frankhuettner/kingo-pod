@@ -91,14 +91,14 @@ lines = []
 # copy that the student changed, kingo-pod puts the new one, as
 # "… (course v2.0.0)".
 
-# Commands for the students' terminal go into [commands]. kp mail runs
-# commands/mail.sh with sh, with the student's rights and outside the
+# Commands for the students' terminal go into [commands]. kp check runs
+# commands/check.sh with sh, with the student's rights and outside the
 # sandbox, in the folder the student is in. The command gets KINGO_COURSE,
 # KINGO_PROJECT (the project's folder) and, with apps, their addresses, such
 # as KINGO_N8N_URL. A new or changed command waits for kp update, which
 # shows it first.
 # [commands]
-# mail = { run = "commands/mail.sh", about = "check the course mailbox" }
+# check = { run = "commands/check.sh", about = "check your answers" }
 `,
 
 	"course-material/welcome.md": `# Welcome to NAME

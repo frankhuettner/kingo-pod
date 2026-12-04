@@ -417,6 +417,7 @@ func (a *App) projectApps(p *project.Project) (apps.Course, error) {
 	c := specApps(p.Course, &cur.Spec)
 	c.Dir, c.Keys, c.Version = p.Dir, ks, cur.Spec.Version
 	c.Data, c.Templates = filepath.Join(cur.Dir, course.DataFolder), filepath.Join(cur.Dir, course.TemplatesFolder)
+	c.MailCase = filepath.Join(cur.Dir, course.MailCaseFolder)
 	return c, nil
 }
 

@@ -44,7 +44,12 @@ const DataFolder = "course-data"
 const TemplatesFolder = "app-templates"
 
 // Parts are the folders a course holds.
-var Parts = append(slices.Clone(Folders), DataFolder, TemplatesFolder, CommandsFolder)
+var Parts = append(slices.Clone(Folders), DataFolder, TemplatesFolder, CommandsFolder, MailCaseFolder)
+
+// MailCaseFolder is the course's case for the mail service (plan of step
+// 6, part 6g): its sample mailbox, test mails and case.json, as kingo 1.x's
+// mail/case/. The service reads it, read-only.
+const MailCaseFolder = "mail-case"
 
 // Targets are who may use a key of the course: the agents, and the apps
 // that take keys for models (apps.App.Keys: Langflow and n8n).

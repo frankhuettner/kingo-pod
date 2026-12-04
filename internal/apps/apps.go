@@ -126,6 +126,17 @@ var table = []App{
 	{Name: "jupyter", Label: "Jupyter", Port: 8888, Health: "/api", Page: "/lab", Folder: "notebooks:/home/jovyan/work",
 		KeepID: "1000:100", Memory: 1536,
 		Secrets: []Secret{{Name: "token", Named: "the token for Jupyter"}}},
+	// the mailbox of the mail assistant (part 6g; mail.go): no port, no web
+	// page, kp mail; its volume holds the account, which no backup takes:
+	// the mailbox at the provider is the source. Its roles in PostgreSQL
+	// are kingo 1.x's, which the workshop's workflows and flows use.
+	{Name: "mail", Label: "Mail", Data: "/data", Memory: 256,
+		Secrets: []Secret{
+			{Name: "container", Named: "the mail service's password for PostgreSQL"},
+			{Name: "n8n", Named: "n8n's password for the mail tables"},
+			{Name: "agent", Named: "Langflow's password for the mail tables (n8n_workshop_mail_agent)"},
+			{Name: "reply", Named: "Langflow's password for replies (n8n_workshop_mail_reply)"},
+		}},
 }
 
 // ItemApps are the apps that hold items (see App.Item).
@@ -259,6 +270,9 @@ type Course struct {
 	// for the apps; Version the course's version, which a template's copy
 	// beside the student's names. "" for none.
 	Templates, Version string
+	// MailCase is the course's mail-case/, the case of its mailbox; "" or a
+	// folder that is not there: none.
+	MailCase string
 }
 
 // Key is a key of the project that apps get: in n8n a credential, in

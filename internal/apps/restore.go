@@ -87,6 +87,13 @@ func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.
 			m.dropDatabase(ctx, c, old) // a failure leaves it to the next Restore
 			// the rights on the database and in it, as at each start
 			err = m.roles(ctx, c, sec)
+			if err == nil && db == "classroom" && c.Runs("mail") {
+				// the mail service's tables live in classroom: its schema,
+				// its roles' passwords and the agent's rights again (part 6g)
+				if err = m.mailSchema(ctx, c, sec); err == nil {
+					err = m.MailRights(ctx, c)
+				}
+			}
 		}
 		if isApp { // also when the database stayed as it was
 			serr := m.filesForApps(c) // as before each start

@@ -68,10 +68,17 @@ func (w *world) env() []string {
 // kingo runs kingo in dir, without a terminal.
 func (w *world) kingo(dir string, args ...string) (code int, out, errOut string) {
 	w.t.Helper()
+	return w.kingoIn(dir, "", args...)
+}
+
+// kingoIn is kingo with stdin as its input, as a workbook pipes it.
+func (w *world) kingoIn(dir, stdin string, args ...string) (code int, out, errOut string) {
+	w.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, w.bin, args...)
 	cmd.Dir, cmd.Env = dir, w.env()
+	cmd.Stdin = strings.NewReader(stdin)
 	var o, e strings.Builder
 	cmd.Stdout, cmd.Stderr = &o, &e
 	err := cmd.Run()
@@ -266,6 +273,62 @@ func notebook(kernel, lang, code string) string {
 	return string(data)
 }
 
+// fakeSMTP is a mail server for the test, in Python, which the mail image
+// has: it takes any login and keeps each mail in /tmp/got.txt, after a
+// line with its recipients.
+const fakeSMTP = `import socket, threading
+def handle(c):
+    f = c.makefile("rwb")
+    def say(s):
+        f.write((s + "\r\n").encode()); f.flush()
+    say("220 fake ESMTP")
+    rcpts = []
+    while True:
+        line = f.readline()
+        if not line:
+            return
+        cmd = line.decode(errors="replace").strip(); up = cmd.upper()
+        if up.startswith("EHLO"):
+            say("250-fake"); say("250 AUTH PLAIN LOGIN")
+        elif up.startswith("AUTH"):
+            say("235 ok")
+        elif up.startswith("MAIL"):
+            rcpts = []; say("250 ok")
+        elif up.startswith("RCPT"):
+            rcpts.append(cmd.split(":", 1)[1].strip().strip("<>")); say("250 ok")
+        elif up == "DATA":
+            say("354 go"); data = b""
+            while True:
+                l = f.readline()
+                if l in (b".\r\n", b".\n", b""):
+                    break
+                data += l
+            with open("/tmp/got.txt", "a") as out:
+                out.write("TO " + " ".join(rcpts) + "\n" + data.decode(errors="replace") + "\n")
+            say("250 queued")
+        elif up == "QUIT":
+            say("221 bye"); return
+        else:
+            say("250 ok")
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("0.0.0.0", 2525)); s.listen()
+while True:
+    c, _ = s.accept(); threading.Thread(target=handle, args=(c,), daemon=True).start()
+`
+
+// mailConfig is the mail service's account as mailctl config writes it
+// after a sign-in, here without one: a folder in its volume plays the
+// provider (test_far_maildir, as kingo 1.x's tests had it), and the fake
+// server takes what it sends.
+func mailConfig(own bool) string {
+	data, _ := json.Marshal(map[string]any{"version": 1, "address": "student@example.org", "imap_host": "imap.example.org",
+		"smtp_host": "kp-test-smtp", "smtp_port": 2525, "smtp_tls": "insecure-test", "name": "Student",
+		"folders":     map[string]string{"inbox": "INBOX", "sent": "Sent", "drafts": "Drafts", "archive": "Archive"},
+		"course_mode": !own, "own": own, "watcher": false, "interval": 20, "interval_without_watcher": 20,
+		"test_far_maildir": "/data/far"})
+	return string(data)
+}
+
 // qdrantCall asks Qdrant with the key of sec.
 func qdrantCall(sec apps.Secrets, method, path, body string) (int, string) {
 	return call(http.DefaultClient, method, qdrantURL+path, body, "api-key", sec.Get("qdrant", "api-key"))
@@ -413,7 +476,7 @@ func dumpDiff(t *testing.T, a, b backup.About, part string) string {
 
 func TestAppsInPodman(t *testing.T) {
 	w := newWorld(t)
-	dir := w.course("apps-2027", `["n8n", "langflow", "qdrant", "cloudbeaver", "jupyter"]`) // ports +2028
+	dir := w.course("apps-2027", `["n8n", "langflow", "qdrant", "cloudbeaver", "jupyter", "mail"]`) // ports +2028
 	c := "apps-2027-preview"
 	pg, n8n, lf := "kingo-pod-"+c+"-postgres", "kingo-pod-"+c+"-n8n", "kingo-pod-"+c+"-langflow"
 	runners := "kingo-pod-" + c + "-n8n-runners"
@@ -430,6 +493,7 @@ func TestAppsInPodman(t *testing.T) {
 		"kingo-pod is downloading Qdrant v1.20.3 …", "✓ Qdrant is running at http://localhost:8361",
 		"kingo-pod is downloading CloudBeaver 26.3.0 …", "✓ CloudBeaver is running at http://localhost:11006",
 		"kingo-pod is downloading Jupyter 2026-12-03-kingo1 …", "✓ Jupyter is running at http://localhost:10916",
+		"kingo-pod is downloading Mail 1.0.0 …", "✓ Mail is running",
 		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("up did not say %q", want)
@@ -442,7 +506,7 @@ func TestAppsInPodman(t *testing.T) {
 		t.Error("an app does not answer")
 	}
 	first := w.ids(c)
-	if len(first) != 7 { // with n8n's runners (part 6b), Qdrant (6d), CloudBeaver (6e) and Jupyter (6f)
+	if len(first) != 8 { // with n8n's runners (part 6b), Qdrant (6d), CloudBeaver (6e), Jupyter (6f) and Mail (6g)
 		t.Fatalf("containers: %v", first)
 	}
 	// what the images take on disk, for what kp status and doctor say
@@ -580,7 +644,8 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		ids := credentials(t, sec)
 		// and the way to Qdrant (part 6d)
-		if ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" || ids["qdrant qdrantApi"] == "" || len(ids) != 3 {
+		// and the way to Qdrant (part 6d) and to the mail tables (6g)
+		if ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" || ids["qdrant qdrantApi"] == "" || ids["mail postgres"] == "" || len(ids) != 4 {
 			t.Errorf("credentials: %v", ids)
 		}
 		testClassroom(t, sec)
@@ -749,6 +814,94 @@ func TestAppsInPodman(t *testing.T) {
 		if code != 200 || !strings.Contains(out, "execute_code") || !strings.Contains(out, "list_notebooks") {
 			t.Errorf("jupyter-mcp's tools: %d %.800s", code, out)
 		}
+	})
+
+	t.Run("Mail: a course's mailbox sends only to itself, an own one never", func(t *testing.T) {
+		box := "kingo-pod-" + c + "-mail"
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		sql := func(q string) string {
+			return w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "classroom", "-qAtc", q)
+		}
+		asAgent := func(q string) (string, error) {
+			return w.podman("", "exec", "-e", "PGPASSWORD="+sec.Postgres.Agent, pg, "psql", "-h", "127.0.0.1", "-U", "agent", "-d", "classroom", "-qAtc", q)
+		}
+		// the schema, its owner the service's role, not kingo
+		if owner := sql("SELECT nspowner::regrole FROM pg_namespace WHERE nspname = 'n8n_workshop_mail'"); owner != "n8n_workshop_mail_container" {
+			t.Errorf("the schema belongs to %q", owner)
+		}
+		img, _ := apps.Course{From: "2.0.0"}.Image("mail")
+		w.podmanOut(t, "run", "-d", "--name", "kp-test-smtp", "--network", "kingo-pod-"+c, "--entrypoint", "python3", img.Ref(), "-c", fakeSMTP)
+		defer w.podman("", "rm", "-f", "-t", "0", "kp-test-smtp")
+		account := func(own bool) {
+			t.Helper()
+			script := "mkdir -p /data/far/INBOX/cur /data/far/INBOX/new /data/far/INBOX/tmp /data/far/Sent/cur /data/far/Sent/new /data/far/Sent/tmp " +
+				"/data/far/Drafts/cur /data/far/Drafts/new /data/far/Drafts/tmp /data/far/Archive/cur /data/far/Archive/new /data/far/Archive/tmp" +
+				" && printf pw > /data/password && chmod 600 /data/password && cat > /data/config.tmp && mv /data/config.tmp /data/config.json"
+			if out, err := w.podman(mailConfig(own), "exec", "-i", box, "sh", "-c", script); err != nil {
+				t.Fatalf("the account: %v %s", err, out)
+			}
+		}
+		// propose and approve a row as n8n would; wait until the service moved it
+		row := func(mode, to string) string {
+			t.Helper()
+			id := sql("INSERT INTO n8n_workshop_mail.outbox (mode, to_addrs, subject, body) VALUES ('" + mode + "', ARRAY['" + to + "'], 'Hello', 'A test') RETURNING id")
+			sql("SELECT status FROM n8n_workshop_mail.approve(" + id + ", 'tester')")
+			return id
+		}
+		waitFor := func(id, want string) string {
+			t.Helper()
+			var got string
+			for start := time.Now(); time.Since(start) < 90*time.Second; time.Sleep(2 * time.Second) {
+				got = sql("SELECT status || ' ' || coalesce(error, '') FROM n8n_workshop_mail.outbox WHERE id = " + id)
+				if strings.HasPrefix(got, want) {
+					return got
+				}
+			}
+			logs, _ := w.podman("", "logs", "--tail", "30", box)
+			t.Errorf("outbox %s: %q, want %s. The service's log:\n%s", id, got, want, logs)
+			return got
+		}
+
+		// a course's mailbox: to its own plus address yes, to a stranger no
+		account(false)
+		if got := waitFor(row("send", "student+test@example.org"), "sent"); !strings.HasPrefix(got, "sent") {
+			t.Logf("%s", got)
+		}
+		if got, _ := w.podman("", "exec", "kp-test-smtp", "cat", "/tmp/got.txt"); !strings.Contains(got, "TO student+test@example.org") {
+			t.Errorf("the fake server got: %q", got)
+		}
+		if got := waitFor(row("send", "boss@example.com"), "failed"); !strings.Contains(got, "course mode: not an allowed address: boss@example.com") {
+			t.Errorf("a stranger: %q", got)
+		}
+		if n, err := asAgent("SELECT count(*) FROM n8n_workshop_mail.outbox"); err != nil || n == "0" {
+			t.Errorf("the agent reads a course's mail: %q %v", n, err)
+		}
+
+		// a person's own mailbox: it never sends; drafts wait for their switch
+		account(true)
+		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+			t.Fatal(errOut)
+		}
+		if code, out, _ := w.kingo(dir, "mail", "status"); code != 0 || !strings.Contains(out, "student@example.org") {
+			t.Errorf("kp mail status: %d %s", code, out)
+		}
+		if got := waitFor(row("send", "student@example.org"), "failed"); !strings.Contains(got, "an own mailbox never sends") {
+			t.Errorf("own, send: %q", got)
+		}
+		draft := row("draft", "boss@example.com")
+		if got := waitFor(draft, "approved drafts are off"); !strings.HasPrefix(got, "approved drafts are off") {
+			t.Logf("%s", got)
+		}
+		if out, err := asAgent("SELECT count(*) FROM n8n_workshop_mail.outbox"); err == nil || !strings.Contains(out, "permission denied") {
+			t.Errorf("the agent reads an own mailbox: %q %v", out, err)
+		}
+		if code, out, _ := w.kingoIn(dir, "no\n", "mail", "drafts", "on"); code != 0 || !strings.Contains(out, "Nothing changed.") {
+			t.Errorf("drafts on, no: %d %s", code, out)
+		}
+		if code, out, errOut := w.kingoIn(dir, "yes\n", "mail", "drafts", "on"); code != 0 || !strings.Contains(out, "Drafts are on now.") {
+			t.Errorf("drafts on: %d %s %s", code, out, errOut)
+		}
+		waitFor(draft, "drafted")
 	})
 
 	t.Run("the Code node runs in its own container, with Python and solvers", func(t *testing.T) {

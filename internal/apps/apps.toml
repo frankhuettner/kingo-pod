@@ -40,3 +40,8 @@ digest = "sha256:a5a7db2e9c0b7c657a148d97af1db8391f741124759278d8602f8ba4f4b636a
 repo = "ghcr.io/frankhuettner/kingo-pod-jupyter"
 tag = "2026-12-03-kingo1"
 digest = "sha256:67c605603dfbd0e398065fc3fbc04161e92226a56894f36d2be2ea362114a150"
+
+["2.0.0".mail]
+repo = "ghcr.io/frankhuettner/kingo-pod-mail"
+tag = "1.0.0"
+digest = "sha256:839b2201fbc88a13d8501e851d96008741452afe677a6508207815ccb974d4b1"

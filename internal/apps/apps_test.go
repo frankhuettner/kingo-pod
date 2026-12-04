@@ -71,7 +71,7 @@ func TestSets(t *testing.T) {
 	if _, err := (Course{Name: "x", From: "9.9.9"}).Image("n8n"); err == nil || !strings.Contains(err.Error(), "kp update") {
 		t.Errorf("unknown set: %v", err)
 	}
-	if got := Choosable("2.0.0"); !slices.Equal(got, []string{"n8n", "langflow", "qdrant", "cloudbeaver", "jupyter"}) {
+	if got := Choosable("2.0.0"); !slices.Equal(got, []string{"n8n", "langflow", "qdrant", "cloudbeaver", "jupyter", "mail"}) {
 		t.Errorf("Choosable: %v", got)
 	}
 	if Choosable("9.9.9") != nil {
@@ -187,6 +187,7 @@ type fake struct {
 	inspect  string                  // what network inspect says; "": a /24
 	stopped  bool                    // container inspect says the container does not run
 	n8nSQL   func(sql string) string // psql in the database n8n
+	execOut  map[string]string       // podman exec: what a command answers, by its words after the container
 	// live: ps answers with the containers run made and rm did not take;
 	// apps answers for them on their ports, as a container would
 	live bool
@@ -392,6 +393,8 @@ func (f *fake) Run(ctx context.Context, in io.Reader, out, errOut io.Writer, arg
 		io.WriteString(out, f.n8nSQL(f.stdin[len(f.stdin)-1]))
 	case slices.Contains(args, "psql"):
 		return f.psql(args, stdin, out, errOut)
+	case args[0] == "exec" && len(args) > 2 && f.execOut[strings.Join(args[2:], " ")] != "":
+		io.WriteString(out, f.execOut[strings.Join(args[2:], " ")])
 	case args[0] == "exec" && strings.Contains(strings.Join(args, " "), "n8n import:workflow"):
 		if f.refuse != "" && strings.Contains(stdin, f.refuse) {
 			fmt.Fprintln(errOut, "Error: an error occurred while importing workflows")

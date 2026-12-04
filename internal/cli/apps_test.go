@@ -52,6 +52,8 @@ type fakePodman struct {
 	begun    int
 	// inputs: each call that read an input, "<args> < <input>"
 	inputs []string
+	// mail: what mailctl status --json answers in the mail service
+	mail string
 }
 
 func (f *fakePodman) Run(ctx context.Context, in io.Reader, out, _ io.Writer, args ...string) error {
@@ -66,6 +68,10 @@ func (f *fakePodman) Run(ctx context.Context, in io.Reader, out, _ io.Writer, ar
 		f.inputs = append(f.inputs, strings.Join(args, " ")+" < "+string(data))
 	}
 	switch args[0] {
+	case "exec":
+		if slices.Contains(args, "mailctl") && slices.Contains(args, "--json") {
+			io.WriteString(out, cmp.Or(f.mail, "{}"))
+		}
 	case "network":
 		if args[1] == "inspect" {
 			io.WriteString(out, "10.89.3.0/24 \n")
