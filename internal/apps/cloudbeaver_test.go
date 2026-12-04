@@ -38,6 +38,8 @@ func (f *fakeCloudBeaver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	_, noSession := r.Cookie("cb-session-id")
 	switch {
+	case strings.Contains(req.Query, "authLogin") && !strings.HasPrefix(req.Query, "query"):
+		fail("Validation error (FieldUndefined@[authLogin]) : Field 'authLogin' in type 'Mutation' is undefined")
 	case strings.Contains(req.Query, "authLogin"):
 		creds, _ := req.Variables["c"].(map[string]any)
 		sum := md5.Sum([]byte(f.password))

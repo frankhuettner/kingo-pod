@@ -646,7 +646,7 @@ func TestAppsInPodman(t *testing.T) {
 			t.Errorf("a guest sees %v", data)
 		}
 		sum := md5.Sum([]byte(sec.Get("cloudbeaver", "password")))
-		data, failed := gql(`mutation($c: Object) { authLogin(provider: "local", credentials: $c) { authStatus } }`,
+		data, failed := gql(`query($c: Object) { authLogin(provider: "local", credentials: $c) { authStatus } }`,
 			map[string]any{"c": map[string]string{"user": apps.CloudBeaverUser, "password": strings.ToUpper(hex.EncodeToString(sum[:]))}})
 		if failed != "" || fmt.Sprint(data["authLogin"]) != "map[authStatus:SUCCESS]" {
 			t.Fatalf("login: %v %s", data, failed)

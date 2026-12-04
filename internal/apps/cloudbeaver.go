@@ -145,10 +145,11 @@ func (m *Manager) cloudBeaverLogin(ctx context.Context, c Course, sec Secrets) (
 			AuthStatus string `json:"authStatus"`
 		} `json:"authLogin"`
 	}
-	err := gql.query(ctx, `mutation($c: Object) { authLogin(provider: "local", credentials: $c) { authStatus } }`, map[string]any{"c": creds}, &out)
+	// a query in CloudBeaver's schema, not a mutation (service.auth.graphqls)
+	err := gql.query(ctx, `query($c: Object) { authLogin(provider: "local", credentials: $c) { authStatus } }`, map[string]any{"c": creds}, &out)
 	var refused *gqlError
 	switch {
-	case errors.As(err, &refused):
+	case errors.As(err, &refused) && strings.Contains(refused.said, "Invalid user name or password"):
 		return gql, ErrCloudBeaverLogin
 	case err != nil:
 		return gql, err
