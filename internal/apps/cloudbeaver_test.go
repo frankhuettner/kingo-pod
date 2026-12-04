@@ -6,8 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,7 +81,7 @@ func (f *fakeCloudBeaver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func TestCloudBeaverSetUp(t *testing.T) {
+func TestCloudBeaverLogin(t *testing.T) {
 	c := Course{Name: "om-2027", Offset: freeOffset(t), On: []string{"cloudbeaver"}, From: "2.0.0", Dir: t.TempDir()}
 	cb := &fakeCloudBeaver{password: "Kingo2-abc", conns: map[string]map[string]any{}}
 	a, _ := Lookup("cloudbeaver")
@@ -89,35 +92,58 @@ func TestCloudBeaverSetUp(t *testing.T) {
 	srv := &http.Server{Handler: cb}
 	go srv.Serve(l)
 	t.Cleanup(func() { srv.Close() })
+	var said []string
+	m := newManager(t, &fake{})
+	m.Say = func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) }
+	var sec Secrets
+	sec.App = map[string]map[string]string{"cloudbeaver": {"password": "Kingo2-abc"}}
+	ctx := context.Background()
+	setUp := appHooks["cloudbeaver"].setUp
+	if err := setUp(ctx, m, c, &sec, func() error { return nil }); err != nil || len(said) != 0 {
+		t.Errorf("the right password: %v %v", err, said)
+	}
+	// a workspace with another password: kp up says the way out, and goes on
+	sec.App["cloudbeaver"]["password"] = "Kingo2-other"
+	if _, err := m.cloudBeaverLogin(ctx, c, sec); !errors.Is(err, ErrCloudBeaverLogin) {
+		t.Errorf("another password: %v", err)
+	}
+	if err := setUp(ctx, m, c, &sec, func() error { return nil }); err != nil || len(said) != 1 || !strings.HasPrefix(said[0], "! CloudBeaver does not take the password") {
+		t.Errorf("up: %v %v", err, said)
+	}
+}
+
+// The connection classroom comes in at CloudBeaver's first start, from a
+// file kingo-pod writes beside the secrets file and mounts read-only.
+func TestCloudBeaverSources(t *testing.T) {
+	c := Course{Name: "om-2027", Offset: 2028, On: []string{"cloudbeaver"}, From: "2.0.0", Dir: t.TempDir()}
 	m := newManager(t, &fake{})
 	var sec Secrets
 	sec.Postgres.Student = "studentpw"
 	sec.App = map[string]map[string]string{"cloudbeaver": {"password": "Kingo2-abc"}}
-	save := func() error { return nil }
-	ctx := context.Background()
-
-	if err := m.setUpCloudBeaver(ctx, c, &sec, save); err != nil {
+	a, _ := Lookup("cloudbeaver")
+	if err := m.writeFiles(c, a, sec); err != nil {
 		t.Fatal(err)
 	}
-	conn := cb.conns["c1"]
-	creds, _ := conn["credentials"].(map[string]any)
-	if len(cb.conns) != 1 || conn["name"] != "classroom" || conn["host"] != "kingo-pod-om-2027-postgres" || conn["databaseName"] != "classroom" ||
-		creds["userName"] != "student" || creds["userPassword"] != "studentpw" || conn["saveCredentials"] != true || conn["sharedCredentials"] != true {
-		t.Errorf("the connection: %+v", cb.conns)
+	file := filepath.Join(filepath.Dir(m.Secrets), "om-2027-cloudbeaver", "initial-data-sources.conf")
+	args, _ := m.runArgs(c, a, sec, true, map[string]string{"cloudbeaver": "10.89.3.15"})
+	if !strings.Contains(strings.Join(args, " "), "-v "+file+":/opt/cloudbeaver/conf/initial-data-sources.conf:ro") {
+		t.Errorf("args: %v", args)
 	}
-	// again: nothing; a new password of student: changed in place
-	if err := m.setUpCloudBeaver(ctx, c, &sec, save); err != nil || !slices.Equal(cb.calls, []string{"createConnection"}) {
-		t.Errorf("again: %v %v", err, cb.calls)
+	data, err := os.ReadFile(file)
+	var sources struct {
+		Connections map[string]struct {
+			Configuration map[string]string
+		}
 	}
-	sec.Postgres.Student = "newpw"
-	if err := m.setUpCloudBeaver(ctx, c, &sec, save); err != nil || !slices.Equal(cb.calls, []string{"createConnection", "updateConnection"}) ||
-		cb.conns["c1"]["credentials"].(map[string]any)["userPassword"] != "newpw" || len(cb.conns) != 1 {
-		t.Errorf("a new password: %v %v %+v", err, cb.calls, cb.conns)
+	json.Unmarshal(data, &sources)
+	conf := sources.Connections["classroom"].Configuration
+	if err != nil || conf["host"] != "kingo-pod-om-2027-postgres" || conf["database"] != "classroom" || conf["user"] != "student" || conf["password"] != "studentpw" {
+		t.Errorf("the file: %s %v", data, err)
 	}
-	// a workspace with another password: the way out
-	sec.App["cloudbeaver"]["password"] = "Kingo2-other"
-	if err := m.setUpCloudBeaver(ctx, c, &sec, save); !errors.Is(err, ErrCloudBeaverLogin) {
-		t.Errorf("another password: %v", err)
+	fi, _ := os.Stat(file)
+	dir, _ := os.Stat(filepath.Dir(file))
+	if fi.Mode().Perm() != 0o644 || dir.Mode().Perm() != 0o700 {
+		t.Errorf("modes: %v %v", fi.Mode(), dir.Mode())
 	}
 }
 

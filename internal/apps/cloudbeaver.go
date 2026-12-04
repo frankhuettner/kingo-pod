@@ -7,10 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/cookiejar"
-	"slices"
 	"strings"
 )
 
@@ -22,7 +20,11 @@ const CloudBeaverUser = "student"
 // part 6e): set up without clicks by its CB_* variables, no guests without
 // a login, and the connection classroom as the role student, with its
 // password saved, so that the student never types it (in kingo 1.x each
-// student did once).
+// student did once). Both come into its workspace at its first start only:
+// the CB_* variables, and conf/initial-data-sources.conf, which its start
+// script copies there (run-cloudbeaver-server.sh). Its API could not save
+// the password of a shared connection ("Session secret controller not
+// found", CI run 47423569854).
 func init() {
 	appHooks["cloudbeaver"] = hooks{
 		env: func(r runCtx) map[string]string {
@@ -39,8 +41,13 @@ func init() {
 				"CLOUDBEAVER_APP_ANONYMOUS_ACCESS_ENABLED": "false",
 			}
 		},
+		files: func(r runCtx) map[string]string {
+			return map[string]string{"/opt/cloudbeaver/conf/initial-data-sources.conf": cloudBeaverSources(r.c, r.sec)}
+		},
+		// whether CloudBeaver still takes the password: its workspace holds
+		// the one of its first start
 		setUp: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
-			err := m.setUpCloudBeaver(ctx, c, sec, save)
+			_, err := m.cloudBeaverLogin(ctx, c, *sec)
 			if errors.Is(err, ErrCloudBeaverLogin) {
 				// the other apps work: kp up says so and goes on; the new
 				// login waits for the student's yes, as saved queries go
@@ -81,56 +88,35 @@ func resetCloudBeaver(ctx context.Context, m *Manager, c Course, sec *Secrets, s
 	return m.Up(ctx, c)
 }
 
-// cloudBeaverProject is CloudBeaver's project whose connections each of
-// its users sees.
-const cloudBeaverProject = "g_GlobalConfiguration"
-
 // ErrCloudBeaverLogin is CloudBeaver refusing kingo-pod's login: its
 // workspace holds another password, as after a lost secrets file.
 var ErrCloudBeaverLogin = errors.New("CloudBeaver does not take the password kingo-pod has for it. To give it a new one, run kp apps, pick CloudBeaver, then Reset the login")
 
-// setUpCloudBeaver logs in to CloudBeaver and puts the connection
-// classroom in: anew if it is missing, changed in place if kingo's part of
-// it changed (the student's password after a lost secrets file).
-func (m *Manager) setUpCloudBeaver(ctx context.Context, c Course, sec *Secrets, save func() error) error {
-	gql, err := m.cloudBeaverLogin(ctx, c, *sec)
-	if err != nil {
-		return err
-	}
-	var have struct {
-		UserConnections []struct{ ID, Name string } `json:"userConnections"`
-	}
-	if err := gql.query(ctx, `query($p: ID) { userConnections(projectId: $p) { id name } }`, map[string]any{"p": cloudBeaverProject}, &have); err != nil {
-		return err
-	}
-	i := slices.IndexFunc(have.UserConnections, func(x struct{ ID, Name string }) bool { return x.Name == "classroom" })
-	want := map[string]any{
-		"name": "classroom", "driverId": "postgresql:postgres-jdbc",
-		"host": c.Container("postgres"), "port": "5432", "databaseName": "classroom",
-		"authModelId": "native", "credentials": map[string]string{"userName": "student", "userPassword": sec.Postgres.Student},
-		"saveCredentials": true, "sharedCredentials": true,
-	}
-	vars := func(id string) map[string]any {
-		config := maps.Clone(want)
-		if id != "" {
-			config["connectionId"] = id
-		}
-		return map[string]any{"c": config, "p": cloudBeaverProject}
-	}
-	return sec.put(slot("cloudbeaver", "classroom"), sumOf(want), i >= 0,
-		func() error {
-			return gql.query(ctx, `mutation($c: ConnectionConfig!, $p: ID) { createConnection(config: $c, projectId: $p) { id } }`, vars(""), nil)
-		},
-		func() error {
-			return gql.query(ctx, `mutation($c: ConnectionConfig!, $p: ID) { updateConnection(config: $c, projectId: $p) { id } }`, vars(have.UserConnections[i].ID), nil)
-		},
-		save)
+// cloudBeaverSources is the connection classroom for CloudBeaver's
+// workspace, as the role student with its password, which CloudBeaver
+// keeps then (DBeaver reads user and password of a connection's
+// configuration; kingo 1.x: cloudbeaver/data-sources.json, without them).
+func cloudBeaverSources(c Course, sec Secrets) string {
+	pg := c.Container("postgres")
+	data, _ := json.MarshalIndent(map[string]any{
+		"folders": map[string]any{},
+		"connections": map[string]any{"classroom": map[string]any{
+			"provider": "postgresql", "driver": "postgres-jdbc", "name": "classroom", "save-password": true,
+			"configuration": map[string]any{
+				"host": pg, "port": "5432", "database": "classroom", "url": "jdbc:postgresql://" + pg + ":5432/classroom",
+				"configurationType": "MANUAL", "type": "dev", "auth-model": "native",
+				"user": "student", "password": sec.Postgres.Student,
+			},
+		}},
+	}, "", "  ")
+	return string(data) + "\n"
 }
 
 // cloudBeaverGQL is CloudBeaver's GraphQL API, logged in.
 type cloudBeaverGQL struct{ api api }
 
-// cloudBeaverLogin logs in to CloudBeaver as kingo-pod's user. Its web
+// cloudBeaverLogin logs in to CloudBeaver as kingo-pod's user, on its
+// GraphQL API. Its web
 // page sends the password as MD5 in capitals, as each property its login
 // marks encryption="hash" (AuthProviderService.ts); the server hashes that
 // once more.

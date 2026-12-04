@@ -205,6 +205,9 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 			return err
 		}
 		args, env := m.runArgs(c, a, sec, keepID, ips)
+		if err := m.writeFiles(c, a, sec); err != nil {
+			return err
+		}
 		began[a.Name], err = m.start(ctx, c, a, img, args, env, find(have, c.Container(a.Name)))
 		if err != nil {
 			return fmt.Errorf("%s did not start: %w", a.Label, err)
@@ -418,6 +421,11 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 	if a.Files {
 		args = append(args, "-v", filepath.Join(c.Dir, FilesForApps)+":/"+FilesForApps)
 	}
+	if h := appHooks[a.Name].files; h != nil {
+		for _, inside := range slices.Sorted(maps.Keys(h(runCtx{m: m, c: c, a: a, sec: sec}))) {
+			args = append(args, "-v", m.appFile(c, a, inside)+":"+inside+":ro")
+		}
+	}
 	if uid, gid, ok := strings.Cut(a.KeepID, ":"); ok && keepID {
 		args = append(args, "--userns", "keep-id:uid="+uid+",gid="+gid)
 	}
@@ -431,6 +439,30 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 		}
 	}
 	return args, env
+}
+
+// appFile is where kingo-pod keeps the file inside of the app a: in a
+// folder of the course's own beside the secrets file, which the agent's
+// sandbox does not reach.
+func (m *Manager) appFile(c Course, a App, inside string) string {
+	return filepath.Join(filepath.Dir(m.Secrets), c.Name+"-"+a.Name, filepath.Base(inside))
+}
+
+// writeFiles writes the files of hooks.files for a: readable by all, for
+// the user the app runs as in its container (CloudBeaver: 8978), which
+// sees the file alone through its mount; in a folder only the student
+// opens.
+func (m *Manager) writeFiles(c Course, a App, sec Secrets) error {
+	h := appHooks[a.Name].files
+	if h == nil {
+		return nil
+	}
+	for inside, text := range h(runCtx{m: m, c: c, a: a, sec: sec}) {
+		if err := fsx.WriteFile(m.appFile(c, a, inside), []byte(text), 0o644, 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // configSum is the sum of how a container was made: a container with
