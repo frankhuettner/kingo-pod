@@ -2,7 +2,9 @@
 # kingo-pod-course.toml ([apps] from), so its apps change only when the teacher
 # says so (Skizze, "Kurs machen"; plan of step 4). Each image by the digest
 # of its index, which covers every platform; probe 1 of step 4 read them
-# (CI run 46548790574, 1 Dec 2026). Only add sets; never change one.
+# (CI run 46548790574, 1 Dec 2026). Only add sets; never change one. Until
+# v2.0.0 is out, the set 2.0.0 still takes what step 6 brings: only release
+# candidates know it (plan of step 6).
 
 ["2.0.0".postgres]
 repo = "docker.io/pgvector/pgvector"
@@ -15,9 +17,9 @@ tag = "2.47.7"
 digest = "sha256:b4b90747b81fcda7e76550c0d3aa7f0f64917a1e9573cff40d6834eaf2e0f8ea"
 
 ["2.0.0".langflow]
-repo = "docker.io/langflowai/langflow"
-tag = "1.13.2"
-digest = "sha256:4cfba8c49c4dba081964f9096bc8b9169f99f7c720000a9563a2fd1296a35e9f"
+repo = "ghcr.io/frankhuettner/kingo-pod-langflow"
+tag = "1.13.2-kingo1"
+digest = "sha256:47db4d4ab35acbdb756bb5ccfe60eb64bbb8a850a417320b2d4c02e716886c07"
 
 ["2.0.0".n8n-runners]
 repo = "ghcr.io/frankhuettner/kingo-pod-n8n-runners"
