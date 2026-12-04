@@ -38,14 +38,15 @@ type keyFile struct {
 }
 
 var keyHeader = template.Must(template.New("").Parse(
-	`# The signing key of the course {{.Course}}, made by kingo-pod on {{.Day}}.
-# kp course build signs each file for your students with it, and their
-# kingo-pod takes only files signed with it.
+	`# The signing key of the course {{.Course}}, {{.How}} on {{.Day}}.
+# kp course build signs each package for your students with it, and their
+# kingo-pod takes only packages signed with it.
 #
-# Keep a copy in a safe place, such as your password manager. Never share
-# it, and never put it in git or in the course folder. Without it, no new
-# version reaches the students who installed the course: they would have to
-# install it again.
+# Keep a copy in a safe place, such as your password manager. This command
+# shows the key as one line of text for it: kp course keys show {{.Course}}
+# Never share the key, and never put it in git or in the course folder.
+# Without it, no new version reaches the students who installed the course:
+# they would have to install it again.
 
 `))
 
@@ -62,20 +63,8 @@ func NewKey(path, course string, now time.Time) (k *Key, made bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	var b bytes.Buffer
-	if err := keyHeader.Execute(&b, map[string]string{"Course": course, "Day": now.Format("2 January 2006")}); err != nil {
-		return nil, false, err
-	}
-	body, err := toml.Marshal(keyFile{
-		Course:  course,
-		Public:  base64.StdEncoding.EncodeToString(pub),
-		Private: base64.StdEncoding.EncodeToString(priv.Seed()),
-	})
-	if err != nil {
-		return nil, false, err
-	}
-	b.Write(body)
-	err = fsx.WriteNew(path, b.Bytes(), 0o600, 0o700)
+	k = &Key{Course: course, Public: pub, private: priv}
+	err = writeKey(path, k, "made by kingo-pod", now)
 	if errors.Is(err, fs.ErrExist) { // another kingo was quicker: its key holds
 		k, err := LoadKey(path, course)
 		return k, false, err
@@ -83,10 +72,47 @@ func NewKey(path, course string, now time.Time) (k *Key, made bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if err := os.Chmod(filepath.Dir(path), 0o700); err != nil {
-		return nil, false, err
+	return k, true, nil
+}
+
+// SaveKey writes k, read from its line, to path, where no key is: on
+// another computer of the teacher.
+func SaveKey(path string, k *Key, now time.Time) error {
+	return writeKey(path, k, "added to this computer by kingo-pod", now)
+}
+
+// writeKey writes k to path, readable by the user only, and never over a
+// file that is there.
+func writeKey(path string, k *Key, how string, now time.Time) error {
+	var b bytes.Buffer
+	if err := keyHeader.Execute(&b, map[string]string{"Course": k.Course, "How": how, "Day": now.Format("2 January 2006")}); err != nil {
+		return err
 	}
-	return &Key{Course: course, Public: pub, private: priv}, true, nil
+	body, err := toml.Marshal(keyFile{
+		Course:  k.Course,
+		Public:  base64.StdEncoding.EncodeToString(k.Public),
+		Private: base64.StdEncoding.EncodeToString(k.private.Seed()),
+	})
+	if err != nil {
+		return err
+	}
+	b.Write(body)
+	if err := fsx.WriteNew(path, b.Bytes(), 0o600, 0o700); err != nil {
+		return err
+	}
+	return os.Chmod(filepath.Dir(path), 0o700)
+}
+
+// SetAside moves the key file at path out of the way, so that another key
+// can take its place: a key is never made again, so kingo-pod keeps the
+// old one, as <course>.key.replaced-<time> in the same folder. It returns
+// the new place.
+func SetAside(path string, now time.Time) (string, error) {
+	aside := path + ".replaced-" + now.Format("2006-01-02-150405")
+	if _, err := os.Lstat(aside); err == nil {
+		return "", fmt.Errorf("%s is there already; try again in a second", aside)
+	}
+	return aside, os.Rename(path, aside)
 }
 
 // LoadKey reads the signing key of the course at path. If someone made the
@@ -94,7 +120,7 @@ func NewKey(path, course string, now time.Time) (k *Key, made bool, err error) {
 func LoadKey(path, course string) (*Key, error) {
 	fi, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("there is no signing key for the course %s at %s. If you have a copy, put it there", course, path)
+		return nil, fmt.Errorf("there is no signing key for the course %s on this computer, at %s", course, path)
 	}
 	if err != nil {
 		return nil, err
@@ -131,6 +157,69 @@ func LoadKey(path, course string) (*Key, error) {
 		return nil, bad("public and private do not belong together")
 	}
 	return &Key{Course: course, Public: pub, private: priv}, nil
+}
+
+// The signing key as one line of text, for a password manager (Frank, 4
+// Dec 2026, "1. ja" to: the key stays random, kingo-pod shows it as one
+// line, and a second command puts it on another computer; not a key made
+// from a password, which anyone with a package could guess at home). The
+// line holds the course, the private half, and a check of both, which
+// catches a character copied wrong:
+//
+//	kingo-pod-key:abp-fmba-2027:<43 characters>:<4 characters>
+const linePrefix = "kingo-pod-key:"
+
+// Line is the key as one line of text.
+func (k *Key) Line() string {
+	return linePrefix + k.Course + ":" + base64.RawURLEncoding.EncodeToString(k.private.Seed()) + ":" + lineCheck(k.Course, k.Public)
+}
+
+// lineCheck: the first 16 bits of the SHA-256 of the course and the public half.
+func lineCheck(course string, pub ed25519.PublicKey) string {
+	sum := sha256.Sum256(append([]byte(course+"\x00"), pub...))
+	return hex.EncodeToString(sum[:2])
+}
+
+// ParseLine reads a key from its line. Its errors never repeat the line:
+// they reach the screen and kingo-pod's log.
+func ParseLine(line string) (*Key, error) {
+	line = strings.TrimSpace(line)
+	if !strings.HasPrefix(line, linePrefix) {
+		return nil, fmt.Errorf("this is not a signing key from kingo-pod: its line begins with %s. Copy the whole line from your password manager", linePrefix)
+	}
+	damaged := errors.New("the line is damaged: a character is missing or wrong. Copy the whole line again from your password manager, and paste it without changes")
+	parts := strings.Split(strings.TrimPrefix(line, linePrefix), ":")
+	if len(parts) != 3 || CheckName(parts[0]) != nil {
+		return nil, damaged
+	}
+	seed, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return nil, damaged
+	}
+	priv := ed25519.NewKeyFromSeed(seed)
+	pub := priv.Public().(ed25519.PublicKey)
+	if lineCheck(parts[0], pub) != parts[2] {
+		return nil, damaged
+	}
+	return &Key{Course: parts[0], Public: pub, private: priv}, nil
+}
+
+// KeyCourses are the courses with a signing key in dir, by name.
+func KeyCourses(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if name, ok := strings.CutSuffix(e.Name(), ".key"); ok && e.Type().IsRegular() {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 
 // Sign signs msg with the private half.

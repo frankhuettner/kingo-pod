@@ -72,8 +72,9 @@ With a course, its address goes at the end of the line, as the teacher
 gives it (`… | sh -s -- https://example.edu/abp-fmba-2027.kp`); later,
 `kp install <address>`. Before the yes, kingo-pod shows where the course
 comes from, its teacher's key, its apps, the keys it needs and its
-commands. A teacher gets the line from `kp course build` (see "Your
-course on GitHub").
+commands. A teacher finds both lines in the page that `kp course new`
+puts in the course folder, `HOW-TEACHERS-PUBLISH-THIS-COURSE.html` (see
+"Your course on GitHub").
 
 `kp uninstall` takes out kingo-pod, its lines, its right-click entries and
 the agents it got, and stops the courses' apps. Your projects always stay;
@@ -96,9 +97,8 @@ address.
    `<course>.kp`. Leave "This is a pre-release" unticked: the address
    below leads to the latest release, and GitHub never counts a
    pre-release as the latest.
-3. Give your students the line `kp course build` shows, with the
-   address of that file in the latest release at the end (GitHub Docs,
-   "Linking to releases"):
+3. Give your students this line, with the address of that file in the
+   latest release at the end (GitHub Docs, "Linking to releases"):
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh | sh -s -- https://github.com/<you>/<repo>/releases/latest/download/<course>.kp
@@ -120,7 +120,10 @@ the students' kingo-pod finds the new version, at the next `kpc` or with
   your students' kingo-pod shows the same at the first install, so that
   they can compare. Keep your signing key (`~/.config/kingo-pod/course-keys/<course>.key`) in a safe
   place and never upload it: without it, no new version reaches your
-  students.
+  students. `kp course keys show <course>` shows it as one line of text
+  for your password manager; on another computer, `kp course keys add`
+  takes the line and puts the key in its place. `kp course keys` lists
+  the signing keys on a computer.
 - **The name.** A student's kingo-pod keeps one course per name, so give
   yours its program and year (`abp-fmba-2027`).
 - **A public repository.** Anyone can download its files. For material
