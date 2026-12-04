@@ -20,14 +20,16 @@ func init() {
 			return classroomEnv(r.c, "n8n_workshop_mail_container", r.sec.Get("mail", "container"))
 		},
 		// the schema with the roles' passwords, then the agent's rights:
-		// when classroom lacks the tables, or the image or a password is new
-		// (it replaces triggers and policies, locking the tables a moment)
+		// when classroom lacks the tables, or the image, a password or the
+		// kind of mailbox is new (the schema replaces triggers and
+		// policies, locking the tables a moment: not at each start)
 		setUp: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
 			img, err := c.Image("mail")
 			if err != nil {
 				return err
 			}
-			var sum []any
+			state, _ := m.Mail(ctx, c) // none yet: a course's
+			sum := []any{state.Own}
 			for _, r := range mailRoles() {
 				sum = append(sum, sec.Get("mail", r))
 			}
