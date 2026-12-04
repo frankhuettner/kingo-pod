@@ -49,9 +49,11 @@
   <text x="275" y="90" text-anchor="middle" font-size="13" fill="#4b5563">upload</text>
   <rect x="320" y="36" width="240" height="132" rx="14" fill="#f9fafb" stroke="#6b7280"/>
   <text x="440" y="66" text-anchor="middle" font-size="17" font-weight="700" fill="#374151">Website or GitHub</text>
-  <path d="M418,76 h30 l14,14 v46 h-44 z" fill="#fff" stroke="#374151" stroke-width="1.5"/>
-  <path d="M448,76 v14 h14" fill="none" stroke="#374151" stroke-width="1.5"/>
-  <path d="M460,116 q8,-2 12,5 q6,5 1,12 q-1,8 -10,8 q-7,3 -12,-3 q-7,-4 -3,-12 q1,-8 12,-10 z" fill="#b91c1c"/><text x="460" y="135" text-anchor="middle" font-size="14" fill="#fecaca">★</text>
+  <polygon points="414,92 428,80 472,80 458,92" fill="#e8b97f" stroke="#7c4a1e" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="458,92 472,80 472,124 458,136" fill="#b8814a" stroke="#7c4a1e" stroke-width="1.5" stroke-linejoin="round"/>
+  <rect x="414" y="92" width="44" height="44" fill="#d9a066" stroke="#7c4a1e" stroke-width="1.5"/>
+  <path d="M436,92 v44 M414,114 h44 M436,92 L450,80 M458,114 L472,102" stroke="#7c2d12" stroke-width="2" fill="none"/>
+  <path d="M436,102 q8,-1 11,5 q5,5 0,11 q-1,7 -10,7 q-7,2 -11,-4 q-6,-4 -2,-11 q2,-7 12,-8 z" fill="#b91c1c"/><text x="436" y="119" text-anchor="middle" font-size="13" fill="#fecaca">★</text>
   <text x="440" y="159" text-anchor="middle" font-size="{{FILEFONT}}" font-family="Menlo, monospace" fill="#1f2937">{{COURSE}}.kp</text>
   <line x1="562" y1="102" x2="648" y2="102" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
   <text x="605" y="90" text-anchor="middle" font-size="13" fill="#4b5563">install</text>
@@ -59,7 +61,7 @@
   <text x="760" y="78" text-anchor="middle" font-size="17" font-weight="700" fill="#14532d">Your students' laptops</text>
   <text x="760" y="106" text-anchor="middle" font-size="14" fill="#1f2937">kingo-pod checks the seal</text>
   <text x="760" y="134" text-anchor="middle" font-size="14" font-family="Menlo, monospace" fill="#1f2937">kp install …</text>
-  <text x="440" y="204" text-anchor="middle" font-size="13" fill="#4b5563">The red mark on the file is the wax seal. kingo-pod seals every package that you build.</text>
+  <text x="440" y="204" text-anchor="middle" font-size="13" fill="#4b5563">The red mark on the package is the wax seal. kingo-pod seals every package that you build.</text>
 </svg>
 
 <h2>How you publish the course, step by step</h2>
@@ -117,23 +119,23 @@
 
 <h2>The signing key and the fingerprint</h2>
 
-<p>Think of a letter that is sealed with wax. The sender drops warm wax on the letter and presses a stamp into it. The stamp leaves its pattern in the wax, for example a star. Only the person who has the stamp can make this pattern.</p>
-<p>The person who gets the letter checks two things. First, the wax is whole. If someone had opened the letter, the wax would be broken. Second, the pattern in the wax shows who sealed the letter.</p>
+<p>Think of a parcel that is tied with a string. The sender drops warm wax on the knot and presses a stamp into it. The stamp leaves its pattern in the wax, for example a star. Only the person who has the stamp can make this pattern.</p>
+<p>The person who gets the parcel checks two things. First, the wax is whole. If someone had opened the parcel, the wax would be broken. Second, the pattern in the wax shows who sealed the parcel.</p>
 <p>kingo-pod works in the same way.</p>
 
-<svg viewBox="0 0 880 196" role="img" aria-label="The stamp, the package sealed with wax, and the fingerprint: the pattern in the wax, written as a code">
+<svg viewBox="0 0 880 196" role="img" aria-label="The stamp, the package sealed with wax on its string, and the fingerprint: the pattern in the wax, written as a code">
   <ellipse cx="140" cy="34" rx="20" ry="16" fill="#92400e"/>
   <rect x="131" y="44" width="18" height="40" rx="4" fill="#92400e"/>
   <rect x="106" y="82" width="68" height="34" rx="6" fill="#c2410c"/>
   <rect x="112" y="116" width="56" height="8" rx="2" fill="#9a3412"/>
   <text x="140" y="106" text-anchor="middle" font-size="20" fill="#fed7aa">★</text>
   <text x="140" y="160" text-anchor="middle" font-size="15" fill="#9a3412" font-weight="700">the signing key</text><text x="140" y="180" text-anchor="middle" font-size="15" fill="#9a3412" font-weight="700">is the stamp</text>
-  <path d="M396,30 h64 l18,18 v86 h-82 z" fill="#fff" stroke="#374151" stroke-width="1.5"/>
-  <path d="M460,30 v18 h18" fill="none" stroke="#374151" stroke-width="1.5"/>
-  <text x="437" y="70" text-anchor="middle" font-size="12" font-family="Menlo, monospace" fill="#6b7280">course</text>
-  <text x="437" y="86" text-anchor="middle" font-size="12" font-family="Menlo, monospace" fill="#6b7280">package</text>
-  <path d="M470,96 q16,-4 24,9 q12,10 3,24 q-2,16 -20,16 q-14,6 -24,-6 q-14,-8 -6,-24 q2,-16 23,-19 z" fill="#b91c1c"/>
-  <text x="471" y="129" text-anchor="middle" font-size="22" fill="#fecaca">★</text>
+  <polygon points="402,50 424,30 494,30 472,50" fill="#e8b97f" stroke="#7c4a1e" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="472,50 494,30 494,102 472,122" fill="#b8814a" stroke="#7c4a1e" stroke-width="1.5" stroke-linejoin="round"/>
+  <rect x="402" y="50" width="70" height="72" fill="#d9a066" stroke="#7c4a1e" stroke-width="1.5"/>
+  <path d="M437,50 v72 M402,86 h70 M437,50 L459,30 M472,86 L494,66" stroke="#7c2d12" stroke-width="2.5" fill="none"/>
+  <path d="M437,64 q16,-3 22,9 q11,10 2,23 q-2,15 -20,14 q-14,5 -23,-7 q-13,-8 -5,-22 q3,-15 24,-17 z" fill="#b91c1c"/>
+  <text x="438" y="95" text-anchor="middle" font-size="22" fill="#fecaca">★</text>
   <text x="440" y="160" text-anchor="middle" font-size="15" fill="#991b1b" font-weight="700">the signature is the wax</text><text x="440" y="180" text-anchor="middle" font-size="15" fill="#991b1b" font-weight="700">that seals the package</text>
   <rect x="630" y="58" width="236" height="56" rx="8" fill="#f0fdf4" stroke="#15803d"/>
   <text x="660" y="94" text-anchor="middle" font-size="24" fill="#15803d">★</text>
@@ -152,14 +154,14 @@
     <p>This command shows the key as one line of text, which you can copy into your password manager: <code>kp course keys show {{COURSE}}</code></p>
   </div>
   <div class="card sig">
-    <h4>The signature is like the wax that seals the letter</h4>
-    <p>When kingo-pod builds a package, it seals the package with your key, like a letter with wax.</p>
-    <p>If someone changes the package later, this is like opening the letter: the wax breaks. The kingo-pod of your students sees this and refuses the package.</p>
+    <h4>The signature is like the wax that seals the parcel</h4>
+    <p>When kingo-pod builds a package, it seals the package with your key, like a parcel with wax.</p>
+    <p>If someone changes the package later, this is like opening the parcel: the wax breaks. The kingo-pod of your students sees this and refuses the package.</p>
     <p class="rule">You do not need to do anything for this.</p>
   </div>
   <div class="card fp">
     <h4>The fingerprint is like the pattern in the wax</h4>
-    <p>The pattern in the wax shows who sealed the letter. The fingerprint does the same for a package. It is the pattern of your key, written as a short code, for example <code>3ab7 c9af 6bc1 3f1c 92a7</code>.</p>
+    <p>The pattern in the wax shows who sealed the parcel. The fingerprint does the same for a course package. It is the pattern of your key, written as a short code, for example <code>3ab7 c9af 6bc1 3f1c 92a7</code>.</p>
     <p>Every package that you build with your key shows the same fingerprint. A package that someone seals with another key shows another fingerprint. The command <code>kp course build</code> shows you your fingerprint.</p>
     <p>You can make the fingerprint public. It proves that a course package comes from you. Share it with your students, for example on the course page or on your first slide.</p>
     <p>When your students install the course, their kingo-pod shows the fingerprint of the package. If it is the same as yours, the package comes from you.</p>
