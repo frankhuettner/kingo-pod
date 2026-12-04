@@ -55,6 +55,19 @@ func TestSets(t *testing.T) {
 			t.Errorf("%s: %+v %v", a.Name, img, err)
 		}
 	}
+	// a set with an app has its sidecars, in the app's version: n8n's
+	// environment counts on its runners (code review of part 6b)
+	for from, set := range sets {
+		for _, a := range table {
+			parent, ok := set[a.With]
+			if a.With == "" || !ok {
+				continue
+			}
+			if img, ok := set[a.Name]; !ok || !strings.HasPrefix(img.Tag, parent.Tag+"-") {
+				t.Errorf("set %s: %s %+v beside %s %s", from, a.Name, img, a.With, parent.Tag)
+			}
+		}
+	}
 	if _, err := (Course{Name: "x", From: "9.9.9"}).Image("n8n"); err == nil || !strings.Contains(err.Error(), "kp update") {
 		t.Errorf("unknown set: %v", err)
 	}
@@ -618,7 +631,7 @@ func TestUpNoticesAStoppedApp(t *testing.T) {
 	m.HTTP, m.Wait = &http.Client{}, time.Minute
 	start := time.Now()
 	err := m.Up(context.Background(), c)
-	if err == nil || err.Error() != "n8n stopped right after the start. See why with: kp logs n8n" || time.Since(start) > 10*time.Second {
+	if err == nil || err.Error() != "n8n and n8n code runner stopped right after the start. See why with: kp logs n8n" || time.Since(start) > 10*time.Second {
 		t.Errorf("after %s: %v", time.Since(start), err)
 	}
 }

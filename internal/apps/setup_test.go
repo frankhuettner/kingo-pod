@@ -224,7 +224,7 @@ func TestStates(t *testing.T) {
 	for _, s := range got {
 		states = append(states, s.Name+" "+s.State)
 	}
-	if want := []string{"postgres runs", "n8n runs", "langflow starting"}; !slices.Equal(states, want) {
+	if want := []string{"postgres runs", "n8n runs", "langflow starting", "n8n-runners not made yet"}; !slices.Equal(states, want) {
 		t.Errorf("%v, want %v", states, want)
 	}
 	m = newManager(t, &fake{ps: "[" + ps("postgres", "exited") + "]"})

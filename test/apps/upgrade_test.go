@@ -27,19 +27,27 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 		t.Fatalf("up with the last release: %s", e)
 	}
 	before := w.ids(c)
-	if len(before) != 3 {
+	if len(before) < 3 { // PostgreSQL, n8n and Langflow at least
 		t.Fatalf("containers of the last release: %v", before)
 	}
 	if code, _, e := w.kingo(dir, "up"); code != 0 {
 		t.Fatalf("up: %s", e)
 	}
 	after := w.ids(c)
+	// made anew on purpose since rc.11, until rc.12 is out: n8n runs its
+	// Code node in a container of its own now, which comes along (part 6b)
+	anew, added := map[string]bool{"kingo-pod-" + c + "-n8n": true}, []string{"kingo-pod-" + c + "-n8n-runners"}
 	for name, id := range before {
-		if after[name] != id {
+		if after[name] != id && !anew[name] {
 			t.Errorf("%s was made anew: %s, now %s", name, id, after[name])
 		}
 	}
-	if len(after) != len(before) {
+	for _, name := range added {
+		if after[name] == "" {
+			t.Errorf("no %s: %v", name, after)
+		}
+	}
+	if len(after) != len(before)+len(added) {
 		t.Errorf("containers now: %v", after)
 	}
 }

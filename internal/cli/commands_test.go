@@ -128,7 +128,7 @@ func TestCourseCommandRuns(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		"KINGO_COURSE=abp-fmba-2027", "KINGO_COURSE_VERSION=1.0.0",
-		"KINGO_N8N_CONTAINER=kingo-pod-abp-fmba-2027-n8n", "KINGO_N8N_URL=http://127.0.0.1:7706",
+		"KINGO_N8N_CONTAINER=kingo-pod-abp-fmba-2027-n8n", "KINGO_N8N_RUNNERS_CONTAINER=kingo-pod-abp-fmba-2027-n8n-runners", "KINGO_N8N_URL=http://127.0.0.1:7706",
 		"KINGO_POSTGRES_CONTAINER=kingo-pod-abp-fmba-2027-postgres", "KINGO_POSTGRES_URL=postgresql://127.0.0.1:7460/classroom",
 		"KINGO_PROJECT=" + dir, dir, "a b", ""}, "\n")
 	if got := read(t, filepath.Join(dir, "env.txt")); got != want {

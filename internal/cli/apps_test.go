@@ -413,8 +413,10 @@ func TestAppsList(t *testing.T) {
 	}
 	for _, want := range []string{
 		"The course abp-fmba-2027-preview has these apps:\n",
-		fmt.Sprintf("  PostgreSQL  localhost:%d", port-5678+5432),
-		fmt.Sprintf("  n8n         %-23s runs\n", fmt.Sprintf("http://localhost:%d", port)),
+		fmt.Sprintf("  PostgreSQL      localhost:%d", port-5678+5432),
+		fmt.Sprintf("  n8n             %-23s runs\n", fmt.Sprintf("http://localhost:%d", port)),
+		// the longest label sets the column (code review of part 6b)
+		fmt.Sprintf("  n8n code runner %-23s not started yet\n", ""),
 		"To see your login for n8n, run kp apps in a terminal and pick n8n, then Show the login.",
 	} {
 		contains(t, "out", r.out, want)
@@ -599,37 +601,46 @@ func TestStatusWithApps(t *testing.T) {
 
 	serve()
 	l.podman = &fakePodman{ps: `[{"Names":["kingo-pod-` + course + `-postgres"],"State":"running","Labels":{"io.kp.course":"` + course + `"}},` +
-		`{"Names":["kingo-pod-` + course + `-n8n"],"State":"running","Labels":{"io.kp.course":"` + course + `"}}]`}
+		`{"Names":["kingo-pod-` + course + `-n8n"],"State":"running","Labels":{"io.kp.course":"` + course + `"}},` +
+		`{"Names":["kingo-pod-` + course + `-n8n-runners"],"State":"running","Labels":{"io.kp.course":"` + course + `"}}]`}
 	r = l.run("", "status")
-	if !strings.Contains(r.out, "PostgreSQL runs · n8n runs · kp apps") || !strings.Contains(r.out, "the apps 2.8 GB") ||
+	if !strings.Contains(r.out, "PostgreSQL runs · n8n runs · kp apps") || !strings.Contains(r.out, "the apps 4.2 GB") ||
 		strings.Contains(r.out, "more memory") {
 		t.Errorf("running:\n%s", r.out)
 	}
+	// the runner shows only when something is wrong with it
+	runs := l.podman.(*fakePodman).ps
+	l.podman.(*fakePodman).ps = strings.Replace(runs, `-n8n-runners"],"State":"running"`, `-n8n-runners"],"State":"exited"`, 1)
+	if r = l.run("", "status"); !strings.Contains(r.out, "PostgreSQL runs · n8n runs · n8n code runner stopped · kp apps") {
+		t.Errorf("a runner that stopped:\n%s", r.out)
+	}
+	l.podman.(*fakePodman).ps = runs
 	r = l.run("", "status", "--all")
 	if !strings.Contains(r.out, "the versions of kingo-pod 2.0.0 · Podman 4.9.3") || !strings.Contains(r.out, "n8n: docker.io/n8nio/n8n") ||
-		!strings.Contains(r.out, "Podman's machine podman-machine-default: 4 GB of memory · runs") {
+		!strings.Contains(r.out, "Podman's machine podman-machine-default: 4 GB of memory · runs") ||
+		!strings.Contains(r.out, "n8n code runner: ghcr.io/frankhuettner/kingo-pod-n8n-runners · runs") {
 		t.Errorf("--all:\n%s", r.out)
 	}
 
 	// a Mac's machine with less memory than the apps want
 	f := l.podman.(*fakePodman)
 	f.machines = `[{"Name":"podman-machine-default*","Default":true,"Running":true,"Memory":"2147483648"}]`
-	more := "The apps of " + course + " want 2.5 GB of memory, and Podman's machine has 2 GB. To give it more, run kp apps and choose Give the apps more memory"
+	more := "The apps of " + course + " want 3 GB of memory, and Podman's machine has 2 GB. To give it more, run kp apps and choose Give the apps more memory"
 	if r = l.run("", "status"); !strings.Contains(r.out, more) {
 		t.Errorf("too little memory:\n%s", r.out)
 	}
 	// it could spare 2.5 GB, but kingo apps offers whole GB: no advice
 	// that its menu does not keep (code review of step 4)
 	l.machine.MemTotal = (2560 + apps.MacKeeps) << 20
-	if r = l.run("", "status"); strings.Contains(r.out, "Give it more") {
+	if r = l.run("", "status"); strings.Contains(r.out, "To give it more") {
 		t.Errorf("advice the menu does not keep:\n%s", r.out)
 	}
 	l.machine.MemTotal = 5 << 30 // all this Mac can spare: doctor says so, status not
-	if r = l.run("", "status"); strings.Contains(r.out, "want 2.5 GB") {
+	if r = l.run("", "status"); strings.Contains(r.out, "want 3 GB") {
 		t.Errorf("a Mac that cannot spare more:\n%s", r.out)
 	}
 	l.goos = "linux"
-	if r = l.run("", "status"); strings.Contains(r.out, "want 2.5 GB") || strings.Contains(r.out, "Podman's machine") {
+	if r = l.run("", "status"); strings.Contains(r.out, "want 3 GB") || strings.Contains(r.out, "Podman's machine") {
 		t.Errorf("Linux has no machine:\n%s", r.out)
 	}
 }
@@ -723,11 +734,11 @@ func TestDoctorWithApps(t *testing.T) {
 	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":true,"Memory":2147483648}]`}
 	out := doctor()
 	if !strings.Contains(out, "has 2 GB of memory and runs") ||
-		!strings.Contains(out, "! The apps of abp-fmba-2027-preview want 2.5 GB of memory, and Podman's machine has 2 GB. To give it more, run kp apps and choose Give the apps more memory") {
+		!strings.Contains(out, "! The apps of abp-fmba-2027-preview want 3 GB of memory, and Podman's machine has 2 GB. To give it more, run kp apps and choose Give the apps more memory") {
 		t.Errorf("a machine that runs, with too little memory:\n%s", out)
 	}
 	l.machine.MemTotal = 5 << 30 // the 2 GB are all it can spare
-	if out := doctor(); !strings.Contains(out, "! The apps of abp-fmba-2027-preview want 2.5 GB of memory, and Podman's machine has 2 GB. That is all this Mac can spare, because macOS keeps 3 GB for itself. The apps may be slow") {
+	if out := doctor(); !strings.Contains(out, "! The apps of abp-fmba-2027-preview want 3 GB of memory, and Podman's machine has 2 GB. That is all this Mac can spare, because macOS keeps 3 GB for itself. The apps may be slow") {
 		t.Errorf("a Mac that cannot spare more:\n%s", out)
 	}
 }
@@ -754,7 +765,7 @@ func TestInstallGetsTheApps(t *testing.T) {
 			pulls++
 		}
 	}
-	if pulls != 2 || !strings.Contains(out.String(), "n8n 2.47.7 is on this laptop now.") || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are on this laptop now. Together they take 2.8 GB.") {
+	if pulls != 3 || !strings.Contains(out.String(), "n8n 2.47.7 is on this laptop now.") || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are on this laptop now. Together they take 4.2 GB.") {
 		t.Errorf("%d pulls:\n%s", pulls, out)
 	}
 	// they are here: nothing to say
@@ -769,9 +780,9 @@ func TestInstallGetsTheApps(t *testing.T) {
 	l.podman = f
 	a, out = l.app()
 	a.getApps(context.Background(), p)
-	making := "kingo-pod is making Podman's machine, where the apps run. The machine gets 2.5 GB of memory. kingo-pod does this only once, and it takes a few minutes …\n"
+	making := "kingo-pod is making Podman's machine, where the apps run. The machine gets 3 GB of memory. kingo-pod does this only once, and it takes a few minutes …\n"
 	if !strings.HasPrefix(out.String(), making) || !strings.Contains(out.String(), "✓ The apps of abp-fmba-2027-preview are on this laptop now.") ||
-		f.called("machine", "init", "--memory", "2560", "--now") != 1 {
+		f.called("machine", "init", "--memory", "3072", "--now") != 1 {
 		t.Errorf("no machine:\n%s\n%v", out, f.calls)
 	}
 	// one that stands still: started, then asked (code review of step 4)

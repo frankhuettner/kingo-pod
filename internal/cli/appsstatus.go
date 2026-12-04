@@ -101,7 +101,14 @@ func (a *App) appsText(al *appsLook) string {
 	}
 	var parts []string
 	made := false
+	state := map[string]string{}
 	for _, s := range al.states {
+		state[s.Name] = s.State
+		// a sidecar only when something is wrong with it: n8n's runner
+		// that stopped while n8n runs (a sidecar comes after its app)
+		if s.With != "" && (s.State == "runs" || s.State == state[s.With]) {
+			continue
+		}
 		parts = append(parts, s.Label+" "+stateWords[s.State])
 		made = made || s.State != "not made yet"
 	}
@@ -164,7 +171,11 @@ func (a *App) appsRows(al *appsLook) []string {
 		if slices.Contains(al.missing, s.Name) {
 			state += ", not downloaded"
 		}
-		out = append(out, fmt.Sprintf("%s: %s · port %d · %s", s.Label, img.Repo, s.Port, state))
+		port := ""
+		if s.Port > 0 {
+			port = fmt.Sprintf(" · port %d", s.Port)
+		}
+		out = append(out, fmt.Sprintf("%s: %s%s · %s", s.Label, img.Repo, port, state))
 	}
 	return out
 }

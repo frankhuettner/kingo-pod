@@ -71,6 +71,9 @@ type App struct {
 	// Podman runs Podman for the apps; nil: the podman FindPodman finds.
 	Podman     apps.Runner
 	FindPodman func() (string, error)
+	// AppsSettle is how long kp up gives an app without an address to stop
+	// right after its start (apps.Manager.Settle); tests: 0.
+	AppsSettle time.Duration
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -97,6 +100,7 @@ func Main() int {
 		Command:       command,
 		Root:          func() bool { return os.Geteuid() == 0 },
 		Restart:       func(path string, argv []string) error { return syscall.Exec(path, argv, os.Environ()) },
+		AppsSettle:    3 * time.Second,
 	}
 	a.Open = a.openFolder
 	a.Terminal = func(name string, args ...string) error {

@@ -39,6 +39,7 @@ func agentScope(s string) bool {
 }
 
 func init() {
+	appHooks["n8n-runners"] = hooks{env: runnersEnv}
 	appHooks["n8n"] = hooks{
 		env: n8nEnv,
 		setUp: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
@@ -54,7 +55,9 @@ func init() {
 	}
 }
 
-// n8nEnv is n8n's environment.
+// n8nEnv is n8n's environment. Its Code node runs in the runners'
+// container (part 6b): n8n waits for them on 5679, which only the
+// course's network reaches.
 func n8nEnv(r runCtx) map[string]string {
 	return map[string]string{
 		"DB_TYPE": "postgresdb", "DB_POSTGRESDB_HOST": r.c.Container("postgres"), "DB_POSTGRESDB_PORT": "5432",
@@ -64,10 +67,25 @@ func n8nEnv(r runCtx) map[string]string {
 		"N8N_SECURE_COOKIE":       "false", // http on this laptop
 		"N8N_DIAGNOSTICS_ENABLED": "false", "N8N_VERSION_NOTIFICATIONS_ENABLED": "false",
 		"N8N_PERSONALIZATION_ENABLED": "false",
-		"N8N_RUNNERS_ENABLED":         "true", "N8N_RUNNERS_MAX_OLD_SPACE_SIZE": "512",
+		"N8N_RUNNERS_MODE":            "external", "N8N_RUNNERS_BROKER_LISTEN_ADDRESS": "0.0.0.0",
+		"N8N_RUNNERS_AUTH_TOKEN": r.sec.Get("n8n-runners", "auth-token"), "N8N_NATIVE_PYTHON_RUNNER": "true",
 		"N8N_RESTRICT_FILE_ACCESS_TO": "/" + FilesForApps,
 		// the address n8n shows for webhooks: the laptop's port, not 5678
 		"WEBHOOK_URL":      fmt.Sprintf("http://localhost:%d/", r.c.HostPort(r.a)),
+		"GENERIC_TIMEZONE": r.m.TZ,
+	}
+}
+
+// runnersEnv is the environment of n8n's runners: the token, and where
+// n8n waits for them. Nothing else of n8n's.
+func runnersEnv(r runCtx) map[string]string {
+	return map[string]string{
+		"N8N_RUNNERS_AUTH_TOKEN":      r.sec.Get("n8n-runners", "auth-token"),
+		"N8N_RUNNERS_TASK_BROKER_URI": "http://" + r.c.Container(r.a.With) + ":5679",
+		// as N8N_RUNNERS_MAX_OLD_SPACE_SIZE did in n8n: without it, V8
+		// takes half the memory it sees, and a runaway Code node ends with
+		// the machine's kernel killing Langflow (kingo 1.x, compose.yml)
+		"NODE_OPTIONS":     "--max-old-space-size=512",
 		"GENERIC_TIMEZONE": r.m.TZ,
 	}
 }

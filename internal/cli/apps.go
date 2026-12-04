@@ -93,8 +93,18 @@ func appLine(s apps.AppState) string {
 	case s.Health == "":
 		where = fmt.Sprintf("localhost:%d", s.Port)
 	}
-	return fmt.Sprintf("%-11s %-23s %s", s.Label, where, stateWords[s.State])
+	return fmt.Sprintf("%-*s %-23s %s", labelWidth, s.Label, where, stateWords[s.State])
 }
+
+// labelWidth is the width of the longest label of an app, for appLine.
+var labelWidth = func() int {
+	n := 0
+	for _, name := range apps.All() {
+		a, _ := apps.Lookup(name)
+		n = max(n, len(a.Label))
+	}
+	return n
+}()
 
 // appsMenu shows the course's apps; in a terminal, what to do with one.
 func (a *App) appsMenu(ctx context.Context, want string) error {
@@ -282,6 +292,7 @@ func (a *App) manager(name string) (*apps.Manager, error) {
 		Say:      func(format string, args ...any) { fmt.Fprintf(a.Err, format+"\n", args...) },
 		HTTP:     a.HTTP,
 		Wait:     5 * time.Minute,
+		Settle:   a.AppsSettle,
 		MemTotal: func() uint64 { return a.Laptop(context.Background()).MemTotal },
 	}, nil
 }

@@ -18,3 +18,8 @@ digest = "sha256:b4b90747b81fcda7e76550c0d3aa7f0f64917a1e9573cff40d6834eaf2e0f8e
 repo = "docker.io/langflowai/langflow"
 tag = "1.13.2"
 digest = "sha256:4cfba8c49c4dba081964f9096bc8b9169f99f7c720000a9563a2fd1296a35e9f"
+
+["2.0.0".n8n-runners]
+repo = "ghcr.io/frankhuettner/kingo-pod-n8n-runners"
+tag = "2.47.7-kingo1"
+digest = "sha256:f9b3116e749e2cb87ab54dd62bbd40215818f44b3e3a4148bcffda40ad7b62a5"

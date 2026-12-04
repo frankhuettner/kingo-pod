@@ -90,6 +90,14 @@ var table = []App{
 		// makes anew at each start, with new IDs; they belong to no user.
 		// A flow's time alone does not count.
 		Noise: []string{"apikey", "user", "trigger_lease", `flow.user_id=\N`, "flow.updated_at"}},
+	// n8n's Code node runs here, not in n8n (external mode; part 6b): code
+	// that broke out of its sandbox would find n8n's database and the key
+	// of its credentials there (n8n Docs, "Set up task runners"). Here its
+	// files and environment hold no secret but this token. It shares the
+	// course's network, as the Code node did inside n8n. With Python and
+	// solvers (images/n8n-runners).
+	{Name: "n8n-runners", Label: "n8n code runner", With: "n8n", Memory: 512,
+		Secrets: []Secret{{Name: "auth-token", Named: "the token between n8n and its runners"}}},
 }
 
 // ItemApps are the apps that hold items (see App.Item).

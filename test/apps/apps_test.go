@@ -342,6 +342,7 @@ func TestAppsInPodman(t *testing.T) {
 	dir := w.course("apps-2027", `["n8n", "langflow"]`) // ports +2028
 	c := "apps-2027-preview"
 	pg, n8n, lf := "kingo-pod-"+c+"-postgres", "kingo-pod-"+c+"-n8n", "kingo-pod-"+c+"-langflow"
+	runners := "kingo-pod-" + c + "-n8n-runners"
 	w.giveKey(dir)
 
 	start := time.Now()
@@ -351,6 +352,7 @@ func TestAppsInPodman(t *testing.T) {
 	}
 	t.Logf("the first up took %s", time.Since(start).Round(time.Second))
 	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2 …",
+		"kingo-pod is downloading n8n code runner 2.47.7-kingo1 …", "✓ n8n code runner is running",
 		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("up did not say %q", want)
@@ -363,9 +365,11 @@ func TestAppsInPodman(t *testing.T) {
 		t.Error("an app does not answer")
 	}
 	first := w.ids(c)
-	if len(first) != 3 {
+	if len(first) != 4 { // with n8n's runners (part 6b)
 		t.Fatalf("containers: %v", first)
 	}
+	// what the images take on disk, for what kp status and doctor say
+	t.Logf("the images:\n%s", w.podmanOut(t, "images", "--format", "{{.Repository}}:{{.Tag}} {{.Size}}"))
 
 	t.Run("a second up changes nothing", func(t *testing.T) {
 		code, _, errOut := w.kingo(dir, "up")
@@ -530,10 +534,97 @@ func TestAppsInPodman(t *testing.T) {
 		}
 	})
 
+	t.Run("the Code node runs in its own container, with Python and solvers", func(t *testing.T) {
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
+		// Python with HiGHS and Pyomo, then JavaScript, behind a webhook
+		py := "import highspy\nimport pyomo.environ as pyo\n" +
+			"h = highspy.Highs()\nh.setOptionValue('output_flag', False)\n" +
+			"x = h.addIntegral(lb=0, ub=10)\ny = h.addIntegral(lb=0, ub=10)\n" +
+			"h.addConstr(6 * x + 4 * y <= 24)\nh.addConstr(x + 2 * y <= 6)\nh.maximize(5 * x + 4 * y)\n" +
+			"m = pyo.ConcreteModel()\nm.x = pyo.Var(domain=pyo.NonNegativeIntegers, bounds=(0, 10))\n" +
+			"m.y = pyo.Var(domain=pyo.NonNegativeIntegers, bounds=(0, 10))\n" +
+			"m.obj = pyo.Objective(expr=5 * m.x + 4 * m.y, sense=pyo.maximize)\n" +
+			"m.a = pyo.Constraint(expr=6 * m.x + 4 * m.y <= 24)\nm.b = pyo.Constraint(expr=m.x + 2 * m.y <= 6)\n" +
+			"pyo.SolverFactory('appsi_highs').solve(m)\n" +
+			"return [{'json': {'highs': h.getInfo().objective_function_value, 'pyomo': pyo.value(m.obj)}}]\n"
+		node := func(id, name, typ string, version int, params map[string]any) map[string]any {
+			return map[string]any{"id": id, "name": name, "type": typ, "typeVersion": version, "position": []int{0, 0}, "parameters": params}
+		}
+		hook := node("0f6c1d2e-0000-4000-8000-0000000000a1", "Webhook", "n8n-nodes-base.webhook", 2,
+			map[string]any{"httpMethod": "GET", "path": "kingo-milp", "responseMode": "lastNode", "options": map[string]any{}})
+		hook["webhookId"] = "0f6c1d2e-0000-4000-8000-0000000000a9"
+		wf, _ := json.Marshal(map[string]any{"name": "MILP", "settings": map[string]any{},
+			"nodes": []any{hook,
+				node("0f6c1d2e-0000-4000-8000-0000000000a2", "Python", "n8n-nodes-base.code", 2, map[string]any{"language": "pythonNative", "pythonCode": py}),
+				node("0f6c1d2e-0000-4000-8000-0000000000a3", "JavaScript", "n8n-nodes-base.code", 2, map[string]any{"jsCode": "return [{json: {...$input.first().json, js: true}}];"})},
+			"connections": map[string]any{
+				"Webhook": map[string]any{"main": [][]map[string]any{{{"node": "Python", "type": "main", "index": 0}}}},
+				"Python":  map[string]any{"main": [][]map[string]any{{{"node": "JavaScript", "type": "main", "index": 0}}}}}})
+		code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", string(wf), key...)
+		var made struct{ ID string }
+		if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
+			t.Fatalf("workflow: %d %.300s", code, out)
+		}
+		defer call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
+		if code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/activate", "", key...); code != 200 {
+			t.Fatalf("activate: %d %.300s", code, out)
+		}
+		solves := func() bool {
+			code, out := call(http.DefaultClient, "GET", n8nURL+"/webhook/kingo-milp", "")
+			var got struct {
+				Highs, Pyomo float64
+				JS           bool
+			}
+			if json.Unmarshal([]byte(out), &got); code != 200 || got.Highs != 20 || got.Pyomo != 20 || !got.JS {
+				t.Logf("the workflow: %d %.500s", code, out)
+				return false
+			}
+			return true
+		}
+		start := time.Now()
+		if !solves() {
+			logs, _ := w.podman("", "logs", "--tail", "50", runners)
+			t.Errorf("the workflow failed. The runners' log:\n%s", logs)
+		}
+		t.Logf("the first run took %s", time.Since(start).Round(time.Millisecond))
+		// n8n starts again, its runners run on: they find it again (code
+		// review of part 6b)
+		w.podmanOut(t, "restart", "-t", "10", n8n)
+		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+			t.Fatal(errOut)
+		}
+		start = time.Now()
+		for !solves() {
+			if time.Since(start) > 2*time.Minute {
+				logs, _ := w.podman("", "logs", "--tail", "50", runners)
+				t.Fatalf("no Code node after n8n started again. The runners' log:\n%s", logs)
+			}
+			time.Sleep(5 * time.Second)
+		}
+		t.Logf("after n8n started again, the Code node ran within %s", time.Since(start).Round(time.Second))
+		if code, _ := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/deactivate", "", key...); code != 200 {
+			t.Errorf("deactivate: %d", code)
+		}
+		// what code there could find: no secret but its own token
+		env := w.podmanOut(t, "exec", runners, "env")
+		for name, secret := range sec.Named() {
+			if secret != "" && name != "the token between n8n and its runners" && strings.Contains(env, secret) {
+				t.Errorf("%s in the runners' environment", name)
+			}
+		}
+		if out, err := w.podman("", "exec", runners, "ls", "/home/node/.n8n"); err == nil {
+			t.Errorf("n8n's folder in the runners' container: %s", out)
+		}
+		if !strings.Contains(w.podmanOut(t, "exec", n8n, "env"), "N8N_RUNNERS_MODE=external") {
+			t.Error("n8n does not run its Code node outside")
+		}
+	})
+
 	t.Run("backups", func(t *testing.T) {
 		// what kingo compares to see new versions of the apps: ps names
 		// the image as kingo ran it
-		ps := w.podmanOut(t, "ps", "--filter", "name="+n8n, "--format", "{{.Image}}")
+		ps := w.podmanOut(t, "ps", "--filter", "name=^"+n8n+"$", "--format", "{{.Image}}")
 		img, _ := apps.Course{From: "2.0.0"}.Image("n8n")
 		if ps != img.Ref() {
 			t.Errorf("ps names n8n's image %q, kingo-pod ran %q", ps, img.Ref())
@@ -994,10 +1085,11 @@ func TestAppsInPodman(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("buildah: %v %s", err, out)
 		}
-		if names := w.podmanOut(t, "ps", "-a", "--format", "{{.Names}}"); strings.Contains(names, n8n) {
+		// whole names: n8n's runners begin with n8n's name
+		if names := w.podmanOut(t, "ps", "-a", "--format", "{{.Names}}"); slices.Contains(strings.Fields(names), n8n) {
 			t.Fatalf("Podman knows the ghost: %s", names)
 		}
-		if names := w.podmanOut(t, "ps", "-a", "--external", "--format", "{{.Names}}"); !strings.Contains(names, n8n) {
+		if names := w.podmanOut(t, "ps", "-a", "--external", "--format", "{{.Names}}"); !slices.Contains(strings.Fields(names), n8n) {
 			t.Fatalf("no ghost: %s", names)
 		}
 		code, _, errOut := w.kingo(dir, "up")

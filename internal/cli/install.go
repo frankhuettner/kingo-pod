@@ -249,7 +249,9 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	if spec.HasApps() {
 		var labels []string
 		for _, app := range specApps(name, &spec).Apps() {
-			labels = append(labels, app.Label)
+			if app.With == "" { // n8n's runner is part of n8n for the student
+				labels = append(labels, app.Label)
+			}
 		}
 		fmt.Fprintf(a.Out, "The course uses the apps %s. kingo-pod downloads them next and runs them in Podman. The first download is a few GB.\n", andList(labels))
 	}

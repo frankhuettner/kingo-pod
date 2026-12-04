@@ -102,9 +102,10 @@ func TestMachineMemory(t *testing.T) {
 		on   []string
 		want int
 	}{
-		{[]string{"n8n", "langflow"}, 4096},
+		// n8n brings its runner (part 6b)
+		{[]string{"n8n", "langflow"}, 4608},
 		{[]string{"langflow"}, 3584},
-		{[]string{"n8n"}, 2560},
+		{[]string{"n8n"}, 3072},
 		{nil, 2048},
 	} {
 		if got := MachineMemory(Course{On: tc.on, From: "2.0.0"}); got != tc.want {
@@ -125,11 +126,11 @@ func TestMachineMemory(t *testing.T) {
 
 func TestReadyMakesTheMachine(t *testing.T) {
 	for total, want := range map[uint64]string{
-		16 << 30: "4096", // what n8n and Langflow want
+		16 << 30: "4608", // what n8n, its runner and Langflow want
 		7 << 30:  "4096", // 7 GB - 3 GB
 		6 << 30:  "3072", // macOS keeps 3 GB
 		4 << 30:  "2048", // but never below Podman's own
-		0:        "4096", // memory unknown
+		0:        "4608", // memory unknown
 	} {
 		f := &mac{}
 		m, said := macManager(f, total)
@@ -249,8 +250,9 @@ func TestStatesWithoutTheMachine(t *testing.T) {
 		{&mac{exists: true}, "stopped"},
 	} {
 		m, _ := macManager(tc.f, 16<<30)
+		all := len(n8nAndLangflow().Apps())
 		states, err := m.States(context.Background(), n8nAndLangflow())
-		if err != nil || len(states) != 3 {
+		if err != nil || len(states) != all {
 			t.Fatalf("%v %v", states, err)
 		}
 		for _, s := range states {
@@ -262,7 +264,7 @@ func TestStatesWithoutTheMachine(t *testing.T) {
 			t.Errorf("asked Podman in a machine that does not run: %v", tc.f.calls)
 		}
 		size, missing, err := m.Images(context.Background(), n8nAndLangflow())
-		if tc.want == "not made yet" && (err != nil || size != 0 || len(missing) != 3) {
+		if tc.want == "not made yet" && (err != nil || size != 0 || len(missing) != all) {
 			t.Errorf("without machine: %d %v %v", size, missing, err)
 		}
 		if tc.f.did("image") != 0 {

@@ -34,6 +34,11 @@ type Manager struct {
 	HTTP *http.Client
 	// Wait is how long Up waits for the apps to answer.
 	Wait time.Duration
+	// Settle is how long Up gives an app without an address to stop right
+	// after its start, if it would (n8n's runners, Mail): it has no port on
+	// the laptop to ask whether it is ready (plan of step 6). 0: Up only
+	// looks once.
+	Settle time.Duration
 	// PostgresWait is how long Up waits for PostgreSQL; 0: 2 minutes.
 	PostgresWait time.Duration
 	// MemTotal is the laptop's memory in bytes, 0 when unknown: on a Mac
@@ -187,33 +192,42 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	if err != nil {
 		return err
 	}
-	pgBegan := false // PostgreSQL comes first in the table
+	// began: the apps that started or restarted now, PostgreSQL first, as
+	// in the table
+	began := map[string]bool{}
+	// what to wait for: not an app without an address that ran on as it
+	// was, beside an app that ran on too; containers saw it run, and it
+	// has nothing to answer
+	var wait []App
 	for _, a := range c.Apps() {
 		img, err := c.Image(a.Name)
 		if err != nil {
 			return err
 		}
 		args, env := m.runArgs(c, a, sec, keepID, ips)
-		began, err := m.start(ctx, c, a, img, args, env, find(have, c.Container(a.Name)))
+		began[a.Name], err = m.start(ctx, c, a, img, args, env, find(have, c.Container(a.Name)))
 		if err != nil {
 			return fmt.Errorf("%s did not start: %w", a.Label, err)
 		}
 		switch {
 		case a.Name == "postgres":
-			pgBegan = began
 			if err := m.preparePostgres(ctx, c, sec); err != nil {
 				return err
 			}
-		case pgBegan && !began && a.DB:
+		case began["postgres"] && !began[a.Name] && a.DB:
 			// it ran on with its connection to the PostgreSQL that went:
 			// n8n then said "Database is not ready!" for minutes, while its
 			// readiness said 200 (CI run 47006015644)
 			if _, err := output(ctx, m.Podman, nil, "restart", "-t", "10", c.Container(a.Name)); err != nil {
 				return fmt.Errorf("%s did not restart: %w", a.Label, err)
 			}
+			began[a.Name] = true
+		}
+		if began[a.Name] || began[a.With] || a.Health != "" || a.Port != 0 {
+			wait = append(wait, a)
 		}
 	}
-	if err := m.waitFor(ctx, c, c.Apps(), true); err != nil {
+	if err := m.waitFor(ctx, c, wait, true); err != nil {
 		return err
 	}
 	return m.setUp(ctx, c, sec)
@@ -601,17 +615,13 @@ END $$;
 // runs: one that stopped never answers.
 var stoppedEvery = 5 * time.Second
 
-// settleFor is how long waitFor gives an app without an address to stop
-// right after its start, if it would (n8n's runners, Mail): it has nothing
-// to ask whether it is ready (plan of step 6).
-var settleFor = 3 * time.Second
-
 // waitFor waits until each of apps answers; say: and says so. An app whose
 // container stopped it waits for no longer.
 func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var late, stopped []string
+	var late []string
+	var stopped []App
 	for _, a := range apps {
 		if a.Health == "" {
 			if a.Port == 0 {
@@ -619,7 +629,7 @@ func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) e
 					select {
 					case <-ctx.Done():
 						return
-					case <-time.After(settleFor):
+					case <-time.After(m.Settle):
 					}
 					if m.running(ctx, c.Container(a.Name)) {
 						if say {
@@ -629,7 +639,7 @@ func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) e
 					}
 					mu.Lock()
 					defer mu.Unlock()
-					stopped = append(stopped, a.Name)
+					stopped = append(stopped, a)
 				})
 			}
 			continue
@@ -654,7 +664,7 @@ func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) e
 			mu.Lock()
 			defer mu.Unlock()
 			if gone {
-				stopped = append(stopped, a.Name)
+				stopped = append(stopped, a)
 			} else {
 				late = append(late, a.Label)
 			}
@@ -662,8 +672,12 @@ func (m *Manager) waitFor(ctx context.Context, c Course, apps []App, say bool) e
 	}
 	wg.Wait()
 	if len(stopped) > 0 {
-		slices.Sort(stopped)
-		return fmt.Errorf("%s stopped right after the start. See why with: kp logs %s", strings.Join(stopped, " and "), stopped[0])
+		slices.SortFunc(stopped, func(x, y App) int { return strings.Compare(x.Name, y.Name) })
+		labels := make([]string, len(stopped))
+		for i, a := range stopped {
+			labels[i] = a.Label
+		}
+		return fmt.Errorf("%s stopped right after the start. See why with: kp logs %s", strings.Join(labels, " and "), stopped[0].Name)
 	}
 	if len(late) > 0 {
 		slices.Sort(late)
