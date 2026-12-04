@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -381,7 +383,7 @@ func dumpDiff(t *testing.T, a, b backup.About, part string) string {
 
 func TestAppsInPodman(t *testing.T) {
 	w := newWorld(t)
-	dir := w.course("apps-2027", `["n8n", "langflow", "qdrant"]`) // ports +2028
+	dir := w.course("apps-2027", `["n8n", "langflow", "qdrant", "cloudbeaver"]`) // ports +2028
 	c := "apps-2027-preview"
 	pg, n8n, lf := "kingo-pod-"+c+"-postgres", "kingo-pod-"+c+"-n8n", "kingo-pod-"+c+"-langflow"
 	runners := "kingo-pod-" + c + "-n8n-runners"
@@ -396,6 +398,7 @@ func TestAppsInPodman(t *testing.T) {
 	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2-kingo1 …",
 		"kingo-pod is downloading n8n code runner 2.47.7-kingo1 …", "✓ n8n code runner is running",
 		"kingo-pod is downloading Qdrant v1.20.3 …", "✓ Qdrant is running at http://localhost:8361",
+		"kingo-pod is downloading CloudBeaver 26.3.0 …", "✓ CloudBeaver is running at http://localhost:11006",
 		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("up did not say %q", want)
@@ -408,7 +411,7 @@ func TestAppsInPodman(t *testing.T) {
 		t.Error("an app does not answer")
 	}
 	first := w.ids(c)
-	if len(first) != 5 { // with n8n's runners (part 6b) and Qdrant (6d)
+	if len(first) != 6 { // with n8n's runners (part 6b), Qdrant (6d) and CloudBeaver (6e)
 		t.Fatalf("containers: %v", first)
 	}
 	// what the images take on disk, for what kp status and doctor say
@@ -616,6 +619,52 @@ func TestAppsInPodman(t *testing.T) {
 		// statistics stay off
 		if env := w.podmanOut(t, "exec", "kingo-pod-"+c+"-qdrant", "env"); !strings.Contains(env, "QDRANT__TELEMETRY_DISABLED=true") {
 			t.Error("Qdrant sends its statistics")
+		}
+	})
+
+	t.Run("CloudBeaver, with its login and the connection classroom", func(t *testing.T) {
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		jar, _ := cookiejar.New(nil)
+		client := &http.Client{Jar: jar}
+		gql := func(query string, vars map[string]any) (map[string]any, string) {
+			body, _ := json.Marshal(map[string]any{"query": query, "variables": vars})
+			code, out := call(client, "POST", "http://127.0.0.1:11006/api/gql", string(body), "Content-Type", "application/json")
+			var answer struct {
+				Data   map[string]any
+				Errors []struct{ Message string }
+			}
+			json.Unmarshal([]byte(out), &answer)
+			if code != 200 || len(answer.Errors) > 0 {
+				return nil, fmt.Sprintf("%d %.300s", code, out)
+			}
+			return answer.Data, ""
+		}
+		connections := `query($p: ID) { userConnections(projectId: $p) { id name credentialsSaved } }`
+		project := map[string]any{"p": "g_GlobalConfiguration"}
+		// no guests: without the login no connection
+		if data, _ := gql(connections, project); data != nil && fmt.Sprint(data["userConnections"]) != "[]" {
+			t.Errorf("a guest sees %v", data)
+		}
+		sum := md5.Sum([]byte(sec.Get("cloudbeaver", "password")))
+		data, failed := gql(`mutation($c: Object) { authLogin(provider: "local", credentials: $c) { authStatus } }`,
+			map[string]any{"c": map[string]string{"user": apps.CloudBeaverUser, "password": strings.ToUpper(hex.EncodeToString(sum[:]))}})
+		if failed != "" || fmt.Sprint(data["authLogin"]) != "map[authStatus:SUCCESS]" {
+			t.Fatalf("login: %v %s", data, failed)
+		}
+		data, failed = gql(connections, project)
+		list, _ := data["userConnections"].([]any)
+		if failed != "" || len(list) != 1 || fmt.Sprint(list[0].(map[string]any)["name"]) != "classroom" || list[0].(map[string]any)["credentialsSaved"] != true {
+			t.Fatalf("connections: %v %s", data, failed)
+		}
+		id := list[0].(map[string]any)["id"]
+		// it connects with the saved password of student
+		data, failed = gql(`mutation($id: ID!, $p: ID) { initConnection(id: $id, projectId: $p) { connected connectionError { message } } }`,
+			map[string]any{"id": id, "p": "g_GlobalConfiguration"})
+		if failed != "" || fmt.Sprint(data["initConnection"].(map[string]any)["connected"]) != "true" {
+			t.Errorf("connect: %v %s", data, failed)
+		}
+		if _, out, _ := w.kingo(dir, "apps"); !strings.Contains(out, "CloudBeaver") {
+			t.Errorf("kp apps:\n%s", out)
 		}
 	})
 
@@ -1122,8 +1171,14 @@ func TestAppsInPodman(t *testing.T) {
 		if err := os.Remove(w.places.AppsSecrets(c)); err != nil {
 			t.Fatal(err)
 		}
-		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+		code, _, errOut := w.kingo(dir, "up")
+		if code != 0 {
 			t.Fatal(errOut)
+		}
+		// CloudBeaver keeps the password of its workspace: kp up says how to
+		// give it a new one (part 6e)
+		if !strings.Contains(errOut, "! CloudBeaver does not take the password kingo-pod has for it.") {
+			t.Errorf("up after a lost secrets file:\n%s", errOut)
 		}
 		again, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
 		if again.N8n.Password == sec.N8n.Password || again.Postgres.Student == sec.Postgres.Student {

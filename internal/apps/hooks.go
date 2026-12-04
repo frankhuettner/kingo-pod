@@ -35,6 +35,47 @@ type hooks struct {
 	// login is how the student logs in to the app in the browser, as
 	// pairs such as {"Email", …}; none: not yet, before kp up.
 	login func(sec Secrets) [][2]string
+	// reset gives the app a new login, after kp apps asked.
+	reset *reset
+}
+
+// reset is how kp apps gives an app a new login: the question, the line
+// under it, and what it does.
+type reset struct {
+	ask, say string
+	do       func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error
+}
+
+// ResetQuestion is what kp apps asks before it gives the app called name a
+// new login; ok: the app can have one.
+func ResetQuestion(name string) (ask, say string, ok bool) {
+	r := appHooks[name].reset
+	if r == nil {
+		return "", "", false
+	}
+	return r.ask, r.say, true
+}
+
+// ResetLogin gives the app called name a new login, and returns it as
+// Login does.
+func (m *Manager) ResetLogin(ctx context.Context, c Course, name string) ([][2]string, error) {
+	release, err := m.Hold()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	sec, err := LoadSecrets(m.Secrets)
+	if err != nil {
+		return nil, err
+	}
+	if err := appHooks[name].reset.do(ctx, m, c, &sec, func() error { return SaveSecrets(m.Secrets, sec) }); err != nil {
+		return nil, err
+	}
+	if sec, err = LoadSecrets(m.Secrets); err != nil { // as the reset left it
+		return nil, err
+	}
+	login, _ := Login(name, sec)
+	return login, nil
 }
 
 // runCtx is what an app's environment depends on: only these, so that a

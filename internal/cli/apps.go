@@ -165,7 +165,8 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 	if _, has := apps.Login(app.Name, apps.Secrets{}); has {
 		what = append(what, choice{"Show the login", "login"})
 	}
-	if app.Name == "n8n" {
+	ask, say, canReset := apps.ResetQuestion(app.Name)
+	if canReset {
 		what = append(what, choice{"Reset the login", "reset"})
 	}
 	do, err := a.choose("What do you want to do with "+app.Label+"?", what)
@@ -190,15 +191,15 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 		a.writeLogin(app.Label, url, login)
 		return nil
 	case "reset":
-		yes, err := a.confirmWith("Give n8n a new password?", "Your workflows and credentials stay. Use the new password from then on.")
+		yes, err := a.confirmWith(ask, say)
 		if err != nil || !yes {
 			return err
 		}
-		email, pw, err := m.ResetLogin(ctx, c)
+		login, err := m.ResetLogin(ctx, c, app.Name)
 		if err != nil {
 			return err
 		}
-		a.writeLogin(app.Label, url, [][2]string{{"Email", email}, {"Password", pw}})
+		a.writeLogin(app.Label, url, login)
 	}
 	return nil
 }

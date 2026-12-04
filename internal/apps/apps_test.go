@@ -38,7 +38,7 @@ func TestOffsetFor(t *testing.T) {
 			t.Errorf("OffsetFor(%q, %d) = %d, want %d", c.name, c.year, got, c.want)
 		}
 	}
-	if MaxOffset != 32767-7860 {
+	if MaxOffset != 32767-8978 { // CloudBeaver's 8978 is the highest port (part 6e)
 		t.Errorf("MaxOffset = %d", MaxOffset)
 	}
 }
@@ -71,7 +71,7 @@ func TestSets(t *testing.T) {
 	if _, err := (Course{Name: "x", From: "9.9.9"}).Image("n8n"); err == nil || !strings.Contains(err.Error(), "kp update") {
 		t.Errorf("unknown set: %v", err)
 	}
-	if got := Choosable("2.0.0"); !slices.Equal(got, []string{"n8n", "langflow", "qdrant"}) {
+	if got := Choosable("2.0.0"); !slices.Equal(got, []string{"n8n", "langflow", "qdrant", "cloudbeaver"}) {
 		t.Errorf("Choosable: %v", got)
 	}
 	if Choosable("9.9.9") != nil {

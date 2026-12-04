@@ -100,7 +100,7 @@ func TestParseErrors(t *testing.T) {
 		// the apps (plan of step 4)
 		{head + "[apps]\non = [\"n8n\"]\n", "on line 4 of kingo-pod-course.toml, from is missing in [apps]"},
 		{head + "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "on line 4 of kingo-pod-course.toml, a course with apps needs a port-offset"},
-		{head + "port-offset = 30000\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "on line 4 of kingo-pod-course.toml, a course with apps needs a port-offset from 1 to 24907"},
+		{head + "port-offset = 30000\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "on line 4 of kingo-pod-course.toml, a course with apps needs a port-offset from 1 to 23789"},
 		{head + "port-offset = 2028\n[apps]\non = [\"postgres\"]\nfrom = \"2.0.0\"\n", "on line 6 of kingo-pod-course.toml, on in [apps] names \"postgres\", but PostgreSQL always comes along"},
 		{head + "port-offset = 2028\n[apps]\non = [\"jupyter\"]\nfrom = \"2.0.0\"\n", `on line 6 of kingo-pod-course.toml, on in [apps] names the app "jupyter", but the app versions of kingo-pod 2.0.0 have no such app. They have "n8n", "langflow"`},
 		{head + "port-offset = 2028\n[apps]\non = [\"n8n\", \"n8n\"]\nfrom = \"2.0.0\"\n", `on line 6 of kingo-pod-course.toml, on in [apps] names "n8n" twice`},

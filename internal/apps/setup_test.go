@@ -242,7 +242,11 @@ func TestResetLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := LoadSecrets(m.Secrets)
-	email, pw, err := m.ResetLogin(ctx, c)
+	login, err := m.ResetLogin(ctx, c, "n8n")
+	email, pw := "", ""
+	if len(login) == 2 {
+		email, pw = login[0][1], login[1][1]
+	}
 	if err != nil || email != N8nEmail || pw == before.N8n.Password || !n8n.LogsIn(email, pw) {
 		t.Errorf("%q %q %v", email, pw, err)
 	}
@@ -251,7 +255,7 @@ func TestResetLogin(t *testing.T) {
 	}
 	// without PostgreSQL running
 	m.Podman = &fake{ps: "[]"}
-	if _, _, err := m.ResetLogin(ctx, c); err == nil || err.Error() != "the apps are not running. Start them first with: kp up" {
+	if _, err := m.ResetLogin(ctx, c, "n8n"); err == nil || err.Error() != "the apps are not running. Start them first with: kp up" {
 		t.Errorf("got %v", err)
 	}
 }

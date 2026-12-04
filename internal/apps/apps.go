@@ -63,6 +63,9 @@ type App struct {
 type Secret struct {
 	Name  string // in the secrets file: "auth-token"
 	Named string // as the student reads it: "the token of n8n's runners"
+	// Login: a password the student types, which an app wants with a
+	// capital letter and a digit (CloudBeaver's, as n8n's)
+	Login bool
 }
 
 // table holds every app a set may name, PostgreSQL first: the others need
@@ -108,6 +111,11 @@ var table = []App{
 	{Name: "qdrant", Label: "Qdrant", Port: 6333, Health: "/readyz", Page: "/dashboard", Data: "/qdrant/storage", Memory: 512,
 		Anew: "an empty Qdrant: your collections go", Holds: "collections",
 		Secrets: []Secret{{Name: "api-key", Named: "the key for Qdrant"}}},
+	// the course's SQL workbench in the browser (part 6e; cloudbeaver.go);
+	// its workspace holds settings and saved queries, the data stays in
+	// PostgreSQL, so no backup takes it
+	{Name: "cloudbeaver", Label: "CloudBeaver", Port: 8978, Health: "/", Data: "/opt/cloudbeaver/workspace", Memory: 768,
+		Secrets: []Secret{{Name: "password", Named: "your password for CloudBeaver", Login: true}}},
 }
 
 // ItemApps are the apps that hold items (see App.Item).

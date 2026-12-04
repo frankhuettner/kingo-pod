@@ -58,6 +58,10 @@ func init() {
 			}
 			return [][2]string{{"Email", sec.N8n.Email}, {"Password", sec.N8n.Password}}
 		},
+		reset: &reset{ask: "Give n8n a new password?", say: "Your workflows and credentials stay. Use the new password from then on.",
+			do: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
+				return m.resetN8n(ctx, c, sec, save)
+			}},
 	}
 }
 

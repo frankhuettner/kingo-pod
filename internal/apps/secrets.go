@@ -87,7 +87,11 @@ func EnsureSecrets(path string) (Secrets, error) {
 			if s.App[a.Name] == nil {
 				s.App[a.Name] = map[string]string{}
 			}
-			s.App[a.Name][x.Name], changed = password(), true
+			make := password
+			if x.Login {
+				make = n8nPassword
+			}
+			s.App[a.Name][x.Name], changed = make(), true
 		}
 	}
 	if !changed {

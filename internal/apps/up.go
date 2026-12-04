@@ -830,27 +830,15 @@ func (m *Manager) Restart(ctx context.Context, c Course, name string) error {
 	return m.waitFor(ctx, c, on, true)
 }
 
-// ResetLogin gives n8n's account a new password (Frank, 1 Dec: in n8n's
-// table) and returns the login. PostgreSQL must run.
-func (m *Manager) ResetLogin(ctx context.Context, c Course) (email, password string, err error) {
-	release, err := m.Hold()
-	if err != nil {
-		return "", "", err
-	}
-	defer release()
+// resetN8n gives n8n's account a new password (Frank, 1 Dec: in n8n's
+// table). PostgreSQL must run.
+func (m *Manager) resetN8n(ctx context.Context, c Course, sec *Secrets, save func() error) error {
 	list, err := containers(ctx, m.Podman)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	if k := find(list, c.Container("postgres")); k == nil || k.State != "running" {
-		return "", "", errors.New("the apps are not running. Start them first with: kp up")
+		return errors.New("the apps are not running. Start them first with: kp up")
 	}
-	sec, err := LoadSecrets(m.Secrets)
-	if err != nil {
-		return "", "", err
-	}
-	if err := m.resetN8nLogin(ctx, c, &sec, func() error { return SaveSecrets(m.Secrets, sec) }); err != nil {
-		return "", "", err
-	}
-	return sec.N8n.Email, sec.N8n.Password, nil
+	return m.resetN8nLogin(ctx, c, sec, save)
 }
