@@ -351,7 +351,7 @@ func TestAppsInPodman(t *testing.T) {
 		t.Fatalf("up: %d %s", code, errOut)
 	}
 	t.Logf("the first up took %s", time.Since(start).Round(time.Second))
-	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2-kingo1 …",
+	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2 …",
 		"kingo-pod is downloading n8n code runner 2.47.7-kingo1 …", "✓ n8n code runner is running",
 		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
@@ -531,18 +531,6 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		if after := w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "n8n", "-qAtc", `SELECT max("updatedAt") FROM credentials_entity`); after != before {
 			t.Errorf("a credential changed: %s, then %s", before, after)
-		}
-	})
-
-	t.Run("Langflow has the course's packages and the component Qdrant", func(t *testing.T) {
-		// kingo-pod's image of Langflow (part 6c): they import in
-		// Langflow's own Python
-		w.podmanOut(t, "exec", lf, "/app/.venv/bin/python", "-c",
-			"import ragas, statsmodels.api, nemoguardrails, langchain_openai, transformers, lfx_bundles.qdrant.qdrant")
-		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
-		code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/all", "", "x-api-key", sec.Langflow.APIKey)
-		if code != 200 || !strings.Contains(out, "QdrantVectorStoreComponent") {
-			t.Errorf("Langflow's components: %d, Qdrant %v", code, strings.Contains(out, "QdrantVectorStoreComponent"))
 		}
 	})
 
