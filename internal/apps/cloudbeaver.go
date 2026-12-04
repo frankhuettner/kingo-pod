@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/cookiejar"
 	"strings"
 )
 
@@ -44,26 +42,20 @@ func init() {
 		files: func(r runCtx) map[string]string {
 			return map[string]string{"/opt/cloudbeaver/conf/initial-data-sources.conf": cloudBeaverSources(r.c, r.sec)}
 		},
-		// whether CloudBeaver still takes the password: its workspace holds
-		// the one of its first start
-		// once for each password: CloudBeaver refuses logins that come
-		// often ("Too frequent authentication requests", CI run
-		// 47425678451), and a login that worked keeps working
+		// whether CloudBeaver still takes the password, which its workspace
+		// holds from its first start; once for each password: CloudBeaver
+		// refuses logins that come often ("Too frequent authentication
+		// requests", CI run 47425678451), and one that worked keeps working
 		setUp: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
-			sum := sumOf(sec.Get("cloudbeaver", "password"))
-			if sec.Sums[slot("cloudbeaver", "login")] == sum {
-				return nil
-			}
-			_, err := m.cloudBeaverLogin(ctx, c, *sec)
+			err := sec.put(slot("cloudbeaver", "login"), sumOf(sec.Get("cloudbeaver", "password")), true, nil,
+				func() error { return m.cloudBeaverLogin(ctx, c, *sec) }, save)
 			switch {
-			case errors.Is(err, ErrCloudBeaverLogin):
+			case errors.Is(err, errCloudBeaverLogin):
 				// the other apps work: kp up says so and goes on; the new
 				// login waits for the student's yes, as saved queries go
 				m.say("! %s.", err)
 			case err != nil:
 				m.say("! kingo-pod could not check the login of CloudBeaver: %v.", err)
-			default:
-				return sec.note(slot("cloudbeaver", "login"), sum, save)
 			}
 			return nil
 		},
@@ -81,27 +73,20 @@ func init() {
 	}
 }
 
-// resetCloudBeaver makes CloudBeaver anew, with a new password: its
-// container and its workspace go, then kp up makes and sets them up.
+// resetCloudBeaver makes CloudBeaver anew, with a new password: kp up
+// makes one again in place of the one that goes (EnsureSecrets).
 func resetCloudBeaver(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
-	name := c.Container("cloudbeaver")
-	if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", "10", name); err != nil {
-		return err
-	}
-	if _, err := output(ctx, m.Podman, nil, "volume", "rm", "-f", name); err != nil {
-		return err
-	}
-	sec.App["cloudbeaver"]["password"] = n8nPassword()
+	delete(sec.App["cloudbeaver"], "password")
 	sec.forget("cloudbeaver")
 	if err := save(); err != nil {
 		return err
 	}
-	return m.Up(ctx, c)
+	return m.anew(ctx, c, "cloudbeaver", 10)
 }
 
-// ErrCloudBeaverLogin is CloudBeaver refusing kingo-pod's login: its
+// errCloudBeaverLogin is CloudBeaver refusing kingo-pod's login: its
 // workspace holds another password, as after a lost secrets file.
-var ErrCloudBeaverLogin = errors.New("CloudBeaver does not take the password kingo-pod has for it. To give it a new one, run kp apps, pick CloudBeaver, then Reset the login")
+var errCloudBeaverLogin = errors.New("CloudBeaver does not take the password kingo-pod has for it. To give it a new one, run kp apps, pick CloudBeaver, then Reset the login")
 
 // cloudBeaverSources is the connection classroom for CloudBeaver's
 // workspace, as the role student with its password, which CloudBeaver
@@ -123,67 +108,44 @@ func cloudBeaverSources(c Course, sec Secrets) string {
 	return string(data) + "\n"
 }
 
-// cloudBeaverGQL is CloudBeaver's GraphQL API, logged in.
-type cloudBeaverGQL struct{ api api }
-
 // cloudBeaverLogin logs in to CloudBeaver as kingo-pod's user, on its
-// GraphQL API. Its web
+// GraphQL API, where the login is a query (service.auth.graphqls). Its web
 // page sends the password as MD5 in capitals, as each property its login
 // marks encryption="hash" (AuthProviderService.ts); the server hashes that
 // once more.
-func (m *Manager) cloudBeaverLogin(ctx context.Context, c Course, sec Secrets) (cloudBeaverGQL, error) {
-	jar, _ := cookiejar.New(nil)
-	gql := cloudBeaverGQL{api: m.appAPI(c, "cloudbeaver", nil)}
-	gql.api.client = &http.Client{Transport: m.HTTP.Transport, Jar: jar}
+func (m *Manager) cloudBeaverLogin(ctx context.Context, c Course, sec Secrets) error {
 	sum := md5.Sum([]byte(sec.Get("cloudbeaver", "password")))
-	creds := map[string]string{"user": CloudBeaverUser, "password": strings.ToUpper(hex.EncodeToString(sum[:]))}
-	var out struct {
-		AuthLogin struct {
-			AuthStatus string `json:"authStatus"`
-		} `json:"authLogin"`
+	body := map[string]any{
+		"query":     `query($c: Object) { authLogin(provider: "local", credentials: $c) { authStatus } }`,
+		"variables": map[string]any{"c": map[string]string{"user": CloudBeaverUser, "password": strings.ToUpper(hex.EncodeToString(sum[:]))}},
 	}
-	// a query in CloudBeaver's schema, not a mutation (service.auth.graphqls)
-	err := gql.query(ctx, `query($c: Object) { authLogin(provider: "local", credentials: $c) { authStatus } }`, map[string]any{"c": creds}, &out)
-	var refused *gqlError
-	switch {
-	// "User authentication failed: Invalid user credentials" (CloudBeaver
-	// 26.3, CI run 47425678451); its local provider's own words
-	case errors.As(err, &refused) && (strings.Contains(refused.said, "Invalid user credentials") || strings.Contains(refused.said, "Invalid user name or password")):
-		return gql, ErrCloudBeaverLogin
-	case err != nil:
-		return gql, err
-	case out.AuthLogin.AuthStatus != "SUCCESS":
-		return gql, fmt.Errorf("CloudBeaver's login said %q", out.AuthLogin.AuthStatus)
-	}
-	return gql, nil
-}
-
-// gqlError is an answer of CloudBeaver's GraphQL API with errors.
-type gqlError struct{ said string }
-
-func (e *gqlError) Error() string { return "CloudBeaver said: " + e.said }
-
-// query sends a query with its variables and reads data into out (nil:
-// skipped).
-func (g cloudBeaverGQL) query(ctx context.Context, query string, vars map[string]any, out any) error {
 	var answer struct {
-		Data   json.RawMessage `json:"data"`
+		Data struct {
+			AuthLogin struct {
+				AuthStatus string `json:"authStatus"`
+			} `json:"authLogin"`
+		} `json:"data"`
 		Errors []struct {
 			Message string `json:"message"`
 		} `json:"errors"`
 	}
-	if err := g.api.do(ctx, "POST", "/api/gql", map[string]any{"query": query, "variables": vars}, &answer); err != nil {
+	if err := m.appAPI(c, "cloudbeaver", nil).do(ctx, "POST", "/api/gql", body, &answer); err != nil {
 		return err
 	}
-	if len(answer.Errors) > 0 {
-		var said []string
-		for _, e := range answer.Errors {
-			said = append(said, e.Message)
-		}
-		return &gqlError{said: strings.Join(said, "; ")}
+	var said []string
+	for _, e := range answer.Errors {
+		said = append(said, e.Message)
 	}
-	if out == nil {
-		return nil
+	words := strings.Join(said, "; ")
+	switch {
+	// "User authentication failed: Invalid user credentials" (CloudBeaver
+	// 26.3, CI run 47425678451); its local provider's own words
+	case strings.Contains(words, "Invalid user credentials") || strings.Contains(words, "Invalid user name or password"):
+		return errCloudBeaverLogin
+	case words != "":
+		return errors.New("CloudBeaver said: " + words)
+	case answer.Data.AuthLogin.AuthStatus != "SUCCESS":
+		return fmt.Errorf("CloudBeaver's login said %q", answer.Data.AuthLogin.AuthStatus)
 	}
-	return json.Unmarshal(answer.Data, out)
+	return nil
 }

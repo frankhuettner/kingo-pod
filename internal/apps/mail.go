@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 )
 
@@ -16,18 +15,29 @@ import (
 // n8n_workshop_mail in classroom, which kingo-pod applies at each start.
 func init() {
 	appHooks["mail"] = hooks{
+		// libpq's variables, which the service's psycopg reads (db.py)
 		env: func(r runCtx) map[string]string {
-			// libpq's variables, which the service's psycopg reads (db.py)
-			return map[string]string{
-				"PGHOST": r.c.Container("postgres"), "PGPORT": "5432", "PGDATABASE": "classroom",
-				"PGUSER": "n8n_workshop_mail_container", "PGPASSWORD": r.sec.Get("mail", "container"),
-			}
+			return classroomEnv(r.c, "n8n_workshop_mail_container", r.sec.Get("mail", "container"))
 		},
+		// the schema with the roles' passwords, then the agent's rights:
+		// when classroom lacks the tables, or the image or a password is new
+		// (it replaces triggers and policies, locking the tables a moment)
 		setUp: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
-			if err := m.mailSchema(ctx, c, *sec); err != nil {
+			img, err := c.Image("mail")
+			if err != nil {
 				return err
 			}
-			return m.MailRights(ctx, c)
+			var sum []any
+			for _, r := range mailRoles() {
+				sum = append(sum, sec.Get("mail", r))
+			}
+			put := func() error {
+				if err := m.mailSchema(ctx, c, *sec); err != nil {
+					return err
+				}
+				return m.MailRights(ctx, c)
+			}
+			return sec.put(slot("mail", "schema"), sumOf(append(sum, img.Ref())...), m.mailTablesThere(ctx, c), put, put, save)
 		},
 		// the workflows of the mail assistant write to the outbox as this role
 		credentials: func(c Course, sec Secrets) []n8nCredential {
@@ -45,18 +55,35 @@ func init() {
 				{Name: "mail_reply_password", Value: sec.Get("mail", "reply"), Type: "Credential"},
 			}
 		},
-		folders: func(c Course) map[string]string {
-			if fi, err := os.Stat(c.MailCase); c.MailCase == "" || err != nil || !fi.IsDir() {
-				return nil
-			}
-			return map[string]string{c.MailCase: "/opt/case"}
-		},
 	}
 }
 
-// mailRoles are the roles of the schema n8n_workshop_mail, each with its
-// secret of the app mail.
-var mailRoles = []string{"container", "n8n", "agent", "reply"}
+// mailRoles are the roles of the schema n8n_workshop_mail
+// ("n8n_workshop_mail_" and each), as the secrets of the app mail name
+// their passwords.
+func mailRoles() []string {
+	a, _ := Lookup("mail")
+	var out []string
+	for _, x := range a.Secrets {
+		out = append(out, x.Name)
+	}
+	return out
+}
+
+// mailTablesThere reports whether classroom holds the mail service's
+// tables; when PostgreSQL cannot say, it reports no, so that they go in.
+func (m *Manager) mailTablesThere(ctx context.Context, c Course) bool {
+	out, err := m.psql(ctx, c, "classroom", nil, "-At", "-c", "SELECT to_regclass('n8n_workshop_mail.sync_state') IS NOT NULL")
+	return err == nil && strings.TrimSpace(string(out)) == "t"
+}
+
+// classroomEnv are libpq's variables for classroom as the role user.
+func classroomEnv(c Course, user, password string) map[string]string {
+	return map[string]string{
+		"PGHOST": c.Container("postgres"), "PGPORT": "5432", "PGDATABASE": "classroom",
+		"PGUSER": user, "PGPASSWORD": password,
+	}
+}
 
 // mailSchema applies the service's schema to classroom: idempotent, at
 // each start, from the image, so that a new image brings its schema
@@ -68,7 +95,7 @@ func (m *Manager) mailSchema(ctx context.Context, c Course, sec Secrets) error {
 	}
 	var b strings.Builder
 	b.Write(sql)
-	for _, r := range mailRoles {
+	for _, r := range mailRoles() {
 		fmt.Fprintf(&b, "\nALTER ROLE %s PASSWORD %s;", quoteIdent("n8n_workshop_mail_"+r), quoteLiteral(sec.Get("mail", r)))
 	}
 	b.WriteString("\n")
@@ -133,19 +160,13 @@ func (m *Manager) MailCtl(ctx context.Context, c Course, tty bool, in io.Reader,
 
 // ForgetMail forgets the mail service's account: its container and its
 // volume go (address, app password, the copy of the mails), then kp up
-// makes them anew. The mailbox at the provider stays.
+// makes them anew. The mailbox at the provider stays. 60 seconds to stop,
+// longer than the SMTP timeout (images/mail/Dockerfile).
 func (m *Manager) ForgetMail(ctx context.Context, c Course) error {
 	release, err := m.Hold()
 	if err != nil {
 		return err
 	}
 	defer release()
-	name := c.Container("mail")
-	if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", "60", name); err != nil {
-		return err
-	}
-	if _, err := output(ctx, m.Podman, nil, "volume", "rm", "-f", c.Volume("mail")); err != nil {
-		return err
-	}
-	return m.Up(ctx, c)
+	return m.anew(ctx, c, "mail", 60)
 }

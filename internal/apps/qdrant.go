@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -34,7 +33,7 @@ func init() {
 			if key == "" {
 				return nil
 			}
-			return map[string]string{"QDRANT_URL": fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a)), "QDRANT_API_KEY": key}
+			return map[string]string{"QDRANT_URL": c.LocalURL(a), "QDRANT_API_KEY": key}
 		},
 		// n8n's Qdrant nodes want the address with its port (n8n Docs,
 		// "Qdrant credentials")
@@ -51,8 +50,7 @@ func init() {
 				{Name: "qdrant", Value: sec.Get("qdrant", "api-key"), Type: "Credential"},
 			}
 		},
-		backUp:  backUpQdrant,
-		restore: restoreQdrant,
+		snapshots: &snapshots{backUp: backUpQdrant, restore: restoreQdrant},
 		// its dashboard asks for the key
 		login: func(sec Secrets) [][2]string {
 			if key := sec.Get("qdrant", "api-key"); key != "" {
@@ -92,9 +90,14 @@ func qdrantCollections(ctx context.Context, key api) ([]string, error) {
 	return names, nil
 }
 
-// qdrantSum is the sum of what the collection name holds: its settings and
-// its points with their vectors and payloads. A snapshot's own bytes
-// differ each time (plan of step 6, part 6d).
+// qdrantPage is how many points qdrantSum asks for at once.
+var qdrantPage = 1000
+
+// qdrantSum is the sum of what the collection name holds: its settings,
+// and the id and version of each point, which a change of the point's
+// vector or payload raises (Qdrant's API: ScoredPoint.version). Without
+// the vectors, which can be large (an efficiency review of step 6), and
+// without the snapshot's own bytes, which differ each time.
 func qdrantSum(ctx context.Context, key api, name string) (string, error) {
 	path := "/collections/" + url.PathEscape(name)
 	var info struct {
@@ -107,27 +110,26 @@ func qdrantSum(ctx context.Context, key api, name string) (string, error) {
 	}
 	h := sha256.New()
 	h.Write(info.Result.Config)
-	var offset any // the first page: none
-	for {
-		var page struct {
+	for offset := 0; ; offset += qdrantPage {
+		var answer struct {
 			Result struct {
-				Points []json.RawMessage `json:"points"`
-				Next   any               `json:"next_page_offset"`
+				Points []struct {
+					ID      any   `json:"id"`
+					Version int64 `json:"version"`
+				} `json:"points"`
 			} `json:"result"`
 		}
-		// 100 points a page: with 1536 dimensions about 1.5 MB
-		body := map[string]any{"limit": 100, "with_payload": true, "with_vector": true, "offset": offset}
-		if err := key.do(ctx, "POST", path+"/points/scroll", body, &page); err != nil {
+		// a query without a query: the points by their ids
+		body := map[string]any{"limit": qdrantPage, "offset": offset, "with_payload": false, "with_vector": false}
+		if err := key.do(ctx, "POST", path+"/points/query", body, &answer); err != nil {
 			return "", err
 		}
-		for _, p := range page.Result.Points {
-			h.Write([]byte{'\n'})
-			h.Write(p)
+		for _, p := range answer.Result.Points {
+			fmt.Fprintf(h, "\n%v %d", p.ID, p.Version)
 		}
-		if page.Result.Next == nil {
+		if len(answer.Result.Points) < qdrantPage {
 			return hex.EncodeToString(h.Sum(nil)), nil
 		}
-		offset = page.Result.Next
 	}
 }
 
@@ -165,23 +167,7 @@ func qdrantSnapshot(ctx context.Context, m *Manager, key api, name string, w io.
 	}
 	file := path + "/" + url.PathEscape(made.Result.Name)
 	defer key.do(context.WithoutCancel(ctx), "DELETE", file, nil, nil)
-	req, err := http.NewRequestWithContext(ctx, "GET", key.base+file, nil)
-	if err != nil {
-		return err
-	}
-	for k, v := range key.header {
-		req.Header[k] = v
-	}
-	resp, err := m.HTTP.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return &APIError{Method: "GET", Path: file, Status: resp.StatusCode}
-	}
-	_, err = io.Copy(w, resp.Body)
-	return err
+	return key.download(ctx, file, w)
 }
 
 // restoreQdrant makes Qdrant's collections those of files: each from its

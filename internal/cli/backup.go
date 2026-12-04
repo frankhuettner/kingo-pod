@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -153,7 +152,7 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 			list, err := m.Items(ctx, c, name)
 			for id, raw := range list {
 				// an item as the newest backup has it is linked, not written
-				if err = mk.PartSummed(backup.Item(name, id), backup.SumOf(raw), func(w io.Writer) error { _, err := w.Write(raw); return err }); err != nil {
+				if err = mk.PartBytes(backup.Item(name, id), raw); err != nil {
 					break
 				}
 			}
@@ -173,12 +172,11 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 		items.Go(func() {
 			var names []string
 			err := m.BackUp(ctx, c, app.Name, func(name, sum string, write func(io.Writer) error) error {
-				names = append(names, url.PathEscape(name)+"\n")
+				names = append(names, name)
 				return mk.PartSummed(backup.Snapshot(app.Name, name), sum, write)
 			})
 			if err == nil {
-				list := []byte(strings.Join(names, ""))
-				err = mk.PartSummed(backup.Snapshots(app.Name), backup.SumOf(list), func(w io.Writer) error { _, err := w.Write(list); return err })
+				err = mk.PartBytes(backup.Snapshots(app.Name), backup.SnapshotList(names))
 			}
 			if err != nil {
 				mk.Miss(what + " are not in the backup: " + err.Error())

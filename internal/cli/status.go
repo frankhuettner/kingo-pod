@@ -542,12 +542,6 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 	}
 	row("Programs", strings.Join(progs, " · "))
 	s := lk.settings
-	onOff := func(b bool) string {
-		if b {
-			return "on"
-		}
-		return "off"
-	}
 	settingsFile := "settings"
 	if !lk.setUp {
 		settingsFile = "kp setup never ran; the defaults"

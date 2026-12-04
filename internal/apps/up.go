@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -279,7 +280,7 @@ func (m *Manager) filesForApps(c Course) error {
 	defer root.Close()
 	folders := []string{FilesForApps}
 	for _, a := range c.Apps() {
-		if name, _, ok := strings.Cut(a.Folder, ":"); ok {
+		if name, _, ok := strings.Cut(a.Folder, ":"); ok && !slices.Contains(folders, name) {
 			folders = append(folders, name)
 		}
 	}
@@ -430,9 +431,6 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 			args = append(args, "--add-host", c.Container(other.Name)+":"+ips[other.Name])
 		}
 	}
-	if a.Files {
-		args = append(args, "-v", filepath.Join(c.Dir, FilesForApps)+":/"+FilesForApps)
-	}
 	if name, inside, ok := strings.Cut(a.Folder, ":"); ok {
 		args = append(args, "-v", filepath.Join(c.Dir, name)+":"+inside)
 	}
@@ -441,10 +439,9 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 			args = append(args, "-v", m.appFile(c, a, inside)+":"+inside+":ro")
 		}
 	}
-	if h := appHooks[a.Name].folders; h != nil {
-		folders := h(c)
-		for _, here := range slices.Sorted(maps.Keys(folders)) {
-			args = append(args, "-v", here+":"+folders[here]+":ro")
+	if name, inside, ok := strings.Cut(a.CourseFolder, ":"); ok && c.Source != "" {
+		if fi, err := os.Stat(filepath.Join(c.Source, name)); err == nil && fi.IsDir() {
+			args = append(args, "-v", filepath.Join(c.Source, name)+":"+inside+":ro")
 		}
 	}
 	if uid, gid, ok := strings.Cut(a.KeepID, ":"); ok && keepID {
@@ -460,6 +457,18 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 		}
 	}
 	return args, env
+}
+
+// anew makes the app called name anew: its container (given grace
+// seconds to stop) and its volume go, then Up makes and sets them up.
+func (m *Manager) anew(ctx context.Context, c Course, name string, grace int) error {
+	if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", strconv.Itoa(grace), c.Container(name)); err != nil {
+		return err
+	}
+	if _, err := output(ctx, m.Podman, nil, "volume", "rm", "-f", c.Volume(name)); err != nil {
+		return err
+	}
+	return m.Up(ctx, c)
 }
 
 // appFile is where kingo-pod keeps the file inside of the app a: in a

@@ -2,7 +2,6 @@ package apps
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"maps"
 )
@@ -19,9 +18,6 @@ type hooks struct {
 	// what they hold: kingo-pod writes them beside the secrets file before
 	// each start and mounts each read-only.
 	files func(r runCtx) map[string]string
-	// folders are folders of this laptop the app reads, read-only: where,
-	// and where it sees them (Mail: the course's mail-case/).
-	folders func(c Course) map[string]string
 	// setUp makes what the app needs once it answers, and notes in the
 	// secrets file at once what it made (save).
 	setUp func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error
@@ -33,13 +29,9 @@ type hooks struct {
 	// beside the project's keys: the way to it (Qdrant, part 6d).
 	credentials func(c Course, sec Secrets) []n8nCredential
 	variables   func(c Course, sec Secrets) []langflowVariable
-	// backUp keeps the data of an app without a database of its own in a
-	// backup: put(name, sum, write) for each thing, as the app gives it;
-	// put skips write when the newest backup has that sum already.
-	backUp func(ctx context.Context, m *Manager, c Course, sec Secrets, put func(name, sum string, write func(io.Writer) error) error) error
-	// restore puts such data back: files are the things of a backup by
-	// name, as files on this laptop; none: the app starts empty.
-	restore func(ctx context.Context, m *Manager, c Course, sec Secrets, files map[string]string) error
+	// snapshots keep the data of an app without a database of its own in
+	// a backup, and put it back (Qdrant's collections).
+	snapshots *snapshots
 	// login is how the student logs in to the app in the browser, as
 	// pairs such as {"Email", …}; none: not yet, before kp up.
 	login func(sec Secrets) [][2]string
@@ -67,6 +59,17 @@ func OpenPage(a App, sec Secrets) string {
 		return h(sec)
 	}
 	return a.Page
+}
+
+// snapshots are how a backup keeps an app's data, and kp undo puts it
+// back.
+type snapshots struct {
+	// backUp: put(name, sum, write) for each thing, as the app gives it;
+	// put skips write when the newest backup has that sum already.
+	backUp func(ctx context.Context, m *Manager, c Course, sec Secrets, put func(name, sum string, write func(io.Writer) error) error) error
+	// restore: files are the things of a backup by name, as files on this
+	// laptop; none: the app starts empty.
+	restore func(ctx context.Context, m *Manager, c Course, sec Secrets, files map[string]string) error
 }
 
 // reset is how kp apps gives an app a new login: the question, the line
@@ -149,7 +152,7 @@ func AgentAccess(c Course, sec Secrets) Access {
 			if out.MCP == nil {
 				out.MCP = map[string]MCP{}
 			}
-			out.MCP[a.Name] = MCP{URL: fmt.Sprintf("http://127.0.0.1:%d%s", c.HostPort(a), m.path), TokenVar: m.tokenVar}
+			out.MCP[a.Name] = MCP{URL: c.LocalURL(a) + m.path, TokenVar: m.tokenVar}
 		}
 	}
 	return out
@@ -160,7 +163,7 @@ func AgentAccess(c Course, sec Secrets) Access {
 func (c Course) Snapshots() []App {
 	var out []App
 	for _, a := range c.Apps() {
-		if appHooks[a.Name].backUp != nil {
+		if appHooks[a.Name].snapshots != nil {
 			out = append(out, a)
 		}
 	}
@@ -169,7 +172,7 @@ func (c Course) Snapshots() []App {
 
 // HasSnapshots reports whether the app called name keeps its data in a
 // backup as snapshots.
-func HasSnapshots(name string) bool { return appHooks[name].backUp != nil }
+func HasSnapshots(name string) bool { return appHooks[name].snapshots != nil }
 
 // BackUp keeps the data of the app called name in a backup, as hooks.backUp
 // says.
@@ -178,7 +181,7 @@ func (m *Manager) BackUp(ctx context.Context, c Course, name string, put func(na
 	if err != nil {
 		return err
 	}
-	return appHooks[name].backUp(ctx, m, c, sec, put)
+	return appHooks[name].snapshots.backUp(ctx, m, c, sec, put)
 }
 
 // RestoreSnapshots puts the data of the app called name back, as
@@ -193,7 +196,7 @@ func (m *Manager) RestoreSnapshots(ctx context.Context, c Course, name string, f
 	if err != nil {
 		return err
 	}
-	return appHooks[name].restore(ctx, m, c, sec, files)
+	return appHooks[name].snapshots.restore(ctx, m, c, sec, files)
 }
 
 // Login is how the student logs in to the app called name, as kp apps

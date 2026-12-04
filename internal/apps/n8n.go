@@ -50,7 +50,7 @@ func init() {
 				return nil
 			}
 			// the agent's key, with fewer scopes than kingo's (part 4c)
-			return map[string]string{"N8N_BASE_URL": fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a)), "N8N_API_KEY": sec.N8n.AgentKey}
+			return map[string]string{"N8N_BASE_URL": c.LocalURL(a), "N8N_API_KEY": sec.N8n.AgentKey}
 		},
 		login: func(sec Secrets) [][2]string {
 			if sec.N8n.Password == "" {

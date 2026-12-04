@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,11 +14,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
 )
 
 // fakeQdrant answers as Qdrant's API does, for the collections it holds:
-// name -> points as JSON. Each scroll gives one point, so that the pages
-// count.
+// name -> points as JSON, each with its version.
 type fakeQdrant struct {
 	mu          sync.Mutex
 	collections map[string][]string
@@ -50,22 +50,18 @@ func (q *fakeQdrant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"collections": list})
 	case r.Method == "GET" && len(parts) == 2:
 		reply(map[string]any{"status": "green", "config": map[string]any{"params": map[string]any{"vectors": map[string]any{"size": 2}}}})
-	case r.Method == "POST" && len(parts) == 4 && parts[3] == "scroll":
-		var body struct{ Offset *int }
+	case r.Method == "POST" && len(parts) == 4 && parts[3] == "query":
+		var body struct{ Limit, Offset int }
 		json.NewDecoder(r.Body).Decode(&body)
-		i := 0
-		if body.Offset != nil {
-			i = *body.Offset
-		}
-		points := q.collections[name]
-		page := map[string]any{"points": []json.RawMessage{}, "next_page_offset": nil}
-		if i < len(points) {
-			page["points"] = []json.RawMessage{json.RawMessage(points[i])}
-			if i+1 < len(points) {
-				page["next_page_offset"] = i + 1
+		points := []map[string]any{}
+		for i, p := range q.collections[name] {
+			if i >= body.Offset && len(points) < body.Limit {
+				var pt map[string]any
+				json.Unmarshal([]byte(p), &pt)
+				points = append(points, map[string]any{"id": pt["id"], "version": pt["version"], "score": 0})
 			}
 		}
-		reply(page)
+		reply(map[string]any{"points": points})
 	case r.Method == "POST" && len(parts) == 3 && parts[2] == "snapshots":
 		q.snapshots++
 		reply(map[string]string{"name": "snap-" + strconv.Itoa(q.snapshots)})
@@ -94,13 +90,7 @@ func qdrantCourse(t *testing.T, q *fakeQdrant) (Course, *Manager, *fake) {
 	t.Helper()
 	c := Course{Name: "om-2027", Offset: freeOffset(t), On: []string{"qdrant"}, From: "2.0.0", Dir: t.TempDir()}
 	a, _ := Lookup("qdrant")
-	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(c.HostPort(a)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: q}
-	go srv.Serve(l)
-	t.Cleanup(func() { srv.Close() })
+	fakeapps.Serve(t, c.HostPort(a), q)
 	f := &fake{}
 	m := newManager(t, f)
 	var sec Secrets
@@ -147,8 +137,9 @@ func TestQdrantBackUp(t *testing.T) {
 	if again["notes"] != sums["notes"] || q.snapshots != 2 {
 		t.Errorf("the same content, another sum: %v %v, %d snapshots", sums, again, q.snapshots)
 	}
-	// a point that changed, also on the second page, changes the sum
-	q.collections["notes"][1] = `{"id":2,"vector":[0.3,0.5],"payload":{"t":"b"}}`
+	// a point that changed, also on the second page, changes the sum: Qdrant
+	// raises its version
+	q.collections["notes"][1] = `{"id":2,"version":5,"vector":[0.3,0.5],"payload":{"t":"b"}}`
 	if _, now, _ := backUp(false); now["notes"] == sums["notes"] || now["a b/c ü"] != sums["a b/c ü"] {
 		t.Errorf("sums after a change: %v, before %v", now, sums)
 	}

@@ -36,19 +36,26 @@ func (a *App) lines() *bufio.Reader {
 	return a.inLines
 }
 
+// readLine is the next line of the input, without its end; ok: there
+// was one.
+func (a *App) readLine() (line string, ok bool) {
+	line, err := a.lines().ReadString('\n')
+	return strings.TrimSpace(line), err == nil || line != ""
+}
+
 // askSecret asks for a key or a password. In a terminal it stays hidden;
 // from a pipe (a workbook script) kingo reads one line.
 func (a *App) askSecret(title string) (string, error) {
 	if !a.interactive() {
-		line, err := a.lines().ReadString('\n')
-		if err != nil && line == "" {
+		line, ok := a.readLine()
+		if !ok {
 			what := "key"
 			if strings.Contains(strings.ToLower(title), "password") {
 				what = "password"
 			}
 			return "", fmt.Errorf("kingo-pod found no %s on the input. Nothing changed", what)
 		}
-		return strings.TrimSpace(line), nil
+		return line, nil
 	}
 	var v string
 	err := a.runForm(huh.NewInput().Title(title).EchoMode(huh.EchoModePassword).Value(&v))

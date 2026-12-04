@@ -41,9 +41,9 @@ const ExecutionTables = "execution*"
 // course's: what a backup holds.
 func (c Course) Databases() []Database {
 	out := []Database{{Name: "classroom"}}
-	if c.Runs("mail") {
-		// the mail service notes each run of its own in classroom (part 6g)
-		out[0].Noise = []string{"sync_state"}
+	for _, a := range c.Apps() {
+		// what an app in classroom writes by itself (Mail's runs, part 6g)
+		out[0].Noise = append(out[0].Noise, a.Classroom...)
 	}
 	for _, a := range c.Apps() {
 		if a.DB {

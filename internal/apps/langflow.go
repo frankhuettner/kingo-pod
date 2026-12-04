@@ -19,7 +19,7 @@ func init() {
 				return nil
 			}
 			// kingo's own key: Langflow has only one (part 4c)
-			return map[string]string{"LANGFLOW_BASE_URL": fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a)), "LANGFLOW_API_KEY": sec.Langflow.APIKey}
+			return map[string]string{"LANGFLOW_BASE_URL": c.LocalURL(a), "LANGFLOW_API_KEY": sec.Langflow.APIKey}
 		},
 	}
 }
@@ -40,14 +40,18 @@ func langflowEnv(r runCtx) map[string]string {
 	}
 }
 
-// ssrfHosts are the hosts Langflow's components may call: the course's
-// apps, and the laptop. Qdrant only when the course has it, so that
-// Langflow's container stays as it is in a course without it (plan of
-// step 6): its component checks the address (validate_connector_url_for_ssrf).
+// ssrfHosts are the hosts Langflow's components may call: PostgreSQL, n8n
+// and the laptop; and each app of the course that gives Langflow a way to
+// it (hooks.variables) and answers on a port, as Qdrant, whose component
+// checks the address (validate_connector_url_for_ssrf). Only the course's,
+// so that Langflow's container stays as it is in a course without them
+// (plan of step 6).
 func ssrfHosts(c Course) []string {
 	hosts := []string{c.Container("postgres"), c.Container("n8n"), "localhost", "127.0.0.1", "host.containers.internal"}
-	if c.Runs("qdrant") {
-		hosts = append(hosts, c.Container("qdrant"))
+	for _, a := range c.Apps() {
+		if appHooks[a.Name].variables != nil && a.Port > 0 {
+			hosts = append(hosts, c.Container(a.Name))
+		}
 	}
 	return hosts
 }

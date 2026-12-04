@@ -387,3 +387,21 @@ func TestItem(t *testing.T) {
 		t.Error("HasData")
 	}
 }
+
+// The list of an app's snapshots goes back to the names it was made of,
+// also with a slash or a space in one, each as a file of the backup.
+func TestSnapshotList(t *testing.T) {
+	dir := t.TempDir()
+	names := []string{"a b/c ü", "notes"}
+	os.MkdirAll(filepath.Join(dir, "snapshots"), 0o700)
+	os.WriteFile(filepath.Join(dir, filepath.FromSlash(Snapshots("qdrant"))), SnapshotList(names), 0o600)
+	files, err := About{Dir: dir}.SnapshotFiles("qdrant")
+	if err != nil || len(files) != 2 || files["a b/c ü"] != filepath.Join(dir, "snapshots", "qdrant", "a%20b%2Fc%20%C3%BC.snapshot") {
+		t.Errorf("%v %v", files, err)
+	}
+	// none: an empty Qdrant
+	os.WriteFile(filepath.Join(dir, filepath.FromSlash(Snapshots("qdrant"))), SnapshotList(nil), 0o600)
+	if files, err := (About{Dir: dir}).SnapshotFiles("qdrant"); err != nil || len(files) != 0 {
+		t.Errorf("empty: %v %v", files, err)
+	}
+}

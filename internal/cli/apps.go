@@ -135,8 +135,8 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 		}
 		if !running {
 			fmt.Fprintln(a.Out, "Start them with: kp up")
-		} else if slices.Contains(c.On, "n8n") {
-			fmt.Fprintln(a.Out, "To see your login for n8n, run kp apps in a terminal and pick n8n, then Show the login.")
+		} else if hint := loginHint(c, " in a terminal"); hint != "" {
+			fmt.Fprintln(a.Out, hint)
 		}
 		return nil
 	}
@@ -417,7 +417,7 @@ func (a *App) projectApps(p *project.Project) (apps.Course, error) {
 	c := specApps(p.Course, &cur.Spec)
 	c.Dir, c.Keys, c.Version = p.Dir, ks, cur.Spec.Version
 	c.Data, c.Templates = filepath.Join(cur.Dir, course.DataFolder), filepath.Join(cur.Dir, course.TemplatesFolder)
-	c.MailCase = filepath.Join(cur.Dir, course.MailCaseFolder)
+	c.Source = cur.Dir
 	return c, nil
 }
 
@@ -474,10 +474,29 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 		return err
 	}
 	fmt.Fprintf(a.Out, "✓ The apps of %s are running. You can stop them with: kp down\n", c.Name)
-	if slices.Contains(c.On, "n8n") {
-		fmt.Fprintln(a.Out, "  To see your login for n8n, run kp apps and pick n8n, then Show the login.")
+	if hint := loginHint(c, ""); hint != "" {
+		fmt.Fprintln(a.Out, "  "+hint)
 	}
 	return nil
+}
+
+// loginHint says where the logins of c's apps are: those with one (n8n,
+// CloudBeaver, Qdrant's key, Jupyter's token); where: " in a terminal",
+// or "".
+func loginHint(c apps.Course, where string) string {
+	var labels []string
+	for _, a := range c.Apps() {
+		if _, has := apps.Login(a.Name, apps.Secrets{}); has {
+			labels = append(labels, a.Label)
+		}
+	}
+	switch len(labels) {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf("To see your login for %s, run kp apps%s and pick %s, then Show the login.", labels[0], where, labels[0])
+	}
+	return fmt.Sprintf("To see your logins for %s, run kp apps%s and pick the app, then Show the login.", andList(labels), where)
 }
 
 // upLocked starts c's apps, with a backup before new versions; Up takes

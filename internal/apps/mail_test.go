@@ -10,7 +10,7 @@ import (
 )
 
 func TestMailHooks(t *testing.T) {
-	c := Course{Name: "om-2027", Offset: 2028, On: []string{"n8n", "langflow", "mail"}, From: "2.0.0", Dir: t.TempDir(), MailCase: filepath.Join(t.TempDir(), "mail-case")}
+	c := Course{Name: "om-2027", Offset: 2028, On: []string{"n8n", "langflow", "mail"}, From: "2.0.0", Dir: t.TempDir(), Source: t.TempDir()}
 	var sec Secrets
 	sec.App = map[string]map[string]string{"mail": {"container": "cpw", "n8n": "npw", "agent": "apw", "reply": "rpw"}}
 	a, _ := Lookup("mail")
@@ -25,9 +25,9 @@ func TestMailHooks(t *testing.T) {
 		t.Errorf("args without a case: %s", line)
 	}
 	// the course's case, read-only, once the course has one
-	os.MkdirAll(c.MailCase, 0o755)
+	os.MkdirAll(filepath.Join(c.Source, "mail-case"), 0o755)
 	args, _ = (&Manager{TZ: "Asia/Seoul"}).runArgs(c, a, sec, true, map[string]string{"mail": "10.89.3.17"})
-	if !strings.Contains(strings.Join(args, " "), "-v "+c.MailCase+":/opt/case:ro") {
+	if !strings.Contains(strings.Join(args, " "), "-v "+filepath.Join(c.Source, "mail-case")+":/opt/case:ro") {
 		t.Errorf("args with a case: %v", args)
 	}
 	if !slices.ContainsFunc(wantedCredentials(c, sec), func(x n8nCredential) bool {

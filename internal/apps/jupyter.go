@@ -1,7 +1,5 @@
 package apps
 
-import "fmt"
-
 // Jupyter, for the course's optimization (plan of step 6, part 6f):
 // notebooks in Python and Julia, in the project's notebooks/, with a token
 // of its own. jupyter-mcp runs inside it (images/jupyter): the agent works
@@ -12,19 +10,17 @@ import "fmt"
 func init() {
 	appHooks["jupyter"] = hooks{
 		env: func(r runCtx) map[string]string {
-			return map[string]string{
-				// Jupyter Server takes its token from JUPYTER_TOKEN
-				"JUPYTER_TOKEN": r.sec.Get("jupyter", "token"),
-				"PGHOST":        r.c.Container("postgres"), "PGPORT": "5432", "PGDATABASE": "classroom",
-				"PGUSER": "agent", "PGPASSWORD": r.sec.Postgres.Agent,
-			}
+			env := classroomEnv(r.c, "agent", r.sec.Postgres.Agent)
+			// Jupyter Server takes its token from JUPYTER_TOKEN
+			env["JUPYTER_TOKEN"] = r.sec.Get("jupyter", "token")
+			return env
 		},
 		agent: func(c Course, a App, sec Secrets) map[string]string {
 			token := sec.Get("jupyter", "token")
 			if token == "" {
 				return nil
 			}
-			return map[string]string{"JUPYTER_URL": fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a)), "JUPYTER_TOKEN": token}
+			return map[string]string{"JUPYTER_URL": c.LocalURL(a), "JUPYTER_TOKEN": token}
 		},
 		// jupyter-mcp-server's extension: "Jupyter's identity provider still
 		// authenticates the incoming MCP request" (its docs)

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -638,22 +637,9 @@ func (a *App) restoreDatabase(ctx context.Context, u *undoing, b backup.About, d
 // restoreSnapshots puts the data of the app app back as b has it: each of
 // its snapshots, from the backup's folder.
 func (a *App) restoreSnapshots(ctx context.Context, u *undoing, b backup.About, app string) error {
-	r, err := b.Open(backup.Snapshots(app))
+	files, err := b.SnapshotFiles(app)
 	if err != nil {
 		return err
-	}
-	list, err := io.ReadAll(r)
-	r.Close()
-	if err != nil {
-		return err
-	}
-	files := map[string]string{}
-	for _, line := range strings.Fields(string(list)) {
-		name, err := url.PathUnescape(line)
-		if err != nil {
-			return err
-		}
-		files[name] = filepath.Join(b.Dir, filepath.FromSlash(backup.Snapshot(app, name)))
 	}
 	return u.m.RestoreSnapshots(ctx, *u.c, app, files)
 }
@@ -762,13 +748,13 @@ func (a *App) startAnew(ctx context.Context, u *undoing, todo []string, why stri
 	defer unlock()
 	var done []string
 	for _, p := range todo {
-		restore := u.m.Restore
+		var err error
 		if apps.HasSnapshots(p) {
-			restore = func(ctx context.Context, c apps.Course, app string, _ ...io.Reader) error {
-				return u.m.RestoreSnapshots(ctx, c, app, nil)
-			}
+			err = u.m.RestoreSnapshots(ctx, *u.c, p, nil)
+		} else {
+			err = u.m.Restore(ctx, *u.c, anewWords[p].db)
 		}
-		if err := restore(ctx, *u.c, anewWords[p].db); err != nil {
+		if err != nil {
 			return halfway(fmt.Errorf("%s did not start anew: %w", anewWords[p].label, err), "started anew", done, before)
 		}
 		done = append(done, anewWords[p].label)

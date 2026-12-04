@@ -7,24 +7,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
 )
 
-// fakeCloudBeaver answers CloudBeaver's GraphQL API: a login with its
-// password as MD5 in capitals, then the connections of the global project.
+// fakeCloudBeaver answers CloudBeaver's login query, with its password
+// as MD5 in capitals; the login as a mutation it refuses, as CloudBeaver
+// does.
 type fakeCloudBeaver struct {
 	mu       sync.Mutex
 	password string
-	conns    map[string]map[string]any // id -> config
-	calls    []string                  // the mutations, by name
 	logins   int
 }
 
@@ -36,64 +35,28 @@ func (f *fakeCloudBeaver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Variables map[string]any
 	}
 	json.NewDecoder(r.Body).Decode(&req)
-	reply := func(data any) { json.NewEncoder(w).Encode(map[string]any{"data": data}) }
 	fail := func(msg string) {
 		json.NewEncoder(w).Encode(map[string]any{"errors": []map[string]string{{"message": msg}}})
 	}
-	_, noSession := r.Cookie("cb-session-id")
-	switch {
-	case strings.Contains(req.Query, "authLogin") && !strings.HasPrefix(req.Query, "query"):
+	if !strings.HasPrefix(req.Query, "query") || !strings.Contains(req.Query, "authLogin") {
 		fail("Validation error (FieldUndefined@[authLogin]) : Field 'authLogin' in type 'Mutation' is undefined")
-	case strings.Contains(req.Query, "authLogin"):
-		f.logins++
-		creds, _ := req.Variables["c"].(map[string]any)
-		sum := md5.Sum([]byte(f.password))
-		if creds["user"] != CloudBeaverUser || creds["password"] != strings.ToUpper(hex.EncodeToString(sum[:])) {
-			fail("User authentication failed:\nInvalid user credentials")
-			return
-		}
-		http.SetCookie(w, &http.Cookie{Name: "cb-session-id", Value: "s1", Path: "/"})
-		reply(map[string]any{"authLogin": map[string]string{"authStatus": "SUCCESS"}})
-	case noSession != nil:
-		fail("Access denied")
-	case strings.Contains(req.Query, "userConnections"):
-		var list []map[string]string
-		for id, c := range f.conns {
-			list = append(list, map[string]string{"id": id, "name": c["name"].(string)})
-		}
-		reply(map[string]any{"userConnections": list})
-	case strings.Contains(req.Query, "createConnection"), strings.Contains(req.Query, "updateConnection"):
-		config := req.Variables["c"].(map[string]any)
-		if req.Variables["p"] != "g_GlobalConfiguration" {
-			fail("project " + req.Variables["p"].(string))
-			return
-		}
-		id, _ := config["connectionId"].(string)
-		name := "createConnection"
-		if id != "" {
-			name = "updateConnection"
-		} else {
-			id = "c" + strconv.Itoa(len(f.conns)+1)
-		}
-		f.calls = append(f.calls, name)
-		f.conns[id] = config
-		reply(map[string]any{name: map[string]string{"id": id}})
-	default:
-		fail("unknown query")
+		return
 	}
+	f.logins++
+	creds, _ := req.Variables["c"].(map[string]any)
+	sum := md5.Sum([]byte(f.password))
+	if creds["user"] != CloudBeaverUser || creds["password"] != strings.ToUpper(hex.EncodeToString(sum[:])) {
+		fail("User authentication failed:\nInvalid user credentials")
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"authLogin": map[string]string{"authStatus": "SUCCESS"}}})
 }
 
 func TestCloudBeaverLogin(t *testing.T) {
 	c := Course{Name: "om-2027", Offset: freeOffset(t), On: []string{"cloudbeaver"}, From: "2.0.0", Dir: t.TempDir()}
-	cb := &fakeCloudBeaver{password: "Kingo2-abc", conns: map[string]map[string]any{}}
+	cb := &fakeCloudBeaver{password: "Kingo2-abc"}
 	a, _ := Lookup("cloudbeaver")
-	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(c.HostPort(a)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: cb}
-	go srv.Serve(l)
-	t.Cleanup(func() { srv.Close() })
+	fakeapps.Serve(t, c.HostPort(a), cb)
 	var said []string
 	m := newManager(t, &fake{})
 	m.Say = func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) }
@@ -111,7 +74,7 @@ func TestCloudBeaverLogin(t *testing.T) {
 	}
 	// a workspace with another password: kp up says the way out, and goes on
 	sec.App["cloudbeaver"]["password"] = "Kingo2-other"
-	if _, err := m.cloudBeaverLogin(ctx, c, sec); !errors.Is(err, ErrCloudBeaverLogin) {
+	if err := m.cloudBeaverLogin(ctx, c, sec); !errors.Is(err, errCloudBeaverLogin) {
 		t.Errorf("another password: %v", err)
 	}
 	if err := setUp(ctx, m, c, &sec, func() error { return nil }); err != nil || len(said) != 1 || !strings.HasPrefix(said[0], "! CloudBeaver does not take the password") {

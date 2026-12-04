@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -69,16 +68,16 @@ func (a *App) mail(ctx context.Context, args []string, address string, own bool)
 	if len(args) > 0 {
 		what = args[0]
 	}
-	if what == "" {
-		if !a.interactive() {
-			what = "status"
-		} else if what, err = a.mailMenu(ctx, m, c); err != nil || what == "" {
-			return err
-		}
-	}
 	state := ""
 	if len(args) > 1 {
 		state = args[1]
+	}
+	if what == "" {
+		if !a.interactive() {
+			what = "status"
+		} else if what, state, err = a.mailMenu(ctx, m, c); err != nil || what == "" {
+			return err
+		}
 	}
 	switch what {
 	case "setup":
@@ -95,11 +94,12 @@ func (a *App) mail(ctx context.Context, args []string, address string, own bool)
 	return usageError{fmt.Sprintf("kp mail takes setup, status, case, organize on|off, drafts on|off or forget, not %q", what)}
 }
 
-// mailMenu asks what to do with the mailbox, as it is now.
-func (a *App) mailMenu(ctx context.Context, m *apps.Manager, c apps.Course) (string, error) {
+// mailMenu asks what to do with the mailbox, as it is now: what, and for
+// a switch the state it goes to.
+func (a *App) mailMenu(ctx context.Context, m *apps.Manager, c apps.Course) (what, state string, err error) {
 	s, err := m.Mail(ctx, c)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var list []choice
 	switch {
@@ -123,17 +123,24 @@ func (a *App) mailMenu(ctx context.Context, m *apps.Manager, c apps.Course) (str
 		title = fmt.Sprintf("%s, %s  (↑ ↓ Enter, Esc to leave)", s.Address, kind)
 	}
 	picked, err := a.choose(title, list)
-	if err != nil {
-		return "", err
+	switch {
+	case err != nil:
+		return "", "", err
+	case picked == "organize":
+		return picked, onOff(!s.Organize), nil
+	case picked == "drafts":
+		return picked, onOff(!s.Drafts), nil
 	}
-	if picked == "organize" || picked == "drafts" {
-		on := map[string]bool{"organize": s.Organize, "drafts": s.Drafts}[picked]
-		return picked + map[bool]string{true: " off", false: " on"}[on], nil
-	}
-	return picked, nil
+	return picked, "", nil
 }
 
-func onOff(on bool) string { return map[bool]string{true: "on", false: "off"}[on] }
+// onOff says a switch: "on" or "off".
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
 
 // mailSetup sets the account up: mailctl asks for the address and the app
 // password (hidden) in a terminal; without one it reads the password from
@@ -216,11 +223,8 @@ func (a *App) typedYes(title string) (string, error) {
 		typed, _, err := typedName(a, title, "Enter changes nothing")
 		return typed, err
 	}
-	line, err := a.lines().ReadString('\n')
-	if err != nil && line == "" {
-		return "", nil
-	}
-	return strings.TrimSpace(line), nil
+	line, _ := a.readLine()
+	return line, nil
 }
 
 // mailctl runs mailctl in the mail service's container with the person's

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -39,11 +40,18 @@ type App struct {
 	// belongs to the student (kingo 1.6; probe 1 of step 4). "": as the
 	// image says.
 	KeepID string
-	// Files: the app reads and writes the project's files-for-apps/.
-	Files bool
 	// Folder is a folder of the project the app works in, and where the
-	// app sees it: "notebooks:/home/jovyan/work"; "": none.
+	// app sees it: "notebooks:/home/jovyan/work"; files-for-apps/ for n8n
+	// and Langflow; "": none.
 	Folder string
+	// CourseFolder is a folder of the course the app reads, read-only, and
+	// where it sees it: "mail-case:/opt/case"; "": none. A course holds it
+	// as one of its parts (course.Parts).
+	CourseFolder string
+	// Classroom are the tables the app keeps in classroom that change by
+	// themselves, which a backup does not count. Set: the app lives in
+	// classroom, and kingo-pod sets it up again once classroom came back.
+	Classroom []string
 	// Disk is what the app's image takes on the disk, in MB, as Podman
 	// reports it (CI run 47437201293): for what kp status and kp doctor
 	// say before the download (plan of step 6, part 6i).
@@ -82,7 +90,7 @@ type Secret struct {
 var table = []App{
 	{Name: "postgres", Label: "PostgreSQL", Port: 5432, Data: "/var/lib/postgresql/data", Memory: 2048, Disk: 479},
 	{Name: "n8n", Label: "n8n", Port: 5678, Health: "/healthz/readiness", Data: "/home/node/.n8n", Item: "workflow",
-		KeepID: "1000:1000", Files: true, DB: true, Keys: true, Memory: 512, Disk: 1300,
+		KeepID: "1000:1000", Folder: FilesForApps + ":/" + FilesForApps, DB: true, Keys: true, Memory: 512, Disk: 1300,
 		Anew: "an empty n8n: your workflows and credentials go", Holds: "workflows and credentials",
 		// insights_*: n8n's counts of its runs, with insights_metadata
 		// since 2.47 (CI run 47408713886)
@@ -97,7 +105,7 @@ var table = []App{
 		Noise: []string{"workflow_statistics", "workflow_statistics_delta", "processed_data", "invalid_auth_token", "user", "trusted_source",
 			"user_api_keys.updatedAt", "user_api_keys.lastUsedAt"}},
 	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", Item: "flow",
-		KeepID: "1000:1000", Files: true, DB: true, Keys: true, Memory: 1536, Disk: 2660,
+		KeepID: "1000:1000", Folder: FilesForApps + ":/" + FilesForApps, DB: true, Keys: true, Memory: 1536, Disk: 2660,
 		Anew: "an empty Langflow: your flows go", Holds: "flows and variables",
 		Logs: []string{"vertex_build", "transaction"},
 		// Langflow 1.13.2 (CI runs 46858599710, 46860816784): its key's
@@ -135,6 +143,7 @@ var table = []App{
 	// the mailbox at the provider is the source. Its roles in PostgreSQL
 	// are kingo 1.x's, which the workshop's workflows and flows use.
 	{Name: "mail", Label: "Mail", Data: "/data", Memory: 256, Disk: 96,
+		CourseFolder: "mail-case:/opt/case", Classroom: []string{"sync_state"},
 		Secrets: []Secret{
 			{Name: "container", Named: "the mail service's password for PostgreSQL"},
 			{Name: "n8n", Named: "n8n's password for the mail tables"},
@@ -274,9 +283,9 @@ type Course struct {
 	// for the apps; Version the course's version, which a template's copy
 	// beside the student's names. "" for none.
 	Templates, Version string
-	// MailCase is the course's mail-case/, the case of its mailbox; "" or a
-	// folder that is not there: none.
-	MailCase string
+	// Source is the course's folder, as kingo-pod keeps the course: its
+	// folders the apps read are in it (App.CourseFolder). "" for none.
+	Source string
 }
 
 // Key is a key of the project that apps get: in n8n a credential, in
@@ -308,6 +317,12 @@ func (c Course) Apps() []App {
 // Runs reports whether the app called name is among the course's apps.
 func (c Course) Runs(name string) bool {
 	return slices.ContainsFunc(c.Apps(), func(a App) bool { return a.Name == name })
+}
+
+// LocalURL is where the app a answers on this laptop:
+// "http://127.0.0.1:7706".
+func (c Course) LocalURL(a App) string {
+	return fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a))
 }
 
 // Image is the image of app in the course's set.
@@ -348,6 +363,18 @@ func Ports(offset int) []int {
 	for _, a := range table {
 		if a.Port > 0 {
 			out = append(out, a.Port+offset)
+		}
+	}
+	return out
+}
+
+// CourseFolders are the folders of a course that its apps read
+// (App.CourseFolder): "mail-case".
+func CourseFolders() []string {
+	var out []string
+	for _, a := range table {
+		if name, _, ok := strings.Cut(a.CourseFolder, ":"); ok {
+			out = append(out, name)
 		}
 	}
 	return out

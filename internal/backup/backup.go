@@ -70,6 +70,38 @@ func Snapshot(app, name string) string {
 	return snapshots + app + "/" + url.PathEscape(name) + ".snapshot"
 }
 
+// SnapshotList is what the part Snapshots holds for the names.
+func SnapshotList(names []string) []byte {
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString(url.PathEscape(n) + "\n")
+	}
+	return []byte(b.String())
+}
+
+// SnapshotFiles are the things the app app kept in b, by name, as files of
+// b's folder: what kp undo puts back.
+func (b About) SnapshotFiles(app string) (map[string]string, error) {
+	r, err := b.Open(Snapshots(app))
+	if err != nil {
+		return nil, err
+	}
+	list, err := io.ReadAll(r)
+	r.Close()
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]string{}
+	for _, line := range strings.Fields(string(list)) {
+		name, err := url.PathUnescape(line)
+		if err != nil {
+			return nil, err
+		}
+		files[name] = filepath.Join(b.Dir, filepath.FromSlash(Snapshot(app, name)))
+	}
+	return files, nil
+}
+
 // Item is the part of the workflow or flow id of the app app, as its API
 // gave it: "n8n/<id>.json".
 func Item(app, id string) string { return app + "/" + id + ".json" }
@@ -334,6 +366,11 @@ func (m *Making) PartSummed(name, sum string, fill func(io.Writer) error) error 
 		return nil
 	}
 	return m.Part(name, known(sum), fill)
+}
+
+// PartBytes is PartSummed for a part held in memory: data, as it is.
+func (m *Making) PartBytes(name string, data []byte) error {
+	return m.PartSummed(name, SumOf(data), func(w io.Writer) error { _, err := w.Write(data); return err })
 }
 
 // reuse puts the newest backup's part name in path, in place of what is

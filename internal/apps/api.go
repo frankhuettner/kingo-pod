@@ -12,7 +12,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -58,21 +57,19 @@ func (p api) do(ctx context.Context, method, path string, body, out any) error {
 	return err
 }
 
-// once is one request of do.
-func (p api) once(ctx context.Context, method, path string, body, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+// request sends body as JSON (nil: nothing), with p's header.
+func (p api) request(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	var r io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		r = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, p.base+path, r)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for k, v := range p.header {
 		req.Header[k] = v
@@ -81,7 +78,29 @@ func (p api) once(ctx context.Context, method, path string, body, out any) error
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := p.client.Do(req)
+	return p.client.Do(req)
+}
+
+// download writes what GET path answers to w, however long: a snapshot of
+// Qdrant's. Any answer but 200 is an *APIError.
+func (p api) download(ctx context.Context, path string, w io.Writer) error {
+	resp, err := p.request(ctx, "GET", path, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return &APIError{Method: "GET", Path: path, Status: resp.StatusCode}
+	}
+	_, err = io.Copy(w, resp.Body)
+	return err
+}
+
+// once is one request of do.
+func (p api) once(ctx context.Context, method, path string, body, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	resp, err := p.request(ctx, method, path, body)
 	if err != nil {
 		return err
 	}
@@ -146,7 +165,7 @@ func header(name, value string) http.Header {
 // appAPI is the API of the app app on this laptop, sending h.
 func (m *Manager) appAPI(c Course, app string, h http.Header) api {
 	a, _ := Lookup(app)
-	return api{client: m.HTTP, base: "http://127.0.0.1:" + strconv.Itoa(c.HostPort(a)), header: h}
+	return api{client: m.HTTP, base: c.LocalURL(a), header: h}
 }
 
 // kingoAPI is the API of n8n or Langflow with kingo's key in sec.
