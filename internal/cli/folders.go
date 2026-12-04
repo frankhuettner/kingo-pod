@@ -90,7 +90,7 @@ func (a *App) startFolders(l *project.List, p *project.Project, read, write []st
 	for _, f := range p.Folders {
 		dir, err := a.moreFolder(l, p, f.Dir, f.Write)
 		if err != nil {
-			fmt.Fprintf(a.Err, "! kingo-pod leaves out %s, because %v. To take it off the list, run kp projects and choose %s, then Folders.\n", a.short(f.Dir), err, p.Name)
+			fmt.Fprintf(a.Err, "! kingo-pod leaves out %s. %s. To take it off the list, run kp projects and choose %s, then Folders.\n", a.short(f.Dir), upper(err.Error()), p.Name)
 			continue
 		}
 		if f.Write {

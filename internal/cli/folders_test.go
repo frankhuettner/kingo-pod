@@ -153,7 +153,7 @@ func TestProjectFolders(t *testing.T) {
 	l.env["KINGO_DRY_RUN"] = "1"
 	os.RemoveAll(data)
 	r = l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod leaves out ~/data, because there is no folder") || strings.Contains(r.out, "--add-dir") {
+	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod leaves out ~/data. There is no folder") || strings.Contains(r.out, "--add-dir") {
 		t.Errorf("gone: %d %s\n%s", r.code, r.err, r.out)
 	}
 }

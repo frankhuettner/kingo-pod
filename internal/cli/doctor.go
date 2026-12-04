@@ -227,7 +227,7 @@ func (a *App) liveKeyFinding(ctx context.Context, lk *looked) finding {
 	case errors.Is(err, keys.ErrOffline):
 		return finding{warn, fmt.Sprintf("kingo-pod could not reach %s to check your key %q. Check the internet connection", keys.KindName(k.Kind), k.Name)}
 	case err != nil && !errors.Is(err, keys.ErrRejected):
-		return finding{warn, fmt.Sprintf("kingo-pod could not check your key %q. %v", k.Name, err)}
+		return finding{warn, fmt.Sprintf("kingo-pod could not check your key %q. The error was: %v", k.Name, err)}
 	}
 	return a.keyFinding(lk)
 }

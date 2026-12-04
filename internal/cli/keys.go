@@ -219,7 +219,7 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 	case errors.Is(cerr, keys.ErrWorkspace):
 		fmt.Fprintf(a.Out, "! %v.\n", cerr)
 	default:
-		fmt.Fprintf(a.Out, "! kingo-pod could not check the key. %v.\n", cerr)
+		fmt.Fprintf(a.Out, "! kingo-pod could not check the key. The error was: %v.\n", cerr)
 	}
 	if k.Kind == "anthropic" {
 		// Frank, 30 Nov: "ja". Unlike the course's OpenRouter keys, which
@@ -314,7 +314,7 @@ func (a *App) keysCheck(ctx context.Context, name string) error {
 			fmt.Fprintf(a.Out, "✗ kingo-pod found a problem with your key %q. %v.\n", k.Name, err)
 		default:
 			failed = true
-			fmt.Fprintf(a.Out, "✗ kingo-pod could not check your key %q. %v.\n", k.Name, err)
+			fmt.Fprintf(a.Out, "✗ kingo-pod could not check your key %q. The error was: %v.\n", k.Name, err)
 		}
 	}
 	checks.Save(a.checksFile())

@@ -298,7 +298,7 @@ for `kp help all`:
 mail = { run = "commands/mail.sh", about = "check the course mailbox" }
 ```
 
-`kingo-pod mail` then runs `commands/mail.sh` with `sh`, in the folder the
+`kp mail` then runs `commands/mail.sh` with `sh`, in the folder the
 student is in, with the student's arguments; its exit code is kingo-pod's. It
 runs the command of the course of the project the student is in, else of
 the project used last, as `kpc` does; `kingo-pod abp-fmba-2027 mail` names the
