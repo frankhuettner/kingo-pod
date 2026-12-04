@@ -21,6 +21,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,6 +55,21 @@ const databases = "postgres/"
 // Database is the part of the database name: "postgres/n8n.sql.gz".
 func Database(name string) string { return databases + name + ".sql.gz" }
 
+// snapshots is where a backup keeps the data of an app without a database
+// of its own: Qdrant's collections (plan of step 6, part 6d).
+const snapshots = "snapshots/"
+
+// Snapshots is the part that lists what the app app kept, one name a line,
+// path-escaped: "snapshots/qdrant.txt". A backup with it and no names had
+// the app empty.
+func Snapshots(app string) string { return snapshots + app + ".txt" }
+
+// Snapshot is the part of the thing name of the app app (a collection of
+// Qdrant), as the app gave it: "snapshots/qdrant/<name>.snapshot".
+func Snapshot(app, name string) string {
+	return snapshots + app + "/" + url.PathEscape(name) + ".snapshot"
+}
+
 // Item is the part of the workflow or flow id of the app app, as its API
 // gave it: "n8n/<id>.json".
 func Item(app, id string) string { return app + "/" + id + ".json" }
@@ -68,10 +84,11 @@ func ItemOf(name string) (app, id string, ok bool) {
 	return app, id, ok && id != ""
 }
 
-// HasData reports whether b holds a database of the apps.
+// HasData reports whether b holds data of the apps: a database, or what
+// an app without one kept.
 func (b About) HasData() bool {
 	for name := range b.Parts {
-		if strings.HasPrefix(name, databases) {
+		if strings.HasPrefix(name, databases) || strings.HasPrefix(name, snapshots) {
 			return true
 		}
 	}
@@ -397,13 +414,13 @@ func (m *Making) Finish(now time.Time, spare ...string) (b About, kept bool, err
 	return b, true, Prune(m.dir, now, spare...)
 }
 
-// same is the sum of a backup's files and databases, without the
-// executions: two backups with the same hold the same state. The
+// same is the sum of a backup's files, databases and snapshots, without
+// the executions: two backups with the same hold the same state. The
 // workflows and flows as JSON do not count; they come from the databases.
 func same(b About) string {
 	h := sha256.New()
 	for _, name := range slices.Sorted(maps.Keys(b.Parts)) {
-		if name == Files || strings.HasPrefix(name, databases) && name != Executions {
+		if name == Files || strings.HasPrefix(name, databases) && name != Executions || strings.HasPrefix(name, snapshots) {
 			fmt.Fprintf(h, "%s %s\n", name, b.Parts[name])
 		}
 	}

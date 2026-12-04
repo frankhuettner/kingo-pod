@@ -25,3 +25,8 @@ digest = "sha256:47db4d4ab35acbdb756bb5ccfe60eb64bbb8a850a417320b2d4c02e716886c0
 repo = "ghcr.io/frankhuettner/kingo-pod-n8n-runners"
 tag = "2.47.7-kingo1"
 digest = "sha256:f9b3116e749e2cb87ab54dd62bbd40215818f44b3e3a4148bcffda40ad7b62a5"
+
+["2.0.0".qdrant]
+repo = "docker.io/qdrant/qdrant"
+tag = "v1.20.3"
+digest = "sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649"

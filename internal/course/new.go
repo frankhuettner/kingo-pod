@@ -59,18 +59,18 @@ openrouter = { for = ["agents"] }
 lines = []
 
 # These are the apps that kingo-pod runs for the course, in Podman on each
-# laptop, with their own data. The apps are "n8n" and "langflow". PostgreSQL
-# always comes along. Students need Podman for the apps. To give the course
-# apps, take out the # in front of the three lines, and in front of
-# port-offset above.
+# laptop, with their own data. PostgreSQL always comes along. The others:
+#   APPLIST
+# Students need Podman for the apps. To give the course apps, take out the
+# # in front of the three lines, and in front of port-offset above.
 # from names the app versions that kingo-pod SET runs. A newer kingo-pod
 # keeps these versions until you change from.
 # [apps]
 # on = ["n8n", "langflow"]
 # from = "SET"
 
-# [reset] says what kp undo offers to start anew, at "the beginning": n8n,
-# langflow, and course-data, which means the tables of course-data/. Without
+# [reset] says what kp undo offers to start anew, at "the beginning": the
+# apps, and course-data, which means the tables of course-data/. Without
 # [reset], kp undo offers all the parts that the course has. "everything" is
 # always there.
 # [reset]
@@ -139,13 +139,23 @@ ai-skills/ into each student's project as ai-skills/from-kingo-pod/. -->
 `,
 }
 
+// appList are the apps a course can name, as on takes them: "n8n",
+// "langflow", "qdrant".
+func appList() string {
+	var quoted []string
+	for _, name := range apps.Choosable(apps.Latest()) {
+		quoted = append(quoted, strconv.Quote(name))
+	}
+	return strings.Join(quoted, ", ")
+}
+
 // Starter is what kingo course new writes for the course name in the
 // year: file → text.
 func Starter(name string, year int) map[string]string {
 	offset := apps.OffsetFor(name, year)
 	langflow, _ := apps.Lookup("langflow")
 	fill := strings.NewReplacer("NAME", name, "LANGFLOWPORT", strconv.Itoa(langflow.Port+offset),
-		"OFFSET", strconv.Itoa(offset), "SET", apps.Latest())
+		"OFFSET", strconv.Itoa(offset), "SET", apps.Latest(), "APPLIST", appList())
 	out := make(map[string]string, len(starter))
 	for file, text := range starter {
 		out[file] = fill.Replace(text)

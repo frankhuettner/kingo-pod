@@ -10,6 +10,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -409,5 +410,30 @@ func TestUndoKeepsItsMoment(t *testing.T) {
 	r := l.run("", "undo", "--to", filepath.Base(list[0].Dir), "--what", "files")
 	if r.code != 0 || read(t, filepath.Join(dir, "notes.md")) != "then" {
 		t.Errorf("%d %s %s", r.code, r.out, r.err)
+	}
+}
+
+// Qdrant's collections are a part of kp undo as a database is (plan of
+// step 6, part 6d): by their list among the snapshots of a backup.
+func TestQdrantIsAPart(t *testing.T) {
+	if partWords["qdrant"] != "Qdrant" || partFile("qdrant") != backup.Snapshots("qdrant") || partFile("n8n") != backup.Database("n8n") {
+		t.Errorf("words %q, files %q %q", partWords["qdrant"], partFile("qdrant"), partFile("n8n"))
+	}
+	if anewWords["qdrant"].goes != "an empty Qdrant: your collections go" {
+		t.Errorf("anew: %+v", anewWords["qdrant"])
+	}
+	b := backup.About{Parts: map[string]string{backup.Files: "a", backup.Database("n8n"): "b", backup.Snapshots("qdrant"): "c"}}
+	spec := &course.Spec{Apps: course.Apps{On: []string{"n8n", "qdrant"}, From: "2.0.0"}}
+	c := apps.Course{From: "2.0.0"}
+	if parts, why := (&App{}).canGoBack(&undoing{spec: spec, c: &c}, b); !slices.Equal(parts, []string{partFiles, "n8n", "qdrant"}) || why != "" {
+		t.Errorf("%v %q", parts, why)
+	}
+	// a moment saved without Qdrant's list cannot bring Qdrant back
+	delete(b.Parts, backup.Snapshots("qdrant"))
+	if parts, _ := (&App{}).canGoBack(&undoing{spec: spec, c: &c}, b); slices.Contains(parts, "qdrant") {
+		t.Errorf("%v", parts)
+	}
+	if err := covers(backup.About{Parts: map[string]string{}}, undoSel{parts: []string{"qdrant"}}); err == nil || err.Error() != "the backup lacks the collections of Qdrant" {
+		t.Errorf("covers: %v", err)
 	}
 }

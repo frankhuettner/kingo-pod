@@ -52,6 +52,12 @@ func init() {
 			// the agent's key, with fewer scopes than kingo's (part 4c)
 			return map[string]string{"N8N_BASE_URL": fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a)), "N8N_API_KEY": sec.N8n.AgentKey}
 		},
+		login: func(sec Secrets) [][2]string {
+			if sec.N8n.Password == "" {
+				return nil
+			}
+			return [][2]string{{"Email", sec.N8n.Email}, {"Password", sec.N8n.Password}}
+		},
 	}
 }
 
@@ -253,7 +259,8 @@ type n8nCredential struct {
 }
 
 // n8nCredentials are the credentials n8n gets: classroom, PostgreSQL as
-// the role student, and one for each key of the project, named by its kind.
+// the role student, one for each key of the project, named by its kind,
+// and what the course's other apps give (hooks.credentials).
 func wantedCredentials(c Course, sec Secrets) []n8nCredential {
 	out := []n8nCredential{{Name: "classroom", Type: "postgres", Data: map[string]any{
 		"host": c.Container("postgres"), "port": 5432, "database": "classroom",
@@ -268,6 +275,11 @@ func wantedCredentials(c Course, sec Secrets) []n8nCredential {
 		out = append(out, n8nCredential{Name: k.Kind, Type: t.Type, Data: map[string]any{
 			"apiKey": k.Value, "allowedHttpRequestDomains": "domains", "allowedDomains": t.Domain,
 		}})
+	}
+	for _, a := range c.Apps() { // the way to Qdrant (part 6d)
+		if h := appHooks[a.Name].credentials; h != nil {
+			out = append(out, h(c, sec)...)
+		}
 	}
 	return out
 }

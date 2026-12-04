@@ -35,9 +35,21 @@ func langflowEnv(r runCtx) map[string]string {
 		"LANGFLOW_CONFIG_DIR": "/app/data", "LANGFLOW_HOST": "0.0.0.0", "LANGFLOW_PORT": "7860",
 		"DO_NOT_TRACK": "true",
 		// flows may call the course's other apps, and files-for-apps/
-		"LANGFLOW_SSRF_ALLOWED_HOSTS":         strings.Join([]string{pg, r.c.Container("n8n"), "localhost", "127.0.0.1", "host.containers.internal"}, ","),
+		"LANGFLOW_SSRF_ALLOWED_HOSTS":         strings.Join(ssrfHosts(r.c), ","),
 		"LANGFLOW_RESTRICT_LOCAL_FILE_ACCESS": "false",
 	}
+}
+
+// ssrfHosts are the hosts Langflow's components may call: the course's
+// apps, and the laptop. Qdrant only when the course has it, so that
+// Langflow's container stays as it is in a course without it (plan of
+// step 6): its component checks the address (validate_connector_url_for_ssrf).
+func ssrfHosts(c Course) []string {
+	hosts := []string{c.Container("postgres"), c.Container("n8n"), "localhost", "127.0.0.1", "host.containers.internal"}
+	if c.Runs("qdrant") {
+		hosts = append(hosts, c.Container("qdrant"))
+	}
+	return hosts
 }
 
 // langflowVar is a global variable as Langflow lists it.
@@ -79,21 +91,40 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 			return err
 		}
 	}
-	for _, k := range c.Keys {
-		if !slices.Contains(k.Apps, "langflow") {
-			continue
-		}
-		want := map[string]any{"name": k.Kind, "value": k.Value, "type": "Credential", "default_fields": []string{}}
-		i := slices.IndexFunc(have, func(v langflowVar) bool { return v.Name == k.Kind })
-		err := sec.put(slot("langflow", k.Kind), sumOf(want), i >= 0,
+	for _, v := range wantedVariables(c, *sec) {
+		want := map[string]any{"name": v.Name, "value": v.Value, "type": v.Type, "default_fields": []string{}}
+		i := slices.IndexFunc(have, func(h langflowVar) bool { return h.Name == v.Name })
+		err := sec.put(slot("langflow", v.Name), sumOf(want), i >= 0,
 			func() error { return key.do(ctx, "POST", "/api/v1/variables/", want, nil) },
 			func() error {
-				return key.do(ctx, "PATCH", "/api/v1/variables/"+have[i].ID, map[string]any{"id": have[i].ID, "name": k.Kind, "value": k.Value}, nil)
+				return key.do(ctx, "PATCH", "/api/v1/variables/"+have[i].ID, map[string]any{"id": have[i].ID, "name": v.Name, "value": v.Value}, nil)
 			},
 			save)
 		if err != nil {
-			return fmt.Errorf("the variable %s did not go into Langflow: %w", k.Kind, err)
+			return fmt.Errorf("the variable %s did not go into Langflow: %w", v.Name, err)
 		}
 	}
 	return nil
+}
+
+// langflowVariable is a global variable kingo-pod puts into Langflow: of
+// the type Credential, which Langflow's API does not show, or Generic.
+type langflowVariable struct{ Name, Value, Type string }
+
+// wantedVariables are the variables Langflow gets: one for each key of the
+// project, named by its kind, and what the course's other apps give
+// (hooks.variables).
+func wantedVariables(c Course, sec Secrets) []langflowVariable {
+	var out []langflowVariable
+	for _, k := range c.Keys {
+		if slices.Contains(k.Apps, "langflow") {
+			out = append(out, langflowVariable{Name: k.Kind, Value: k.Value, Type: "Credential"})
+		}
+	}
+	for _, a := range c.Apps() {
+		if h := appHooks[a.Name].variables; h != nil {
+			out = append(out, h(c, sec)...)
+		}
+	}
+	return out
 }

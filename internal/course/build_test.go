@@ -412,7 +412,7 @@ func TestCollectTemplates(t *testing.T) {
 	withApps(t, dir, "")
 	write(t, dir, "app-templates/langflow/reply.json", flow)
 	spec, _ := os.ReadFile(filepath.Join(dir, SpecFile))
-	os.WriteFile(filepath.Join(dir, SpecFile), []byte(strings.Replace(string(spec), `"n8n", "langflow"`, `"n8n"`, 1)), 0o644)
+	os.WriteFile(filepath.Join(dir, SpecFile), []byte(strings.Replace(string(spec), `on = ["n8n", "langflow"]`, `on = ["n8n"]`, 1)), 0o644)
 	if _, err := Collect(dir); err == nil || !strings.Contains(err.Error(), "app-templates/langflow/reply.json is a template for langflow, but on in [apps] of kingo-pod-course.toml does not name langflow") {
 		t.Errorf("no langflow: %v", err)
 	}

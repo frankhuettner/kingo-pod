@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -19,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -230,7 +232,47 @@ func testClassroom(t *testing.T, sec apps.Secrets) {
 	}
 }
 
-const n8nURL, langflowURL = "http://127.0.0.1:7706", "http://127.0.0.1:9888"
+const n8nURL, langflowURL, qdrantURL = "http://127.0.0.1:7706", "http://127.0.0.1:9888", "http://127.0.0.1:8361"
+
+// qdrantCall asks Qdrant with the key of sec.
+func qdrantCall(sec apps.Secrets, method, path, body string) (int, string) {
+	return call(http.DefaultClient, method, qdrantURL+path, body, "api-key", sec.Get("qdrant", "api-key"))
+}
+
+// collections are Qdrant's collections, each with its number of points.
+func collections(t *testing.T, sec apps.Secrets) map[string]string {
+	t.Helper()
+	code, out := qdrantCall(sec, "GET", "/collections", "")
+	var list struct {
+		Result struct{ Collections []struct{ Name string } }
+	}
+	if json.Unmarshal([]byte(out), &list); code != 200 {
+		t.Fatalf("collections: %d %.300s", code, out)
+	}
+	got := map[string]string{}
+	for _, c := range list.Result.Collections {
+		_, n := qdrantCall(sec, "POST", "/collections/"+c.Name+"/points/count", `{"exact":true}`)
+		var count struct{ Result struct{ Count int } }
+		json.Unmarshal([]byte(n), &count)
+		got[c.Name] = strconv.Itoa(count.Result.Count)
+	}
+	return got
+}
+
+// newCollection makes the collection name in Qdrant, with points points.
+func newCollection(t *testing.T, sec apps.Secrets, name string, points int) {
+	t.Helper()
+	if code, out := qdrantCall(sec, "PUT", "/collections/"+name, `{"vectors":{"size":2,"distance":"Cosine"}}`); code != 200 {
+		t.Fatalf("collection %s: %d %.300s", name, code, out)
+	}
+	var list []string
+	for i := 1; i <= points; i++ {
+		list = append(list, fmt.Sprintf(`{"id":%d,"vector":[0.%d,0.5],"payload":{"note":"point %d"}}`, i, i, i))
+	}
+	if code, out := qdrantCall(sec, "PUT", "/collections/"+name+"/points?wait=true", `{"points":[`+strings.Join(list, ",")+`]}`); code != 200 {
+		t.Fatalf("points of %s: %d %.300s", name, code, out)
+	}
+}
 
 // ids are the IDs of the containers of course, by name.
 func (w *world) ids(course string) map[string]string {
@@ -339,7 +381,7 @@ func dumpDiff(t *testing.T, a, b backup.About, part string) string {
 
 func TestAppsInPodman(t *testing.T) {
 	w := newWorld(t)
-	dir := w.course("apps-2027", `["n8n", "langflow"]`) // ports +2028
+	dir := w.course("apps-2027", `["n8n", "langflow", "qdrant"]`) // ports +2028
 	c := "apps-2027-preview"
 	pg, n8n, lf := "kingo-pod-"+c+"-postgres", "kingo-pod-"+c+"-n8n", "kingo-pod-"+c+"-langflow"
 	runners := "kingo-pod-" + c + "-n8n-runners"
@@ -353,6 +395,7 @@ func TestAppsInPodman(t *testing.T) {
 	t.Logf("the first up took %s", time.Since(start).Round(time.Second))
 	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2-kingo1 …",
 		"kingo-pod is downloading n8n code runner 2.47.7-kingo1 …", "✓ n8n code runner is running",
+		"kingo-pod is downloading Qdrant v1.20.3 …", "✓ Qdrant is running at http://localhost:8361",
 		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("up did not say %q", want)
@@ -365,7 +408,7 @@ func TestAppsInPodman(t *testing.T) {
 		t.Error("an app does not answer")
 	}
 	first := w.ids(c)
-	if len(first) != 4 { // with n8n's runners (part 6b)
+	if len(first) != 5 { // with n8n's runners (part 6b) and Qdrant (6d)
 		t.Fatalf("containers: %v", first)
 	}
 	// what the images take on disk, for what kp status and doctor say
@@ -543,6 +586,34 @@ func TestAppsInPodman(t *testing.T) {
 		code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/all", "", "x-api-key", sec.Langflow.APIKey)
 		if code != 200 || !strings.Contains(out, "QdrantVectorStoreComponent") {
 			t.Errorf("Langflow's components: %d, Qdrant %v", code, strings.Contains(out, "QdrantVectorStoreComponent"))
+		}
+	})
+
+	t.Run("Qdrant, with its key, for n8n, Langflow and the agent", func(t *testing.T) {
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		if code, _ := call(http.DefaultClient, "GET", qdrantURL+"/collections", ""); code != 401 {
+			t.Errorf("Qdrant without its key: %d", code)
+		}
+		if code, _ := call(http.DefaultClient, "GET", qdrantURL+"/readyz", ""); code != 200 {
+			t.Errorf("/readyz without the key: %d", code)
+		}
+		if ids := credentials(t, sec); ids["qdrant qdrantApi"] == "" {
+			t.Errorf("n8n's credentials: %v", ids)
+		}
+		code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/variables/", "", "x-api-key", sec.Langflow.APIKey)
+		if code != 200 || !strings.Contains(out, `"name":"qdrant_url"`) || !strings.Contains(out, `"name":"qdrant"`) || strings.Contains(out, sec.Get("qdrant", "api-key")) {
+			t.Errorf("Langflow's variables: %d %.500s", code, out)
+		}
+		newCollection(t, sec, "notes", 3)
+		// Langflow's Python finds it by its name in the course's network
+		got := w.podmanOut(t, "exec", "-e", "KEY="+sec.Get("qdrant", "api-key"), lf, "/app/.venv/bin/python", "-c",
+			"import os, qdrant_client; print(qdrant_client.QdrantClient(url='http://kingo-pod-"+c+"-qdrant:6333', api_key=os.environ['KEY']).count('notes').count)")
+		if got != "3" {
+			t.Errorf("Langflow counts %q points", got)
+		}
+		// statistics stay off
+		if env := w.podmanOut(t, "exec", "kingo-pod-"+c+"-qdrant", "env"); !strings.Contains(env, "QDRANT__TELEMETRY_DISABLED=true") {
+			t.Error("Qdrant sends its statistics")
 		}
 	})
 
@@ -781,12 +852,14 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "classroom", "-qc", "CREATE TABLE public.undo_rows (id int); INSERT INTO public.undo_rows VALUES (1)")
 		os.WriteFile(filepath.Join(dir, "undo.md"), []byte("as it was"), 0o644)
+		newCollection(t, sec, "undo_me", 2)
+		qdrantBefore := collections(t, sec)
 		if code, _, errOut := w.kingo(dir, "undo", "--to", "now"); code != 0 {
 			t.Fatal(errOut)
 		}
 		list, _ := backup.List(w.places.Backups(c))
 		saved := filepath.Base(list[0].Dir)
-		if list[0].Why != backup.Saved || len(list[0].Missing) > 0 {
+		if list[0].Why != backup.Saved || len(list[0].Missing) > 0 || list[0].Parts[backup.Snapshot("qdrant", "undo_me")] == "" {
 			t.Fatalf("saved: %+v", list[0])
 		}
 
@@ -799,6 +872,8 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		w.podmanOut(t, "exec", pg, "psql", "-U", "kingo", "-d", "classroom", "-qc", "INSERT INTO public.undo_rows VALUES (2)")
 		os.WriteFile(filepath.Join(dir, "undo.md"), []byte("changed"), 0o644)
+		qdrantCall(sec, "DELETE", "/collections/undo_me", "")
+		newCollection(t, sec, "later", 1)
 
 		code, out, errOut := w.kingo(dir, "undo", "--to", saved, "--what", "everything")
 		if code != 0 || !strings.Contains(out, "✓ kingo-pod brought back ") {
@@ -816,6 +891,10 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		if data, _ := os.ReadFile(filepath.Join(dir, "undo.md")); string(data) != "as it was" {
 			t.Errorf("undo.md: %q", data)
+		}
+		// Qdrant's collections as they were: undo_me back, later gone (part 6d)
+		if got := collections(t, sec); !maps.Equal(got, qdrantBefore) {
+			t.Errorf("Qdrant: %v, want %v", got, qdrantBefore)
 		}
 		testClassroom(t, sec) // n8n decrypts its credentials, PostgreSQL takes the passwords
 		if !slices.ContainsFunc(func() []backup.About { l, _ := backup.List(w.places.Backups(c)); return l }(), func(b backup.About) bool { return b.Why == backup.Undo }) {
@@ -968,7 +1047,7 @@ func TestAppsInPodman(t *testing.T) {
 			t.Fatalf("preview: %d %s %s", code, out, errOut)
 		}
 		code, out, errOut := w.kingo(dir, "undo", "--to", "beginning", "--what", "everything")
-		if code != 0 || !strings.Contains(out, "✓ kingo-pod started n8n, Langflow and course data anew, as at the start of the course.") {
+		if code != 0 || !strings.Contains(out, "✓ kingo-pod started n8n, Langflow, Qdrant and course data anew, as at the start of the course.") {
 			t.Fatalf("everything: %d %s %s", code, out, errOut)
 		}
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
@@ -987,6 +1066,9 @@ func TestAppsInPodman(t *testing.T) {
 			t.Errorf("credentials: %v", ids)
 		}
 		testClassroom(t, sec)
+		if got := collections(t, sec); len(got) != 0 {
+			t.Errorf("Qdrant kept %v", got)
+		}
 		if w.podmanOut(t, "exec", n8n, "cat", "/home/node/.n8n/config") != n8nKey {
 			t.Error("n8n has a new key")
 		}
@@ -1034,6 +1116,7 @@ func TestAppsInPodman(t *testing.T) {
 		if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
 			t.Fatalf("a workflow: %d %.300s", code, out)
 		}
+		newCollection(t, sec, "kept", 1)
 		if err := os.Remove(w.places.AppsSecrets(c)); err != nil {
 			t.Fatal(err)
 		}
@@ -1046,6 +1129,9 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		if code, _ := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+made.ID, "", "X-N8N-API-KEY", again.N8n.KingoKey); code != 200 {
 			t.Errorf("the workflow: %d", code)
+		}
+		if again.Get("qdrant", "api-key") == sec.Get("qdrant", "api-key") || collections(t, again)["kept"] != "1" {
+			t.Errorf("Qdrant after a lost secrets file: %v", collections(t, again))
 		}
 		testClassroom(t, again)
 		// kingo's old keys went: one of each label is left

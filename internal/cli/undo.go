@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -46,7 +47,7 @@ func (a *App) undoCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&executions, "executions", false, "save n8n's executions too (only the 3 newest such moments)")
 	// for scripts and tests: the menu's choices as words
 	cmd.Flags().StringVar(&to, "to", "", `the moment: its folder's name, "beginning", or "now" to save this moment`)
-	cmd.Flags().StringVar(&what, "what", "", "what goes back: everything, files, n8n, langflow, n8n/<id>, langflow/<id>, files/<path>; at the beginning: n8n, langflow, course-data, everything")
+	cmd.Flags().StringVar(&what, "what", "", "what goes back: everything, files, an app (n8n …), n8n/<id>, langflow/<id>, files/<path>; at the beginning: an app, course-data, everything")
 	cmd.Flags().MarkHidden("to")
 	cmd.Flags().MarkHidden("what")
 	return cmd
@@ -261,26 +262,37 @@ const (
 	partClassroom = "classroom"
 )
 
-// partWords name the parts for the student: also each app with its own
-// database, by its label.
+// partWords name the parts for the student: also each app with data of
+// its own, by its label.
 var partWords = func() map[string]string {
 	out := map[string]string{partFiles: "your files", partClassroom: "classroom"}
-	for _, a := range dbApps() {
+	for _, a := range dataApps() {
 		out[a.Name] = a.Label
 	}
 	return out
 }()
 
-// dbApps are the apps with a database of their own, which kp undo brings
-// back, in the order of the table.
-func dbApps() []apps.App {
+// dataApps are the apps whose data kp undo brings back, in the order of
+// the table: with a database of their own, or with snapshots (Qdrant).
+func dataApps() []apps.App {
 	var out []apps.App
 	for _, name := range apps.All() {
-		if a, _ := apps.Lookup(name); a.DB {
+		if a, _ := apps.Lookup(name); a.DB || apps.HasSnapshots(name) {
 			out = append(out, a)
 		}
 	}
 	return out
+}
+
+// partFile is the part of a backup that holds the part p of kp undo.
+func partFile(p string) string {
+	switch {
+	case p == partFiles:
+		return backup.Files
+	case apps.HasSnapshots(p):
+		return backup.Snapshots(p)
+	}
+	return backup.Database(p)
 }
 
 // canGoBack are the parts of b that can go back now, and why the apps'
@@ -291,11 +303,11 @@ func (a *App) canGoBack(u *undoing, b backup.About) (parts []string, why string)
 	}
 	var dbs []string
 	var all []string
-	for _, a := range dbApps() {
+	for _, a := range dataApps() {
 		all = append(all, a.Name)
 	}
 	for _, db := range append(all, partClassroom) {
-		if b.Parts[backup.Database(db)] != "" && u.hasApps() && (db == partClassroom || slices.Contains(u.spec.Apps.On, db)) {
+		if b.Parts[partFile(db)] != "" && u.hasApps() && (db == partClassroom || slices.Contains(u.spec.Apps.On, db)) {
 			dbs = append(dbs, db)
 		}
 	}
@@ -533,9 +545,11 @@ func (a *App) saveFirst(ctx context.Context, u *undoing, sel undoSel, why, spare
 // undo can be undone.
 func covers(now backup.About, sel undoSel) error {
 	for _, p := range sel.touches() {
-		part, what := backup.Files, partWords[partFiles]
-		if p != partFiles {
-			part, what = backup.Database(p), "the database "+p
+		part, what := partFile(p), "the database "+p
+		if a, ok := apps.Lookup(p); ok && apps.HasSnapshots(p) {
+			what = "the " + a.Holds + " of " + a.Label
+		} else if p == partFiles {
+			what = partWords[partFiles]
 		}
 		if now.Parts[part] == "" && len(now.Missing) > 0 {
 			return errors.New(sentences(now.Missing))
@@ -577,9 +591,12 @@ func (a *App) bringBack(ctx context.Context, u *undoing, b backup.About, sel und
 	defer unlock()
 	var done []string
 	for _, p := range sel.parts {
-		if p == partFiles {
+		switch {
+		case p == partFiles:
 			_, err = project.Back(u.p.Dir, func() (io.ReadCloser, error) { return b.Open(backup.Files) }, b.When, u.outOfGit...)
-		} else {
+		case apps.HasSnapshots(p):
+			err = a.restoreSnapshots(ctx, u, b, p)
+		default:
 			err = a.restoreDatabase(ctx, u, b, p)
 		}
 		if err != nil {
@@ -618,6 +635,29 @@ func (a *App) restoreDatabase(ctx context.Context, u *undoing, b backup.About, d
 	return u.m.Restore(ctx, *u.c, db, parts...)
 }
 
+// restoreSnapshots puts the data of the app app back as b has it: each of
+// its snapshots, from the backup's folder.
+func (a *App) restoreSnapshots(ctx context.Context, u *undoing, b backup.About, app string) error {
+	r, err := b.Open(backup.Snapshots(app))
+	if err != nil {
+		return err
+	}
+	list, err := io.ReadAll(r)
+	r.Close()
+	if err != nil {
+		return err
+	}
+	files := map[string]string{}
+	for _, line := range strings.Fields(string(list)) {
+		name, err := url.PathUnescape(line)
+		if err != nil {
+			return err
+		}
+		files[name] = filepath.Join(b.Dir, filepath.FromSlash(backup.Snapshot(app, name)))
+	}
+	return u.m.RestoreSnapshots(ctx, *u.c, app, files)
+}
+
 // restoreItem puts the one workflow, flow or file of sel back as b has it.
 func (a *App) restoreItem(ctx context.Context, u *undoing, b backup.About, sel undoSel) error {
 	part := backup.Files
@@ -642,7 +682,7 @@ var anewWords = func() map[string]struct{ label, goes, db string } {
 		course.DataFolder: {"course data", "classroom as the course brings it: what workflows wrote there goes", partClassroom},
 		"everything":      {"everything", "", ""}, // what goes: everythingGoes
 	}
-	for _, a := range dbApps() {
+	for _, a := range dataApps() {
 		if a.Anew != "" {
 			out[a.Name] = struct{ label, goes, db string }{a.Label, a.Anew, a.Name}
 		}
@@ -722,7 +762,13 @@ func (a *App) startAnew(ctx context.Context, u *undoing, todo []string, why stri
 	defer unlock()
 	var done []string
 	for _, p := range todo {
-		if err := u.m.Restore(ctx, *u.c, anewWords[p].db); err != nil {
+		restore := u.m.Restore
+		if apps.HasSnapshots(p) {
+			restore = func(ctx context.Context, c apps.Course, app string, _ ...io.Reader) error {
+				return u.m.RestoreSnapshots(ctx, c, app, nil)
+			}
+		}
+		if err := restore(ctx, *u.c, anewWords[p].db); err != nil {
 			return halfway(fmt.Errorf("%s did not start anew: %w", anewWords[p].label, err), "started anew", done, before)
 		}
 		done = append(done, anewWords[p].label)

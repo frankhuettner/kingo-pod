@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"io"
 	"maps"
 )
 
@@ -20,6 +21,20 @@ type hooks struct {
 	// environment; nil or none: nothing, and its sandbox does not open the
 	// app's port.
 	agent func(c Course, a App, sec Secrets) map[string]string
+	// credentials and variables are what the app gives n8n and Langflow,
+	// beside the project's keys: the way to it (Qdrant, part 6d).
+	credentials func(c Course, sec Secrets) []n8nCredential
+	variables   func(c Course, sec Secrets) []langflowVariable
+	// backUp keeps the data of an app without a database of its own in a
+	// backup: put(name, sum, write) for each thing, as the app gives it;
+	// put skips write when the newest backup has that sum already.
+	backUp func(ctx context.Context, m *Manager, c Course, sec Secrets, put func(name, sum string, write func(io.Writer) error) error) error
+	// restore puts such data back: files are the things of a backup by
+	// name, as files on this laptop; none: the app starts empty.
+	restore func(ctx context.Context, m *Manager, c Course, sec Secrets, files map[string]string) error
+	// login is how the student logs in to the app in the browser, as
+	// pairs such as {"Email", …}; none: not yet, before kp up.
+	login func(sec Secrets) [][2]string
 }
 
 // runCtx is what an app's environment depends on: only these, so that a
@@ -60,4 +75,56 @@ func AgentAccess(c Course, sec Secrets) Access {
 		}
 	}
 	return out
+}
+
+// Snapshots are the apps of c that keep their data in a backup as
+// snapshots, not as a database: Qdrant.
+func (c Course) Snapshots() []App {
+	var out []App
+	for _, a := range c.Apps() {
+		if appHooks[a.Name].backUp != nil {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// HasSnapshots reports whether the app called name keeps its data in a
+// backup as snapshots.
+func HasSnapshots(name string) bool { return appHooks[name].backUp != nil }
+
+// BackUp keeps the data of the app called name in a backup, as hooks.backUp
+// says.
+func (m *Manager) BackUp(ctx context.Context, c Course, name string, put func(name, sum string, write func(io.Writer) error) error) error {
+	sec, err := LoadSecrets(m.Secrets)
+	if err != nil {
+		return err
+	}
+	return appHooks[name].backUp(ctx, m, c, sec, put)
+}
+
+// RestoreSnapshots puts the data of the app called name back, as
+// hooks.restore says; files nil: the app starts empty.
+func (m *Manager) RestoreSnapshots(ctx context.Context, c Course, name string, files map[string]string) error {
+	release, err := m.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
+	sec, err := LoadSecrets(m.Secrets)
+	if err != nil {
+		return err
+	}
+	return appHooks[name].restore(ctx, m, c, sec, files)
+}
+
+// Login is how the student logs in to the app called name, as kp apps
+// shows it: pairs of what and its value, none before kp up made them;
+// has: the app has a login at all.
+func Login(name string, sec Secrets) (pairs [][2]string, has bool) {
+	h := appHooks[name].login
+	if h == nil {
+		return nil, false
+	}
+	return h(sec), true
 }

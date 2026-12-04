@@ -162,14 +162,17 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 		what = append(what, choice{"Open in the browser", "open"})
 	}
 	what = append(what, choice{"Restart", "restart"})
+	if _, has := apps.Login(app.Name, apps.Secrets{}); has {
+		what = append(what, choice{"Show the login", "login"})
+	}
 	if app.Name == "n8n" {
-		what = append(what, choice{"Show the login", "login"}, choice{"Reset the login", "reset"})
+		what = append(what, choice{"Reset the login", "reset"})
 	}
 	do, err := a.choose("What do you want to do with "+app.Label+"?", what)
 	if err != nil {
 		return err
 	}
-	url := fmt.Sprintf("http://localhost:%d", c.HostPort(app))
+	url := fmt.Sprintf("http://localhost:%d%s", c.HostPort(app), app.Page)
 	switch do {
 	case "open":
 		return a.openURL(url)
@@ -180,10 +183,11 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 		if err != nil {
 			return err
 		}
-		if sec.N8n.Password == "" {
-			return errors.New("kingo-pod has no login for n8n yet. Start the apps first: kp up")
+		login, _ := apps.Login(app.Name, sec)
+		if len(login) == 0 {
+			return fmt.Errorf("kingo-pod has no login for %s yet. Start the apps first: kp up", app.Label)
 		}
-		a.writeLogin(url, sec.N8n.Email, sec.N8n.Password)
+		a.writeLogin(app.Label, url, login)
 		return nil
 	case "reset":
 		yes, err := a.confirmWith("Give n8n a new password?", "Your workflows and credentials stay. Use the new password from then on.")
@@ -194,7 +198,7 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 		if err != nil {
 			return err
 		}
-		a.writeLogin(url, email, pw)
+		a.writeLogin(app.Label, url, [][2]string{{"Email", email}, {"Password", pw}})
 	}
 	return nil
 }
@@ -266,9 +270,17 @@ func memorySizes(have, limit, want int, course string) []choice {
 	return out
 }
 
-// writeLogin shows n8n's login.
-func (a *App) writeLogin(url, email, password string) {
-	fmt.Fprintf(a.Out, "Log in to n8n at %s with:\n  Email:    %s\n  Password: %s\n", url, email, password)
+// writeLogin shows the login of the app label at url: each of login, its
+// values in one column.
+func (a *App) writeLogin(label, url string, login [][2]string) {
+	width := 0
+	for _, l := range login {
+		width = max(width, len(l[0])+1)
+	}
+	fmt.Fprintf(a.Out, "Log in to %s at %s with:\n", label, url)
+	for _, l := range login {
+		fmt.Fprintf(a.Out, "  %-*s %s\n", width, l[0]+":", l[1])
+	}
 }
 
 // manager is the manager of the apps of the course name, with this

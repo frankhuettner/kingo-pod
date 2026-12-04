@@ -23,6 +23,7 @@ type App struct {
 	// 0: the app publishes nothing (n8n's runners, plan of step 6).
 	Port   int
 	Health string // the address that answers 200 when the app is ready; "" for PostgreSQL
+	Page   string // where the browser opens the app; "": its root (Qdrant: its dashboard)
 	Data   string // where its volume sits inside the container; "": no volume
 	// Item is what the app holds one by one, as the student calls it:
 	// "workflow"; "" for none. kingo backs items up, packs them and puts
@@ -102,6 +103,11 @@ var table = []App{
 	// solvers (images/n8n-runners).
 	{Name: "n8n-runners", Label: "n8n code runner", With: "n8n", Memory: 512,
 		Secrets: []Secret{{Name: "auth-token", Named: "the token between n8n and its runners"}}},
+	// the course's database of vectors (part 6d; qdrant.go); /readyz
+	// answers without the key (Qdrant's source, src/actix/mod.rs)
+	{Name: "qdrant", Label: "Qdrant", Port: 6333, Health: "/readyz", Page: "/dashboard", Data: "/qdrant/storage", Memory: 512,
+		Anew: "an empty Qdrant: your collections go", Holds: "collections",
+		Secrets: []Secret{{Name: "api-key", Named: "the key for Qdrant"}}},
 }
 
 // ItemApps are the apps that hold items (see App.Item).
@@ -261,6 +267,11 @@ func (c Course) Apps() []App {
 		out = append(out, a)
 	}
 	return out
+}
+
+// Runs reports whether the app called name is among the course's apps.
+func (c Course) Runs(name string) bool {
+	return slices.ContainsFunc(c.Apps(), func(a App) bool { return a.Name == name })
 }
 
 // Image is the image of app in the course's set.

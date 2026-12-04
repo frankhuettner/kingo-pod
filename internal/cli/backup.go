@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -158,6 +159,29 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 			}
 			if err != nil {
 				mk.Miss(what + " are not in the backup as files: " + err.Error())
+			}
+		})
+	}
+	// what an app without a database of its own keeps: Qdrant's
+	// collections, each as a snapshot made only when it changed (part 6d)
+	for _, app := range c.Snapshots() {
+		what := fmt.Sprintf("the %s of %s", app.Holds, app.Label) // "the collections of Qdrant"
+		if !running[app.Name] {
+			mk.Miss(fmt.Sprintf("%s are not in the backup, because %s is not running", what, app.Label))
+			continue
+		}
+		items.Go(func() {
+			var names []string
+			err := m.BackUp(ctx, c, app.Name, func(name, sum string, write func(io.Writer) error) error {
+				names = append(names, url.PathEscape(name)+"\n")
+				return mk.PartSummed(backup.Snapshot(app.Name, name), sum, write)
+			})
+			if err == nil {
+				list := []byte(strings.Join(names, ""))
+				err = mk.PartSummed(backup.Snapshots(app.Name), backup.SumOf(list), func(w io.Writer) error { _, err := w.Write(list); return err })
+			}
+			if err != nil {
+				mk.Miss(what + " are not in the backup: " + err.Error())
 			}
 		})
 	}
