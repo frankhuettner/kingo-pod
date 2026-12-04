@@ -245,7 +245,7 @@ func (a *App) backupCmd() *cobra.Command {
 			return a.backupNow(c.Context(), firstArg(args), executions)
 		},
 	}
-	cmd.Flags().BoolVar(&executions, "executions", false, "n8n's executions too; the newest 3 such backups keep them")
+	cmd.Flags().BoolVar(&executions, "executions", false, "save n8n's executions too; only the 3 newest such backups keep them")
 	return cmd
 }
 

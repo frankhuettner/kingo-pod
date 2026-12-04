@@ -584,8 +584,8 @@ func (a *App) projectsMenu(ctx context.Context) error {
 		{"Show the folder", "show"},
 		{"Pack into one file", "pack"},
 		{"Load a packed file", "load"},
-		{"Keys", "keys"},
-		{"Folders", "folders"},
+		{"Choose its keys", "keys"},
+		{"Give its agents more folders", "folders"},
 		{"Remove …", "remove"},
 	})
 	if err != nil {

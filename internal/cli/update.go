@@ -66,7 +66,7 @@ func (a *App) updateCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&programs, "programs", false, "only the agents and kingo-pod's lines (the new kingo-pod runs this)")
 	cmd.Flags().MarkHidden("programs")
-	cmd.Flags().BoolVar(&next, "next", false, "the next kingo-pod before its release, to test it; it then gets each one until a release passes it")
+	cmd.Flags().BoolVar(&next, "next", false, "get the test version of the next kingo-pod; after that, kp update gets each test version until the release")
 	return cmd
 }
 

@@ -31,8 +31,8 @@ func (a *App) keysCmd() *cobra.Command {
 	var kind string
 	add := &cobra.Command{
 		Use:   "add <name>",
-		Short: "add a key; kingo-pod asks for it, or reads it from a pipe",
-		Long: "Adds a key under a short name. kingo-pod asks for it, or reads it from a pipe.\n" +
+		Short: "add a key; kingo-pod asks you to paste it",
+		Long: "Adds a key under a short name. kingo-pod asks you to paste it. From a pipe, it reads one line.\n" +
 			"It tells OpenRouter's and Anthropic's keys by their beginning; for any other, it asks what the key is for.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {

@@ -265,7 +265,7 @@ undo can be undone too; if it cannot save it, it changes nothing.
   course chooses the parts in `[reset] parts`; "everything" is always
   there and names what it takes, also a part `[reset]` leaves out.
 - "+ Save this moment" saves how it is now; `kp undo --executions` takes
-  n8n's executions too (the newest 3 such moments keep them).
+  n8n's executions too (only the 3 newest such moments keep them).
 
 ## Pack into one file
 

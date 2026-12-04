@@ -36,9 +36,9 @@ func (a *App) courseCmd() *cobra.Command {
 	})
 	build := &cobra.Command{
 		Use:   "build [<folder>]",
-		Short: "make the signed file for your students: <course>.kp",
-		Long: "Makes <course>.kp in the course folder: the course in one file, signed with your key.\n" +
-			"Upload it to your website, always to the same address.\n" +
+		Short: "make the course package for your students, signed with your key: <course>.kp",
+		Long: "Makes the course package <course>.kp in the course folder: the course in one file, signed with your key.\n" +
+			"Upload it to your website or to GitHub. For a new version, upload the new package to the same place.\n" +
 			"Without a folder, kingo-pod builds the course you are in.",
 		Args: cobra.MaximumNArgs(1),
 	}

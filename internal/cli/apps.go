@@ -162,7 +162,7 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 	if app.Name == "n8n" {
 		what = append(what, choice{"Show the login", "login"}, choice{"Reset the login", "reset"})
 	}
-	do, err := a.choose(app.Label+": what now?", what)
+	do, err := a.choose("What do you want to do with "+app.Label+"?", what)
 	if err != nil {
 		return err
 	}

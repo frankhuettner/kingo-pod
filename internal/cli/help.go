@@ -45,9 +45,13 @@ func (a *App) writeHelp(w io.Writer, root *cobra.Command, all bool) {
 		}
 	}
 	if kc, _, err := root.Find([]string{"kpc"}); err == nil && kc != root {
-		line(w, "kpc · kpo", "work with Claude Code · OpenCode")
-		line(w, "", "add y: no questions, and this laptop open to the agent · l: with your login (kpcy, kpcl, kpcyl, kpoy)")
-		line(w, "", "--read <folder> · --write <folder>: one more folder, for this start")
+		// Frank, 4 Dec 2026: "hilfe und menu verständlich halten (kann kurz
+		// sein wenn klar)"
+		line(w, "kpc · kpo", "start Claude Code · OpenCode in your project")
+		line(w, "kpcy · kpoy", "the same, but the agent asks no questions and can reach every port on this laptop")
+		line(w, "kpcl · kpcyl", "Claude Code with your own Claude login instead of a key")
+		line(w, "--read <folder>", "after kpc or kpo: the agent may also read this folder, for this start")
+		line(w, "--write <folder>", "after kpc or kpo: the agent may also read and change this folder, for this start")
 	}
 	for _, c := range student {
 		line(w, "kp "+c.Name(), c.Short)

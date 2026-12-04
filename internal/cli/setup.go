@@ -40,7 +40,7 @@ func (a *App) setupCmds() []*cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.uninstall(sure, all) },
 	}
-	uninstall.Flags().BoolVar(&sure, "yes", false, "no question")
+	uninstall.Flags().BoolVar(&sure, "yes", false, "uninstall without asking")
 	uninstall.Flags().BoolVar(&all, "keys-and-data", false, "delete your keys and kingo-pod's data too")
 
 	rightClick := &cobra.Command{

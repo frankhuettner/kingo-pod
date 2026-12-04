@@ -79,7 +79,7 @@ func (a *App) statusCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "the technology too, to send to your teacher (no keys in it)")
+	cmd.Flags().BoolVar(&all, "all", false, "show the technical details too, to send to your teacher; no keys are in them")
 	return cmd
 }
 

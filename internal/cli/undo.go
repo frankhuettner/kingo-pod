@@ -43,7 +43,7 @@ func (a *App) undoCmd() *cobra.Command {
 			return a.undo(c.Context(), firstArg(args), to, what, executions)
 		},
 	}
-	cmd.Flags().BoolVar(&executions, "executions", false, "+ Save this moment takes n8n's executions too; the newest 3 such moments keep them")
+	cmd.Flags().BoolVar(&executions, "executions", false, "with + Save this moment, save n8n's executions too; only the 3 newest such moments keep them")
 	// for scripts and tests: the menu's choices as words
 	cmd.Flags().StringVar(&to, "to", "", `the moment: its folder's name, "beginning", or "now" to save this moment`)
 	cmd.Flags().StringVar(&what, "what", "", "what goes back: everything, files, n8n, langflow, n8n/<id>, langflow/<id>, files/<path>; at the beginning: n8n, langflow, course-data, everything")

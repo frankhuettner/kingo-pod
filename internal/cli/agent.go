@@ -238,7 +238,7 @@ func (a *App) keyFor(ctx context.Context, p *project.Project, agentName string) 
 	if err != nil {
 		return keys.Key{}, err
 	}
-	picked, err := a.pickKey(f, "", p, agentName, p.Name, "kp projects, then "+p.Name+", then Keys")
+	picked, err := a.pickKey(f, "", p, agentName, p.Name, "kp projects, then "+p.Name+", then Choose its keys")
 	switch {
 	case err != nil:
 		return keys.Key{}, err
