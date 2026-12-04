@@ -351,7 +351,7 @@ func TestAppsInPodman(t *testing.T) {
 		t.Fatalf("up: %d %s", code, errOut)
 	}
 	t.Logf("the first up took %s", time.Since(start).Round(time.Second))
-	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2 …",
+	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2-kingo1 …",
 		"kingo-pod is downloading n8n code runner 2.47.7-kingo1 …", "✓ n8n code runner is running",
 		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
@@ -534,6 +534,18 @@ func TestAppsInPodman(t *testing.T) {
 		}
 	})
 
+	t.Run("Langflow has the course's packages and the component Qdrant", func(t *testing.T) {
+		// kingo-pod's image of Langflow (part 6c): they import in
+		// Langflow's own Python
+		w.podmanOut(t, "exec", lf, "/app/.venv/bin/python", "-c",
+			"import ragas, statsmodels.api, nemoguardrails, langchain_openai, transformers, lfx_bundles.qdrant.qdrant")
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/all", "", "x-api-key", sec.Langflow.APIKey)
+		if code != 200 || !strings.Contains(out, "QdrantVectorStoreComponent") {
+			t.Errorf("Langflow's components: %d, Qdrant %v", code, strings.Contains(out, "QdrantVectorStoreComponent"))
+		}
+	})
+
 	t.Run("the Code node runs in its own container, with Python and solvers", func(t *testing.T) {
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
 		key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
@@ -570,8 +582,14 @@ func TestAppsInPodman(t *testing.T) {
 		if code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/activate", "", key...); code != 200 {
 			t.Fatalf("activate: %d %.300s", code, out)
 		}
+		// solves runs the workflow; the webhook comes a moment after the
+		// activation
 		solves := func() bool {
 			code, out := call(http.DefaultClient, "GET", n8nURL+"/webhook/kingo-milp", "")
+			for asked := time.Now(); code == 404 && time.Since(asked) < 30*time.Second; {
+				time.Sleep(time.Second)
+				code, out = call(http.DefaultClient, "GET", n8nURL+"/webhook/kingo-milp", "")
+			}
 			var got struct {
 				Highs, Pyomo float64
 				JS           bool
@@ -582,10 +600,32 @@ func TestAppsInPodman(t *testing.T) {
 			}
 			return true
 		}
+		// why a run failed: n8n's error of the last execution, its log and
+		// the runners'
+		why := func() string {
+			_, last := call(http.DefaultClient, "GET", n8nURL+"/api/v1/executions?includeData=true&limit=1&workflowId="+made.ID, "", key...)
+			var ex struct {
+				Data []struct {
+					Data struct {
+						ResultData struct {
+							Error            json.RawMessage
+							LastNodeExecuted string
+						}
+					}
+				}
+			}
+			json.Unmarshal([]byte(last), &ex)
+			n8nLog, _ := w.podman("", "logs", "--tail", "40", n8n)
+			runnersLog, _ := w.podman("", "logs", "--tail", "40", runners)
+			out := ""
+			if len(ex.Data) > 0 {
+				out = fmt.Sprintf("in %s: %.1500s\n", ex.Data[0].Data.ResultData.LastNodeExecuted, ex.Data[0].Data.ResultData.Error)
+			}
+			return out + "n8n's log:\n" + n8nLog + "\nthe runners' log:\n" + runnersLog
+		}
 		start := time.Now()
 		if !solves() {
-			logs, _ := w.podman("", "logs", "--tail", "50", runners)
-			t.Errorf("the workflow failed. The runners' log:\n%s", logs)
+			t.Fatalf("the workflow failed. %s", why())
 		}
 		t.Logf("the first run took %s", time.Since(start).Round(time.Millisecond))
 		// n8n starts again, its runners run on: they find it again (code
@@ -597,8 +637,7 @@ func TestAppsInPodman(t *testing.T) {
 		start = time.Now()
 		for !solves() {
 			if time.Since(start) > 2*time.Minute {
-				logs, _ := w.podman("", "logs", "--tail", "50", runners)
-				t.Fatalf("no Code node after n8n started again. The runners' log:\n%s", logs)
+				t.Fatalf("no Code node after n8n started again. %s", why())
 			}
 			time.Sleep(5 * time.Second)
 		}

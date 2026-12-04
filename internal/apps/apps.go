@@ -79,7 +79,9 @@ var table = []App{
 		// timestamp; and when an API key was last used, kingo's own at each
 		// start (CI run 47027506059): those columns only, so that a key
 		// the student makes still counts (code review of step 5)
-		Noise: []string{"workflow_statistics", "processed_data", "invalid_auth_token", "user", "trusted_source",
+		// workflow_statistics_delta: the counts n8n keeps after each run,
+		// some time after it (CI run 47405632701)
+		Noise: []string{"workflow_statistics", "workflow_statistics_delta", "processed_data", "invalid_auth_token", "user", "trusted_source",
 			"user_api_keys.updatedAt", "user_api_keys.lastUsedAt"}},
 	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", Item: "flow",
 		KeepID: "1000:1000", Files: true, DB: true, Keys: true, Memory: 1536,
