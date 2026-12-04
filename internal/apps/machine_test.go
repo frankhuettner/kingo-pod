@@ -190,7 +190,7 @@ func TestReadyAfterSleep(t *testing.T) {
 		if f.did("machine stop podman-machine-default") != 1 || f.did("machine start podman-machine-default") != 1 || f.did("ps") != 2 {
 			t.Errorf("hang %t: %v", hang, f.calls)
 		}
-		if len(*said) != 1 || !strings.Contains((*said)[0], "as after the Mac slept. kingo pod restarts it") {
+		if len(*said) != 1 || !strings.Contains((*said)[0], "as after the Mac slept. kingo-pod restarts it") {
 			t.Errorf("said %q", *said)
 		}
 	}

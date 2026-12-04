@@ -100,7 +100,7 @@ func TestCourseFirstTime(t *testing.T) {
 	}
 
 	ignore := read(t, filepath.Join(dir, ".gitignore"))
-	if !strings.Contains(ignore, "# from the course abp-fmba-2027:\ndata/raw/\n# kingo pod's own:\n/course-material/\nAGENTS.md\n") {
+	if !strings.Contains(ignore, "# from the course abp-fmba-2027:\ndata/raw/\n# kingo-pod's own:\n/course-material/\nAGENTS.md\n") {
 		t.Errorf(".gitignore:\n%s", ignore)
 	}
 	agents := read(t, filepath.Join(dir, "AGENTS.md"))
@@ -108,7 +108,7 @@ func TestCourseFirstTime(t *testing.T) {
 		`for the course "Applied Business Projects" (abp-fmba-2027)`,
 		"- `course-material/`: what the course brings",
 		"- @ai-briefing/from-kingo-pod/about-the-course.md\n",
-		"`from-kingo-pod/` holds what kingo pod and the course bring",
+		"`from-kingo-pod/` holds what kingo-pod and the course bring",
 		"- `kingo-saved/`: files the student had changed",
 		"(this file, `course-material/`, `from-kingo-pod/`",
 	} {
@@ -139,10 +139,10 @@ func TestCourseTwice(t *testing.T) {
 		}
 	}
 	if after, _ := os.Stat(tc.written); !after.ModTime().Equal(before.ModTime()) {
-		t.Error("kingo pod wrote the list again")
+		t.Error("kingo-pod wrote the list again")
 	}
 	if _, err := os.Stat(filepath.Join(dir, SavedDir)); err == nil {
-		t.Error("kingo pod saved something")
+		t.Error("kingo-pod saved something")
 	}
 }
 
@@ -205,7 +205,7 @@ func TestCourseNewVersion(t *testing.T) {
 	if !slices.Equal(res.Placed.Changed, want) || !slices.Equal(res.Placed.Saved, []string{"course-material/welcome.md"}) {
 		t.Errorf("changed %v saved %v", res.Placed.Changed, res.Placed.Saved)
 	}
-	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "These files of the course were changed: course-material/welcome.md. kingo pod kept them in kingo-saved/") {
+	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "These files of the course were changed: course-material/welcome.md. kingo-pod kept them in kingo-saved/") {
 		t.Errorf("notes %v", res.Notes)
 	}
 	list, _ := loadWritten(tc.written)
@@ -308,7 +308,7 @@ func TestCourseReplacesLinks(t *testing.T) {
 	os.Symlink(outside, filepath.Join(dir, "course-material"))
 	res := ensureCourse(t, dir, id, tc.version("1.0.0", true, v1))
 	if read(t, filepath.Join(outside, "welcome.md")) != "outside" {
-		t.Error("kingo pod wrote through the link")
+		t.Error("kingo-pod wrote through the link")
 	}
 	if fi, err := os.Lstat(filepath.Join(dir, "course-material")); err != nil || !fi.IsDir() {
 		t.Errorf("course-material: %v %v", fi, err)

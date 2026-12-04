@@ -331,11 +331,11 @@ func TestKeysOfAnyKind(t *testing.T) {
 		t.Fatalf("anthropic: %d %s %s", r.code, r.out, r.err)
 	}
 	r = l.run("naver-0123456789abcdef\n", "keys", "add", "naver")
-	if r.code != 1 || !strings.Contains(r.err, `kingo pod cannot tell what this key is for. Say it: kp keys add "naver" --kind <what>, for example --kind naver`) {
+	if r.code != 1 || !strings.Contains(r.err, `kingo-pod cannot tell what this key is for. Say it: kp keys add "naver" --kind <what>, for example --kind naver`) {
 		t.Errorf("unknown: %d %s", r.code, r.err)
 	}
 	r = l.run("naver-0123456789abcdef\n", "keys", "add", "naver", "--kind", "naver")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"naver\" (naver, naver-…cdef).\n  kingo pod cannot ask naver whether it works; it keeps it as you gave it.\n") || strings.Contains(r.out, "30 days") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"naver\" (naver, naver-…cdef).\n  kingo-pod cannot ask naver whether it works; it keeps it as you gave it.\n") || strings.Contains(r.out, "30 days") {
 		t.Errorf("naver: %d %s %s", r.code, r.out, r.err)
 	}
 	r = l.run(workspaceKey+"\n", "keys", "add", "work")
@@ -364,7 +364,7 @@ func TestKeysOfAnyKind(t *testing.T) {
 	r = l.run("", "keys")
 	for _, want := range []string{
 		"claude         anthropic · sk-ant-…Ab12 · Anthropic accepts it (checked today 11:40)",
-		"naver          naver · naver-…cdef · kingo pod does not check this kind",
+		"naver          naver · naver-…cdef · kingo-pod does not check this kind",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("list lacks %q:\n%s", want, r.out)
@@ -373,7 +373,7 @@ func TestKeysOfAnyKind(t *testing.T) {
 	r = l.run("", "keys", "check")
 	for _, want := range []string{
 		"✓ claude: Anthropic accepts it.",
-		"· naver: kingo pod cannot ask naver whether it works.",
+		"· naver: kingo-pod cannot ask naver whether it works.",
 		"✗ work: Anthropic wants the workspace of this key in each request.",
 	} {
 		if !strings.Contains(r.out, want) {

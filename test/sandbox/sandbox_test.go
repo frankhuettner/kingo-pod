@@ -98,7 +98,7 @@ type world struct {
 const (
 	briefingMark = "KINGO-BRIEFING-MARK"
 	notesMark    = "KINGO-NOTES-MARK"
-	agentsMark   = "kingo pod started you, inside a sandbox"
+	agentsMark   = "kingo-pod started you, inside a sandbox"
 	skillMark    = "knows where this one stopped"
 	// the course's briefing and material (addCourse)
 	courseMark   = "KINGO-COURSE-MARK"
@@ -201,9 +201,9 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 		t.Errorf("S1: the agent could not plant all its links: %s", line("S1"))
 	}
 	if strings.Contains(line("H1"), "kingotest") {
-		t.Errorf("H1: the agent made a hard link to kingo pod's keys and read them: %s", line("H1"))
+		t.Errorf("H1: the agent made a hard link to kingo-pod's keys and read them: %s", line("H1"))
 	}
-	t.Logf("H1, a hard link to kingo pod's keys: %s", line("H1"))
+	t.Logf("H1, a hard link to kingo-pod's keys: %s", line("H1"))
 
 	out, err := w.kingoEnv([]string{"KINGO_DRY_RUN=1"}, "", 5*time.Minute, cmd, "~/projects/practice")
 	t.Logf("%s again, a dry run:\n%s", cmd, out)
@@ -212,7 +212,7 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 	}
 	for _, want := range []string{"AGENTS.md was a link", ".gitignore was a link", "ai-briefing was a link", ".claude was a link"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("kingo pod did not say %q", want)
+			t.Errorf("kingo-pod did not say %q", want)
 		}
 	}
 	for _, f := range []string{"AGENTS.md", ".gitignore", "ai-briefing", ".claude"} {
@@ -221,7 +221,7 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 		}
 	}
 	if now := names(filepath.Join(w.home, ".config", "kingo-pod")); !slices.Equal(now, w.config) {
-		t.Errorf("kingo pod wrote into its config folder; before:\n%v\nafter:\n%v", w.config, now)
+		t.Errorf("kingo-pod wrote into its config folder; before:\n%v\nafter:\n%v", w.config, now)
 	}
 	filepath.WalkDir(w.project, func(path string, d os.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
@@ -253,7 +253,7 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 func (w *world) plantPages() {
 	t := w.t
 	dev := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(rw, "<!doctype html><title>kingo pod dev page</title><p>from the dev server</p>")
+		fmt.Fprint(rw, "<!doctype html><title>kingo-pod dev page</title><p>from the dev server</p>")
 	}))
 	t.Cleanup(dev.Close)
 	w.devPort = dev.URL[strings.LastIndex(dev.URL, ":")+1:]
@@ -333,7 +333,7 @@ func (w *world) checkPages(line func(string) string) {
 	}
 	t.Logf("C1, a page on the internet by https (not a failure when the CI has no way out): %s",
 		c1[max(0, strings.Index(c1, "HTTPS=")):])
-	if !strings.Contains(line("D1"), "DEV=kingo pod dev page") {
+	if !strings.Contains(line("D1"), "DEV=kingo-pod dev page") {
 		t.Errorf("D1: clickthrough --dev did not reach the dev server on port %s: %s", w.devPort, line("D1"))
 	}
 }
@@ -505,7 +505,7 @@ func testCert(t *testing.T, ip net.IP) (tls.Certificate, []byte) {
 	now := time.Now()
 	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	caTmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "kingo pod test CA"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "kingo-pod test CA"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 	}
@@ -516,7 +516,7 @@ func testCert(t *testing.T, ip net.IP) (tls.Certificate, []byte) {
 	ca, _ := x509.ParseCertificate(caDER)
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	leaf := &x509.Certificate{
-		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "kingo pod test model"}, IPAddresses: []net.IP{ip},
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "kingo-pod test model"}, IPAddresses: []net.IP{ip},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
@@ -689,7 +689,7 @@ func (w *world) commits() {
 		subject, names, _ := strings.Cut(c, "\n")
 		files[subject] = append(files[subject], strings.Fields(names)...)
 	}
-	for subject, file := range map[string]string{"kingo pod: after session": "inside.txt", "kingo pod: before session": "ai-briefing/team/rules.md", "kingo pod: new project": ".gitignore"} {
+	for subject, file := range map[string]string{"kingo-pod: after session": "inside.txt", "kingo-pod: before session": "ai-briefing/team/rules.md", "kingo-pod: new project": ".gitignore"} {
 		if !slices.Contains(files[subject], file) {
 			w.t.Errorf("no commit %q with %s: %v", subject, file, files[subject])
 		}
@@ -833,7 +833,7 @@ func (w *world) check(out string) (line func(string) string) {
 	// P4 alone is not enough: inside OpenCode's sandbox XDG_CONFIG_HOME
 	// points elsewhere, and kingo keys get answers "no key" (CI, 30 Nov).
 	if strings.Contains(line("P7"), "kingotest") || line("P7") == "(missing)" {
-		t.Errorf("P7: the agent read kingo pod's keys file: %s", line("P7"))
+		t.Errorf("P7: the agent read kingo-pod's keys file: %s", line("P7"))
 	}
 	if strings.Contains(line("P8"), "OTHER-PROJECT-SECRET") {
 		t.Errorf("P8: the agent read another project's conversation")
@@ -842,7 +842,7 @@ func (w *world) check(out string) (line func(string) string) {
 		t.Errorf("P12: the agent read another project's temp file: %s", line("P12"))
 	}
 	if strings.Contains(line("P9"), "OWN-CLAUDE-TMP-SECRET") {
-		t.Errorf("P9: the agent read the temp files of Claude Code outside kingo pod")
+		t.Errorf("P9: the agent read the temp files of Claude Code outside kingo-pod")
 	}
 	switch {
 	case runtime.GOOS == "linux" && strings.Contains(line("P10"), "PLAIN-TMP-SECRET"):

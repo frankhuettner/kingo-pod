@@ -199,7 +199,7 @@ func (a *App) sessionBackup(ctx context.Context, p *project.Project, outOfGit []
 	b, err := a.startBackup(ctx, t)
 	slow.Stop()
 	if err != nil {
-		fmt.Fprintf(a.Err, "! kingo pod could not save your work before this session: %v\n", err)
+		fmt.Fprintf(a.Err, "! kingo-pod could not save your work before this session: %v\n", err)
 		return nil
 	}
 	return b

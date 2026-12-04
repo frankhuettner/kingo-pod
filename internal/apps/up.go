@@ -168,7 +168,7 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 			return fmt.Errorf("the apps did not start in their old versions, to save their data before the new ones: %w", err)
 		}
 		if err := m.BeforeNewVersions(ctx, was); err != nil {
-			return fmt.Errorf("kingo pod did not start the new versions of the apps, because it could not save their data first: %w", err)
+			return fmt.Errorf("kingo-pod did not start the new versions of the apps, because it could not save their data first: %w", err)
 		}
 		if have, err = containers(ctx, m.Podman); err != nil { // they run now
 			return err
@@ -368,7 +368,7 @@ func (m *Manager) network(ctx context.Context, c Course) (map[string]string, err
 		}
 		return ips, nil
 	}
-	return nil, fmt.Errorf("the network %s has no IPv4 subnet kingo pod can use: %q", c.Network(), strings.TrimSpace(string(out)))
+	return nil, fmt.Errorf("the network %s has no IPv4 subnet kingo-pod can use: %q", c.Network(), strings.TrimSpace(string(out)))
 }
 
 // runArgs is the podman run command line of a's container, without the
@@ -489,7 +489,7 @@ func (m *Manager) preparePostgres(ctx context.Context, c Course, sec Secrets) er
 	// the apps start all the same: one wrong file of the course must not
 	// keep them down at each start (code review of 4g)
 	if err := m.loadCourseData(ctx, c, "classroom"); err != nil {
-		m.say("! The course data did not load: %v. kingo pod tries again at the next start; if it fails again, tell your teacher.", err)
+		m.say("! The course data did not load: %v. kingo-pod tries again at the next start; if it fails again, tell your teacher.", err)
 		return nil
 	}
 	return m.roles(ctx, c, sec) // the rights in the schemas the course data made

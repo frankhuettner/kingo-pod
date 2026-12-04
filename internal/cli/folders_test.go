@@ -73,7 +73,7 @@ func TestKcMoreFolders(t *testing.T) {
 		t.Errorf("instructions %v", ins)
 	}
 	note, _ := os.ReadFile(filepath.Join(cfg, "kingo-start.md"))
-	contains(t, "note", string(note), "To read only: "+notes+".", "To read and change: "+out+". kingo pod keeps no copy")
+	contains(t, "note", string(note), "To read only: "+notes+".", "To read and change: "+out+". kingo-pod keeps no copy")
 	perms, _ := json.Marshal(conf["permissions"])
 	if !strings.Contains(string(perms), `{"action":"edit","effect":"deny","resource":"`+notes+`/*"}`) {
 		t.Errorf("permissions %s", perms)
@@ -118,7 +118,7 @@ func TestKcMoreFolders(t *testing.T) {
 	if r = l.run("", "kpc", dir, "--read", other); r.code != 0 {
 		t.Errorf("--read other: %d %s", r.code, r.err)
 	}
-	if r = l.run("", "kpc", dir, "--write", other); r.code == 0 || !strings.Contains(r.err, "is or holds the kingo pod project other") {
+	if r = l.run("", "kpc", dir, "--write", other); r.code == 0 || !strings.Contains(r.err, "is or holds the kingo-pod project other") {
 		t.Errorf("--write other: %d %s", r.code, r.err)
 	}
 }
@@ -136,7 +136,7 @@ func TestProjectFolders(t *testing.T) {
 	if err := a.addFolder(list, p, "~/data", true); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, "add", said.String(), "✓ The agents of practice may read and change ~/data at each start; kingo pod keeps no copy of it: its commits and undo reach only the project.")
+	contains(t, "add", said.String(), "✓ The agents of practice may read and change ~/data at each start; kingo-pod keeps no copy of it: its commits and undo reach only the project.")
 	if got := projects(t, l).Projects[0].Folders; len(got) != 1 || got[0].Dir != data || !got[0].Write {
 		t.Fatalf("folders %+v", got)
 	}

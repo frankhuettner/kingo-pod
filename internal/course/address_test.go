@@ -19,10 +19,10 @@ func TestCheckAddress(t *testing.T) {
 		"http://a.b/c.kp":                     "does not start with https://",
 		"http://127.0.0.1/c.kp":               "does not start with https://",
 		"http://localhost:8/c.kp":             "does not start with https://",
-		"file:///etc/passwd":                  "no address kingo pod can read",
+		"file:///etc/passwd":                  "no address kingo-pod can read",
 		"https://uni.edu@evil.com/c.kp":       "a name and an @ before the server",
-		"https://<where you upload it>/c.kgo": "no address kingo pod can read",
-		"https://a.b/c d.kp":                  "no address kingo pod can read",
+		"https://<where you upload it>/c.kgo": "no address kingo-pod can read",
+		"https://a.b/c d.kp":                  "no address kingo-pod can read",
 		ExampleAddress("abp-fmba-2027"):       "the example in the line kp course build gives",
 		"https://WWW.Example.com/c.kp":        "the example in the line kp course build gives",
 	} {

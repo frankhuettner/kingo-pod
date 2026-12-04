@@ -23,7 +23,7 @@ func TestCourseNew(t *testing.T) {
 		t.Fatalf("code %d: %s %s", r.code, r.out, r.err)
 	}
 	for _, want := range []string{
-		"✓ kingo pod made the course abp-fmba-2027 in ~/courses/abp-fmba-2027:",
+		"✓ kingo-pod made the course abp-fmba-2027 in ~/courses/abp-fmba-2027:",
 		"course-material/", "ai-briefing/", "ai-skills/",
 		"✓ Your signing key for abp-fmba-2027: ~/.config/kingo-pod/course-keys/abp-fmba-2027.key",
 		"Keep a copy in a safe place",
@@ -69,7 +69,7 @@ func TestCourseNew(t *testing.T) {
 	l.cwd = filepath.Join(l.places.Home, "Desktop")
 	os.MkdirAll(l.cwd, 0o755)
 	r = l.run("", "course", "new", "abp-fmba-2027")
-	if r.code != 0 || !strings.Contains(r.out, "✓ kingo pod keeps your signing key for abp-fmba-2027") ||
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod keeps your signing key for abp-fmba-2027") ||
 		!strings.Contains(r.out, "in ~/Desktop/abp-fmba-2027:") {
 		t.Errorf("same name: %d\n%s%s", r.code, r.out, r.err)
 	}
@@ -85,7 +85,7 @@ func TestCourseNewRefuses(t *testing.T) {
 		t.Errorf("bad name: %d %s", r.code, r.err)
 	}
 	if _, err := os.Stat(filepath.Join(l.places.Home, "courses")); err == nil {
-		t.Error("kingo pod made a folder for a bad name")
+		t.Error("kingo-pod made a folder for a bad name")
 	}
 	r = l.run("", "course", "new", "--fresh")
 	if r.code != 2 {
@@ -101,11 +101,11 @@ func TestCourseNewRefuses(t *testing.T) {
 	os.MkdirAll(filepath.Dir(key), 0o700)
 	os.WriteFile(key, []byte("course = 'om-2027'\n"), 0o600)
 	r = l.run("", "course", "new", "~/courses/om-2027")
-	if r.code != 1 || !strings.Contains(r.err, "is not a signing key kingo pod can read") {
+	if r.code != 1 || !strings.Contains(r.err, "is not a signing key kingo-pod can read") {
 		t.Errorf("damaged key: %d %s", r.code, r.err)
 	}
 	if _, err := os.Stat(filepath.Join(l.places.Home, "courses", "om-2027")); err == nil {
-		t.Error("kingo pod made the folder anyway")
+		t.Error("kingo-pod made the folder anyway")
 	}
 }
 
@@ -143,7 +143,7 @@ func TestCourseBuildWithAPreRelease(t *testing.T) {
 		t.Fatal(r.err)
 	}
 	r := l.run("", "course", "build", "~/courses/abp-fmba-2027")
-	if r.code != 0 || !strings.Contains(r.err, "! This kingo pod (2.0.1-rc.1) is a pre-release, a version for testing.") {
+	if r.code != 0 || !strings.Contains(r.err, "! This kingo-pod (2.0.1-rc.1) is a pre-release, a version for testing.") {
 		t.Errorf("%d %s %s", r.code, r.out, r.err)
 	}
 }
@@ -167,11 +167,11 @@ func TestCourseBuild(t *testing.T) {
 	for _, want := range []string{
 		"abp-fmba-2027 1.0.0, the first version, with these 4 files:\n  ai-briefing/about-the-course.md\n",
 		"Not for your students: README.md, course-material/.env. Only kingo-pod-course.toml and the three folders go to them",
-		"✓ kingo pod built the course package abp-fmba-2027.kp\n  Version:      1.0.0\n  Folder:       ~/courses/abp-fmba-2027\n  Files:        4 (",
+		"✓ kingo-pod built the course package abp-fmba-2027.kp\n  Version:      1.0.0\n  Folder:       ~/courses/abp-fmba-2027\n  Files:        4 (",
 		" KB)\n  Password:     none\n  Signed:       with your signing key, ~/.config/kingo-pod/course-keys/abp-fmba-2027.key\n" +
 			"                You need this key to make a legitimate change to this course.\n                Don't share it with others.\n" +
 			"  Fingerprint:  " + course.Fingerprint(key.Public) + "\n                Can be made public: proof that this course package comes from you.\n" +
-			"                Share it with your students: their kingo pod shows it when they\n                install the course, so they can check that the package is yours.\n",
+			"                Share it with your students: their kingo-pod shows it when they\n                install the course, so they can check that the package is yours.\n",
 		"Next:\n  1. Upload abp-fmba-2027.kp to your website or to GitHub.\n",
 		"  3. For a new version: build again and upload the new package to the\n     same place",
 		"Step by step, with pictures: ~/courses/abp-fmba-2027/HOW-TEACHERS-PUBLISH-THIS-COURSE.html\n",
@@ -286,7 +286,7 @@ func TestCourseBuildKeepsTheKey(t *testing.T) {
 		t.Errorf("no key: %d %s", r.code, r.err)
 	}
 	if _, err := os.Stat(keyPath); err == nil {
-		t.Error("kingo pod made a new key")
+		t.Error("kingo-pod made a new key")
 	}
 	course.NewKey(keyPath, "om-2027", time.Now())
 	r = l.run("", "course", "build", "~/courses/om-2027")
@@ -305,7 +305,7 @@ func TestCourseBuildRefuses(t *testing.T) {
 	l.cwd = filepath.Join(l.places.Home, "Desktop")
 	os.MkdirAll(l.cwd, 0o755)
 	r := l.run("", "course", "build")
-	if r.code != 1 || !strings.Contains(r.err, "kingo pod found no course in ~/Desktop: no kingo-pod-course.toml there or above") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod found no course in ~/Desktop: no kingo-pod-course.toml there or above") {
 		t.Errorf("no course: %d %s", r.code, r.err)
 	}
 	r = l.run("", "course", "new", "~/courses/abp-fmba-2027")
@@ -405,7 +405,7 @@ func TestKcWithCourse(t *testing.T) {
 	installCourse(t, l, dir, "abp-fmba-2027", "1.1.0", "Workbook 2 is new.", map[string]string{"course-material/workbook-2.md": "# Workbook 2\n"})
 	r = l.run("", "kpc", dir)
 	if r.code != 0 || !strings.Contains(r.err, "✓ abp-fmba-2027 1.1.0 is here (before: 1.0.0): Workbook 2 is new.\n  course-material/welcome.md\n  course-material/workbook-2.md\n") ||
-		!strings.Contains(r.err, "! These files of the course were changed: course-material/welcome.md. kingo pod kept them in kingo-saved/2027-03-02-114000/") {
+		!strings.Contains(r.err, "! These files of the course were changed: course-material/welcome.md. kingo-pod kept them in kingo-saved/2027-03-02-114000/") {
 		t.Errorf("%d %s", r.code, r.err)
 	}
 	if v := courseVersion(t, l, dir); v != "1.1.0" {

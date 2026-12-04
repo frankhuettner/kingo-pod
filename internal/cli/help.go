@@ -28,7 +28,7 @@ func level(c *cobra.Command) string {
 // writeHelp prints kingo's own help page. It lists only commands that
 // exist, so a student never reads about something that is not there.
 func (a *App) writeHelp(w io.Writer, root *cobra.Command, all bool) {
-	fmt.Fprintf(w, "kingo pod %s · %s\n\n", version.Version, root.Short)
+	fmt.Fprintf(w, "kingo-pod %s · %s\n\n", version.Version, root.Short)
 
 	var student, more, teacher []*cobra.Command
 	for _, c := range root.Commands() {
@@ -70,7 +70,7 @@ func (a *App) writeHelp(w io.Writer, root *cobra.Command, all bool) {
 		}
 	}
 	fmt.Fprintln(w)
-	line(w, "kp --version", "kingo pod's version, in one line")
+	line(w, "kp --version", "kingo-pod's version, in one line")
 }
 
 func line(w io.Writer, name, what string) {

@@ -54,27 +54,27 @@ version=$(cat "$dist/VERSION")
 echo "== the line"
 KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" $next_flag </dev/null | tee "$work/out"
 kingo=$HOME/.local/bin/kp
-[ "$("$kingo" --version)" = "kingo pod $version" ] || fail "kp --version: $("$kingo" --version)"
-grep -q "✓ kingo pod is set up" "$work/out" || fail "no setup"
+[ "$("$kingo" --version)" = "kingo-pod $version" ] || fail "kp --version: $("$kingo" --version)"
+grep -q "✓ kingo-pod is set up" "$work/out" || fail "no setup"
 for name in nono claude opencode; do
 	ls "$HOME/.local/share/kingo-pod/programs/$name"/*/ >/dev/null || fail "kingo setup did not get $name"
 done
 project=$HOME/projects/practice
 [ -f "$project/AGENTS.md" ] || fail "no project"
-git -C "$project" log --format=%s | grep -qx "kingo pod: new project" || fail "no first commit"
-grep -q '^# >>> kingo pod >>>$' "$rc" || fail "no block in $rc"
+git -C "$project" log --format=%s | grep -qx "kingo-pod: new project" || fail "no first commit"
+grep -q '^# >>> kingo-pod >>>$' "$rc" || fail "no block in $rc"
 
 echo "== a new terminal"
 # shellcheck disable=SC2086 # $login is one word or none
 "$SHELL" $login -i -c 'type kpc; kp --version' >"$work/term" 2>&1 || true
 cat "$work/term"
 grep -q "kpc is a .*function" "$work/term" || fail "kpc in a new terminal"
-grep -qx "kingo pod $version" "$work/term" || fail "kp in a new terminal"
+grep -qx "kingo-pod $version" "$work/term" || fail "kp in a new terminal"
 
 if [ "$(uname -s)" = Darwin ]; then
 	echo "== right-click"
-	entry="$HOME/Library/Services/kingo pod - Claude Code.workflow"
-	/System/Library/CoreServices/pbs -read_bundle "$entry" 2>&1 | grep -q "kingo pod: Claude Code" || fail "pbs does not read $entry"
+	entry="$HOME/Library/Services/kingo-pod - Claude Code.workflow"
+	/System/Library/CoreServices/pbs -read_bundle "$entry" 2>&1 | grep -q "kingo-pod: Claude Code" || fail "pbs does not read $entry"
 	# as the Finder would; KINGO_DRY_RUN: write the file, open no Terminal
 	KINGO_DRY_RUN=1 /usr/bin/automator -i "$project" "$entry"
 	command=$(ls "$HOME/.cache/kingo-pod/right-click/"kpc-*.command)
@@ -88,7 +88,7 @@ export KINGO_UPDATE_FROM="file://$work/install.sh"
 "$kingo" status | tee "$work/status"
 grep -q "^  kpc opens  practice, because it is the project you used last$" "$work/status" || fail "status: kpc opens"
 grep -q "You have no key for the model yet" "$work/status" || fail "status: the key"
-grep -q "^kingo pod $version, the newest$" "$work/status" || fail "status: the newest"
+grep -q "^kingo-pod $version, the newest$" "$work/status" || fail "status: the newest"
 "$kingo" status --all | tee "$work/all"
 grep -q "^Programs     nono .* there · Claude Code .* there · OpenCode .* there$" "$work/all" || fail "status --all: the agents"
 # without a key, doctor says what to do and ends with 1
@@ -102,8 +102,8 @@ mkdir "$work/bad"
 cp "$dist"/kp-* "$work/bad/"
 for f in "$work/bad"/kp-*; do printf x >>"$f"; done
 if KINGO_INSTALL_FROM="file://$work/bad" sh "$work/install.sh" $next_flag </dev/null >"$work/out" 2>&1; then fail "a damaged kingo was installed"; fi
-grep -q "is not the kingo pod $version it should be" "$work/out" || fail "$(cat "$work/out")"
-[ "$("$kingo" --version)" = "kingo pod $version" ] || fail "the damaged download replaced kp"
+grep -q "is not the kingo-pod $version it should be" "$work/out" || fail "$(cat "$work/out")"
+[ "$("$kingo" --version)" = "kingo-pod $version" ] || fail "the damaged download replaced kp"
 if ls "$HOME/.local/bin"/.kp-download.* >/dev/null 2>&1; then fail "a half download stayed"; fi
 
 echo "== the line with a course"
@@ -125,7 +125,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 address=http://127.0.0.1:$port/ci-course.kp
 KINGO_INSTALL_FROM="file://$dist" sh "$work/install.sh" $next_flag "$address" </dev/null | tee "$work/out"
-grep -q "^✓ ci-course is a kingo pod project now (~/ci-course).$" "$work/out" || fail "the line with a course"
+grep -q "^✓ ci-course is a kingo-pod project now (~/ci-course).$" "$work/out" || fail "the line with a course"
 grep -q "^The course ci-course is signed, with the fingerprint " "$work/out" || fail "the course's key"
 "$kingo" install "$address" </dev/null | tee "$work/out"
 grep -q "^✓ ci-course 1.0.0 is installed already.$" "$work/out" || fail "kp install <address>"
@@ -153,7 +153,7 @@ sed -i.bak 's/^version = .*/version = "1.2.0"/' "$courses/ci-course/kingo-pod-co
 python3 -c 'import sys; p = sys.argv[1]; b = bytearray(open(p, "rb").read()); b[len(b) // 2] ^= 1; open(p, "wb").write(b)' "$courses/ci-course/ci-course.kp"
 KINGO_DRY_RUN=1 "$kingo" kpcl "$HOME/ci-course" >"$work/kc" 2>&1 || fail "kpcl: $(cat "$work/kc")"
 cat "$work/kc"
-grep -q "^! kingo pod did not take the new package of ci-course: " "$work/kc" || fail "kpcl took a changed file"
+grep -q "^! kingo-pod did not take the new package of ci-course: " "$work/kc" || fail "kpcl took a changed file"
 grep -q "^version = .1\.1\.0.$" "$HOME/.config/kingo-pod/courses.toml" || fail "courses.toml after the changed file: $(cat "$HOME/.config/kingo-pod/courses.toml")"
 kill $server 2>/dev/null || true
 trap - EXIT
@@ -161,11 +161,11 @@ trap - EXIT
 echo "== kp update"
 export KINGO_UPDATE_FROM="file://$next/install.sh"
 KINGO_INSTALL_FROM="file://$next" "$kingo" update | tee "$work/update"
-[ "$("$kingo" --version)" = "kingo pod 99.0.0" ] || fail "kp update: $("$kingo" --version)"
-grep -q "^✓ kingo pod 99.0.0, in place of $version.$" "$work/update" || fail "kingo update: the line"
+[ "$("$kingo" --version)" = "kingo-pod 99.0.0" ] || fail "kp update: $("$kingo" --version)"
+grep -q "^✓ kingo-pod 99.0.0, in place of $version.$" "$work/update" || fail "kingo update: the line"
 grep -q "^✓ OpenCode " "$work/update" || fail "kingo update: the new kingo did not get its agents"
 "$kingo" update | tee "$work/update"
-grep -q "^✓ kingo pod 99.0.0 is the newest.$" "$work/update" || fail "kingo update again"
+grep -q "^✓ kingo-pod 99.0.0 is the newest.$" "$work/update" || fail "kingo update again"
 if ls "$HOME/.local/bin"/kingo-pod-*.download >/dev/null 2>&1; then fail "a half update stayed"; fi
 
 echo "== kp uninstall"

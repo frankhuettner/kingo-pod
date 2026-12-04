@@ -30,7 +30,7 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 			APIKey string `json:"api_key"`
 		}
 		bearer := m.appAPI(c, "langflow", header("Authorization", "Bearer "+token.AccessToken))
-		if err := bearer.do(ctx, "POST", "/api/v1/api_key/", map[string]string{"name": "kingo pod"}, &made); err != nil {
+		if err := bearer.do(ctx, "POST", "/api/v1/api_key/", map[string]string{"name": "kingo-pod"}, &made); err != nil {
 			return fmt.Errorf("the API key: %w", err)
 		}
 		if made.APIKey == "" {

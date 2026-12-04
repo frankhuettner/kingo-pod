@@ -56,7 +56,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestNewestAndReplace(t *testing.T) {
-	program := []byte("#!/bin/sh\necho kingo pod 9.9.9\n")
+	program := []byte("#!/bin/sh\necho kingo-pod 9.9.9\n")
 	h := sha256.Sum256(program)
 	sum := hex.EncodeToString(h[:])
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -88,11 +88,11 @@ func TestNewestAndReplace(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "kingo")
 	os.WriteFile(dest, []byte("old"), 0o755)
-	if err := Replace(ctx, srv.Client(), From(srv.URL+"/bad", "9.9.9")+"/kp-linux-amd64", "9.9.9", sum, dest); err == nil || !strings.Contains(err.Error(), "the download of kingo pod 9.9.9 is not the file kingo pod knows") {
+	if err := Replace(ctx, srv.Client(), From(srv.URL+"/bad", "9.9.9")+"/kp-linux-amd64", "9.9.9", sum, dest); err == nil || !strings.Contains(err.Error(), "the download of kingo-pod 9.9.9 is not the file kingo-pod knows") {
 		t.Errorf("damaged: %v", err)
 	}
 	if data, _ := os.ReadFile(dest); string(data) != "old" {
-		t.Errorf("a damaged download replaced kingo pod: %q", data)
+		t.Errorf("a damaged download replaced kingo-pod: %q", data)
 	}
 	if err := Replace(ctx, srv.Client(), From(srv.URL+"/", "")+"/v9.9.9/kp-linux-amd64", "9.9.9", sum, dest); err != nil {
 		t.Fatal(err)

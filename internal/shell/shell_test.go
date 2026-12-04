@@ -250,7 +250,7 @@ func TestTakenSeesKingo1(t *testing.T) {
 	old := Old + "\nif [ -z \"${KINGO_SHORTCUTS_SKIP:-}\" ]; then\n  function kc { '/x/kingo-pod/kingo' claude \"$@\"; }\n  function kingo { '/x/kingo-pod/kingo' \"$@\"; }\nfi\n# <<< kingo shortcuts <<<\n"
 	os.WriteFile(rc, []byte(old), 0o644)
 	p := Probe{Shell: sh, Kind: "bash", Home: h, Env: []string{"PATH=/usr/bin:/bin"}, GOOS: runtime.GOOS, RC: rc}
-	// kingo pod's own names begin with kp, so none is kingo 1's
+	// kingo-pod's own names begin with kp, so none is kingo 1's
 	taken, late := p.Taken(context.Background(), []string{"kc", "kingo", "kpc"})
 	if late || taken["kc"] == "" || taken["kingo"] == "" || taken["kpc"] != "" {
 		t.Errorf("%v %v", taken, late)

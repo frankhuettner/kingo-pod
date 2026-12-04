@@ -18,7 +18,7 @@ import (
 // project to write in.
 
 // noCopy is what kingo says of a folder the agent may change.
-const noCopy = "kingo pod keeps no copy of it: its commits and undo reach only the project"
+const noCopy = "kingo-pod keeps no copy of it: its commits and undo reach only the project"
 
 // splitFolders takes kc's own options from the start of its arguments:
 // the project's folder, and --read and --write with theirs. The rest goes
@@ -73,7 +73,7 @@ func (a *App) moreFolder(l *project.List, p *project.Project, want string, write
 	if write {
 		for _, q := range l.Projects {
 			if q.ID != p.ID && (folder.Within(dir, q.Dir) || folder.Within(q.Dir, dir)) {
-				return "", fmt.Errorf("%s is or holds the kingo pod project %s: an agent of %s would change it without its commits. Give it to read only (--read), or open %s itself", a.short(dir), q.Name, p.Name, q.Name)
+				return "", fmt.Errorf("%s is or holds the kingo-pod project %s: an agent of %s would change it without its commits. Give it to read only (--read), or open %s itself", a.short(dir), q.Name, p.Name, q.Name)
 			}
 		}
 	}

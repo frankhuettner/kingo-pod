@@ -31,8 +31,8 @@ func (a *App) keysCmd() *cobra.Command {
 	var kind string
 	add := &cobra.Command{
 		Use:   "add <name>",
-		Short: "add a key; kingo pod asks for it, or reads it from a pipe",
-		Long: "Adds a key under a short name. kingo pod asks for it, or reads it from a pipe.\n" +
+		Short: "add a key; kingo-pod asks for it, or reads it from a pipe",
+		Long: "Adds a key under a short name. kingo-pod asks for it, or reads it from a pipe.\n" +
 			"It tells OpenRouter's and Anthropic's keys by their beginning; for any other, it asks what the key is for.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
@@ -40,7 +40,7 @@ func (a *App) keysCmd() *cobra.Command {
 		},
 	}
 	add.Flags().BoolVar(&replace, "replace", false, "replace a key with the same name without asking")
-	add.Flags().StringVar(&kind, "kind", "", "what the key is for, if kingo pod cannot tell: openrouter, anthropic, or another, such as naver")
+	add.Flags().StringVar(&kind, "kind", "", "what the key is for, if kingo-pod cannot tell: openrouter, anthropic, or another, such as naver")
 	check := &cobra.Command{
 		Use:   "check [<name>]",
 		Short: "ask the provider whether a key works and what it may still spend",
@@ -85,7 +85,7 @@ func rejected(k keys.Key) string {
 
 // errUnchecked: kingo knows no way to ask the provider about a key of
 // this kind; it keeps the key as the student gave it.
-var errUnchecked = errors.New("kingo pod cannot check keys of this kind")
+var errUnchecked = errors.New("kingo-pod cannot check keys of this kind")
 
 func (a *App) loadKeys() (*keys.File, keys.Checks, error) {
 	f, err := keys.Load(a.Places.KeysFile())
@@ -184,7 +184,7 @@ func (a *App) keyKind(name, value, given string) (string, error) {
 	case seen != "":
 		return seen, nil
 	case !a.interactive():
-		return "", fmt.Errorf("kingo pod cannot tell what this key is for. Say it: kp keys add %q --kind <what>, for example --kind naver", name)
+		return "", fmt.Errorf("kingo-pod cannot tell what this key is for. Say it: kp keys add %q --kind <what>, for example --kind naver", name)
 	}
 	return a.askText("What is the key for? One word, for example naver or openai", "", keys.CheckKind)
 }
@@ -213,13 +213,13 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 	case cerr == nil:
 		fmt.Fprintf(a.Out, "  %s accepts it.\n", keys.KindName(k.Kind))
 	case errors.Is(cerr, errUnchecked):
-		fmt.Fprintf(a.Out, "  kingo pod cannot ask %s whether it works; it keeps it as you gave it.\n", k.Kind)
+		fmt.Fprintf(a.Out, "  kingo-pod cannot ask %s whether it works; it keeps it as you gave it.\n", k.Kind)
 	case errors.Is(cerr, keys.ErrOffline):
-		fmt.Fprintf(a.Out, "! kingo pod could not reach %s. It checks the key at your next start.\n", keys.KindName(k.Kind))
+		fmt.Fprintf(a.Out, "! kingo-pod could not reach %s. It checks the key at your next start.\n", keys.KindName(k.Kind))
 	case errors.Is(cerr, keys.ErrWorkspace):
 		fmt.Fprintf(a.Out, "! %v.\n", cerr)
 	default:
-		fmt.Fprintf(a.Out, "! kingo pod could not check the key: %v\n", cerr)
+		fmt.Fprintf(a.Out, "! kingo-pod could not check the key: %v\n", cerr)
 	}
 	if k.Kind == "anthropic" {
 		// Frank, 30 Nov: "ja". Unlike the course's OpenRouter keys, which
@@ -260,7 +260,7 @@ func (a *App) offerProjects(f *keys.File, k keys.Key) {
 		giveKey(l.ByID(id), k)
 	}
 	if err := a.saveProjects(l); err != nil {
-		fmt.Fprintf(a.Err, "! kingo pod could not save your projects: %v\n", err)
+		fmt.Fprintf(a.Err, "! kingo-pod could not save your projects: %v\n", err)
 		return
 	}
 	fmt.Fprintf(a.Out, "✓ %d of your projects use %q now.\n", len(picked), k.Name)
@@ -305,7 +305,7 @@ func (a *App) keysCheck(ctx context.Context, name string) error {
 			}
 			fmt.Fprintf(a.Out, "%s %s: %s\n", sign, k.Name, credit)
 		case errors.Is(err, errUnchecked):
-			fmt.Fprintf(a.Out, "· %s: kingo pod cannot ask %s whether it works.\n", k.Name, k.Kind)
+			fmt.Fprintf(a.Out, "· %s: kingo-pod cannot ask %s whether it works.\n", k.Name, k.Kind)
 		case errors.Is(err, keys.ErrRejected):
 			failed = true
 			fmt.Fprintf(a.Out, "✗ %s: %s does not accept it. Replace it: kp keys add %q --replace\n", k.Name, keys.KindName(k.Kind), k.Name)
@@ -397,7 +397,7 @@ func (a *App) keyLine(k keys.Key, checks keys.Checks) string {
 	c, ok := checks[k.ID()]
 	switch {
 	case !slices.Contains(keys.Kinds, k.Kind):
-		return s + "kingo pod does not check this kind"
+		return s + "kingo-pod does not check this kind"
 	case !ok:
 		return s + "not checked yet"
 	}

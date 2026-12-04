@@ -56,12 +56,12 @@ func check(want string, env Env, write bool) (Result, error) {
 	}
 	if !filepath.IsAbs(want) {
 		if env.Cwd == "" {
-			return Result{}, fmt.Errorf("kingo pod cannot tell which folder you are in. Name the folder in full, for example %s", ex)
+			return Result{}, fmt.Errorf("kingo-pod cannot tell which folder you are in. Name the folder in full, for example %s", ex)
 		}
 		want = filepath.Join(env.Cwd, want)
 	}
 	if isWindows(want) {
-		return Result{}, fmt.Errorf("%s is a Windows folder. kingo pod takes a folder in Linux, for example %s: there the sandbox is tested. To see that folder in Windows, open it with: explorer.exe .", want, ex)
+		return Result{}, fmt.Errorf("%s is a Windows folder. kingo-pod takes a folder in Linux, for example %s: there the sandbox is tested. To see that folder in Windows, open it with: explorer.exe .", want, ex)
 	}
 	fi, err := os.Stat(want)
 	if err != nil || !fi.IsDir() {
@@ -72,7 +72,7 @@ func check(want string, env Env, write bool) (Result, error) {
 		return Result{}, fmt.Errorf("cannot open the folder %s", want)
 	}
 	if isWindows(dir) {
-		return Result{}, fmt.Errorf("%s is a Windows folder (%s). kingo pod takes a folder in Linux", want, dir)
+		return Result{}, fmt.Errorf("%s is a Windows folder (%s). kingo-pod takes a folder in Linux", want, dir)
 	}
 	home := real(env.Home)
 	rel, inside := below(dir, home)
@@ -89,10 +89,10 @@ func check(want string, env Env, write bool) (Result, error) {
 	}
 	for _, p := range privatePlaces(env) {
 		if _, in := below(dir, p.at); in {
-			return Result{}, fmt.Errorf("%s is in %s, where kingo pod or another program keeps its keys and settings. Choose a folder for your work, or copy the files into one", dir, p.name)
+			return Result{}, fmt.Errorf("%s is in %s, where kingo-pod or another program keeps its keys and settings. Choose a folder for your work, or copy the files into one", dir, p.name)
 		}
 		if _, holds := below(p.at, dir); holds {
-			return Result{}, fmt.Errorf("%s holds %s, where kingo pod or another program keeps its keys and settings. Choose a folder for your work, or copy the files into one", dir, p.name)
+			return Result{}, fmt.Errorf("%s holds %s, where kingo-pod or another program keeps its keys and settings. Choose a folder for your work, or copy the files into one", dir, p.name)
 		}
 	}
 	if _, in := below(dir, filepath.Join(home, "Library", "LaunchAgents")); in && write {

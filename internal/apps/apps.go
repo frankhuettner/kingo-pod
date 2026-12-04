@@ -115,7 +115,7 @@ func init() {
 		}
 		for name := range set {
 			if _, ok := Lookup(name); !ok {
-				panic(fmt.Sprintf("apps.toml: set %s has %s, which kingo pod cannot run", v, name))
+				panic(fmt.Sprintf("apps.toml: set %s has %s, which kingo-pod cannot run", v, name))
 			}
 		}
 	}
@@ -189,7 +189,7 @@ func (c Course) Apps() []App {
 func (c Course) Image(app string) (Image, error) {
 	set, ok := sets[c.From]
 	if !ok {
-		return Image{}, fmt.Errorf("the course %s wants the app versions of kingo pod %s, which this kingo pod does not know. Get a newer one: kp update", c.Name, c.From)
+		return Image{}, fmt.Errorf("the course %s wants the app versions of kingo-pod %s, which this kingo-pod does not know. Get a newer one: kp update", c.Name, c.From)
 	}
 	return set[app], nil
 }

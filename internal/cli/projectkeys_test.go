@@ -172,7 +172,7 @@ func TestKcWithAnthropicKey(t *testing.T) {
 	installed(t, l, "nono", "claude")
 	os.Remove(l.places.KeysFile())
 	l.run(workspaceKey+"\n", "keys", "add", "claude")
-	if r = l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.err, "! kingo pod could not check your key: Anthropic wants the workspace of this key") {
+	if r = l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.err, "! kingo-pod could not check your key: Anthropic wants the workspace of this key") {
 		t.Errorf("kpc, a key without workspace: %d %s", r.code, r.err)
 	}
 }

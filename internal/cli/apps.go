@@ -34,7 +34,7 @@ func (a *App) appsCmds() []*cobra.Command {
 		Short: "start the apps of your course, such as n8n and Langflow",
 		Long: "Starts the apps of the course of a project: the one in the folder you name, else\n" +
 			"the one whose folder you are in, else the one you used last. The first time,\n" +
-			"kingo pod gets them; that takes a while.",
+			"kingo-pod gets them; that takes a while.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			return a.appsUp(c.Context(), firstArg(args))
@@ -178,7 +178,7 @@ func (a *App) appsMenu(ctx context.Context, want string) error {
 			return err
 		}
 		if sec.N8n.Password == "" {
-			return errors.New("kingo pod has no login for n8n yet. Start the apps first: kp up")
+			return errors.New("kingo-pod has no login for n8n yet. Start the apps first: kp up")
 		}
 		a.writeLogin(url, sec.N8n.Email, sec.N8n.Password)
 		return nil
@@ -222,10 +222,10 @@ func (a *App) moreMemory(ctx context.Context, m *apps.Manager, c apps.Course, ru
 	mib, _ := strconv.Atoi(picked)
 	what := "Podman's machine restarts for this, so the apps stop for about a minute."
 	if running {
-		what += " kingo pod starts them again."
+		what += " kingo-pod starts them again."
 	}
 	if others, _ := m.Foreign(ctx); len(others) > 0 {
-		what += " These containers, which are not kingo pod's, stop too and do not start again by themselves: " + strings.Join(others, ", ") + "."
+		what += " These containers, which are not kingo-pod's, stop too and do not start again by themselves: " + strings.Join(others, ", ") + "."
 	}
 	yes, err := a.confirmWith(fmt.Sprintf("Give the apps %s?", apps.GiB(mib)), what)
 	if err != nil || !yes {
@@ -361,7 +361,7 @@ func (a *App) wantProject(want, none string) (*project.Project, error) {
 		if p := a.findProject(l, want); p != nil {
 			return p, nil
 		}
-		return nil, fmt.Errorf("%s is no kingo pod project. See yours: kp projects", a.short(a.full(want)))
+		return nil, fmt.Errorf("%s is no kingo-pod project. See yours: kp projects", a.short(a.full(want)))
 	}
 	if p, _ := a.pick(l, a.cwd()); p != nil {
 		return p, nil
@@ -688,7 +688,7 @@ func (a *App) uninstallApps(ctx context.Context, all bool) {
 		fmt.Fprintf(a.Out, "✓ Stopped the apps of %s.\n", strings.Join(names, " and "))
 	}
 	if !all {
-		fmt.Fprintln(a.Out, "  Their data stays in Podman, for when kingo pod comes again.")
+		fmt.Fprintln(a.Out, "  Their data stays in Podman, for when kingo-pod comes again.")
 		return
 	}
 	for _, name := range names {

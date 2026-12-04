@@ -102,7 +102,7 @@ func TestCourseDataFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(said, `! The course data did not load: course-data/02-views.sql: psql:<stdin>:1: ERROR:  syntax error at or near "x". `+
-		`kingo pod tries again at the next start; if it fails again, tell your teacher.`) {
+		`kingo-pod tries again at the next start; if it fails again, tell your teacher.`) {
 		t.Errorf("said: %q", said)
 	}
 	if f.dbs["classroom"] {
@@ -247,7 +247,7 @@ func TestRestoreCtrlC(t *testing.T) {
 	}
 	f.calls = nil
 	err := m.Restore(context.Background(), c, "n8n", strings.NewReader("the dump"))
-	if err == nil || err.Error() != "Ctrl-C stopped kingo pod once the database was back; to set n8n up again: kp up" {
+	if err == nil || err.Error() != "Ctrl-C stopped kingo-pod once the database was back; to set n8n up again: kp up" {
 		t.Fatalf("%v", err)
 	}
 	if len(f.called("start", "kingo-pod-om-2027-n8n")) != 1 || !f.dbs["n8n"] || f.dbs["n8n_kingo_back"] {

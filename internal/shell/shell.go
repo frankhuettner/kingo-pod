@@ -29,8 +29,8 @@ import (
 // The marks of kingo's block. kingo 1.x used "# >>> kingo shortcuts >>>";
 // its block, if a student still has it, stays, and kingo 2's comes after it.
 const (
-	Start = "# >>> kingo pod >>>"
-	End   = "# <<< kingo pod <<<"
+	Start = "# >>> kingo-pod >>>"
+	End   = "# <<< kingo-pod <<<"
 	Old   = "# >>> kingo shortcuts >>>"
 )
 
@@ -48,9 +48,9 @@ type UnknownShellError struct{ Shell string }
 
 func (e UnknownShellError) Error() string {
 	if e.Shell == "" {
-		return "kingo pod writes its shortcuts for zsh and bash, and your shell is not set"
+		return "kingo-pod writes its shortcuts for zsh and bash, and your shell is not set"
 	}
-	return fmt.Sprintf("kingo pod writes its shortcuts for zsh and bash, and your shell is %s", filepath.Base(e.Shell))
+	return fmt.Sprintf("kingo-pod writes its shortcuts for zsh and bash, and your shell is %s", filepath.Base(e.Shell))
 }
 
 // RC is the file a new terminal of this shell reads, and the shell's kind
@@ -91,7 +91,7 @@ func Quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + 
 func Body(kind, kingo string, names []string, completion bool) string {
 	bin, q := Quote(filepath.Dir(kingo)), Quote(kingo)
 	var b strings.Builder
-	b.WriteString("# kingo pod writes these lines. To change them: kp setup. To take them out: kp uninstall\n")
+	b.WriteString("# kingo-pod writes these lines. To change them: kp setup. To take them out: kp uninstall\n")
 	// macOS has no ~/.local/bin on the PATH (/etc/paths), Ubuntu only when
 	// the folder was there at login (Skizze, Runde 2).
 	fmt.Fprintf(&b, "case \":$PATH:\" in *:%s:*) ;; *) export PATH=%s:\"$PATH\" ;; esac\n", bin, bin)
@@ -161,7 +161,7 @@ func Write(rc, body string, now time.Time) (Result, error) {
 		r, err := filepath.EvalSymlinks(rc)
 		if err != nil {
 			to, _ := os.Readlink(rc)
-			return Result{}, fmt.Errorf("it is a link to %s, which is not there; kingo pod changed nothing", to)
+			return Result{}, fmt.Errorf("it is a link to %s, which is not there; kingo-pod changed nothing", to)
 		}
 		target = r
 	}
@@ -184,10 +184,10 @@ func Write(rc, body string, now time.Time) (Result, error) {
 			mode = fi.Mode().Perm()
 		}
 		if mode&0o200 == 0 {
-			return Result{}, errors.New("it is read-only, so kingo pod changed nothing")
+			return Result{}, errors.New("it is read-only, so kingo-pod changed nothing")
 		}
 		if res.Backup, err = backup(rc, old, mode, now); err != nil {
-			return Result{}, fmt.Errorf("kingo pod could not make a copy of %s first, and changed nothing: %w", rc, err)
+			return Result{}, fmt.Errorf("kingo-pod could not make a copy of %s first, and changed nothing: %w", rc, err)
 		}
 	} else {
 		res.Made = true
@@ -196,7 +196,7 @@ func Write(rc, body string, now time.Time) (Result, error) {
 		if filepath.Base(rc) == ".bash_profile" {
 			for _, f := range []string{".bash_login", ".profile"} {
 				if fi, err := os.Stat(filepath.Join(filepath.Dir(rc), f)); err == nil && fi.Mode().IsRegular() {
-					text = fmt.Sprintf("# bash reads only the first of ~/.bash_profile, ~/.bash_login and ~/.profile. It read ~/%s before kingo pod made this file:\n[ -r ~/%s ] && . ~/%s\n\n", f, f, f) + text
+					text = fmt.Sprintf("# bash reads only the first of ~/.bash_profile, ~/.bash_login and ~/.profile. It read ~/%s before kingo-pod made this file:\n[ -r ~/%s ] && . ~/%s\n\n", f, f, f) + text
 					res.From = f
 					break
 				}

@@ -94,7 +94,7 @@ func (e *NewerError) Error() string {
 	if e.Course != "" && e.Version != "" {
 		what = e.Course + " " + e.Version
 	}
-	return what + " needs a newer kingo pod. Get it with: kp update"
+	return what + " needs a newer kingo-pod. Get it with: kp update"
 }
 
 // RefusedError says why kingo does not take a course file. Again: a new
@@ -105,7 +105,7 @@ type RefusedError struct {
 }
 
 func (e *RefusedError) Error() string {
-	s := "kingo pod does not take this course package: " + e.Why
+	s := "kingo-pod does not take this course package: " + e.Why
 	if e.Again {
 		s += ". Download it again"
 	}
@@ -222,7 +222,7 @@ func Check(r io.ReaderAt, size int64, want Want) (*File, error) {
 		case err != nil:
 			return nil, refused("its version is damaged")
 		case cmp < 0:
-			return nil, refused("it holds %s %s, older than your %s. kingo pod never goes back", h.Course, h.Version, want.After)
+			return nil, refused("it holds %s %s, older than your %s. kingo-pod never goes back", h.Course, h.Version, want.After)
 		case cmp == 0 && h.SHA256 == want.AfterSHA256:
 			return nil, ErrHave
 		case cmp == 0:
@@ -304,7 +304,7 @@ func nextPart(tr *tar.Reader, name string) (*tar.Header, error) {
 	case err == io.EOF || errors.Is(err, io.ErrUnexpectedEOF):
 		return nil, errShort
 	case err != nil || hd.Name != name || hd.Typeflag != tar.TypeReg:
-		return nil, refused("it is no kingo pod course package")
+		return nil, refused("it is no kingo-pod course package")
 	}
 	return hd, nil
 }
@@ -315,7 +315,7 @@ func readPart(tr *tar.Reader, name string, max int64) ([]byte, error) {
 		return nil, err
 	}
 	if hd.Size > max {
-		return nil, refused("it is no kingo pod course package")
+		return nil, refused("it is no kingo-pod course package")
 	}
 	data, err := io.ReadAll(tr)
 	if err != nil {
@@ -374,7 +374,7 @@ func (f *File) Unpack(dir, password string) (*Unpacked, error) {
 		return nil, errShort
 	}
 	if hex.EncodeToString(sum.Sum(nil)) != f.SHA256 {
-		return nil, refusedAgain("it changed while kingo pod read it")
+		return nil, refusedAgain("it changed while kingo-pod read it")
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -513,7 +513,7 @@ func (e *writeErr) Write(p []byte) (int, error) {
 func checkPath(name string, dir bool) string {
 	switch {
 	case !utf8.ValidString(name):
-		return "is not a name kingo pod can show"
+		return "is not a name kingo-pod can show"
 	case strings.ContainsFunc(name, hidden):
 		return "holds a character that does not show"
 	case strings.Contains(name, `\`):
@@ -544,7 +544,7 @@ func checkPath(name string, dir bool) string {
 	key := fold(name) // as a Mac compares names
 	for _, r := range Reserved {
 		if r = fold(r); key == r || strings.HasPrefix(key, r+"/") {
-			return "is the name of a file kingo pod writes into each project itself. Name yours another way"
+			return "is the name of a file kingo-pod writes into each project itself. Name yours another way"
 		}
 	}
 	return ""
@@ -557,7 +557,7 @@ func checkTemplate(parts []string, dir bool) string {
 	case len(parts) == 1:
 		return ""
 	case !slices.Contains(apps.ItemApps, parts[1]):
-		return "is no app kingo pod puts templates into. " + TemplatesFolder + "/ holds n8n/ and langflow/"
+		return "is no app kingo-pod puts templates into. " + TemplatesFolder + "/ holds n8n/ and langflow/"
 	case len(parts) == 2 && !dir:
 		return "must be a folder: " + TemplatesFolder + "/n8n/ or " + TemplatesFolder + "/langflow/"
 	case len(parts) == 2:
@@ -587,7 +587,7 @@ func checkData(parts []string, dir bool) string {
 		}
 		return ""
 	}
-	return "is neither .sql nor .csv. " + DataFolder + "/ holds the course's tables: .sql files kingo pod runs, .csv files it loads"
+	return "is neither .sql nor .csv. " + DataFolder + "/ holds the course's tables: .sql files kingo-pod runs, .csv files it loads"
 }
 
 // remember adds name and each folder on its way to seen. Two names that

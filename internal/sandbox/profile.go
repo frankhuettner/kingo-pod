@@ -72,7 +72,7 @@ func Profile(s Spec) map[string]any {
 		"meta": map[string]any{
 			"name":        s.Name,
 			"version":     "2.0.0",
-			"description": "kingo pod 2.0: " + s.Agent + " writes only to its project and its own folder",
+			"description": "kingo-pod 2.0: " + s.Agent + " writes only to its project and its own folder",
 		},
 		"security": map[string]any{
 			// WSL2 (Landlock V3) cannot force the traffic through nono's

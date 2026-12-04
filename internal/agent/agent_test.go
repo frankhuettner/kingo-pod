@@ -30,7 +30,7 @@ func TestPrepareReplacesLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if left, _ := os.ReadDir(outside); len(left) != 0 {
-		t.Errorf("kingo pod made something outside: %v", left)
+		t.Errorf("kingo-pod made something outside: %v", left)
 	}
 	if target, err := os.Readlink(filepath.Join(cfg, "projects", "abcdefghij")); err != nil || target != sessions {
 		t.Errorf("link %q %v", target, err)

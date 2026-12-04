@@ -62,7 +62,7 @@ func TestCourseCommand(t *testing.T) {
 		t.Errorf("kp help names it:\n%s", r.out)
 	}
 	r = l.run("", "help", "hello")
-	contains(t, "help hello", r.out, "kp hello: say hello\n\nA command of the course abp-fmba-2027 (commands/hello.sh). kingo pod runs it with sh")
+	contains(t, "help hello", r.out, "kp hello: say hello\n\nA command of the course abp-fmba-2027 (commands/hello.sh). kingo-pod runs it with sh")
 	r = l.run("", "__complete", "")
 	contains(t, "Tab", r.out, "hello\tsay hello\n", "status\t")
 
@@ -84,7 +84,7 @@ func TestCourseCommand(t *testing.T) {
 	for args, want := range map[string]string{
 		name:          "kp abp-fmba-2027 needs one of its commands: hello",
 		name + " bye": "the course abp-fmba-2027 has no command bye. Its commands: hello",
-		"bye":         `"bye" is not a kingo pod command`,
+		"bye":         `"bye" is not a kingo-pod command`,
 	} {
 		if r = l.run("", strings.Fields(args)...); r.code != 2 || !strings.Contains(r.err, want) {
 			t.Errorf("%s: %d %s", args, r.code, r.err)

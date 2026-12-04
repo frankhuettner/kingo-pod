@@ -76,7 +76,7 @@ func (a *App) newerPodmanHow() string {
 	case a.GOOS != "linux":
 		return "Get a newer one with " + a.podmanHow()
 	case a.WSL:
-		return "Ubuntu 24.04 has it: in Windows' PowerShell, wsl --install -d Ubuntu-24.04, then paste kingo pod's line there"
+		return "Ubuntu 24.04 has it: in Windows' PowerShell, wsl --install -d Ubuntu-24.04, then paste kingo-pod's line there"
 	}
 	return "Ubuntu 24.04 has it (sudo apt-get install podman there); for another Linux, see podman.io/docs/installation"
 }
@@ -150,7 +150,7 @@ func (a *App) appsRows(al *appsLook) []string {
 	if al.err != nil || !al.done {
 		return []string{al.c.Name + ": " + a.appsText(al)}
 	}
-	out := []string{fmt.Sprintf("%s · the versions of kingo pod %s · Podman %s", al.c.Name, al.c.From, al.podman)}
+	out := []string{fmt.Sprintf("%s · the versions of kingo-pod %s · Podman %s", al.c.Name, al.c.From, al.podman)}
 	if mc := al.machine; mc != nil {
 		state := "stopped"
 		if mc.Running {
@@ -280,7 +280,7 @@ func (a *App) machineFindings(ctx context.Context, m *apps.Manager, cs []apps.Co
 	case err != nil:
 		return []finding{{warn, "Podman cannot list its machines: " + err.Error()}}
 	case mc == nil:
-		return []finding{{good, "Podman has no machine yet, where the apps run: kingo pod makes it when they first start"}}
+		return []finding{{good, "Podman has no machine yet, where the apps run: kingo-pod makes it when they first start"}}
 	}
 	state := "runs"
 	if !mc.Running {

@@ -30,12 +30,12 @@ type Entry struct{ Name, Title string }
 // Entries are the entries of step 2, in the order of the menu (Skizze,
 // Runde 29); the two for OpenCode with login come with `kol`.
 var Entries = []Entry{
-	{"kpc", "kingo pod: Claude Code"},
-	{"kpcy", "kingo pod: Claude Code, no questions"},
-	{"kpcl", "kingo pod: Claude Code, with login"},
-	{"kpcyl", "kingo pod: Claude Code, with login, no questions"},
-	{"kpo", "kingo pod: OpenCode"},
-	{"kpoy", "kingo pod: OpenCode, no questions"},
+	{"kpc", "kingo-pod: Claude Code"},
+	{"kpcy", "kingo-pod: Claude Code, no questions"},
+	{"kpcl", "kingo-pod: Claude Code, with login"},
+	{"kpcyl", "kingo-pod: Claude Code, with login, no questions"},
+	{"kpo", "kingo-pod: OpenCode"},
+	{"kpoy", "kingo-pod: OpenCode, no questions"},
 }
 
 // Title is the entry's text in the menu.
@@ -57,7 +57,7 @@ const idPrefix = "io.huettner.kp."
 // Bundle is the entry's file in Dir: the title, without the colon (the
 // Finder shows a colon in a name as a slash).
 func Bundle(e Entry) string {
-	return "kingo pod - " + strings.TrimPrefix(e.Title, "kingo pod: ") + ".workflow"
+	return "kingo-pod - " + strings.TrimPrefix(e.Title, "kingo-pod: ") + ".workflow"
 }
 
 // Write makes the entries named in want and takes kingo's other entries
@@ -73,7 +73,7 @@ func Write(home, kingo string, want []string) (made, removed []string, err error
 		keep[path] = true
 		changed, err := writeBundle(path, e, kingo)
 		if err != nil {
-			return made, removed, fmt.Errorf("kingo pod could not make the right-click entry %q: %w", e.Title, err)
+			return made, removed, fmt.Errorf("kingo-pod could not make the right-click entry %q: %w", e.Title, err)
 		}
 		if changed {
 			made = append(made, e.Title)
@@ -414,7 +414,7 @@ func document(e Entry, kingo string) string {
 // (plan, gap 8; to be checked on a Mac).
 func Command(name, folder, kingo string) string {
 	return "#!/bin/sh\n" +
-		"# kingo pod's right-click: " + name + " in the folder below. This file removes itself.\n" +
+		"# kingo-pod's right-click: " + name + " in the folder below. This file removes itself.\n" +
 		"rm -f -- \"$0\"\n" +
 		"cd -- " + shell.Quote(folder) + " || exit 1\n" +
 		"exec " + shell.Quote(kingo) + " " + name + " " + shell.Quote(folder) + "\n"

@@ -70,7 +70,7 @@ type List struct {
 	Projects []Project `toml:"project"`
 }
 
-const listHeader = "# The projects kingo pod knows. kingo pod writes this file; change it with: kp projects\n\n"
+const listHeader = "# The projects kingo-pod knows. kingo-pod writes this file; change it with: kp projects\n\n"
 
 // Load reads the list; a missing file is an empty list.
 func Load(path string) (*List, error) {

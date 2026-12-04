@@ -84,17 +84,17 @@ func TestWriteFileIn(t *testing.T) {
 	}
 	defer root.Close()
 
-	if err := WriteFileIn(root, "AGENTS.md", []byte("kingo pod's"), 0o644, 0o755); err != nil {
+	if err := WriteFileIn(root, "AGENTS.md", []byte("kingo-pod's"), 0o644, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if fi, _ := os.Lstat(filepath.Join(dir, "AGENTS.md")); !fi.Mode().IsRegular() {
 		t.Errorf("AGENTS.md is still a link: %v", fi.Mode())
 	}
 	if got, _ := os.ReadFile(secret); string(got) != "KEY" {
-		t.Errorf("kingo pod wrote through the link: %q", got)
+		t.Errorf("kingo-pod wrote through the link: %q", got)
 	}
 	if err := WriteFileIn(root, filepath.Join("linked", "x.md"), []byte("x"), 0o644, 0o755); err == nil {
-		t.Error("kingo pod wrote through a folder link that leads out")
+		t.Error("kingo-pod wrote through a folder link that leads out")
 	}
 	if left, _ := os.ReadDir(outside); len(left) != 1 {
 		t.Errorf("files outside: %v", left)

@@ -38,9 +38,9 @@ type keyFile struct {
 }
 
 var keyHeader = template.Must(template.New("").Parse(
-	`# The signing key of the course {{.Course}}, made by kingo pod on {{.Day}}.
+	`# The signing key of the course {{.Course}}, made by kingo-pod on {{.Day}}.
 # kp course build signs each file for your students with it, and their
-# kingo pod takes only files signed with it.
+# kingo-pod takes only files signed with it.
 #
 # Keep a copy in a safe place, such as your password manager. Never share
 # it, and never put it in git or in the course folder. Without it, no new
@@ -100,11 +100,11 @@ func LoadKey(path, course string) (*Key, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a file. kingo pod reads a signing key only from a file of its own", path)
+		return nil, fmt.Errorf("%s is not a file. kingo-pod reads a signing key only from a file of its own", path)
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
 		if err := os.Chmod(path, 0o600); err != nil {
-			return nil, fmt.Errorf("%s is readable by others and kingo pod cannot change that: %w", path, err)
+			return nil, fmt.Errorf("%s is readable by others and kingo-pod cannot change that: %w", path, err)
 		}
 	}
 	data, err := os.ReadFile(path)
@@ -112,7 +112,7 @@ func LoadKey(path, course string) (*Key, error) {
 		return nil, err
 	}
 	bad := func(why string) error {
-		return fmt.Errorf("%s is not a signing key kingo pod can read: %s", path, why)
+		return fmt.Errorf("%s is not a signing key kingo-pod can read: %s", path, why)
 	}
 	var f keyFile
 	if err := decodeStrict(data, &f); err != nil {

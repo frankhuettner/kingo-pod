@@ -84,7 +84,7 @@ func TestKcDryRun(t *testing.T) {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 	for _, want := range []string{
-		"dry run: kingo pod would start claude, in " + dir,
+		"dry run: kingo-pod would start claude, in " + dir,
 		"nono -s run --profile " + profileFile(t, l, "kingo-claude-course-key") + " --allow-cwd --read-file ",
 		" --no-diagnostics -- ",
 		"claude/" + versions.Version("claude") + "/claude --settings ",
@@ -509,7 +509,7 @@ func TestNoProjectInKingosCache(t *testing.T) {
 	l.places.Cache = filepath.Join(l.places.Home, "caches", "kingo")
 	os.MkdirAll(l.places.Cache, 0o700)
 	if r := l.run("", "kpc", l.places.Cache); r.code == 0 {
-		t.Errorf("kpc in kingo pod's cache:\n%s", r.out)
+		t.Errorf("kpc in kingo-pod's cache:\n%s", r.out)
 	}
 }
 

@@ -117,7 +117,7 @@ func TestKcRefusesAFileOnce(t *testing.T) {
 	// the server goes back to 1.0.0
 	srv.put("/abp-fmba-2027.kp", first)
 	r := l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! kingo pod did not take the new package of abp-fmba-2027: it holds 1.0.0, not newer than your 1.1.0. It goes on with abp-fmba-2027 1.1.0.") {
+	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod did not take the new package of abp-fmba-2027: it holds 1.0.0, not newer than your 1.1.0. It goes on with abp-fmba-2027 1.1.0.") {
 		t.Fatalf("older: %d %s", r.code, r.err)
 	}
 	if r = l.run("", "kpc", dir); strings.Contains(r.err, "did not take") {
@@ -143,7 +143,7 @@ func TestKcRefusesAFileOnce(t *testing.T) {
 	os.Remove(filepath.Join(l.places.Home, "courses", "abp-fmba-2027", course.BuiltFile))
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.2.0", "Other key.", "", nil))
 	r = l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! kingo pod did not take the new package of abp-fmba-2027: it is abp-fmba-2027, signed with the key ") {
+	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod did not take the new package of abp-fmba-2027: it is abp-fmba-2027, signed with the key ") {
 		t.Errorf("other key: %d %s", r.code, r.err)
 	}
 	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.1.0" {
@@ -269,7 +269,7 @@ func TestKcRetriesWhatTheLaptopStopped(t *testing.T) {
 	os.Chmod(store, 0o500)
 	defer os.Chmod(store, 0o755)
 	r := l.run("", "kpc", dir)
-	if st := courseState(t, l); r.code != 0 || st.Refused != "" || st.Missed != "kingo pod could not put it in" || strings.Contains(r.err, "did not take") {
+	if st := courseState(t, l); r.code != 0 || st.Refused != "" || st.Missed != "kingo-pod could not put it in" || strings.Contains(r.err, "did not take") {
 		t.Fatalf("kpc: %d %s %+v", r.code, r.err, st)
 	}
 	os.Chmod(store, 0o755)

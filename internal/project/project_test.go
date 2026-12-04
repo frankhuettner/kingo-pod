@@ -161,7 +161,7 @@ func TestEnsure(t *testing.T) {
 		t.Fatalf("%v %v", notes, err)
 	}
 	if read(t, filepath.Join(dir, NotesFile)) != "We stopped at step 3.\n" {
-		t.Error("kingo pod wrote over the notes")
+		t.Error("kingo-pod wrote over the notes")
 	}
 	agents = read(t, filepath.Join(dir, "AGENTS.md"))
 	if !strings.Contains(agents, "- @ai-briefing/team/rules.md\n") || !strings.Contains(agents, "- `ai-briefing/team/my notes.md`\n") {
@@ -201,14 +201,14 @@ func TestWithBlock(t *testing.T) {
 		{"", ours},
 		{"data/", "data/\n\n" + ours},
 		{"data/\n", "data/\n\n" + ours},
-		{"a\n# kingo pod: start\nold\n# kingo pod: end\nb\n", "a\n" + ours + "b\n"},
+		{"a\n# kingo-pod: start\nold\n# kingo-pod: end\nb\n", "a\n" + ours + "b\n"},
 	} {
 		got, err := withBlock(c.old, nil)
 		if err != nil || got != c.want {
 			t.Errorf("%q:\n%q\nwant\n%q (%v)", c.old, got, c.want, err)
 		}
 	}
-	for _, bad := range []string{"# kingo pod: start\nx\n", "x\n# kingo pod: end\n", "# kingo pod: end\n# kingo pod: start\n", "# kingo pod: start\n# kingo pod: start\n# kingo pod: end\n"} {
+	for _, bad := range []string{"# kingo-pod: start\nx\n", "x\n# kingo-pod: end\n", "# kingo-pod: end\n# kingo-pod: start\n", "# kingo-pod: start\n# kingo-pod: start\n# kingo-pod: end\n"} {
 		if _, err := withBlock(bad, nil); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
@@ -310,7 +310,7 @@ func TestSave(t *testing.T) {
 	repo, _ := git.PlainOpen(dir)
 	head, _ := repo.Head()
 	c, _ := repo.CommitObject(head.Hash())
-	if c.Message != MsgNew || c.Author.Name != "kingo pod" {
+	if c.Message != MsgNew || c.Author.Name != "kingo-pod" {
 		t.Errorf("commit %q by %q", c.Message, c.Author.Name)
 	}
 
@@ -432,13 +432,13 @@ func TestEnsureReplacesLinks(t *testing.T) {
 		}
 	}
 	if left, _ := os.ReadDir(out); len(left) != 1 {
-		t.Errorf("kingo pod wrote outside the project: %v", left)
+		t.Errorf("kingo-pod wrote outside the project: %v", left)
 	}
 	if read(t, secret) != "KEY-SECRET-0042\n" {
-		t.Error("kingo pod changed the file a link pointed to")
+		t.Error("kingo-pod changed the file a link pointed to")
 	}
 	if ReadID(dir) != id || !strings.Contains(read(t, filepath.Join(dir, ".gitignore")), startMark) {
-		t.Error("no AGENTS.md or .gitignore of kingo pod's")
+		t.Error("no AGENTS.md or .gitignore of kingo-pod's")
 	}
 	for _, f := range append(folders, ".claude/skills") {
 		if fi, err := os.Lstat(filepath.Join(dir, f)); err != nil || !fi.IsDir() {
@@ -454,7 +454,7 @@ func TestEnsureReplacesLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Join(dir, ".claude", "skills", "evil")); err == nil {
-		t.Error("kingo pod linked a skill from outside the project")
+		t.Error("kingo-pod linked a skill from outside the project")
 	}
 }
 
@@ -511,7 +511,7 @@ func TestSaveStaysInTheProject(t *testing.T) {
 		t.Errorf("committed: %v", got)
 	}
 	if left, _ := os.ReadDir(out); len(left) != 1 {
-		t.Errorf("kingo pod wrote outside the project: %v", left)
+		t.Errorf("kingo-pod wrote outside the project: %v", left)
 	}
 	noSecretIn(t, dir)
 
@@ -524,7 +524,7 @@ func TestSaveStaysInTheProject(t *testing.T) {
 		t.Errorf(".git file: %+v %v", s, err)
 	}
 	if _, err := os.Stat(filepath.Join(other, ".git", "index")); err == nil {
-		t.Error("kingo pod wrote into the repository the .git file names")
+		t.Error("kingo-pod wrote into the repository the .git file names")
 	}
 }
 
@@ -575,11 +575,11 @@ func TestCourseReservesKingosFiles(t *testing.T) {
 		for _, e := range entries {
 			n++
 			if name := folder + "/" + e.Name(); !slices.Contains(course.Reserved, name) {
-				t.Errorf("kingo pod writes %s/from-kingo-pod/%s, but course.Reserved lacks %s", folder, e.Name(), name)
+				t.Errorf("kingo-pod writes %s/from-kingo-pod/%s, but course.Reserved lacks %s", folder, e.Name(), name)
 			}
 		}
 	}
 	if n != len(course.Reserved) {
-		t.Errorf("kingo pod writes %d files into from-kingo-pod/, course.Reserved names %d", n, len(course.Reserved))
+		t.Errorf("kingo-pod writes %d files into from-kingo-pod/, course.Reserved names %d", n, len(course.Reserved))
 	}
 }

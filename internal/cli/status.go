@@ -170,7 +170,7 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) *looked 
 		})
 	}
 	broken := func(what, path string, err error, fix string) {
-		lk.broken = append(lk.broken, finding{bad, fmt.Sprintf("kingo pod cannot read %s (%s): %v. %s", what, a.short(path), err, fix)})
+		lk.broken = append(lk.broken, finding{bad, fmt.Sprintf("kingo-pod cannot read %s (%s): %v. %s", what, a.short(path), err, fix)})
 	}
 	var err error
 	if lk.projects, err = a.loadProjects(); err != nil {
@@ -249,7 +249,7 @@ func (a *App) problems(lk *looked) []finding {
 	switch {
 	case lk.settingsBroken:
 	case !lk.setUp:
-		add(finding{warn, "kingo pod is not set up yet: kpc is not in your terminal. Set it up: kp setup"})
+		add(finding{warn, "kingo-pod is not set up yet: kpc is not in your terminal. Set it up: kp setup"})
 	default:
 		add(a.terminalFinding(lk))
 		add(a.rightClickFinding(lk))
@@ -324,13 +324,13 @@ func (a *App) terminalFinding(lk *looked) finding {
 	case lk.rcErr != nil:
 		return finding{good, ""} // a shell kingo does not know: setup said so
 	case lk.blockErr != nil:
-		return finding{warn, fmt.Sprintf("kingo pod cannot read its lines in %s: %v. Take them out by hand, from %q to %q, then: kp setup", a.short(lk.rc), lk.blockErr, shell.Start, shell.End)}
+		return finding{warn, fmt.Sprintf("kingo-pod cannot read its lines in %s: %v. Take them out by hand, from %q to %q, then: kp setup", a.short(lk.rc), lk.blockErr, shell.Start, shell.End)}
 	case !lk.hasBlock:
 		return finding{warn, "kpc is not in your terminal yet. Add it: kp setup"}
 	case len(lk.names) == 0:
-		return finding{good, fmt.Sprintf("kingo pod's lines in %s, without shortcuts: you kept your own", a.short(lk.rc))}
+		return finding{good, fmt.Sprintf("kingo-pod's lines in %s, without shortcuts: you kept your own", a.short(lk.rc))}
 	}
-	return finding{good, fmt.Sprintf("kingo pod's lines in %s: %s", a.short(lk.rc), strings.Join(lk.names, " "))}
+	return finding{good, fmt.Sprintf("kingo-pod's lines in %s: %s", a.short(lk.rc), strings.Join(lk.names, " "))}
 }
 
 func (a *App) rightClickFinding(lk *looked) finding {
@@ -349,13 +349,13 @@ func (a *App) kingoFinding(lk *looked) finding {
 	v := version.Version
 	switch lk.newer {
 	case ownBuild:
-		return finding{good, "kingo pod " + v + ", a build of its own"}
+		return finding{good, "kingo-pod " + v + ", a build of its own"}
 	case unknown:
-		return finding{good, "kingo pod " + v}
+		return finding{good, "kingo-pod " + v}
 	case newerOut:
-		return finding{warn, fmt.Sprintf("A newer kingo pod is out (%s). Get it: kp update", lk.newest.Version)}
+		return finding{warn, fmt.Sprintf("A newer kingo-pod is out (%s). Get it: kp update", lk.newest.Version)}
 	}
-	return finding{good, "kingo pod " + v + ", the newest"}
+	return finding{good, "kingo-pod " + v + ", the newest"}
 }
 
 // The page.
@@ -443,12 +443,12 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		row("Also", strings.Join(others, ", ")+" · all: kp projects")
 	}
 	fmt.Fprintln(w)
-	line := "kingo pod " + version.Version
+	line := "kingo-pod " + version.Version
 	switch lk.newer {
 	case newerOut:
 		line += ", a newer one is out: " + lk.newest.Version
 	case unknown:
-		line += " (kingo pod could not check for a newer one)"
+		line += " (kingo-pod could not check for a newer one)"
 	case newest:
 		line += ", the newest"
 	}
@@ -461,7 +461,7 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 func (a *App) kingoUses(lk *looked) string {
 	s := ""
 	if lk.kingoSize >= 1e6 {
-		s = " · kingo pod uses " + size(uint64(lk.kingoSize), 1e9)
+		s = " · kingo-pod uses " + size(uint64(lk.kingoSize), 1e9)
 	}
 	if lk.apps != nil && lk.apps.size >= 1e6 {
 		s += " · the apps " + size(lk.apps.size, 1e9)
@@ -502,7 +502,7 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 		newest = "newest: unknown (" + lk.newestErr.Error() + ")"
 	}
 	self, _ := os.Executable()
-	row("kingo pod", strings.Join([]string{version.Version, a.short(self), newest}, " · "))
+	row("kingo-pod", strings.Join([]string{version.Version, a.short(self), newest}, " · "))
 	in := lk.laptop
 	row("System", strings.Join(nonEmpty(versions.Platform(), in.Kind, systemName(in, a.WSL), in.Chip, fmt.Sprintf("%d cores", in.Cores)), " · "))
 	row("Memory", fmt.Sprintf("%s of %s in use", size(in.MemUsed, 1<<30), size(in.MemTotal, 1<<30)))
@@ -518,9 +518,9 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 	case lk.blockErr != nil:
 		row("Shell", sh+" · "+a.short(lk.rc)+" · "+lk.blockErr.Error())
 	default:
-		names := "no kingo pod lines"
+		names := "no kingo-pod lines"
 		if lk.hasBlock {
-			names = "kingo pod's lines: " + orNone(strings.Join(lk.names, " "))
+			names = "kingo-pod's lines: " + orNone(strings.Join(lk.names, " "))
 		}
 		if lk.kingo1 {
 			names += " · kingo 1's lines too"

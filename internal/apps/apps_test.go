@@ -60,7 +60,7 @@ func TestSets(t *testing.T) {
 		t.Errorf("Choosable: %v", got)
 	}
 	if Choosable("9.9.9") != nil {
-		t.Error("apps of a set kingo pod does not know")
+		t.Error("apps of a set kingo-pod does not know")
 	}
 	// as versions, not as text: 2.10.0 is newer than 2.9.0
 	sets["2.10.0"], sets["2.9.0"] = sets["2.0.0"], sets["2.0.0"]
@@ -111,7 +111,7 @@ func TestRunArgs(t *testing.T) {
 	}
 	// n8n makes its key and keeps it in its volume (Frank, 1 Dec)
 	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "N8N_ENCRYPTION_KEY=") }) {
-		t.Errorf("n8n's key from kingo pod: %v", env)
+		t.Errorf("n8n's key from kingo-pod: %v", env)
 	}
 	if !slices.IsSorted(env) {
 		t.Errorf("env not sorted: %v", env)
@@ -154,7 +154,7 @@ func TestLangflowArgs(t *testing.T) {
 		}
 	}
 	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "LANGFLOW_SECRET_KEY=") }) {
-		t.Errorf("Langflow's key from kingo pod: %v", env)
+		t.Errorf("Langflow's key from kingo-pod: %v", env)
 	}
 }
 
@@ -735,12 +735,12 @@ func TestFindPodman(t *testing.T) {
 
 func TestObjects(t *testing.T) {
 	var v any
-	json.Unmarshal([]byte(`{"data":{"count":2,"items":[{"id":"a","label":"kingo pod","scopes":["x"]},{"id":"b","label":"agent (kingo pod)"},{"id":"c"}]}}`), &v)
+	json.Unmarshal([]byte(`{"data":{"count":2,"items":[{"id":"a","label":"kingo-pod","scopes":["x"]},{"id":"b","label":"agent (kingo-pod)"},{"id":"c"}]}}`), &v)
 	got := objects(v, "id", "label")
-	if len(got) != 2 || got[0]["id"] != "a" || got[1]["label"] != "agent (kingo pod)" {
+	if len(got) != 2 || got[0]["id"] != "a" || got[1]["label"] != "agent (kingo-pod)" {
 		t.Errorf("%v", got)
 	}
-	json.Unmarshal([]byte(`{"data":[{"id":"a","label":"kingo pod"}]}`), &v)
+	json.Unmarshal([]byte(`{"data":[{"id":"a","label":"kingo-pod"}]}`), &v)
 	if got := objects(v, "id", "label"); len(got) != 1 {
 		t.Errorf("a list: %v", got)
 	}

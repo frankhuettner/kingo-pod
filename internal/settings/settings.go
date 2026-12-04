@@ -21,8 +21,8 @@ var RightClickEntries = []string{"kpc", "kpcy", "kpcl", "kpcyl", "kpo", "kpoy"}
 
 // Settings are the choices `kingo setup` changes (Skizze, Runden 29–34).
 type Settings struct {
-	TabCompletion bool     `toml:"tab-completion" comment:"Tab completes kingo pod's commands in the terminal."`
-	Commits       bool     `toml:"commits" comment:"kingo pod commits your files before and after each session."`
+	TabCompletion bool     `toml:"tab-completion" comment:"Tab completes kingo-pod's commands in the terminal."`
+	Commits       bool     `toml:"commits" comment:"kingo-pod commits your files before and after each session."`
 	NonoList      bool     `toml:"nono-list" comment:"After a session, the sandbox lists what it blocked."`
 	RightClick    []string `toml:"right-click" comment:"Entries in the right-click menu of a folder (Mac)."`
 }
@@ -56,7 +56,7 @@ func Load(path string) (Settings, error) {
 		var bad *toml.DecodeError
 		switch {
 		case errors.As(err, &missing):
-			return Defaults(), fmt.Errorf("%s: kingo pod does not know this setting:\n%s", path, missing.String())
+			return Defaults(), fmt.Errorf("%s: kingo-pod does not know this setting:\n%s", path, missing.String())
 		case errors.As(err, &bad):
 			row, _ := bad.Position()
 			return Defaults(), fmt.Errorf("%s, line %d: %s", path, row, bad.Error())
@@ -66,13 +66,13 @@ func Load(path string) (Settings, error) {
 	}
 	for _, e := range s.RightClick {
 		if !slices.Contains(RightClickEntries, e) {
-			return Defaults(), fmt.Errorf("%s: right-click: kingo pod has no entry %q (it has %v)", path, e, RightClickEntries)
+			return Defaults(), fmt.Errorf("%s: right-click: kingo-pod has no entry %q (it has %v)", path, e, RightClickEntries)
 		}
 	}
 	return s, nil
 }
 
-const header = "# kingo pod's settings. Change them with: kp setup\n\n"
+const header = "# kingo-pod's settings. Change them with: kp setup\n\n"
 
 // Save writes the settings in one step.
 func Save(path string, s Settings) error {

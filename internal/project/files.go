@@ -34,11 +34,11 @@ var folders = []string{
 // NotesFile is where an agent leaves notes for the next session (Runde 9, V6).
 const NotesFile = "ai-memory/notes-for-next-session.md"
 
-const headerStart = "<!-- kingo pod project "
+const headerStart = "<!-- kingo-pod project "
 
 // Header is the first line of AGENTS.md (decided with the plan of step 2).
 func Header(id string) string {
-	return headerStart + id + "; kingo pod writes this file, put your own text in ai-briefing/team/ -->"
+	return headerStart + id + "; kingo-pod writes this file, put your own text in ai-briefing/team/ -->"
 }
 
 // ReadID is the project ID in the first line of dir/AGENTS.md, or "". An
@@ -179,7 +179,7 @@ func readOwn(root *os.Root, name string) ([]byte, error) {
 }
 
 func linkNote(name string) string {
-	return name + " was a link. kingo pod wrote its own file in its place; what the link pointed to is untouched."
+	return name + " was a link. kingo-pod wrote its own file in its place; what the link pointed to is untouched."
 }
 
 func writeIfChanged(root *os.Root, name, content string) error {
@@ -221,7 +221,7 @@ func writeAgentsMD(root *os.Root, id, lastSum string, now time.Time, c *Course) 
 		if err := fsx.WriteFileIn(root, keep, []byte(body), 0o644, 0o755); err != nil {
 			return "", "", err
 		}
-		note = fmt.Sprintf("kingo pod writes AGENTS.md. The text that was in it is now in %s, where the agent reads it too.", filepath.ToSlash(keep))
+		note = fmt.Sprintf("kingo-pod writes AGENTS.md. The text that was in it is now in %s, where the agent reads it too.", filepath.ToSlash(keep))
 		text = agentsMD(id, briefing(root), c)
 	}
 	if err := fsx.WriteFileIn(root, "AGENTS.md", []byte(text), 0o644, 0o755); err != nil {
@@ -294,9 +294,9 @@ func agentsMD(id string, briefing []string, c *Course) string {
 	if c != nil {
 		b.WriteString(", for the course " + c.title())
 	}
-	b.WriteString(". kingo pod started you, inside a sandbox: you can read and change the files of this folder, and little else.\n\n## The folders\n\n")
+	b.WriteString(". kingo-pod started you, inside a sandbox: you can read and change the files of this folder, and little else.\n\n## The folders\n\n")
 	if c != nil {
-		b.WriteString("- `course-material/`: what the course brings, such as workbooks, data and slides. Read it, but do not change it: kingo pod puts in each new version of the course. To change a file, copy it to another folder first.\n")
+		b.WriteString("- `course-material/`: what the course brings, such as workbooks, data and slides. Read it, but do not change it: kingo-pod puts in each new version of the course. To change a file, copy it to another folder first.\n")
 	}
 	b.WriteString(`- ` + "`ai-briefing/`" + `: what you should know about this project. Read its files before you start.
 - ` + "`ai-skills/`" + `: skills for this project.
@@ -305,14 +305,14 @@ func agentsMD(id string, briefing []string, c *Course) string {
 `)
 	outside := "`from-kingo-pod/`"
 	if c != nil {
-		b.WriteString("- `from-kingo-pod/` holds what kingo pod and the course bring. kingo pod replaces it with each update. Put your own versions in `team/`.\n")
-		b.WriteString("- `" + SavedDir + "/`: files the student had changed, kept there when kingo pod put in a new version of the course.\n")
+		b.WriteString("- `from-kingo-pod/` holds what kingo-pod and the course bring. kingo-pod replaces it with each update. Put your own versions in `team/`.\n")
+		b.WriteString("- `" + SavedDir + "/`: files the student had changed, kept there when kingo-pod put in a new version of the course.\n")
 		outside = "`course-material/`, " + outside
 	} else {
-		b.WriteString("- `from-kingo-pod/` holds what kingo pod brings. kingo pod replaces it with each update. Put your own versions in `team/`.\n")
+		b.WriteString("- `from-kingo-pod/` holds what kingo-pod brings. kingo-pod replaces it with each update. Put your own versions in `team/`.\n")
 	}
 	b.WriteString(`
-kingo pod commits the student's files before and after each session. What kingo pod or you write (this file, ` + outside + `, ` + "`ai-memory/`" + `, ` + "`ai-sessions/`" + `) stays out of git.
+kingo-pod commits the student's files before and after each session. What kingo-pod or you write (this file, ` + outside + `, ` + "`ai-memory/`" + `, ` + "`ai-sessions/`" + `) stays out of git.
 
 ## Briefing
 `)
@@ -371,8 +371,8 @@ Name each file by its path in the project. Write no keys, passwords or personal 
 // (large, personal, all that was typed), what kingo links for the agents
 // (.claude/), and files no one wants in git.
 const (
-	startMark = "# kingo pod: start"
-	endMark   = "# kingo pod: end"
+	startMark = "# kingo-pod: start"
+	endMark   = "# kingo-pod: end"
 )
 
 var ignored = []string{
@@ -396,10 +396,10 @@ var ignored = []string{
 // undo one of kingo's; course-material/ is kingo's, so not in git either.
 func gitignoreBody(c *Course) string {
 	var b strings.Builder
-	b.WriteString("# kingo pod writes the lines up to \"" + endMark + "\"; put your own lines outside them.\n")
+	b.WriteString("# kingo-pod writes the lines up to \"" + endMark + "\"; put your own lines outside them.\n")
 	if c != nil {
 		if len(c.Lines) > 0 {
-			b.WriteString("# from the course " + c.Name + ":\n" + strings.Join(c.Lines, "\n") + "\n# kingo pod's own:\n")
+			b.WriteString("# from the course " + c.Name + ":\n" + strings.Join(c.Lines, "\n") + "\n# kingo-pod's own:\n")
 		}
 		b.WriteString(materialLine + "\n")
 	}
@@ -426,7 +426,7 @@ func writeGitignore(root *os.Root, c *Course) (note string, err error) {
 	}
 	text, err := withBlock(string(old), c)
 	if err != nil {
-		return "", fmt.Errorf("%s: %v. Put back the line kingo pod needs, or delete both, then start again", filepath.Join(root.Name(), ".gitignore"), err)
+		return "", fmt.Errorf("%s: %v. Put back the line kingo-pod needs, or delete both, then start again", filepath.Join(root.Name(), ".gitignore"), err)
 	}
 	if text == string(old) && note == "" {
 		return "", nil
@@ -512,7 +512,7 @@ description: Recipes for the course's apps on this laptop: n8n's API (workflows,
 
 # Use the apps of the course
 
-kingo pod started you with the apps' addresses and your keys in your environment. Use them from there, as ` + "`$N8N_API_KEY`" + ` and the others: never write a key itself into a file, a workflow or a flow, where it would land in git and in what the student hands in.
+kingo-pod started you with the apps' addresses and your keys in your environment. Use them from there, as ` + "`$N8N_API_KEY`" + ` and the others: never write a key itself into a file, a workflow or a flow, where it would land in git and in what the student hands in.
 
 ## n8n
 

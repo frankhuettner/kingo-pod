@@ -101,7 +101,7 @@ func (a *App) callOf(l *project.List, c *course.Course, rest []string) (*courseC
 	names := slices.Sorted(maps.Keys(c.Commands))
 	switch {
 	case !c.HasCommands():
-		return nil, usageError{fmt.Sprintf("the course %s has no commands of its own. kingo pod's: kp help", c.Name)}
+		return nil, usageError{fmt.Sprintf("the course %s has no commands of its own. kingo-pod's: kp help", c.Name)}
 	case p == nil:
 		addr := "<its address>"
 		if in := a.installed(c.Name); in != nil && in.Address != "" {
@@ -129,12 +129,12 @@ func (a *App) runCall(call *courseCall) error {
 	dir := cmp.Or(a.cwd(), call.project.Dir)
 	argv := append([]string{"sh", file}, call.args...)
 	if a.DryRun() {
-		fmt.Fprintf(a.Out, "dry run: kingo pod would run %s in %s\n", strings.Join(argv, " "), dir)
+		fmt.Fprintf(a.Out, "dry run: kingo-pod would run %s in %s\n", strings.Join(argv, " "), dir)
 		return nil
 	}
 	code, err := a.Spawn(dir, "/bin/sh", argv, a.callEnv(call))
 	if err != nil {
-		return fmt.Errorf("kingo pod could not run kp %s: %w", call.name, err)
+		return fmt.Errorf("kingo-pod could not run kp %s: %w", call.name, err)
 	}
 	a.Log.Info("course command", "course", call.project.Course, "command", call.name, "exit", code)
 	if code != 0 {
@@ -200,7 +200,7 @@ func (a *App) writeCourseCommands(w io.Writer) {
 
 // writeCallHelp is kingo help for a course's command.
 func (a *App) writeCallHelp(w io.Writer, call *courseCall) {
-	fmt.Fprintf(w, "kp %s: %s\n\nA command of the course %s (%s). kingo pod runs it with sh, with your rights,\noutside the sandbox.\n",
+	fmt.Fprintf(w, "kp %s: %s\n\nA command of the course %s (%s). kingo-pod runs it with sh, with your rights,\noutside the sandbox.\n",
 		call.name, call.cmd.About, call.project.Course, call.cmd.Run)
 }
 

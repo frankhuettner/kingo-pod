@@ -44,7 +44,7 @@ func undoCourse(t *testing.T) (l *laptop, dir, course string, f *fakePodman) {
 func TestUndo(t *testing.T) {
 	l, dir, course, f := undoCourse(t)
 	r := l.run("", "undo")
-	if r.code != 0 || r.out != "kingo pod has saved no moment of "+course+" yet. It saves one before each session.\n" {
+	if r.code != 0 || r.out != "kingo-pod has saved no moment of "+course+" yet. It saves one before each session.\n" {
 		t.Fatalf("no moment: %d %q %s", r.code, r.out, r.err)
 	}
 
@@ -65,7 +65,7 @@ func TestUndo(t *testing.T) {
 	saved := filepath.Base(list[0].Dir)
 
 	r = l.run("", "undo")
-	contains(t, "the list", r.out, "The moments kingo pod saved of "+course+":\n  today 11:40      saved by you\n  today 11:40      saved by you  (your files only)\n",
+	contains(t, "the list", r.out, "The moments kingo-pod saved of "+course+":\n  today 11:40      saved by you\n  today 11:40      saved by you  (your files only)\n",
 		"To bring one back, or to start the apps anew: kp undo in a terminal.")
 
 	// your files: the changed one back, the new one gone; the moment
@@ -166,7 +166,7 @@ func TestUndo(t *testing.T) {
 	r = l.run("", "undo", "--to", saved, "--what", "files")
 	os.Chmod(locked, 0o644)
 	os.Remove(locked)
-	if r.code != 1 || !strings.Contains(r.err, "kingo pod changed nothing, because it could not save how it is now first: it lacks your files") ||
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod changed nothing, because it could not save how it is now first: it lacks your files") ||
 		read(t, filepath.Join(dir, "notes.md")) != "unsaved" {
 		t.Errorf("unsaved files: %d %s", r.code, r.err)
 	}
@@ -175,7 +175,7 @@ func TestUndo(t *testing.T) {
 	for _, c := range []struct{ to, what, msg string }{
 		{saved, "langflow", "what goes back: everything, files, n8n, classroom, or one of them"},
 		{saved, "n8n/nope", "the moment has no workflow nope"},
-		{"2020-01-01-000000-session", "files", "kingo pod has no moment \"2020-01-01-000000-session\" of " + course},
+		{"2020-01-01-000000-session", "files", "kingo-pod has no moment \"2020-01-01-000000-session\" of " + course},
 		{"beginning", "langflow", "what starts anew: n8n or everything"},
 	} {
 		if r := l.run("", "undo", "--to", c.to, "--what", c.what); r.code != 1 || !strings.Contains(r.err, c.msg) {
@@ -201,7 +201,7 @@ func TestUndo(t *testing.T) {
 	f.dumpFails = true
 	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("fourth"), 0o644)
 	r = l.run("", "undo", "--to", saved, "--what", "everything")
-	if r.code != 1 || !strings.Contains(r.err, "kingo pod changed nothing, because it could not save how it is now first") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod changed nothing, because it could not save how it is now first") {
 		t.Errorf("no backup: %d %s", r.code, r.err)
 	}
 	if read(t, filepath.Join(dir, "notes.md")) != "fourth" {
@@ -260,7 +260,7 @@ func TestUndoNewerApps(t *testing.T) {
 	text := read(t, about)
 	os.WriteFile(about, []byte(strings.Replace(text, `apps = '2.0.0'`, `apps = '9.9.9'`, 1)), 0o600)
 	r := l.run("", "undo", "--to", filepath.Base(list[0].Dir), "--what", "n8n")
-	if r.code != 1 || !strings.Contains(r.err, "! This moment is from newer versions of the apps (those of kingo pod 9.9.9)") ||
+	if r.code != 1 || !strings.Contains(r.err, "! This moment is from newer versions of the apps (those of kingo-pod 9.9.9)") ||
 		!strings.Contains(r.err, "what goes back: everything, files, or one of them") {
 		t.Errorf("%d %s", r.code, r.err)
 	}
@@ -310,7 +310,7 @@ func TestKcLetsNewCourseDataWait(t *testing.T) {
 	l.podman = f
 	r = l.run("", "update", "--programs")
 	contains(t, "update", r.out, "✓ abp-fmba-2027 1.2.0 is here (before: 1.1.0): Mails.",
-		"The new version brings new course data for classroom; kingo pod did not load it. To load it later: kp undo, then the beginning, then course data.")
+		"The new version brings new course data for classroom; kingo-pod did not load it. To load it later: kp undo, then the beginning, then course data.")
 	if f.called("exec", "-i", "kingo-pod-abp-fmba-2027-postgres", "psql", "-U", "kingo", "-d", "classroom") != 0 {
 		t.Errorf("loaded without a yes: %v", f.calls)
 	}

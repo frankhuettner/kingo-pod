@@ -227,7 +227,7 @@ func (a *App) root(extra ...*cobra.Command) *cobra.Command {
 	root.SetIn(a.In)
 	root.SetOut(a.Out)
 	root.SetErr(a.Err)
-	root.SetVersionTemplate("kingo pod {{.Version}}\n")
+	root.SetVersionTemplate("kingo-pod {{.Version}}\n")
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return usageError{fmt.Sprintf("%s. See: kp help", err)}
 	})
@@ -245,7 +245,7 @@ func (a *App) root(extra ...*cobra.Command) *cobra.Command {
 	// into a root that already has subcommands.
 	help := &cobra.Command{
 		Use:         "help [all | <command>]",
-		Short:       "what kingo pod can do; \"kp help all\" shows everything",
+		Short:       "what kingo-pod can do; \"kp help all\" shows everything",
 		Annotations: map[string]string{levelKey: Student},
 		RunE: func(c *cobra.Command, args []string) error {
 			switch {
@@ -262,7 +262,7 @@ func (a *App) root(extra ...*cobra.Command) *cobra.Command {
 					a.writeCallHelp(c.OutOrStdout(), call)
 					return nil
 				}
-				return usageError{fmt.Sprintf("kingo pod has no command %q. See: kp help", strings.Join(args, " "))}
+				return usageError{fmt.Sprintf("kingo-pod has no command %q. See: kp help", strings.Join(args, " "))}
 			}
 			return target.Help()
 		},
@@ -290,7 +290,7 @@ func friendly(err error) error {
 		if i := strings.Index(rest, " for "); i >= 0 {
 			name = rest[:i]
 		}
-		return usageError{fmt.Sprintf("%s is not a kingo pod command. See: kp help", name)}
+		return usageError{fmt.Sprintf("%s is not a kingo-pod command. See: kp help", name)}
 	}
 	if strings.HasPrefix(msg, "accepts ") || strings.HasPrefix(msg, "requires ") {
 		return usageError{fmt.Sprintf("%s. See: kp help", msg)}

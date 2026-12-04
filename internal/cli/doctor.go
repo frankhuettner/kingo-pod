@@ -28,7 +28,7 @@ import (
 func (a *App) doctorCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
-		Short: "check kingo pod, the sandbox, the agents and your key, and say what to do",
+		Short: "check kingo-pod, the sandbox, the agents and your key, and say what to do",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			return a.doctor(c.Context())
@@ -41,7 +41,7 @@ func (a *App) doctorCmd() *cobra.Command {
 const clockSkew = 5 * time.Minute
 
 func (a *App) doctor(ctx context.Context) error {
-	fmt.Fprint(a.Out, "kp doctor checks kingo pod, the sandbox and the agents on this laptop.\n\n")
+	fmt.Fprint(a.Out, "kp doctor checks kingo-pod, the sandbox and the agents on this laptop.\n\n")
 	lk := a.look(ctx, 10*time.Second, false)
 	// the slow ones at once, next to the question to GitHub
 	var sandbox, key, disk finding
@@ -117,9 +117,9 @@ func (a *App) internetFinding(lk *looked) finding {
 		strings.Contains(err.Error(), "certificate has expired or is not yet valid"):
 		return finding{bad, "The laptop's clock seems wrong: GitHub's certificate looks out of date to it. " + a.clockAdvice()}
 	case errors.As(err, &unverified), strings.Contains(err.Error(), "x509:"):
-		return finding{warn, fmt.Sprintf("kingo pod's connection to GitHub did not check out (%v). A wrong clock does this, and so does a network that reads along (some campus or hotel networks). If the clock is wrong: %s", err, a.clockAdvice())}
+		return finding{warn, fmt.Sprintf("kingo-pod's connection to GitHub did not check out (%v). A wrong clock does this, and so does a network that reads along (some campus or hotel networks). If the clock is wrong: %s", err, a.clockAdvice())}
 	case lk.serverTime.IsZero():
-		return finding{warn, fmt.Sprintf("kingo pod could not reach GitHub, where updates come from (%v). Check the internet connection", err)}
+		return finding{warn, fmt.Sprintf("kingo-pod could not reach GitHub, where updates come from (%v). Check the internet connection", err)}
 	}
 	if !lk.serverTime.IsZero() {
 		off := lk.answered.Sub(lk.serverTime)
@@ -132,9 +132,9 @@ func (a *App) internetFinding(lk *looked) finding {
 	}
 	switch {
 	case err != nil:
-		return finding{warn, fmt.Sprintf("GitHub answered, but kingo pod could not read which kingo pod is the newest (%v). Try again later; if it stays so, tell your teacher", err)}
+		return finding{warn, fmt.Sprintf("GitHub answered, but kingo-pod could not read which kingo-pod is the newest (%v). Try again later; if it stays so, tell your teacher", err)}
 	case lk.serverTime.IsZero():
-		return finding{good, "kingo pod can reach where its updates come from"}
+		return finding{good, "kingo-pod can reach where its updates come from"}
 	}
 	return finding{good, "The internet works, and the laptop's clock is right"}
 }
@@ -225,9 +225,9 @@ func (a *App) liveKeyFinding(ctx context.Context, lk *looked) finding {
 	lk.checks.Save(a.checksFile())
 	switch {
 	case errors.Is(err, keys.ErrOffline):
-		return finding{warn, fmt.Sprintf("kingo pod could not reach %s to check your key %q. Check the internet connection", keys.KindName(k.Kind), k.Name)}
+		return finding{warn, fmt.Sprintf("kingo-pod could not reach %s to check your key %q. Check the internet connection", keys.KindName(k.Kind), k.Name)}
 	case err != nil && !errors.Is(err, keys.ErrRejected):
-		return finding{warn, fmt.Sprintf("kingo pod could not check your key %q: %v", k.Name, err)}
+		return finding{warn, fmt.Sprintf("kingo-pod could not check your key %q: %v", k.Name, err)}
 	}
 	return a.keyFinding(lk)
 }

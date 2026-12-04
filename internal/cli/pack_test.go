@@ -50,7 +50,7 @@ func TestPackAndLoad(t *testing.T) {
 	if slices.ContainsFunc(names, func(n string) bool {
 		return n == "AGENTS.md" || strings.HasPrefix(n, "course-material/") || strings.HasPrefix(n, "ai-briefing/from-kingo-pod/") || strings.HasPrefix(n, ".git/")
 	}) {
-		t.Errorf("kingo pod's own files in it: %v", names)
+		t.Errorf("kingo-pod's own files in it: %v", names)
 	}
 
 	// changed since: the packed file's version comes in
@@ -82,7 +82,7 @@ func TestPackAndLoad(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "secret.md"), []byte("OPENROUTER="+goodKey), 0o644)
 	os.Remove(file)
 	r = l.run("", "projects", "pack", dir)
-	if r.code == 0 || !strings.Contains(r.err, "kingo pod packed nothing, because a key it knows is in it: secret.md holds your key course key.") {
+	if r.code == 0 || !strings.Contains(r.err, "kingo-pod packed nothing, because a key it knows is in it: secret.md holds your key course key.") {
 		t.Errorf("a key: %d %s %s", r.code, r.out, r.err)
 	}
 	if entries, _ := os.ReadDir(downloads); len(entries) != 0 {

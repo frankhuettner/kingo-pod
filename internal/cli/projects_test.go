@@ -47,7 +47,7 @@ func TestProjectsNew(t *testing.T) {
 	l.run(goodKey+"\n", "keys", "add", "course key")
 	r := l.run("", "projects", "new", "~/projects/practice")
 	dir := filepath.Join(l.places.Home, "projects", "practice")
-	if r.code != 0 || !strings.Contains(r.out, "✓ practice is a kingo pod project now (~/projects/practice).") || !strings.Contains(r.out, "Open it with: kpc ~/projects/practice") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ practice is a kingo-pod project now (~/projects/practice).") || !strings.Contains(r.out, "Open it with: kpc ~/projects/practice") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	for _, f := range []string{"AGENTS.md", ".gitignore", ".git", project.NotesFile, "ai-briefing/team", "ai-sessions/claude"} {
@@ -69,7 +69,7 @@ func TestProjectsNew(t *testing.T) {
 	if r := l.run("", "projects"); !strings.Contains(r.out, "practice         ~/projects/practice · key: course key · used last") {
 		t.Errorf("list:\n%s", r.out)
 	}
-	if r := l.run("", "projects", "new", dir); r.code != 0 || !strings.Contains(r.out, "is a kingo pod project already") || len(projects(t, l).Projects) != 1 {
+	if r := l.run("", "projects", "new", dir); r.code != 0 || !strings.Contains(r.out, "is a kingo-pod project already") || len(projects(t, l).Projects) != 1 {
 		t.Errorf("again: %d %q", r.code, r.out)
 	}
 }
@@ -96,11 +96,11 @@ func TestKcNotAProject(t *testing.T) {
 	plain := filepath.Join(l.places.Home, "projects", "plain")
 	os.MkdirAll(plain, 0o755)
 	r := l.run("", "kpc", plain)
-	if r.code != 1 || !strings.Contains(r.err, "~/projects/plain is not a kingo pod project yet. Make it one: kp projects new ~/projects/plain") {
+	if r.code != 1 || !strings.Contains(r.err, "~/projects/plain is not a kingo-pod project yet. Make it one: kp projects new ~/projects/plain") {
 		t.Errorf("%d %q", r.code, r.err)
 	}
 	if _, err := os.Stat(filepath.Join(plain, "AGENTS.md")); err == nil {
-		t.Error("kingo pod changed a folder without asking")
+		t.Error("kingo-pod changed a folder without asking")
 	}
 }
 
@@ -212,7 +212,7 @@ func TestMovedProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := l.run("", "kpc", moved)
-	if r.code != 0 || !strings.Contains(r.err, "kingo pod found the project practice in its new folder, ~/work/practice.") {
+	if r.code != 0 || !strings.Contains(r.err, "kingo-pod found the project practice in its new folder, ~/work/practice.") {
 		t.Fatalf("%d %q", r.code, r.err)
 	}
 	if agentDir(t, l, "claude") != cfg {
@@ -276,7 +276,7 @@ func TestProjectsRemove(t *testing.T) {
 		t.Errorf("without --yes: %d %q", r.code, r.err)
 	}
 	r := l.run("", "projects", "remove", "~/projects/practice", "--yes")
-	if r.code != 0 || !strings.Contains(r.out, "✓ kingo pod forgot practice. The folder ~/projects/practice stays as it is.") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod forgot practice. The folder ~/projects/practice stays as it is.") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	if len(projects(t, l).Projects) != 0 {
@@ -299,11 +299,11 @@ func TestProjectInsideARepository(t *testing.T) {
 	os.MkdirAll(repo, 0o755)
 	project.Init(repo)
 	r := l.run("", "projects", "new", "~/GitHub/thesis/practice")
-	if r.code != 0 || !strings.Contains(r.out, "inside the git repository ~/GitHub/thesis: kingo pod does not start git here and does not commit") {
+	if r.code != 0 || !strings.Contains(r.out, "inside the git repository ~/GitHub/thesis: kingo-pod does not start git here and does not commit") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	if _, err := os.Stat(filepath.Join(repo, "practice", ".git")); err == nil {
-		t.Error("kingo pod started git inside a repository")
+		t.Error("kingo-pod started git inside a repository")
 	}
 }
 

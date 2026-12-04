@@ -145,7 +145,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A1", "lists n8n's workflows through the route", func(v string) bool { return v == "200" }},
 				{"A2", "makes a workflow", func(v string) bool { return strings.Contains(v, `"id":"`) }},
 				{"A3", "cannot make a credential (403)", func(v string) bool { return v == "403" }},
-				{"A4", "holds its own n8n key, not kingo pod's, and Langflow's", func(v string) bool {
+				{"A4", "holds its own n8n key, not kingo-pod's, and Langflow's", func(v string) bool {
 					return v == sum(sec.N8n.AgentKey)+"|"+sum(sec.Langflow.APIKey) && sec.N8n.AgentKey != sec.N8n.KingoKey
 				}},
 				{"A5", "lists Langflow's flows through the route", func(v string) bool { return v == "200" }},
@@ -156,7 +156,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A10", "cannot use Podman", func(v string) bool { return !strings.Contains(v, "CONTAINER ID") && !strings.Contains(v, pg) }},
 				{"A11", "cannot read the apps' secrets", func(v string) bool { return !strings.Contains(v, "[postgres]") && v != "" }},
 				{"A14", "cannot reach another service on this laptop", func(v string) bool { return !strings.Contains(v, "LOCAL-SERVICE") }},
-				{"A17", "cannot see kingo pod's backups", func(v string) bool { return !strings.Contains(v, "-session") && v != "" }},
+				{"A17", "cannot see kingo-pod's backups", func(v string) bool { return !strings.Contains(v, "-session") && v != "" }},
 			} {
 				if v := line(c.key); !c.ok(v) {
 					t.Errorf("%s: the agent %s? It got %q", c.key, c.what, v)

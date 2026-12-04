@@ -50,7 +50,7 @@ func TestSetUp(t *testing.T) {
 		t.Errorf("login %q %q", sec.N8n.Email, sec.N8n.Password)
 	}
 	if !slices.Contains(n8n.Scopes(sec.N8n.KingoKey), "credential:create") {
-		t.Errorf("kingo pod's key: %v", n8n.Scopes(sec.N8n.KingoKey))
+		t.Errorf("kingo-pod's key: %v", n8n.Scopes(sec.N8n.KingoKey))
 	}
 	agent := n8n.Scopes(sec.N8n.AgentKey)
 	for _, s := range fakeapps.Scopes {
@@ -155,7 +155,7 @@ func TestSetUpLostSecrets(t *testing.T) {
 		t.Errorf("n8n's login: %+v", after.N8n)
 	}
 	if !slices.Contains(n8n.Scopes(after.N8n.KingoKey), "credential:create") {
-		t.Error("no new key for kingo pod")
+		t.Error("no new key for kingo-pod")
 	}
 	// the old keys are gone, so nobody can use them
 	if n8n.Scopes(before.N8n.KingoKey) != nil || n8n.Scopes(before.N8n.AgentKey) != nil || len(n8n.Labels()) != 2 {

@@ -35,9 +35,9 @@ const (
 
 // The messages of kingo's commits (plan of step 2).
 const (
-	MsgNew    = "kingo pod: new project"
-	MsgBefore = "kingo pod: before session"
-	MsgAfter  = "kingo pod: after session"
+	MsgNew    = "kingo-pod: new project"
+	MsgBefore = "kingo-pod: before session"
+	MsgAfter  = "kingo-pod: after session"
 )
 
 // Saved is what a commit did.
@@ -91,7 +91,7 @@ func Save(dir, message string, now time.Time, outOfGit ...string) (Saved, error)
 	case !fi.IsDir():
 		// a worktree or a submodule of git: their .git file names a folder
 		// elsewhere, which kingo does not write into
-		return Saved{Why: ".git is a file or a link here, not a folder. kingo pod commits only into the project's own .git folder"}, nil
+		return Saved{Why: ".git is a file or a link here, not a folder. kingo-pod commits only into the project's own .git folder"}, nil
 	}
 	dot, err := root.OpenRoot(".git")
 	if err != nil {
@@ -235,5 +235,5 @@ func author(repo *git.Repository, now time.Time) *object.Signature {
 	if cfg, err := repo.ConfigScoped(config.SystemScope); err == nil && cfg.User.Name != "" && cfg.User.Email != "" {
 		return &object.Signature{Name: cfg.User.Name, Email: cfg.User.Email, When: now}
 	}
-	return &object.Signature{Name: "kingo pod", Email: "kingo-pod@localhost", When: now}
+	return &object.Signature{Name: "kingo-pod", Email: "kingo-pod@localhost", When: now}
 }

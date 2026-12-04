@@ -18,7 +18,7 @@ const HowToFile = "HOW-TEACHERS-PUBLISH-THIS-COURSE.html"
 var howTo string
 
 // HowTo is the page for the course name; installer is the address of
-// install.sh, for the line of the students who have no kingo pod yet.
+// install.sh, for the line of the students who have no kingo-pod yet.
 func HowTo(name, installer string) string {
 	return strings.NewReplacer("{{COURSE}}", name, "{{INSTALLER}}", installer).Replace(howTo)
 }

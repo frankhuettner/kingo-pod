@@ -72,7 +72,7 @@ jobs:
           codesign -dv dist/kp-darwin-arm64 2>&1 | tee signature.txt
           grep -q "Signature=adhoc" signature.txt
           got=$(dist/kp-darwin-arm64 --version)
-          want="kingo pod $(cat dist/VERSION)"
+          want="kingo-pod $(cat dist/VERSION)"
           echo "$got"
           [ "$got" = "$want" ]
 

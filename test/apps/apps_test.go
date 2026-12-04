@@ -77,7 +77,7 @@ func (w *world) kingo(dir string, args ...string) (code int, out, errOut string)
 	} else if err != nil {
 		w.t.Fatal(err)
 	}
-	w.t.Logf("kingo pod %s → %d\n%s%s", strings.Join(args, " "), code, o.String(), e.String())
+	w.t.Logf("kingo-pod %s → %d\n%s%s", strings.Join(args, " "), code, o.String(), e.String())
 	return code, o.String(), e.String()
 }
 
@@ -536,7 +536,7 @@ func TestAppsInPodman(t *testing.T) {
 		ps := w.podmanOut(t, "ps", "--filter", "name="+n8n, "--format", "{{.Image}}")
 		img, _ := apps.Course{From: "2.0.0"}.Image("n8n")
 		if ps != img.Ref() {
-			t.Errorf("ps names n8n's image %q, kingo pod ran %q", ps, img.Ref())
+			t.Errorf("ps names n8n's image %q, kingo-pod ran %q", ps, img.Ref())
 		}
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
 		wf := `{"name":"Triage","nodes":[{"parameters":{},"id":"0f6c1d2e-0000-4000-8000-000000000002","name":"Start","type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]}],"connections":{},"settings":{}}`
@@ -919,7 +919,7 @@ func TestAppsInPodman(t *testing.T) {
 		// kingo's old keys went: one of each label is left
 		code, out = call(n8nOwner(t, again), "GET", n8nURL+"/rest/api-keys", "", "browser-id", "test")
 		t.Logf("GET /rest/api-keys: %d %.400s", code, out)
-		if strings.Count(out, `"label":"kingo pod"`) != 1 || strings.Count(out, `"label":"agent (kingo pod)"`) != 1 {
+		if strings.Count(out, `"label":"kingo-pod"`) != 1 || strings.Count(out, `"label":"agent (kingo-pod)"`) != 1 {
 			t.Errorf("keys: %.400s", out)
 		}
 	})
@@ -1012,7 +1012,7 @@ func TestAppsInPodman(t *testing.T) {
 	t.Run("no socket", func(t *testing.T) {
 		out, _ := exec.Command("systemctl", "--user", "is-active", "podman.socket").CombinedOutput()
 		if strings.TrimSpace(string(out)) == "active" {
-			t.Error("podman.socket runs; kingo pod must not need it")
+			t.Error("podman.socket runs; kingo-pod must not need it")
 		}
 	})
 	w.kingo(dir, "down")

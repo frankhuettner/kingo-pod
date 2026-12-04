@@ -391,7 +391,7 @@ types.launch = async function (options) {
   try { return lockBrowser(await launch.call(this, withKingo(options))); } catch (e) {
     const mode = process.env.KINGO_BROWSER_MODE;
     if (process.platform !== 'darwin' || mode === 'single' || mode === 'multi') throw explain(e);
-    process.stderr.write('kingo pod: Chrome did not start as usual here, so it runs as one program now.\n');
+    process.stderr.write('kingo-pod: Chrome did not start as usual here, so it runs as one program now.\n');
     process.env.KINGO_BROWSER_MODE = 'single';
     try { return lockBrowser(await launch.call(this, withKingo(options))); } catch (e2) { throw explain(e2); }
   }

@@ -30,7 +30,7 @@ func TestNewKey(t *testing.T) {
 		t.Errorf("key folder %v", di.Mode())
 	}
 	data, _ := os.ReadFile(path)
-	if !strings.Contains(string(data), "made by kingo pod on 30 November 2026") || !strings.Contains(string(data), "never put it in git") {
+	if !strings.Contains(string(data), "made by kingo-pod on 30 November 2026") || !strings.Contains(string(data), "never put it in git") {
 		t.Errorf("key file:\n%s", data)
 	}
 	msg := []byte("kingo-course-file/1\n")

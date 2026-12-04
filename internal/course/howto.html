@@ -33,11 +33,11 @@
 <body>
 
 <h1>How teachers publish the course {{COURSE}}</h1>
-<p class="sub">This page is for the teacher of this course. It explains how you get the course to your students. The page stays in your course folder. kingo pod never gives it to your students.</p>
+<p class="sub">This page is for the teacher of this course. It explains how you get the course to your students. The page stays in your course folder. kingo-pod never gives it to your students.</p>
 
-<p>kingo pod brings your course onto the laptops of your students. It brings the course material, the briefing for their AI, the skills for their AI, and the apps that the course needs.</p>
+<p>kingo-pod brings your course onto the laptops of your students. It brings the course material, the briefing for their AI, the skills for their AI, and the apps that the course needs.</p>
 <p>You do three things. First, you build the course into one file. This file is called the <b>course package</b>, and its name is <code>{{COURSE}}.kp</code>. Second, you put this file on the web. Third, you give your students its address.</p>
-<p>Later, you can publish a new version of the course. The kingo pod of your students then gets the new version by itself.</p>
+<p>Later, you can publish a new version of the course. The kingo-pod of your students then gets the new version by itself.</p>
 
 <svg viewBox="0 0 860 210" role="img" aria-label="Your laptop builds the package, you upload it, your students install it">
   <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker></defs>
@@ -56,9 +56,9 @@
   <text x="585" y="88" text-anchor="middle" font-size="13" fill="#4b5563">install</text>
   <rect x="630" y="40" width="220" height="120" rx="14" fill="#f0fdf4" stroke="#15803d"/>
   <text x="740" y="78" text-anchor="middle" font-size="17" font-weight="700" fill="#14532d">Your students' laptops</text>
-  <text x="740" y="106" text-anchor="middle" font-size="14" fill="#1f2937">kingo pod checks the seal</text>
+  <text x="740" y="106" text-anchor="middle" font-size="14" fill="#1f2937">kingo-pod checks the seal</text>
   <text x="740" y="132" text-anchor="middle" font-size="14" font-family="Menlo, monospace" fill="#1f2937">kp install …</text>
-  <text x="430" y="192" text-anchor="middle" font-size="13" fill="#6b7280">The orange mark stands for your seal. kingo pod puts your seal on every package that you build.</text>
+  <text x="430" y="192" text-anchor="middle" font-size="13" fill="#6b7280">The orange mark stands for your seal. kingo-pod puts your seal on every package that you build.</text>
 </svg>
 
 <h2>How you publish the course, step by step</h2>
@@ -79,7 +79,7 @@
 <h3><span class="n">2</span> Build the course package</h3>
 <p>Run this command in the course folder:</p>
 <pre>kp course build</pre>
-<p>kingo pod then packs the course into one file, <code>{{COURSE}}.kp</code>. It seals this file with your signing key. The section about the signing key below explains what this means. Then kingo pod checks that your students can install the package.</p>
+<p>kingo-pod then packs the course into one file, <code>{{COURSE}}.kp</code>. It seals this file with your signing key. The section about the signing key below explains what this means. Then kingo-pod checks that your students can install the package.</p>
 </div>
 
 <div class="step">
@@ -91,17 +91,17 @@
   <li>Give the release a tag, for example <code>v1.0.0</code>. Attach the file <code>{{COURSE}}.kp</code>. Leave the box <b>Set as a pre-release</b> empty. Then publish the release.</li>
   <li>The address of your package is then:<br><code>https://github.com/&lt;you&gt;/&lt;repository&gt;/releases/latest/download/{{COURSE}}.kp</code><br>This address stays the same for all your later releases.</li>
 </ol>
-<p class="note">Give your students the address of the package file itself. The address of the release page (<code>…/releases/tag/v1.0.0</code>) does not work. kingo pod says so when someone tries it.</p>
+<p class="note">Give your students the address of the package file itself. The address of the release page (<code>…/releases/tag/v1.0.0</code>) does not work. kingo-pod says so when someone tries it.</p>
 </div>
 
 <div class="step">
 <h3><span class="n">4</span> Tell your students how to install the course</h3>
 <p>Give your students one of the two lines below. In the line, replace <code>https://example.com/{{COURSE}}.kp</code> with the address of your uploaded package.</p>
-<p><span class="who s">Students who do not have kingo pod yet</span> paste this line into a terminal. On Windows, they paste it into Ubuntu (WSL). The line first installs kingo pod and then the course:</p>
+<p><span class="who s">Students who do not have kingo-pod yet</span> paste this line into a terminal. On Windows, they paste it into Ubuntu (WSL). The line first installs kingo-pod and then the course:</p>
 <pre>curl -fsSL {{INSTALLER}} | sh -s -- https://example.com/{{COURSE}}.kp</pre>
-<p><span class="who s">Students who already have kingo pod</span> type this line:</p>
+<p><span class="who s">Students who already have kingo-pod</span> type this line:</p>
 <pre>kp install https://example.com/{{COURSE}}.kp</pre>
-<p>Before your students confirm the installation, kingo pod shows them where the course comes from. It also shows them its fingerprint, its apps, and the keys that the course needs.</p>
+<p>Before your students confirm the installation, kingo-pod shows them where the course comes from. It also shows them its fingerprint, its apps, and the keys that the course needs.</p>
 </div>
 
 <div class="step">
@@ -111,13 +111,13 @@
   <li>Build the package again with <code>kp course build</code>.</li>
   <li>Upload the new package to the same place. It replaces the old package there. On GitHub, you make a new release and attach the new package with the same file name.</li>
 </ol>
-<p>The kingo pod of your students checks this address when they start their AI. When it finds a new version there, it installs it by itself. For this reason, the address must always stay the same.</p>
+<p>The kingo-pod of your students checks this address when they start their AI. When it finds a new version there, it installs it by itself. For this reason, the address must always stay the same.</p>
 </div>
 
 <h2>The signing key and the fingerprint</h2>
 
 <p>Think of a letter with a wax seal. Only the person who has the signet ring can make this seal. The person who gets the letter sees the seal. From the seal, this person knows who sent the letter.</p>
-<p>kingo pod works in the same way.</p>
+<p>kingo-pod works in the same way.</p>
 
 <svg viewBox="0 0 860 150" role="img" aria-label="The signet ring, the seal, and a description of the seal">
   <circle cx="140" cy="70" r="40" fill="none" stroke="#c2410c" stroke-width="10"/><circle cx="140" cy="30" r="18" fill="#c2410c"/>
@@ -133,23 +133,23 @@
   <div class="card key">
     <h4>Your signing key is like the signet ring</h4>
     <p>Your signing key is a small file on your laptop. It is here: <code>~/.config/kingo-pod/course-keys/{{COURSE}}.key</code></p>
-    <p>You need this key to make a legitimate change to this course. The kingo pod of your students only accepts a new version if it carries your seal.</p>
+    <p>You need this key to make a legitimate change to this course. The kingo-pod of your students only accepts a new version if it carries your seal.</p>
     <p class="rule">Do not share the key with others. Never upload it. Keep a copy of it in your password manager.</p>
   </div>
   <div class="card sig">
     <h4>The signature is like the seal on the letter</h4>
-    <p>When kingo pod builds a package, it seals the package with your key. If someone else changes the package later, the seal no longer fits. The kingo pod of your students then refuses the package.</p>
+    <p>When kingo-pod builds a package, it seals the package with your key. If someone else changes the package later, the seal no longer fits. The kingo-pod of your students then refuses the package.</p>
     <p class="rule">You do not need to do anything for this.</p>
   </div>
   <div class="card fp">
     <h4>The fingerprint is like a description of the seal</h4>
     <p>The fingerprint is a short code that belongs to your key, for example <code>3ab7 c9af 6bc1 3f1c 92a7</code>. The command <code>kp course build</code> shows it.</p>
     <p>You can make it public. It proves that a course package comes from you. Share it with your students, for example on the course page or on your first slide.</p>
-    <p>When your students install the course, their kingo pod shows the fingerprint of the package. If it is the same as yours, the package comes from you.</p>
+    <p>When your students install the course, their kingo-pod shows the fingerprint of the package. If it is the same as yours, the package comes from you.</p>
   </div>
 </div>
 
-<p class="note">When your students install the course for the first time, their kingo pod remembers your seal. After that, it only accepts new versions with the same seal. So the fingerprint matters at the first installation. At that moment, a wrong package could still get in, for example from a wrong address. When your students compare the fingerprint, they notice this.</p>
+<p class="note">When your students install the course for the first time, their kingo-pod remembers your seal. After that, it only accepts new versions with the same seal. So the fingerprint matters at the first installation. At that moment, a wrong package could still get in, for example from a wrong address. When your students compare the fingerprint, they notice this.</p>
 
 <h3>If you want to build on another computer</h3>
 <p>Your signing key is not in your course folder. This is on purpose. Many people may have your course folder: for example, colleagues in a shared Dropbox folder, or everyone who can see a public GitHub repository. If the key were in the folder, all these people would have your key too.</p>
@@ -158,17 +158,17 @@
   <li><b>Your course folder.</b> It contains a hidden file called <code>.kingo-pod-built</code>. This file remembers which versions you built and which key sealed them. Dropbox and git copy this file together with the folder.</li>
   <li><b>Your signing key.</b> Copy the file <code>{{COURSE}}.key</code> into the same folder on the other computer: <code>~/.config/kingo-pod/course-keys/</code>. You can take the key from your password manager, for example. On a Mac, the Finder hides the folder <code>.config</code>. To see it, press <b>Cmd + Shift + .</b> (period) in the Finder.</li>
 </ol>
-<p>Suppose the other computer has your course folder, but not your key. Then <code>kp course build</code> stops and tells you where the key must go. It does not make a new key, because the kingo pod of your students would not accept packages with a new key.</p>
+<p>Suppose the other computer has your course folder, but not your key. Then <code>kp course build</code> stops and tells you where the key must go. It does not make a new key, because the kingo-pod of your students would not accept packages with a new key.</p>
 
 <h3>If you lose your signing key</h3>
-<p>Without your signing key, no new version reaches your students. In this case, you make a new key. To do so, delete the hidden file <code>.kingo-pod-built</code> in your course folder. Then run <code>kp course build</code> again. kingo pod makes a new key and shows its fingerprint.</p>
+<p>Without your signing key, no new version reaches your students. In this case, you make a new key. To do so, delete the hidden file <code>.kingo-pod-built</code> in your course folder. Then run <code>kp course build</code> again. kingo-pod makes a new key and shows its fingerprint.</p>
 <p>Then tell your students about the new key, and give them the new fingerprint. Each student runs this line once to accept the new key:</p>
 <pre>kp install https://example.com/{{COURSE}}.kp --new-key</pre>
 
 <h2>If you want a password for the course</h2>
 <p>Everyone can download a package from a public place. If you want only your students to read the material, give the course a password:</p>
 <pre>kp course build --password</pre>
-<p>kingo pod then makes a password for you, or you type your own password. kingo pod encrypts the material with this password. Keep the password in your password manager and give it to your students. Your students type it once, when they install the course.</p>
+<p>kingo-pod then makes a password for you, or you type your own password. kingo-pod encrypts the material with this password. Keep the password in your password manager and give it to your students. Your students type it once, when they install the course.</p>
 <p>The name of the course, its version and its fingerprint can still be read without the password.</p>
 
 </body>

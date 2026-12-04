@@ -82,8 +82,8 @@ type writtenList struct {
 	Lines []string `toml:"lines,omitempty"`
 }
 
-const writtenHeader = `# The files kingo pod wrote into the project from its course, with their
-# SHA-256. kingo pod writes this list; a file that differs, the student changed.
+const writtenHeader = `# The files kingo-pod wrote into the project from its course, with their
+# SHA-256. kingo-pod writes this list; a file that differs, the student changed.
 
 `
 
@@ -313,7 +313,7 @@ func savedNote(files []string, dir string) string {
 	if len(list) > 5 {
 		list = append(slices.Clone(list[:5]), fmt.Sprintf("and %d more", len(files)-5))
 	}
-	return fmt.Sprintf("These files of the course were changed: %s. kingo pod kept them in %s/ and put in the course's own.",
+	return fmt.Sprintf("These files of the course were changed: %s. kingo-pod kept them in %s/ and put in the course's own.",
 		strings.Join(list, ", "), dir)
 }
 

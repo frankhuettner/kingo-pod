@@ -89,7 +89,7 @@ func (a *App) installed(name string) *course.Install {
 func (a *App) courseFindings(ctx context.Context) []finding {
 	list, err := course.LoadInstalls(a.Places.CoursesFile())
 	if err != nil {
-		return []finding{{bad, fmt.Sprintf("kingo pod cannot read its list of courses: %v", err)}}
+		return []finding{{bad, fmt.Sprintf("kingo-pod cannot read its list of courses: %v", err)}}
 	}
 	var out []finding
 	for _, in := range list.Courses {
@@ -100,7 +100,7 @@ func (a *App) courseFindings(ctx context.Context) []finding {
 		h, err := a.askCourse(ctx, in.Address)
 		switch {
 		case err != nil:
-			out = append(out, finding{warn, fmt.Sprintf("kingo pod cannot reach the course %s at %s: %v. kpc starts with the %s you have", in.Name, in.Address, err, in.Version)})
+			out = append(out, finding{warn, fmt.Sprintf("kingo-pod cannot reach the course %s at %s: %v. kpc starts with the %s you have", in.Name, in.Address, err, in.Version)})
 		case h.Course != in.Name || h.Public != in.Public:
 			out = append(out, finding{warn, fmt.Sprintf("The address of the course %s holds another course or another teacher's file (%s, key %s)", in.Name, h.Course, course.FingerprintOf(h.Public))})
 		default:

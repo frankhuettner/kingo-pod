@@ -163,9 +163,9 @@ func (e *LaterError) Error() string {
 		return at(e.Line, e.What)
 	}
 	if e.Known {
-		return at(e.Line, fmt.Sprintf("%s comes with a later kingo pod; this one cannot do it yet. Put # in front of its lines for now", e.Field))
+		return at(e.Line, fmt.Sprintf("%s comes with a later kingo-pod; this one cannot do it yet. Put # in front of its lines for now", e.Field))
 	}
-	return at(e.Line, fmt.Sprintf("kingo pod does not know %q. Check how it is spelled; if a newer kingo pod knows it: kp update", e.Field))
+	return at(e.Line, fmt.Sprintf("kingo-pod does not know %q. Check how it is spelled; if a newer kingo-pod knows it: kp update", e.Field))
 }
 
 // at puts the file and the line in front of msg: "kingo-course.toml, line 7: …".
@@ -243,7 +243,7 @@ func Parse(data []byte) (Spec, error) {
 			case slices.Contains(use.For[:i], t):
 				return s, fail(fmt.Sprintf("%s: %q twice", kind, t), "keys", kind, "for")
 			case t == "agents" && !slices.Contains(keys.ForAgents, kind):
-				return s, fail(fmt.Sprintf("%s: kingo pod cannot give a key of this kind to the agents yet; it can for %s", kind, strings.Join(keys.ForAgents, ", ")), "keys", kind, "for")
+				return s, fail(fmt.Sprintf("%s: kingo-pod cannot give a key of this kind to the agents yet; it can for %s", kind, strings.Join(keys.ForAgents, ", ")), "keys", kind, "for")
 			}
 		}
 	}
@@ -266,9 +266,9 @@ func Parse(data []byte) (Spec, error) {
 		case strings.TrimSpace(l) == "":
 			return s, fail("[gitignore] lines: an empty line. Take it out", "gitignore", "lines")
 		case strings.HasPrefix(strings.TrimSpace(l), "!"):
-			return s, fail(fmt.Sprintf("[gitignore] lines: %q starts with !, which would bring files back into git, maybe .env. kingo pod does not take such lines", l), "gitignore", "lines")
-		case strings.HasPrefix(strings.TrimSpace(l), "# kingo pod"):
-			return s, fail(fmt.Sprintf("[gitignore] lines: %q: kingo pod marks its own lines so. Write it another way", l), "gitignore", "lines")
+			return s, fail(fmt.Sprintf("[gitignore] lines: %q starts with !, which would bring files back into git, maybe .env. kingo-pod does not take such lines", l), "gitignore", "lines")
+		case strings.HasPrefix(strings.TrimSpace(l), "# kingo-pod"):
+			return s, fail(fmt.Sprintf("[gitignore] lines: %q: kingo-pod marks its own lines so. Write it another way", l), "gitignore", "lines")
 		case len(l) > 200:
 			return s, fail("[gitignore] lines: a line has more than 200 characters", "gitignore", "lines")
 		case strings.ContainsFunc(l, hidden):
@@ -297,7 +297,7 @@ func checkApps(s Spec, lines lineMap) error {
 		return fail(fmt.Sprintf("[apps] from: %q is not a kp version like 2.0.0", s.Apps.From), "apps", "from")
 	case !apps.HasSet(s.Apps.From):
 		return &LaterError{Line: lines.of("apps", "from"), Known: true,
-			What: fmt.Sprintf("[apps] from: this kingo pod does not know the app versions of kingo pod %s; it knows %s. If you meant a newer kingo pod: kp update",
+			What: fmt.Sprintf("[apps] from: this kingo-pod does not know the app versions of kingo-pod %s; it knows %s. If you meant a newer kingo-pod: kp update",
 				s.Apps.From, strings.Join(apps.Sets(), ", "))}
 	}
 	choosable := apps.Choosable(s.Apps.From)
@@ -306,7 +306,7 @@ func checkApps(s Spec, lines lineMap) error {
 		case a == "postgres":
 			return fail(`[apps] on: PostgreSQL always comes along; take "postgres" out`, "apps", "on")
 		case !slices.Contains(choosable, a):
-			return fail(fmt.Sprintf("[apps] on: the app versions of kingo pod %s have no app %q; they have %s", s.Apps.From, a, strings.Join(quoted(choosable), ", ")), "apps", "on")
+			return fail(fmt.Sprintf("[apps] on: the app versions of kingo-pod %s have no app %q; they have %s", s.Apps.From, a, strings.Join(quoted(choosable), ", ")), "apps", "on")
 		case slices.Contains(s.Apps.On[:i], a):
 			return fail(fmt.Sprintf("[apps] on: %q twice", a), "apps", "on")
 		}
@@ -362,7 +362,7 @@ func CheckName(name string) error {
 	if slices.Contains(KingoCommands, name) {
 		// kingo abp-fmba-2027 mail names the course: none is called like a
 		// command of kingo (Skizze, "Befehle": "kein Kurs heißt wie ein Befehl")
-		return fmt.Errorf("%q cannot be the name of a course: kingo pod has a command of that name. Name the folder another way, for example abp-fmba-2027", name)
+		return fmt.Errorf("%q cannot be the name of a course: kingo-pod has a command of that name. Name the folder another way, for example abp-fmba-2027", name)
 	}
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {

@@ -51,7 +51,7 @@ func CheckCommandName(name string) error {
 	case !ok:
 		return fmt.Errorf("%q cannot be the name of a command: 2 to 20 characters, a to z, 0 to 9 and -, starting with a letter, such as mail", name)
 	case slices.Contains(KingoCommands, name):
-		return fmt.Errorf("%q is a command of kingo pod itself (kp %s). Name yours another way", name, name)
+		return fmt.Errorf("%q is a command of kingo-pod itself (kp %s). Name yours another way", name, name)
 	}
 	return nil
 }

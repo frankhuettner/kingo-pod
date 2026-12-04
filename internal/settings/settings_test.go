@@ -32,7 +32,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Errorf("got %+v, want %+v", out, in)
 	}
 	data, _ := os.ReadFile(path)
-	if !strings.HasPrefix(string(data), "# kingo pod's settings.") {
+	if !strings.HasPrefix(string(data), "# kingo-pod's settings.") {
 		t.Errorf("no header:\n%s", data)
 	}
 }

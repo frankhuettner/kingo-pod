@@ -235,7 +235,7 @@ func (c *Contents) Copy(dir string) error {
 			return err
 		}
 		if sum != c.Files[name] {
-			return fmt.Errorf("%s changed while kingo pod read it. Try again", name)
+			return fmt.Errorf("%s changed while kingo-pod read it. Try again", name)
 		}
 	}
 	return nil
@@ -288,7 +288,7 @@ func (c *Contents) Pack(out string, key *Key, password string) (*Head, error) {
 		return nil, err
 	}
 	if err := c.verify(file, n, key, password); err != nil {
-		return nil, fmt.Errorf("kingo pod built a package it does not take itself: %w", err)
+		return nil, fmt.Errorf("kingo-pod built a package it does not take itself: %w", err)
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -358,7 +358,7 @@ func (c *Contents) packFile(tw *tar.Writer, root *os.Root, name string, epoch ti
 		return err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != c.Files[name] {
-		return fmt.Errorf("%s changed while kingo pod built the package. Build again", name)
+		return fmt.Errorf("%s changed while kingo-pod built the package. Build again", name)
 	}
 	return nil
 }

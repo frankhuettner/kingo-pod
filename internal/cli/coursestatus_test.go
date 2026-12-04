@@ -90,7 +90,7 @@ func TestDoctorAsksTheCourse(t *testing.T) {
 	srv.files = map[string]string{}
 	srv.mu.Unlock()
 	r = l.run("", "doctor")
-	contains(t, "doctor", r.out, "kingo pod cannot reach the course abp-fmba-2027 at "+l.tls.URL+"/abp-fmba-2027.kp: the server answered 404. kpc starts with the 1.0.0 you have")
+	contains(t, "doctor", r.out, "kingo-pod cannot reach the course abp-fmba-2027 at "+l.tls.URL+"/abp-fmba-2027.kp: the server answered 404. kpc starts with the 1.0.0 you have")
 }
 
 // Removing the course's project keeps the course without a question;
@@ -98,7 +98,7 @@ func TestDoctorAsksTheCourse(t *testing.T) {
 func TestRemoveAndUninstallWithCourse(t *testing.T) {
 	l, _, dir := installedCourse(t)
 	r := l.run("", "projects", "remove", dir, "--yes")
-	contains(t, "remove", r.out, "kingo pod keeps the course abp-fmba-2027. To install it in another folder: kp install <its address>")
+	contains(t, "remove", r.out, "kingo-pod keeps the course abp-fmba-2027. To install it in another folder: kp install <its address>")
 	if installs(t, l).Find("abp-fmba-2027") == nil {
 		t.Error("the course is gone")
 	}

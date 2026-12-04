@@ -26,7 +26,7 @@ func (a *App) setupCmds() []*cobra.Command {
 	var courseSrc string
 	setup := &cobra.Command{
 		Use:   "setup [--yes] [--course <address>]",
-		Short: "set up kingo pod: shortcuts, right-click, Tab completion, commits, your course",
+		Short: "set up kingo-pod: shortcuts, right-click, Tab completion, commits, your course",
 		Args:  cobra.NoArgs,
 		RunE:  func(c *cobra.Command, _ []string) error { return a.setup(c.Context(), yes, courseSrc) },
 	}
@@ -36,12 +36,12 @@ func (a *App) setupCmds() []*cobra.Command {
 	var sure, all bool
 	uninstall := &cobra.Command{
 		Use:   "uninstall [--yes] [--keys-and-data]",
-		Short: "take kingo pod off this laptop; your projects stay",
+		Short: "take kingo-pod off this laptop; your projects stay",
 		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.uninstall(sure, all) },
 	}
 	uninstall.Flags().BoolVar(&sure, "yes", false, "no question")
-	uninstall.Flags().BoolVar(&all, "keys-and-data", false, "delete your keys and kingo pod's data too")
+	uninstall.Flags().BoolVar(&all, "keys-and-data", false, "delete your keys and kingo-pod's data too")
 
 	rightClick := &cobra.Command{
 		Use:    "right-click <shortcut> <folder>…",
@@ -79,7 +79,7 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 	hasKey := slices.ContainsFunc(f.Keys, func(k keys.Key) bool { return k.Kind == "openrouter" })
 	key := ""
 	if ask {
-		fmt.Fprintln(a.Out, "kp setup: what kingo pod sets up on this laptop. Enter takes what is shown.")
+		fmt.Fprintln(a.Out, "kp setup: what kingo-pod sets up on this laptop. Enter takes what is shown.")
 		if courseSrc == "" {
 			// Plan of step 3, "Installieren": without an address, setup asks.
 			v, err := a.askText("Course: paste its address from your teacher, or press Enter for none", "", nil)
@@ -111,8 +111,8 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 			}
 		}
 		also := []choice{
-			{"Tab completes kingo pod's commands and folders", "tab"},
-			{"kingo pod keeps your files in git: a commit before and after each session", "commits"},
+			{"Tab completes kingo-pod's commands and folders", "tab"},
+			{"kingo-pod keeps your files in git: a commit before and after each session", "commits"},
 			{"After a session, the sandbox lists what it blocked", "nono-list"},
 		}
 		var on []string
@@ -140,7 +140,7 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 	// (Gesamtbild, 1; the browser: Frank, 30 Nov, "In setup")
 	for _, name := range versions.Names {
 		if _, err := a.program(ctx, name); err != nil {
-			fmt.Fprintf(a.Err, "! kingo pod could not get %s now: %v. It tries again when you start kpc.\n", versions.Label(name), err)
+			fmt.Fprintf(a.Err, "! kingo-pod could not get %s now: %v. It tries again when you start kpc.\n", versions.Label(name), err)
 		}
 	}
 	a.offerPackages(ctx, ask)
@@ -170,7 +170,7 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 		a.writeRightClick(s.RightClick)
 	}
 
-	fmt.Fprintln(a.Out, "\n✓ kingo pod is set up. To change it: kp setup")
+	fmt.Fprintln(a.Out, "\n✓ kingo-pod is set up. To change it: kp setup")
 	if !hasKey {
 		fmt.Fprintln(a.Out, "  Next, add your course key: kp keys add \"course key\"")
 	}
@@ -190,16 +190,16 @@ func (a *App) writeShortcuts(ctx context.Context, s settings.Settings, ask bool)
 	}
 	have, err := shell.Have(rc)
 	if err != nil {
-		fmt.Fprintf(a.Err, "! %s: %v. kingo pod changed nothing there. Take out kingo pod's lines from %q to %q by hand, then run kp setup again.\n", a.short(rc), err, shell.Start, shell.End)
+		fmt.Fprintf(a.Err, "! %s: %v. kingo-pod changed nothing there. Take out kingo-pod's lines from %q to %q by hand, then run kp setup again.\n", a.short(rc), err, shell.Start, shell.End)
 		return
 	}
 	if data, err := os.ReadFile(rc); err == nil && strings.Contains(string(data), shell.Old) {
-		fmt.Fprintf(a.Out, "%s has the shortcuts of kingo 1 too. kingo pod leaves them alone; its own begin with kp.\n", a.short(rc))
+		fmt.Fprintf(a.Out, "%s has the shortcuts of kingo 1 too. kingo-pod leaves them alone; its own begin with kp.\n", a.short(rc))
 	}
 	p := shell.Probe{Shell: sh, Kind: kind, Home: a.Places.Home, Env: a.Environ(), GOOS: a.GOOS, RC: rc, Own: a.Places.Program()}
 	taken, late := p.Taken(ctx, shell.Names)
 	if late {
-		fmt.Fprintln(a.Err, "! Your shell did not answer within 10 seconds, so kingo pod checked only the programs on your PATH.")
+		fmt.Fprintln(a.Err, "! Your shell did not answer within 10 seconds, so kingo-pod checked only the programs on your PATH.")
 	}
 	var keep []string
 	for _, n := range shell.Names {
@@ -209,19 +209,19 @@ func (a *App) writeShortcuts(ctx context.Context, s settings.Settings, ask bool)
 			continue
 		}
 		if !ask {
-			fmt.Fprintf(a.Err, "! %s already means something in your terminal (%s), so kingo pod left it out. To take kingo pod's %s in its place, run kp setup in a terminal.\n", n, what, n)
+			fmt.Fprintf(a.Err, "! %s already means something in your terminal (%s), so kingo-pod left it out. To take kingo-pod's %s in its place, run kp setup in a terminal.\n", n, what, n)
 			continue
 		}
-		yes, err := a.confirmWith(fmt.Sprintf("%s already means something in your terminal. Take kingo pod's %s in its place?", n, n), what)
+		yes, err := a.confirmWith(fmt.Sprintf("%s already means something in your terminal. Take kingo-pod's %s in its place?", n, n), what)
 		if err == nil && yes {
 			keep = append(keep, n)
 		} else {
-			fmt.Fprintf(a.Out, "Kept yours: kingo pod leaves %s out.\n", n)
+			fmt.Fprintf(a.Out, "Kept yours: kingo-pod leaves %s out.\n", n)
 		}
 	}
 	res, err := a.writeBlock(rc, kind, keep, s)
 	if err != nil {
-		fmt.Fprintf(a.Err, "! kingo pod could not write %s: %v\n", a.short(rc), err)
+		fmt.Fprintf(a.Err, "! kingo-pod could not write %s: %v\n", a.short(rc), err)
 		return
 	}
 	var short []string
@@ -231,7 +231,7 @@ func (a *App) writeShortcuts(ctx context.Context, s settings.Settings, ask bool)
 		}
 	}
 	if !res.Changed {
-		fmt.Fprintf(a.Out, "✓ %s has kingo pod's lines already.\n", a.short(rc))
+		fmt.Fprintf(a.Out, "✓ %s has kingo-pod's lines already.\n", a.short(rc))
 		return
 	}
 	fmt.Fprintf(a.Out, "✓ Shortcuts for your terminal, in %s: %s\n", a.short(rc), strings.Join(short, " "))
@@ -239,7 +239,7 @@ func (a *App) writeShortcuts(ctx context.Context, s settings.Settings, ask bool)
 		fmt.Fprintf(a.Out, "  The file as it was before: %s\n", a.short(res.Backup))
 	}
 	if res.From != "" {
-		fmt.Fprintf(a.Out, "  kingo pod made this file; it reads ~/%s first, as bash did before.\n", res.From)
+		fmt.Fprintf(a.Out, "  kingo-pod made this file; it reads ~/%s first, as bash did before.\n", res.From)
 	}
 }
 
@@ -324,7 +324,7 @@ func (a *App) syncRightClick(want []string) (changed bool, err error) {
 // file, which Terminal runs without the permission to be controlled.
 func (a *App) rightClick(name string, folders []string) error {
 	if rightclick.Title(name) == "" {
-		return usageError{fmt.Sprintf("right-click: kingo pod has no entry %q", name)}
+		return usageError{fmt.Sprintf("right-click: kingo-pod has no entry %q", name)}
 	}
 	if a.GOOS != "darwin" {
 		return errors.New("the right-click entries are for a Mac")
@@ -359,7 +359,7 @@ func (a *App) rightClick(name string, folders []string) error {
 			return err
 		}
 		if a.DryRun() {
-			fmt.Fprintf(a.Out, "dry run: kingo pod would open Terminal with %s:\n%s", f.Name(), text)
+			fmt.Fprintf(a.Out, "dry run: kingo-pod would open Terminal with %s:\n%s", f.Name(), text)
 			continue
 		}
 		if err := a.Command("open", "-a", "Terminal", f.Name()); err != nil {
@@ -379,10 +379,10 @@ func (a *App) uninstall(yes, all bool) error {
 	}
 	if !yes {
 		if !a.interactive() {
-			return errors.New("kp uninstall asks first. Without the question: kp uninstall --yes (with --keys-and-data, your keys and kingo pod's data go too)")
+			return errors.New("kp uninstall asks first. Without the question: kp uninstall --yes (with --keys-and-data, your keys and kingo-pod's data go too)")
 		}
-		ok, err := a.confirmWith("Take kingo pod off this laptop?",
-			"kingo pod takes out itself, nono, Claude Code and OpenCode as kingo pod got them, its lines for your terminal and its right-click entries. Your projects stay.")
+		ok, err := a.confirmWith("Take kingo-pod off this laptop?",
+			"kingo-pod takes out itself, nono, Claude Code and OpenCode as kingo-pod got them, its lines for your terminal and its right-click entries. Your projects stay.")
 		if err != nil {
 			return err
 		}
@@ -391,8 +391,8 @@ func (a *App) uninstall(yes, all bool) error {
 			return nil
 		}
 		if !all {
-			if all, err = a.confirmWith("Delete your keys and kingo pod's data too?",
-				"Your keys, the agents' logins and settings, the list of your projects and kingo pod's settings. A new kingo pod starts from scratch then."); err != nil {
+			if all, err = a.confirmWith("Delete your keys and kingo-pod's data too?",
+				"Your keys, the agents' logins and settings, the list of your projects and kingo-pod's settings. A new kingo-pod starts from scratch then."); err != nil {
 				return err
 			}
 		}
@@ -402,9 +402,9 @@ func (a *App) uninstall(yes, all bool) error {
 		res, err := shell.Write(rc, "", a.Now())
 		switch {
 		case err != nil:
-			fmt.Fprintf(a.Err, "! %s: %v. Take out kingo pod's lines from %q to %q by hand.\n", a.short(rc), err, shell.Start, shell.End)
+			fmt.Fprintf(a.Err, "! %s: %v. Take out kingo-pod's lines from %q to %q by hand.\n", a.short(rc), err, shell.Start, shell.End)
 		case res.Changed:
-			fmt.Fprintf(a.Out, "✓ Took kingo pod's lines out of %s (the file as it was before: %s).\n", a.short(rc), a.short(res.Backup))
+			fmt.Fprintf(a.Out, "✓ Took kingo-pod's lines out of %s (the file as it was before: %s).\n", a.short(rc), a.short(res.Backup))
 		}
 	}
 	if a.GOOS == "darwin" {
@@ -429,7 +429,7 @@ func (a *App) uninstall(yes, all bool) error {
 	}
 	for _, path := range gone {
 		if err := os.RemoveAll(path); err != nil {
-			fmt.Fprintf(a.Err, "! kingo pod could not delete %s: %v\n", a.short(path), err)
+			fmt.Fprintf(a.Err, "! kingo-pod could not delete %s: %v\n", a.short(path), err)
 		}
 	}
 	if all {
@@ -439,11 +439,11 @@ func (a *App) uninstall(yes, all bool) error {
 	}
 	if fi, err := os.Lstat(a.Places.Program()); err == nil && !fi.IsDir() {
 		if err := os.Remove(a.Places.Program()); err != nil {
-			fmt.Fprintf(a.Err, "! kingo pod could not delete %s: %v\n", a.short(a.Places.Program()), err)
+			fmt.Fprintf(a.Err, "! kingo-pod could not delete %s: %v\n", a.short(a.Places.Program()), err)
 		}
 	}
 
-	fmt.Fprintln(a.Out, "✓ kingo pod is off this laptop.")
+	fmt.Fprintln(a.Out, "✓ kingo-pod is off this laptop.")
 	if l != nil && len(l.Projects) > 0 {
 		var dirs []string
 		for _, p := range l.Projects {
@@ -452,7 +452,7 @@ func (a *App) uninstall(yes, all bool) error {
 		fmt.Fprintf(a.Out, "  Your projects stay: %s\n", strings.Join(dirs, ", "))
 	}
 	if !all {
-		fmt.Fprintf(a.Out, "  Your keys and kingo pod's data stay in %s and %s; a new kingo pod finds them.\n", a.short(a.Places.Config), a.short(a.Places.Share))
+		fmt.Fprintf(a.Out, "  Your keys and kingo-pod's data stay in %s and %s; a new kingo-pod finds them.\n", a.short(a.Places.Config), a.short(a.Places.Share))
 	}
 	if signing := a.Places.CourseKeys(); isDir(signing) {
 		fmt.Fprintf(a.Out, "  Your signing keys for courses stay in %s: keep them, or no new version reaches your students.\n", a.short(signing))

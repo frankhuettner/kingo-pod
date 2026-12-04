@@ -180,14 +180,14 @@ func TestCheckRefuses(t *testing.T) {
 	}{
 		{"another key", data, Want{Public: other.Public}, "it is signed with another key than your course: " + Fingerprint(key.Public)},
 		{"another course", data, Want{Course: "om-2027"}, "it is the course abp-fmba-2027, not om-2027"},
-		{"older", data, Want{After: "1.1.0"}, "it holds abp-fmba-2027 1.0.0, older than your 1.1.0. kingo pod never goes back"},
+		{"older", data, Want{After: "1.1.0"}, "it holds abp-fmba-2027 1.0.0, older than your 1.1.0. kingo-pod never goes back"},
 		{"same version, other content", data, Want{After: "1.0.0", AfterSHA256: strings.Repeat("0", 64)}, "again, but not the same"},
 		// the tar ends in two empty blocks of 512; the last block before
 		// them holds at least one byte of the payload
 		{"cut short in the payload", data[:len(data)-1024-512], Want{}, "it is cut short"},
 		{"cut short in the head", data[:600], Want{}, "it is cut short"},
 		{"empty", nil, Want{}, "it is cut short"},
-		{"no tar", []byte(strings.Repeat("x", 2048)), Want{}, "kingo pod does not take this course package"},
+		{"no tar", []byte(strings.Repeat("x", 2048)), Want{}, "kingo-pod does not take this course package"},
 		{"a part too many", withPart(t, data, "extra", []byte("x")), Want{}, "it holds more than a course package does"},
 	}
 	for _, c := range cases {
@@ -297,10 +297,10 @@ func TestUnpackRefuses(t *testing.T) {
 		{"hidden folder", payload(t, false, reg("ai-skills/.claude/settings.json")), "is hidden"},
 		{"no part of a course", payload(t, false, reg("notes/x.md")), "is no part of a course"},
 		{"AGENTS.md", payload(t, false, reg("AGENTS.md")), "is no part of a course"},
-		{"kingo pod's own", payload(t, false, reg("ai-briefing/look-at-pages.md")), "kingo pod writes into each project itself"},
-		{"kingo pod's own skill", payload(t, false, reg("ai-skills/write-notes-for-next-session/SKILL.md")), "kingo pod writes into each project itself"},
-		{"kingo pod's own, in capitals", payload(t, false, reg("ai-briefing/Look-At-Pages.md")), "kingo pod writes into each project itself"},
-		{"kingo pod's own skill, in capitals", payload(t, false, reg("ai-skills/Write-Notes-For-Next-Session/SKILL.md")), "kingo pod writes into each project itself"},
+		{"kingo-pod's own", payload(t, false, reg("ai-briefing/look-at-pages.md")), "kingo-pod writes into each project itself"},
+		{"kingo-pod's own skill", payload(t, false, reg("ai-skills/write-notes-for-next-session/SKILL.md")), "kingo-pod writes into each project itself"},
+		{"kingo-pod's own, in capitals", payload(t, false, reg("ai-briefing/Look-At-Pages.md")), "kingo-pod writes into each project itself"},
+		{"kingo-pod's own skill, in capitals", payload(t, false, reg("ai-skills/Write-Notes-For-Next-Session/SKILL.md")), "kingo-pod writes into each project itself"},
 		{"a file for a folder", payload(t, false, reg("ai-skills")), "must be a folder"},
 		{"control character", payload(t, false, reg("course-material/a\x1b[2J.md")), "holds a character that does not show"},
 		{"twice", payload(t, false, reg("course-material/a.md"), reg("course-material/a.md")), `"course-material/a.md" twice`},
@@ -308,8 +308,8 @@ func TestUnpackRefuses(t *testing.T) {
 		{"case of a folder", payload(t, false, reg("course-material/Data/a.csv"), reg("course-material/data/b.csv")), "would be one file on a Mac"},
 		{"unicode form", payload(t, false, reg("course-material/caf\u00e9.md"), reg("course-material/cafe\u0301.md")), "would be one file on a Mac"},
 		{"no kingo-pod-course.toml", payload(t, true, reg("course-material/a.md")), "it has no kingo-pod-course.toml"},
-		{"a later field", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nmore = [\"langflow\"]\nfrom = \"2.0.0\"\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo pod"},
-		{"app versions of a later kingo pod", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo pod"},
+		{"a later field", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nmore = [\"langflow\"]\nfrom = \"2.0.0\"\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo-pod"},
+		{"app versions of a later kingo-pod", payload(t, true, entry{SpecFile, tar.TypeReg, "port-offset = 2028\n" + spec + "[apps]\non = [\"n8n\"]\nfrom = \"9.0.0\"\n"}), "abp-fmba-2027 1.0.0 needs a newer kingo-pod"},
 		{"another version", payload(t, true, entry{SpecFile, tar.TypeReg, strings.Replace(spec, "1.0.0", "1.0.1", 1)}), "says version 1.0.1, its head 1.0.0"},
 		{"not gzip", []byte("plain text"), "its content is damaged"},
 		{"a bomb", bomb(t), "larger than 1024 MB unpacked"},
@@ -366,12 +366,12 @@ func TestNewerFormat(t *testing.T) {
 	_, key := testCourse(t)
 	data := craft(t, key, Head{Format: 2, Course: "abp-fmba-2027", Version: "2.0.0"}, payload(t, false))
 	var newer *NewerError
-	if _, err := check(data, Want{}); !errors.As(err, &newer) || err.Error() != "abp-fmba-2027 2.0.0 needs a newer kingo pod. Get it with: kp update" {
+	if _, err := check(data, Want{}); !errors.As(err, &newer) || err.Error() != "abp-fmba-2027 2.0.0 needs a newer kingo-pod. Get it with: kp update" {
 		t.Errorf("%v", err)
 	}
 	// a name that cannot be shown is left out
 	data = craft(t, key, Head{Format: 3, Course: "\x1b[2J", Version: "1.0.0"}, payload(t, false))
-	if _, err := check(data, Want{}); err == nil || err.Error() != "This course package needs a newer kingo pod. Get it with: kp update" {
+	if _, err := check(data, Want{}); err == nil || err.Error() != "This course package needs a newer kingo-pod. Get it with: kp update" {
 		t.Errorf("%v", err)
 	}
 }
@@ -410,7 +410,7 @@ func TestUnpackSeesASwap(t *testing.T) {
 	}
 	swapped := bytes.Replace(data, p1, p2, 1)
 	f.r = bytes.NewReader(swapped)
-	if _, err := f.Unpack(t.TempDir(), ""); err == nil || !strings.Contains(err.Error(), "it changed while kingo pod read it") {
+	if _, err := f.Unpack(t.TempDir(), ""); err == nil || !strings.Contains(err.Error(), "it changed while kingo-pod read it") {
 		t.Errorf("%v", err)
 	}
 }

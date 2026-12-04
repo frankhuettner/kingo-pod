@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds kingo pod (kp) for the four platforms of the class into dist/, with a
+# Builds kingo-pod (kp) for the four platforms of the class into dist/, with a
 # SHA256SUMS file. The version comes from VERSION.
 #
 #   scripts/build.sh [<folder> [<version>]]

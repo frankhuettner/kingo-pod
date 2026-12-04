@@ -34,7 +34,7 @@ func (a *App) installCmd() *cobra.Command {
 		Use:   "install <address or file>",
 		Short: "install a course from its address (https://…/<course>.kp) or a package file",
 		Long: "Installs a course from the address your teacher gave you, or from a package you downloaded.\n" +
-			"kingo pod checks the teacher's signature, asks for the password if the course has one,\n" +
+			"kingo-pod checks the teacher's signature, asks for the password if the course has one,\n" +
 			"and makes the course's project. A course from an address gets its new versions by itself.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
@@ -54,10 +54,10 @@ func (a *App) courseClient() *http.Client {
 	next := c.CheckRedirect
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if _, err := course.CheckAddress(req.URL.String()); err != nil {
-			return fmt.Errorf("the server sends kingo pod on to another address, which kingo pod does not take: %w", err)
+			return fmt.Errorf("the server sends kingo-pod on to another address, which kingo-pod does not take: %w", err)
 		}
 		if len(via) >= 10 {
-			return errors.New("the server sends kingo pod on and on")
+			return errors.New("the server sends kingo-pod on and on")
 		}
 		if next != nil {
 			return next(req, via)
@@ -180,7 +180,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	want := course.Want{Course: name}
 	if prev != nil {
 		if !newKey && head.Public != prev.Public {
-			return "", nil, false, fmt.Errorf("this package of %s is signed with another key than the one kingo pod knows: %s, not %s. "+
+			return "", nil, false, fmt.Errorf("this package of %s is signed with another key than the one kingo-pod knows: %s, not %s. "+
 				"Take it only if your teacher told you of a new key: kp install %s --new-key",
 				name, course.FingerprintOf(head.Public), course.FingerprintOf(prev.Public), quoteArg(src))
 		}
@@ -202,7 +202,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	case prev == nil:
 		fmt.Fprintf(a.Out, "The course %s is signed, with the fingerprint %s.\n"+
 			"If your teacher shared the fingerprint, compare: the same one proves the package comes from your teacher.\n"+
-			"kingo pod remembers the signature and takes new versions only with the same one.\n", name, course.Fingerprint(cf.Key))
+			"kingo-pod remembers the signature and takes new versions only with the same one.\n", name, course.Fingerprint(cf.Key))
 	case cf.Public != prev.Public:
 		if !a.interactive() {
 			return "", nil, false, fmt.Errorf("a new key needs your yes: run in a terminal: kp install %s --new-key", quoteArg(src))
@@ -243,7 +243,7 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 		for _, app := range specApps(name, &spec).Apps() {
 			labels = append(labels, app.Label)
 		}
-		fmt.Fprintf(a.Out, "  Its apps: %s, which kingo pod gets next (a few GB the first time) and runs in Podman.\n", andList(labels))
+		fmt.Fprintf(a.Out, "  Its apps: %s, which kingo-pod gets next (a few GB the first time) and runs in Podman.\n", andList(labels))
 	}
 	if len(spec.Keys) > 0 {
 		var kinds []string
@@ -305,7 +305,7 @@ func (a *App) haveCourse(name, v string) (string, *course.Spec, error) {
 	}
 	in, err := course.Installed(a.Places.Courses(), name)
 	if err != nil || in == nil {
-		return "", nil, fmt.Errorf("kingo pod knows %s %s, but cannot read it on this laptop (%v). Remove it from kingo pod's courses, then install it again", name, v, err)
+		return "", nil, fmt.Errorf("kingo-pod knows %s %s, but cannot read it on this laptop (%v). Remove it from kingo-pod's courses, then install it again", name, v, err)
 	}
 	return name, &in.Spec, nil
 }
@@ -329,7 +329,7 @@ func (a *App) unpackCourse(cf *course.File, dir string, prev *course.Install) (s
 		if cf.Encrypted && password == "" {
 			p, err := a.askSecret(fmt.Sprintf("The password of %s (from your teacher)", cf.Course))
 			if err != nil {
-				return "", nil, fmt.Errorf("%s has a password, and kingo pod got none: run kp install in a terminal, where it asks for it", cf.Course)
+				return "", nil, fmt.Errorf("%s has a password, and kingo-pod got none: run kp install in a terminal, where it asks for it", cf.Course)
 			}
 			password = p
 		}
@@ -415,7 +415,7 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec,
 		return nil, fmt.Errorf("%s is the project of the course %s. Choose another folder for %s: kp install again", a.short(p.Dir), p.Course, name)
 	case p != nil:
 		if moved {
-			fmt.Fprintf(a.Err, "kingo pod found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
+			fmt.Fprintf(a.Err, "kingo-pod found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
 		}
 		p.Course = name
 		if _, err := a.ensure(p); err != nil {
@@ -492,11 +492,11 @@ func (a *App) offerData(ctx context.Context, p *project.Project) {
 	}
 	later := "To load it later: kp undo, then the beginning, then course data."
 	if !a.interactive() {
-		fmt.Fprintf(a.Out, "  The new version brings new course data for classroom; kingo pod did not load it. %s\n", later)
+		fmt.Fprintf(a.Out, "  The new version brings new course data for classroom; kingo-pod did not load it. %s\n", later)
 		return
 	}
 	yes, err := a.confirmWith("Load the new course data into classroom?",
-		"It takes the place of the data there now, also of what your workflows wrote. kingo pod saves that first; kp undo brings it back.")
+		"It takes the place of the data there now, also of what your workflows wrote. kingo-pod saves that first; kp undo brings it back.")
 	if err != nil || !yes {
 		fmt.Fprintln(a.Out, "  "+later)
 		return

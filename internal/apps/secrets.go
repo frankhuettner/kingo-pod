@@ -41,7 +41,7 @@ type Secrets struct {
 	Sums map[string]string `toml:"sums,omitempty"`
 }
 
-const secretsNote = "# The passwords and keys of this course's apps. kingo pod made them on this\n" +
+const secretsNote = "# The passwords and keys of this course's apps. kingo-pod made them on this\n" +
 	"# laptop; only you can read this file. Do not share it.\n\n"
 
 // LoadSecrets reads the file at path; a missing file gives empty secrets.
@@ -83,9 +83,9 @@ func EnsureSecrets(path string) (Secrets, error) {
 // reads it: "the agent's key for n8n".
 func (s Secrets) Named() map[string]string {
 	return map[string]string{
-		"kingo pod's key for n8n": s.N8n.KingoKey, "the agent's key for n8n": s.N8n.AgentKey, "your password for n8n": s.N8n.Password,
+		"kingo-pod's key for n8n": s.N8n.KingoKey, "the agent's key for n8n": s.N8n.AgentKey, "your password for n8n": s.N8n.Password,
 		"the key for Langflow": s.Langflow.APIKey, "a password of PostgreSQL": s.Postgres.Student,
-		"the agent's password for PostgreSQL": s.Postgres.Agent, "kingo pod's password for PostgreSQL": s.Postgres.Kingo,
+		"the agent's password for PostgreSQL": s.Postgres.Agent, "kingo-pod's password for PostgreSQL": s.Postgres.Kingo,
 		"n8n's password for PostgreSQL": s.Postgres.N8n, "Langflow's password for PostgreSQL": s.Postgres.Langflow,
 	}
 }

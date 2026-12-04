@@ -68,11 +68,11 @@ func Platform() string { return runtime.GOOS + "-" + runtime.GOARCH }
 func Item(name, platform string) (fetch.Item, error) {
 	p, ok := programs[name]
 	if !ok {
-		return fetch.Item{}, fmt.Errorf("kingo pod knows no program %q", name)
+		return fetch.Item{}, fmt.Errorf("kingo-pod knows no program %q", name)
 	}
 	it, ok := p.on(platform)
 	if !ok {
-		return fetch.Item{}, fmt.Errorf("kingo pod has no %s for %s", name, platform)
+		return fetch.Item{}, fmt.Errorf("kingo-pod has no %s for %s", name, platform)
 	}
 	it.Name, it.Version = name, p.Version
 	return it, nil

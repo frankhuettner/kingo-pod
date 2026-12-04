@@ -350,7 +350,7 @@ func TestAppsNeedACourseWithApps(t *testing.T) {
 	if r := l.run("", "up", "~/kingo-pod-preview/om-2027"); r.code != 1 || !strings.Contains(r.err, "the course om-2027-preview has no apps") {
 		t.Errorf("no apps: %d %s", r.code, r.err)
 	}
-	if r := l.run("", "up", "~/nowhere"); r.code != 1 || !strings.Contains(r.err, "~/nowhere is no kingo pod project") {
+	if r := l.run("", "up", "~/nowhere"); r.code != 1 || !strings.Contains(r.err, "~/nowhere is no kingo-pod project") {
 		t.Errorf("no project: %d %s", r.code, r.err)
 	}
 }
@@ -606,7 +606,7 @@ func TestStatusWithApps(t *testing.T) {
 		t.Errorf("running:\n%s", r.out)
 	}
 	r = l.run("", "status", "--all")
-	if !strings.Contains(r.out, "the versions of kingo pod 2.0.0 · Podman 4.9.3") || !strings.Contains(r.out, "n8n: docker.io/n8nio/n8n") ||
+	if !strings.Contains(r.out, "the versions of kingo-pod 2.0.0 · Podman 4.9.3") || !strings.Contains(r.out, "n8n: docker.io/n8nio/n8n") ||
 		!strings.Contains(r.out, "Podman's machine podman-machine-default: 4 GB of memory · runs") {
 		t.Errorf("--all:\n%s", r.out)
 	}
@@ -713,7 +713,7 @@ func TestDoctorWithApps(t *testing.T) {
 	// a Mac: its machine, which kingo makes and starts itself
 	l.goos = "darwin"
 	l.podman = &fakePodman{machines: "[]"}
-	if out := doctor(); !strings.Contains(out, "✓ Podman has no machine yet, where the apps run: kingo pod makes it when they first start") {
+	if out := doctor(); !strings.Contains(out, "✓ Podman has no machine yet, where the apps run: kingo-pod makes it when they first start") {
 		t.Errorf("no machine:\n%s", out)
 	}
 	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":false,"Memory":"4294967296"}]`}

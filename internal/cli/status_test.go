@@ -36,7 +36,7 @@ type releases struct {
 }
 
 func newReleases(t *testing.T, l *laptop, v string) *releases {
-	r := &releases{version: v, program: []byte("#!/bin/sh\necho kingo pod " + v + "\n")}
+	r := &releases{version: v, program: []byte("#!/bin/sh\necho kingo-pod " + v + "\n")}
 	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !r.clock.IsZero() {
 			w.Header().Set("Date", r.clock.UTC().Format(http.TimeFormat))
@@ -90,12 +90,12 @@ func TestStatusFresh(t *testing.T) {
 		"✗ 3 things need you:\n",
 		"  1. ✗ You have no project yet. Make one: kp projects new ~/projects/practice\n",
 		`  2. ✗ You have no key for the model yet. Add one: kp keys add "course key"`,
-		"  3. ! kingo pod is not set up yet: kpc is not in your terminal. Set it up: kp setup\n",
+		"  3. ! kingo-pod is not set up yet: kpc is not in your terminal. Set it up: kp setup\n",
 		"  kpc opens  nothing yet\n",
 		"  Laptop     Mac · macOS 27.2.1 · Apple M3\n",
 		"  Memory     ████████░░░░░░░░  8 GB of 16 GB in use\n",
 		"  Storage    ██████████░░░░░░  200 GB free of 500 GB\n",
-		"kingo pod dev\nStuck? Send your teacher: kp status --all\n")
+		"kingo-pod dev\nStuck? Send your teacher: kp status --all\n")
 	if strings.Contains(r.out, "\x1b[") {
 		t.Errorf("colours without a terminal:\n%q", r.out)
 	}
@@ -122,7 +122,7 @@ func TestStatusReady(t *testing.T) {
 		"  AI         GLM 5.3 Flash, paid with your key\n",
 		"  Your key   course key: $7.40 of $10 left this week (checked today 11:40)\n",
 		"  Also       hw3 · all: kp projects\n",
-		"kingo pod 2.0.0-rc.1, the newest\n")
+		"kingo-pod 2.0.0-rc.1, the newest\n")
 	if strings.Contains(r.out, "kpcl") {
 		t.Errorf("a login line without a login:\n%s", r.out)
 	}
@@ -151,16 +151,16 @@ func TestStatusNeeds(t *testing.T) {
 		Credit: keys.Credit{Known: true, Limit: 10, Remaining: 0.5, Reset: "weekly", Usage: 9.5}}
 	checks.Save(filepath.Join(l.places.State, "checks.toml"))
 	l.machine.DiskFree = 3e9
-	os.Remove(filepath.Join(l.places.Home, "Library", "Services", "kingo pod - Claude Code.workflow", "Contents", "Info.plist"))
+	os.Remove(filepath.Join(l.places.Home, "Library", "Services", "kingo-pod - Claude Code.workflow", "Contents", "Info.plist"))
 	r := l.run("", "status")
 	contains(t, "status", r.out,
 		"! 4 things need you:\n",
 		`  1. ! Your key "course key" is nearly used up: $0.50 of $10 left this week. It fills up again next week; if you need more now, ask your teacher.`,
 		"  2. ! Little room left on your laptop (3 GB free). Delete files you no longer need, then empty the Trash\n",
 		"  3. ! Some right-click entries are missing. Make them again: kp setup\n",
-		"  4. ! A newer kingo pod is out (2.0.0-rc.2). Get it: kp update\n",
+		"  4. ! A newer kingo-pod is out (2.0.0-rc.2). Get it: kp update\n",
 		"(checked yesterday 16:40)",
-		"kingo pod 2.0.0-rc.1, a newer one is out: 2.0.0-rc.2\n")
+		"kingo-pod 2.0.0-rc.1, a newer one is out: 2.0.0-rc.2\n")
 
 	// worse comes first; on a Mac, a nearly full disk is a ! (macOS frees room by itself)
 	l.machine.DiskFree = 0.5e9
@@ -177,7 +177,7 @@ func TestStatusNeeds(t *testing.T) {
 		`  1. ✗ OpenRouter does not accept your key "course key" any more. Replace it: kp keys add "course key" --replace`,
 		"  2. ✗ Your laptop is nearly full (500 MB free), so the agents may fail.",
 		"  3. ! kpc is not in your terminal yet. Add it: kp setup\n",
-		"  4. ! A newer kingo pod is out") // on Linux: no right-click
+		"  4. ! A newer kingo-pod is out") // on Linux: no right-click
 }
 
 func TestStatusAll(t *testing.T) {
@@ -199,13 +199,13 @@ func TestStatusAll(t *testing.T) {
 	contains(t, "status --all", r.out,
 		"kp status --all · 2 Mar 2027 11:40 ",
 		"· no keys in here\n",
-		"kingo pod    2.0.0-rc.1 · ",
+		"kingo-pod    2.0.0-rc.1 · ",
 		" · newest: 2.0.0-rc.1\n",
 		"System       "+versions.Platform()+" · Mac · macOS 27.2.1 · Apple M3 · 8 cores\n",
-		"Shell        /bin/bash · ~/.bash_profile · kingo pod's lines: "+strings.Join(shell.Names, " ")+"\n",
+		"Shell        /bin/bash · ~/.bash_profile · kingo-pod's lines: "+strings.Join(shell.Names, " ")+"\n",
 		"Programs     nono "+versions.Version("nono")+" there · Claude Code "+versions.Version("claude")+" there · OpenCode "+versions.Version("opencode")+" there · Chrome (for look) "+versions.Version("browser")+" there · Node.js "+versions.Version("node")+" there · playwright-core "+versions.Version("playwright")+" there\n",
 		"Settings     settings: tab-completion on · commits on · nono-list off · right-click kpc kpcyl kpoy\n",
-		"Right-click  kingo pod - ", "kingo pod - Claude Code.workflow",
+		"Right-click  kingo-pod - ", "kingo-pod - Claude Code.workflow",
 		"Projects     practice · ~/projects/practice · key: course key · used last · id ",
 		"kpc opens    practice, because it is the project you used last\n",
 		"Keys         course key (openrouter) · added today 11:40 · checked today 11:40: $7.40 of $10 left this week\n",
@@ -221,10 +221,10 @@ func TestLastError(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "kingo-pod.log")
 	os.WriteFile(log, []byte(
-		`time=2027-03-02T11:12:13.000+09:00 level=INFO msg=failed command="kingo pod kpc" error="the sandbox did not start: \"nono\" said no"`+"\n"+
+		`time=2027-03-02T11:12:13.000+09:00 level=INFO msg=failed command="kingo-pod kpc" error="the sandbox did not start: \"nono\" said no"`+"\n"+
 			`time=2027-03-02T11:13:00.000+09:00 level=INFO msg=done command="kp status"`+"\n"), 0o600)
 	when, cmd, msg := lastError(log)
-	if cmd != "kingo pod kpc" || msg != `the sandbox did not start: "nono" said no` || when.Minute() != 12 {
+	if cmd != "kingo-pod kpc" || msg != `the sandbox did not start: "nono" said no` || when.Minute() != 12 {
 		t.Errorf("%v %q %q", when, cmd, msg)
 	}
 	if _, cmd, _ := lastError(filepath.Join(dir, "none")); cmd != "" {
@@ -256,9 +256,9 @@ func TestDoctor(t *testing.T) {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	contains(t, "doctor", r.out,
-		"✓ kingo pod 2.0.0-rc.1, the newest\n",
+		"✓ kingo-pod 2.0.0-rc.1, the newest\n",
 		"✓ The internet works, and the laptop's clock is right\n",
-		"✓ kingo pod's lines in ~/.bash_profile: ",
+		"✓ kingo-pod's lines in ~/.bash_profile: ",
 		"✓ The sandbox (nono "+versions.Version("nono")+") works on this laptop\n",
 		"✓ Claude Code "+versions.Version("claude")+"\n",
 		"✓ OpenCode "+versions.Version("opencode")+"\n",
@@ -294,8 +294,8 @@ func TestDoctor(t *testing.T) {
 	l.srv.Close()
 	r = l.run("", "doctor")
 	contains(t, "doctor offline", r.out,
-		"! kingo pod could not reach GitHub, where updates come from (",
-		`! kingo pod could not reach OpenRouter to check your key "course key". Check the internet connection`)
+		"! kingo-pod could not reach GitHub, where updates come from (",
+		`! kingo-pod could not reach OpenRouter to check your key "course key". Check the internet connection`)
 }
 
 func TestSpan(t *testing.T) {
@@ -322,7 +322,7 @@ func TestUpdate(t *testing.T) {
 	// a damaged download replaces nothing
 	rel.damaged = true
 	r := l.run("", "update")
-	if r.code != 1 || !strings.Contains(r.err, "kingo pod stayed at 2.0.0-rc.1: the download of kingo pod 2.0.0-rc.2 is not the file kingo pod knows") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod stayed at 2.0.0-rc.1: the download of kingo-pod 2.0.0-rc.2 is not the file kingo-pod knows") {
 		t.Errorf("damaged: %d %q %q", r.code, r.out, r.err)
 	}
 	if now, _ := os.ReadFile(program); string(now) != string(before) || len(l.restarts) != 0 {
@@ -333,16 +333,16 @@ func TestUpdate(t *testing.T) {
 	rel.damaged = false
 	l.env["KINGO_DRY_RUN"] = "1"
 	r = l.run("", "update")
-	contains(t, "dry run", r.out, "dry run: kingo pod would put kingo pod 2.0.0-rc.2 from "+rel.srv.URL+"/dl/kp-"+versions.Platform()+" in place of ~/.local/bin/kp (2.0.0-rc.1)\n")
+	contains(t, "dry run", r.out, "dry run: kingo-pod would put kingo-pod 2.0.0-rc.2 from "+rel.srv.URL+"/dl/kp-"+versions.Platform()+" in place of ~/.local/bin/kp (2.0.0-rc.1)\n")
 	delete(l.env, "KINGO_DRY_RUN")
 
 	r = l.run("", "update")
 	if r.code != 0 {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
-	contains(t, "update", r.out, "Getting kingo pod 2.0.0-rc.2 …\n", "✓ kingo pod 2.0.0-rc.2, in place of 2.0.0-rc.1.\n")
+	contains(t, "update", r.out, "Getting kingo-pod 2.0.0-rc.2 …\n", "✓ kingo-pod 2.0.0-rc.2, in place of 2.0.0-rc.1.\n")
 	if now, _ := os.ReadFile(program); string(now) != string(rel.program) {
-		t.Errorf("kingo pod is %q", now)
+		t.Errorf("kingo-pod is %q", now)
 	}
 	if want := []string{program, "kp", "update", "--programs"}; len(l.restarts) != 1 || !slices.Equal(l.restarts[0], want) {
 		t.Errorf("restarts %v, want %v", l.restarts, want)
@@ -363,7 +363,7 @@ func TestUpdate(t *testing.T) {
 		"✓ nono "+versions.Version("nono")+"\n",
 		"✓ Claude Code "+versions.Version("claude")+"\n",
 		"✓ OpenCode "+versions.Version("opencode")+"\n",
-		"✓ kingo pod's lines in ~/.bash_profile are new; they work in a new terminal.\n")
+		"✓ kingo-pod's lines in ~/.bash_profile are new; they work in a new terminal.\n")
 	if have, _ := shell.Have(rc); !slices.Equal(have, shell.Names) {
 		t.Errorf("names after update: %v", have)
 	}
@@ -376,7 +376,7 @@ func TestUpdate(t *testing.T) {
 		rel.version = v
 		l.restarts = nil
 		r = l.run("", "update")
-		if r.code != 0 || !strings.Contains(r.out, "✓ kingo pod 2.0.0-rc.1 is the newest.\n") || len(l.restarts) != 0 {
+		if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod 2.0.0-rc.1 is the newest.\n") || len(l.restarts) != 0 {
 			t.Errorf("%s: %d %q %q %v", v, r.code, r.out, r.err, l.restarts)
 		}
 	}
@@ -392,24 +392,24 @@ func TestUpdateNext(t *testing.T) {
 	if r := l.run("", "setup", "--yes"); r.code != 0 {
 		t.Fatalf("setup: %q %q", r.out, r.err)
 	}
-	if r := l.run("", "update"); r.code != 0 || !strings.Contains(r.out, "✓ kingo pod 2.0.0 is the newest.\n") || len(l.restarts) != 0 {
+	if r := l.run("", "update"); r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod 2.0.0 is the newest.\n") || len(l.restarts) != 0 {
 		t.Errorf("a release took the pre-release: %d %q %q", r.code, r.out, r.err)
 	}
 	if r := l.run("", "status", "--all"); !strings.Contains(r.out, "newest: 2.0.0") {
 		t.Errorf("status of a release:\n%s", r.out)
 	}
-	if r := l.run("", "update", "--next"); r.code != 0 || !strings.Contains(r.out, "✓ kingo pod 2.0.1-rc.1, in place of 2.0.0.\n") {
+	if r := l.run("", "update", "--next"); r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod 2.0.1-rc.1, in place of 2.0.0.\n") {
 		t.Errorf("--next: %d %q %q", r.code, r.out, r.err)
 	}
 	// a pre-release gets the next one without asking
 	version.Version = "2.0.1-rc.0"
 	l.restarts = nil
-	if r := l.run("", "update"); r.code != 0 || !strings.Contains(r.out, "✓ kingo pod 2.0.1-rc.1, in place of 2.0.1-rc.0.\n") {
+	if r := l.run("", "update"); r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod 2.0.1-rc.1, in place of 2.0.1-rc.0.\n") {
 		t.Errorf("a pre-release: %d %q %q", r.code, r.out, r.err)
 	}
 	version.Version = "2.0.0"
 	rel.next = ""
-	if r := l.run("", "update", "--next"); r.code != 0 || !strings.Contains(r.out, "There is no kingo pod before its release now. ✓ kingo pod 2.0.0 is the newest.\n") {
+	if r := l.run("", "update", "--next"); r.code != 0 || !strings.Contains(r.out, "There is no kingo-pod before its release now. ✓ kingo-pod 2.0.0 is the newest.\n") {
 		t.Errorf("no next: %d %q %q", r.code, r.out, r.err)
 	}
 }
@@ -418,14 +418,14 @@ func TestUpdateNeedsAnAnswer(t *testing.T) {
 	l := setupLaptop(t)
 	released(t, "2.0.0-rc.1")
 	r := l.run("", "update")
-	if r.code != 1 || !strings.Contains(r.err, "kingo pod could not find out which kingo pod is the newest (") {
+	if r.code != 1 || !strings.Contains(r.err, "kingo-pod could not find out which kingo-pod is the newest (") {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)
 	}
 
 	// a build of its own: only the agents
 	released(t, "dev")
 	r = l.run("", "update")
-	if r.code != 0 || !strings.Contains(r.out, "This kingo pod is a build of its own (dev), so kp update leaves it as it is.\n✓ nono") {
+	if r.code != 0 || !strings.Contains(r.out, "This kingo-pod is a build of its own (dev), so kp update leaves it as it is.\n✓ nono") {
 		t.Errorf("dev: %d %q %q", r.code, r.out, r.err)
 	}
 }
@@ -462,7 +462,7 @@ func TestStatusWithABrokenFile(t *testing.T) {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	contains(t, "status", r.out,
-		"  1. ✗ kingo pod cannot read your settings (~/.config/kingo-pod/settings.toml): ",
+		"  1. ✗ kingo-pod cannot read your settings (~/.config/kingo-pod/settings.toml): ",
 		"Correct it, or move it away and run: kp setup\n",
 		"  kpc opens  practice, because")
 	if strings.Contains(r.out, "not set up yet") {
@@ -470,11 +470,11 @@ func TestStatusWithABrokenFile(t *testing.T) {
 	}
 	fakeNono(t, l, "ok", 0)
 	r = l.run("", "doctor")
-	contains(t, "doctor", r.out, "✗ kingo pod cannot read your settings", "✓ The sandbox (nono ", `✓ Your key "course key" works`)
+	contains(t, "doctor", r.out, "✗ kingo-pod cannot read your settings", "✓ The sandbox (nono ", `✓ Your key "course key" works`)
 
 	os.WriteFile(l.places.KeysFile(), []byte("[[key]\n"), 0o600)
 	r = l.run("", "status", "--all")
-	contains(t, "status --all", r.out, "✗ kingo pod cannot read your keys (~/.config/kingo-pod/keys.toml): ")
+	contains(t, "status --all", r.out, "✗ kingo-pod cannot read your keys (~/.config/kingo-pod/keys.toml): ")
 	if strings.Contains(r.out, "no key for the model yet") {
 		t.Errorf("a broken keys file counts as no key:\n%s", r.out)
 	}
@@ -534,7 +534,7 @@ func TestStatusBlockWithoutNames(t *testing.T) {
 		t.Errorf("status:\n%s", r.out)
 	}
 	r = l.run("", "update", "--programs")
-	contains(t, "update", r.out, "✓ kingo pod's lines in ~/.bash_profile are new")
+	contains(t, "update", r.out, "✓ kingo-pod's lines in ~/.bash_profile are new")
 	if data, _ := os.ReadFile(rc); strings.Contains(string(data), "/old/place") {
 		t.Errorf("the old lines stayed:\n%s", data)
 	}
@@ -548,7 +548,7 @@ func TestStatusRightClickByName(t *testing.T) {
 		t.Fatalf("setup: %q %q", r.out, r.err)
 	}
 	dir := filepath.Join(l.places.Home, "Library", "Services")
-	os.Rename(filepath.Join(dir, "kingo pod - Claude Code, with login, no questions.workflow"), filepath.Join(dir, "kingo pod - an old name.workflow"))
+	os.Rename(filepath.Join(dir, "kingo-pod - Claude Code, with login, no questions.workflow"), filepath.Join(dir, "kingo-pod - an old name.workflow"))
 	r := l.run("", "status")
 	contains(t, "status", r.out, "! Some right-click entries are missing. Make them again: kp setup")
 }
@@ -577,12 +577,12 @@ func TestInternetFinding(t *testing.T) {
 		want string
 	}{
 		{looked{newestErr: x509.CertificateInvalidError{Reason: x509.Expired}}, "✗ The laptop's clock seems wrong"},
-		{looked{newestErr: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}}, "! kingo pod's connection to GitHub did not check out"},
-		{looked{newestErr: errors.New("dial tcp: no route to host")}, "! kingo pod could not reach GitHub"},
-		{looked{newestErr: errors.New("raw.githubusercontent.com answered 404"), serverTime: now, answered: now}, "! GitHub answered, but kingo pod could not read"},
+		{looked{newestErr: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}}, "! kingo-pod's connection to GitHub did not check out"},
+		{looked{newestErr: errors.New("dial tcp: no route to host")}, "! kingo-pod could not reach GitHub"},
+		{looked{newestErr: errors.New("raw.githubusercontent.com answered 404"), serverTime: now, answered: now}, "! GitHub answered, but kingo-pod could not read"},
 		{looked{newestErr: errors.New("raw.githubusercontent.com answered 500"), serverTime: now.Add(-time.Hour), answered: now}, "✗ The laptop's clock is off by 60 minutes"},
 		{looked{serverTime: now.Add(-4 * time.Minute), answered: now}, "✓ The internet works"},
-		{looked{}, "✓ kingo pod can reach"},
+		{looked{}, "✓ kingo-pod can reach"},
 	} {
 		f := a.internetFinding(&c.lk)
 		if got := f.sign.String() + " " + f.text; !strings.HasPrefix(got, c.want) {
@@ -603,9 +603,9 @@ func TestDoctorWhenGitHubAnswersAnError(t *testing.T) {
 	contains(t, "doctor", r.out, "✗ The laptop's clock is off by 30 minutes.")
 	rel.clock = time.Now()
 	r = l.run("", "doctor")
-	contains(t, "doctor", r.out, "! GitHub answered, but kingo pod could not read which kingo pod is the newest (")
+	contains(t, "doctor", r.out, "! GitHub answered, but kingo-pod could not read which kingo-pod is the newest (")
 	r = l.run("", "update")
-	if r.code != 1 || !strings.Contains(r.err, "GitHub answered, but kingo pod could not read") {
+	if r.code != 1 || !strings.Contains(r.err, "GitHub answered, but kingo-pod could not read") {
 		t.Errorf("update: %d %q", r.code, r.err)
 	}
 }

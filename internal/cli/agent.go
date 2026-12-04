@@ -199,7 +199,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		fmt.Fprintln(a.Err, "  y: the agent asks nothing, and this laptop is open to it, every port here. Without y it asks first and reaches only your dev server and the course's apps.")
 	}
 	if a.DryRun() {
-		fmt.Fprint(a.Out, "dry run: kingo pod would start "+name+", "+plan.Show())
+		fmt.Fprint(a.Out, "dry run: kingo-pod would start "+name+", "+plan.Show())
 		return nil
 	}
 	if login {
@@ -257,9 +257,9 @@ func (a *App) keyFor(ctx context.Context, p *project.Project, agentName string) 
 	case errors.Is(err, keys.ErrRejected):
 		return keys.Key{}, errors.New(rejected(k))
 	case errors.Is(err, keys.ErrOffline):
-		fmt.Fprintln(a.Err, "! offline, skipped: kingo pod could not check your key")
+		fmt.Fprintln(a.Err, "! offline, skipped: kingo-pod could not check your key")
 	case err != nil:
-		fmt.Fprintf(a.Err, "! kingo pod could not check your key: %v\n", err)
+		fmt.Fprintf(a.Err, "! kingo-pod could not check your key: %v\n", err)
 	case credit.Low():
 		fmt.Fprintf(a.Err, "! Your key %q: %s\n", k.Name, credit)
 	}
@@ -303,7 +303,7 @@ func (a *App) writeTools(ctx context.Context) (string, []string) {
 		// student should not wait for the others
 		if !failed {
 			if _, err := a.get(ctx, it); err != nil {
-				fmt.Fprintf(a.Err, "! kingo pod could not get %s now (%v), so look and clickthrough do not work in this session.\n", versions.Label(name), err)
+				fmt.Fprintf(a.Err, "! kingo-pod could not get %s now (%v), so look and clickthrough do not work in this session.\n", versions.Label(name), err)
 				failed = true
 			}
 		}
@@ -321,7 +321,7 @@ func (a *App) writeTools(ctx context.Context) (string, []string) {
 	}
 	dir, err := tools.Write(a.Places.Programs(), p)
 	if err != nil {
-		fmt.Fprintf(a.Err, "! kingo pod could not write look and clickthrough: %v\n", err)
+		fmt.Fprintf(a.Err, "! kingo-pod could not write look and clickthrough: %v\n", err)
 		return "", nil
 	}
 	return dir, read

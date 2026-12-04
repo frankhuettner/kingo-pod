@@ -40,7 +40,7 @@ func run(t *testing.T, args []string, extra ...*cobra.Command) result {
 
 func TestVersion(t *testing.T) {
 	r := run(t, []string{"--version"})
-	if r.code != 0 || r.out != "kingo pod dev\n" {
+	if r.code != 0 || r.out != "kingo-pod dev\n" {
 		t.Errorf("code %d, out %q, err %q", r.code, r.out, r.err)
 	}
 }
@@ -52,9 +52,9 @@ func TestBareKingoShowsHelp(t *testing.T) {
 		t.Fatalf("codes %d %d", bare.code, help.code)
 	}
 	if bare.out != help.out {
-		t.Errorf("bare kingo pod and kp help differ:\n%s\n---\n%s", bare.out, help.out)
+		t.Errorf("bare kingo-pod and kp help differ:\n%s\n---\n%s", bare.out, help.out)
 	}
-	for _, want := range []string{"kingo pod dev · ", "kp help", "More: kp help all"} {
+	for _, want := range []string{"kingo-pod dev · ", "kp help", "More: kp help all"} {
 		if !strings.Contains(help.out, want) {
 			t.Errorf("help lacks %q:\n%s", want, help.out)
 		}
@@ -94,14 +94,14 @@ func TestHelpLevels(t *testing.T) {
 
 func TestUnknownCommand(t *testing.T) {
 	r := run(t, []string{"statsu"})
-	if r.code != 2 || r.err != "kp: \"statsu\" is not a kingo pod command. See: kp help\n" {
+	if r.code != 2 || r.err != "kp: \"statsu\" is not a kingo-pod command. See: kp help\n" {
 		t.Errorf("code %d, err %q", r.code, r.err)
 	}
 	if strings.Contains(r.log, "statsu") {
 		t.Errorf("log holds what was typed:\n%s", r.log)
 	}
 	r = run(t, []string{"help", "statsu"})
-	if r.code != 2 || !strings.Contains(r.err, "kingo pod has no command \"statsu\"") {
+	if r.code != 2 || !strings.Contains(r.err, "kingo-pod has no command \"statsu\"") {
 		t.Errorf("help statsu: code %d, err %q", r.code, r.err)
 	}
 	r = run(t, []string{"--nonsense"})
