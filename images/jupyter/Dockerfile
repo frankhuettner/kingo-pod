@@ -22,15 +22,18 @@ RUN case "$TARGETARCH" in \
  && chown "${NB_UID}:${NB_GID}" /opt/julia-depot
 
 USER ${NB_UID}
-# Ipopt and cyipopt from conda-forge, by their versions; what the image
-# holds stays (--freeze-installed). Then the Python packages, each by
-# version and hash, no resolving (requirements.txt, made against
-# base.txt). pip check: no complaint that the image did not have before.
+# Ipopt and cyipopt from conda-forge, by their versions. Then the Python
+# packages, each by version and hash, no resolving (requirements.txt, made
+# against base.txt). pip check: no complaint that the image did not have
+# before.
 # (in /tmp, which everyone writes: a folder COPY or WORKDIR makes is root's)
 COPY --chown=${NB_UID}:${NB_GID} requirements.txt /tmp/kingo-requirements.txt
 RUN (pip check 2>&1 || true) | sort > /tmp/kingo-before.txt \
  && cat /tmp/kingo-before.txt
-RUN mamba install --yes --freeze-installed -c conda-forge "ipopt=3.14.20" "cyipopt=1.7.0" \
+# Ipopt's MUMPS wants OpenBLAS built with OpenMP; the image has it built
+# with pthreads (the images workflow's run 47427717717): that one change,
+# not --freeze-installed. mamba lists what it changes; pip check below.
+RUN mamba install --yes -c conda-forge "ipopt=3.14.20" "cyipopt=1.7.0" "libopenblas=*=*openmp*" \
  && mamba clean --all --force-pkgs-dirs --yes
 RUN pip install --no-cache-dir --require-hashes --no-deps -r /tmp/kingo-requirements.txt \
  && (pip check 2>&1 || true) | sort > /tmp/kingo-after.txt \
