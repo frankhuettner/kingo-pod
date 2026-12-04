@@ -12,6 +12,7 @@ pinned by version and hash.
 |---|---|
 | `n8n-runners` | n8n's task runners (`n8nio/runners`), for the Code node in its own container, with HiGHS, Pyomo, PuLP, numpy, pandas and scipy |
 | `langflow` | Langflow (`langflowai/langflow`) with ragas, statsmodels, NeMo Guardrails and the component Qdrant (`lfx-bundles[qdrant]`) |
+| `jupyter` | Jupyter (`quay.io/jupyter/scipy-notebook`) with Pyomo, HiGHS, PuLP, Ipopt and cyipopt for Python, Julia with JuMP, HiGHS.jl and Ipopt.jl, and jupyter-mcp as an extension of Jupyter |
 
 ## Licences
 
@@ -30,3 +31,16 @@ gives them on free of charge, for teaching.
   (Apache-2.0); statsmodels and patsy (BSD); lfx-bundles, instructor, marshmallow, dataclasses-json, formulaic,
   interface-meta, narwhals, mmh3, py-rust-stemmers, simpleeval,
   typing-inspect, aiohttp-retry and appdirs (MIT).
+- `jupyter`: Jupyter and its official image are under the BSD 3-Clause
+  License (<https://github.com/jupyter/docker-stacks/blob/main/LICENSE.md>).
+  Julia (<https://julialang.org/>) and IJulia are under the MIT License;
+  JuMP under the Mozilla Public License 2.0; HiGHS and HiGHS.jl under the
+  MIT License; Ipopt, Ipopt.jl and cyipopt under the Eclipse Public License
+  2.0, with the MUMPS solver (CeCILL-C) that conda-forge's Ipopt brings.
+  The added Python packages: jupyter-mcp-server, jupyter-collaboration and
+  the Jupyter packages they need, Pyomo, code-sandboxes, datalayer-reactor,
+  reactor-mcp-server, python-dotenv, sse-starlette, starlette, uvicorn and
+  websockets (BSD 3-Clause); psycopg (LGPL-3.0: its source is at
+  <https://github.com/psycopg/psycopg>); OpenTelemetry and
+  python-multipart (Apache-2.0); HiGHS, PuLP, mcp, FastAPI, Faker, rich,
+  typer, pycrdt, orloge and the rest (MIT or ISC).
