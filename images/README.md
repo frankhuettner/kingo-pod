@@ -13,6 +13,7 @@ pinned by version and hash.
 | `n8n-runners` | n8n's task runners (`n8nio/runners`), for the Code node in its own container, with HiGHS, Pyomo, PuLP, numpy, pandas and scipy |
 | `langflow` | Langflow (`langflowai/langflow`) with ragas, statsmodels, NeMo Guardrails and the component Qdrant (`lfx-bundles[qdrant]`) |
 | `jupyter` | Jupyter (`quay.io/jupyter/scipy-notebook`) with Pyomo, HiGHS, PuLP, Ipopt and cyipopt for Python, Julia with JuMP, HiGHS.jl and Ipopt.jl, and jupyter-mcp as an extension of Jupyter |
+| `mail` | the mail service (Alpine with mbsync, notmuch, goimapnotify and Python), from kingo 1.x; a course's mailbox or a person's own |
 
 ## Licences
 
@@ -44,3 +45,6 @@ gives them on free of charge, for teaching.
   <https://github.com/psycopg/psycopg>); OpenTelemetry and
   python-multipart (Apache-2.0); HiGHS, PuLP, mcp, FastAPI, Faker, rich,
   typer, pycrdt, orloge and the rest (MIT or ISC).
+- `mail`: see `mail/README.md`: GPL-3.0-or-later programs (isync, notmuch,
+  goimapnotify), whose sources are Alpine's recipes at
+  <https://gitlab.alpinelinux.org/alpine/aports>.
