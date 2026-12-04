@@ -90,12 +90,12 @@ func TestStatusFresh(t *testing.T) {
 		"✗ 3 things need you:\n",
 		"  1. ✗ You have no project yet. Make one: kp projects new ~/projects/practice\n",
 		`  2. ✗ You have no key for the model yet. Add one: kp keys add "course key"`,
-		"  3. ! kingo-pod is not set up yet: kpc is not in your terminal. Set it up: kp setup\n",
+		"  3. ! kingo-pod is not set up yet, so kpc is not in your terminal. Set it up: kp setup\n",
 		"  kpc opens  nothing yet\n",
 		"  Laptop     Mac · macOS 27.2.1 · Apple M3\n",
 		"  Memory     ████████░░░░░░░░  8 GB of 16 GB in use\n",
 		"  Storage    ██████████░░░░░░  200 GB free of 500 GB\n",
-		"kingo-pod dev\nStuck? Send your teacher: kp status --all\n")
+		"kingo-pod dev\nStuck? Run kp status --all and send what it shows to your teacher.\n")
 	if strings.Contains(r.out, "\x1b[") {
 		t.Errorf("colours without a terminal:\n%q", r.out)
 	}
@@ -155,16 +155,16 @@ func TestStatusNeeds(t *testing.T) {
 	r := l.run("", "status")
 	contains(t, "status", r.out,
 		"! 4 things need you:\n",
-		`  1. ! Your key "course key" is nearly used up: $0.50 of $10 left this week. It fills up again next week; if you need more now, ask your teacher.`,
-		"  2. ! Little room left on your laptop (3 GB free). Delete files you no longer need, then empty the Trash\n",
+		`  1. ! Your key "course key" has only $0.50 of $10 left this week. It fills up again next week. If you need more now, ask your teacher.`,
+		"  2. ! Your laptop has little room left. It has 3 GB free. Delete files that you no longer need, then empty the Trash\n",
 		"  3. ! Some right-click entries are missing. Make them again: kp setup\n",
-		"  4. ! A newer kingo-pod is out (2.0.0-rc.2). Get it: kp update\n",
+		"  4. ! kingo-pod 2.0.0-rc.2 is out, and it is newer than yours. Get it: kp update\n",
 		"(checked yesterday 16:40)",
 		"kingo-pod 2.0.0-rc.1, a newer one is out: 2.0.0-rc.2\n")
 
 	// worse comes first; on a Mac, a nearly full disk is a ! (macOS frees room by itself)
 	l.machine.DiskFree = 0.5e9
-	if r := l.run("", "status"); !strings.Contains(r.out, "! Your Mac is nearly full (500 MB free; the Finder may show more") {
+	if r := l.run("", "status"); !strings.Contains(r.out, "! Your Mac is nearly full. It has 500 MB free. The Finder may show more") {
 		t.Errorf("a nearly full Mac:\n%s", r.out)
 	}
 	l.goos = "linux"
@@ -175,9 +175,9 @@ func TestStatusNeeds(t *testing.T) {
 	contains(t, "status", r.out,
 		"✗ 4 things need you:\n",
 		`  1. ✗ OpenRouter does not accept your key "course key" any more. Replace it: kp keys add "course key" --replace`,
-		"  2. ✗ Your laptop is nearly full (500 MB free), so the agents may fail.",
+		"  2. ✗ Your laptop is nearly full. It has only 500 MB free, so the agents may fail.",
 		"  3. ! kpc is not in your terminal yet. Add it: kp setup\n",
-		"  4. ! A newer kingo-pod is out") // on Linux: no right-click
+		"  4. ! kingo-pod 2.0.0-rc.2 is out, and it is newer than yours") // on Linux: no right-click
 }
 
 func TestStatusAll(t *testing.T) {
@@ -258,11 +258,11 @@ func TestDoctor(t *testing.T) {
 	contains(t, "doctor", r.out,
 		"✓ kingo-pod 2.0.0-rc.1, the newest\n",
 		"✓ The internet works, and the laptop's clock is right\n",
-		"✓ kingo-pod's lines in ~/.bash_profile: ",
+		"✓ kingo-pod's lines in ~/.bash_profile give you these shortcuts: ",
 		"✓ The sandbox (nono "+versions.Version("nono")+") works on this laptop\n",
 		"✓ Claude Code "+versions.Version("claude")+"\n",
 		"✓ OpenCode "+versions.Version("opencode")+"\n",
-		`✓ Your key "course key" works: $7.40 of $10 left this week`,
+		`✓ Your key "course key" works. It has $7.40 of $10 left this week`,
 		"✓ Your disk is encrypted\n",
 		"✓ Your project's folder is there\n",
 		"✓ 3 right-click entries\n",
@@ -281,20 +281,20 @@ func TestDoctor(t *testing.T) {
 		t.Errorf("code %d", r.code)
 	}
 	contains(t, "doctor", r.out,
-		"✗ The laptop's clock is off by 20 minutes. Set it right: System Settings, General, Date & Time",
-		"✗ The sandbox (nono "+versions.Version("nono")+") does not work on this laptop: nono: Setup error: Seatbelt sandbox test failed.\n",
+		"✗ The laptop's clock is off by 20 minutes. To set the clock right, open System Settings, then General, then Date & Time",
+		"✗ The sandbox (nono "+versions.Version("nono")+") does not work on this laptop. nono says: nono: Setup error: Seatbelt sandbox test failed.\n",
 		"! OpenCode "+versions.Version("opencode")+" is not there yet. Get it: kp update\n",
-		"! Your disk is not encrypted: anyone with your laptop can read your keys. ",
-		"! The folder of hw3 (~/projects/hw3) is gone. Moved it? Then start kpc in the new folder. Else take the project off the list: kp projects\n",
-		"5 things need you: see the lines with ! or ✗ above, from the top.\n",
-		"Stuck? Send your teacher: kp status --all\n")
+		"! Your disk is not encrypted. Anyone who has your laptop can read your keys. ",
+		"! The folder of hw3 (~/projects/hw3) is gone. If you moved it, start kpc in the new folder. If not, take the project off the list: kp projects\n",
+		"5 things need you. See the lines with ! or ✗ above, and start at the top.\n",
+		"Stuck? Run kp status --all and send what it shows to your teacher.\n")
 
 	// no answer from GitHub, nor from OpenRouter
 	rel.srv.Close()
 	l.srv.Close()
 	r = l.run("", "doctor")
 	contains(t, "doctor offline", r.out,
-		"! kingo-pod could not reach GitHub, where updates come from (",
+		"! kingo-pod could not reach GitHub, where its updates come from. The error was: ",
 		`! kingo-pod could not reach OpenRouter to check your key "course key". Check the internet connection`)
 }
 
@@ -463,7 +463,7 @@ func TestStatusWithABrokenFile(t *testing.T) {
 	}
 	contains(t, "status", r.out,
 		"  1. ✗ kingo-pod cannot read your settings (~/.config/kingo-pod/settings.toml): ",
-		"Correct it, or move it away and run: kp setup\n",
+		"Correct the file, or move it away and run: kp setup\n",
 		"  kpc opens  practice, because")
 	if strings.Contains(r.out, "not set up yet") {
 		t.Errorf("a broken file counts as no setup:\n%s", r.out)
@@ -577,7 +577,7 @@ func TestInternetFinding(t *testing.T) {
 		want string
 	}{
 		{looked{newestErr: x509.CertificateInvalidError{Reason: x509.Expired}}, "✗ The laptop's clock seems wrong"},
-		{looked{newestErr: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}}, "! kingo-pod's connection to GitHub did not check out"},
+		{looked{newestErr: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}}, "! kingo-pod cannot trust its connection to GitHub. The error was: "},
 		{looked{newestErr: errors.New("dial tcp: no route to host")}, "! kingo-pod could not reach GitHub"},
 		{looked{newestErr: errors.New("raw.githubusercontent.com answered 404"), serverTime: now, answered: now}, "! GitHub answered, but kingo-pod could not read"},
 		{looked{newestErr: errors.New("raw.githubusercontent.com answered 500"), serverTime: now.Add(-time.Hour), answered: now}, "✗ The laptop's clock is off by 60 minutes"},
@@ -603,7 +603,7 @@ func TestDoctorWhenGitHubAnswersAnError(t *testing.T) {
 	contains(t, "doctor", r.out, "✗ The laptop's clock is off by 30 minutes.")
 	rel.clock = time.Now()
 	r = l.run("", "doctor")
-	contains(t, "doctor", r.out, "! GitHub answered, but kingo-pod could not read which kingo-pod is the newest (")
+	contains(t, "doctor", r.out, "! GitHub answered, but kingo-pod could not read which kingo-pod is the newest. The error was: ")
 	r = l.run("", "update")
 	if r.code != 1 || !strings.Contains(r.err, "GitHub answered, but kingo-pod could not read") {
 		t.Errorf("update: %d %q", r.code, r.err)

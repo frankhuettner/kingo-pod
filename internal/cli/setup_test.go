@@ -37,9 +37,9 @@ func TestSetupFirstTime(t *testing.T) {
 	}
 	for _, want := range []string{
 		"✓ practice is a kingo-pod project now (~/projects/practice).",
-		"✓ Shortcuts for your terminal, in ~/.bash_profile: kpc kpcy kpcl kpcyl kpo kpoy",
-		"✓ Right-click on a folder in the Finder, then Quick Actions: kingo-pod: Claude Code; kingo-pod: Claude Code, with login, no questions; kingo-pod: OpenCode, no questions",
-		"✓ kingo-pod is set up. To change it: kp setup",
+		"✓ kingo-pod wrote its shortcuts for your terminal into ~/.bash_profile: kpc kpcy kpcl kpcyl kpo kpoy",
+		"✓ kingo-pod made these right-click entries: kingo-pod: Claude Code; kingo-pod: Claude Code, with login, no questions; kingo-pod: OpenCode, no questions\n  You find them when you right-click on a folder in the Finder, under Quick Actions.",
+		"✓ kingo-pod is set up. To change the setup later, run: kp setup",
 		`Next, add your course key: kp keys add "course key"`,
 		"Then open a new terminal and type: kpc",
 	} {
@@ -91,7 +91,7 @@ func TestSetupKeepsWhatIsTaken(t *testing.T) {
 	if have, _ := shell.Have(rc); slices.Contains(have, "kpc") || !slices.Contains(have, "kpcy") {
 		t.Errorf("block: %v", have)
 	}
-	if !strings.Contains(r.out, "The file as it was before: ~/.bash_profile.kingo-pod-backup-") {
+	if !strings.Contains(r.out, "kingo-pod kept a copy of the file as it was before: ~/.bash_profile.kingo-pod-backup-") {
 		t.Errorf("no copy: %s", r.out)
 	}
 }
@@ -120,7 +120,7 @@ func TestSetupWithAFish(t *testing.T) {
 	l := setupLaptop(t)
 	l.env["SHELL"] = "/usr/bin/fish"
 	r := l.run("", "setup")
-	if r.code != 0 || !strings.Contains(r.err, "kingo-pod writes its shortcuts for zsh and bash, and your shell is fish. Without them, type: ~/.local/bin/kp kpc") {
+	if r.code != 0 || !strings.Contains(r.err, "kingo-pod writes its shortcuts for zsh and bash, and your shell is fish. Without the shortcuts, type the full command: ~/.local/bin/kp kpc") {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)
 	}
 }
@@ -140,8 +140,8 @@ func TestUninstall(t *testing.T) {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	for _, want := range []string{
-		"✓ Took kingo-pod's lines out of ~/.bash_profile (the file as it was before: ~/.bash_profile.kingo-pod-backup-",
-		"✓ Took out the right-click entries.",
+		"✓ kingo-pod took its lines out of ~/.bash_profile.\n  It kept a copy of the file as it was before: ~/.bash_profile.kingo-pod-backup-",
+		"✓ kingo-pod took out its right-click entries.",
 		"✓ kingo-pod is off this laptop.",
 		"Your projects stay: ~/projects/practice",
 		"Your keys and kingo-pod's data stay in ~/.config/kingo-pod and ~/.local/share/kingo-pod",
@@ -288,7 +288,7 @@ func TestSetupWithKingo1(t *testing.T) {
 	old := shell.Old + "\nif [ -z \"${KINGO_SHORTCUTS_SKIP:-}\" ]; then\n  function kc { '/x/kingo-pod/kingo' claude \"$@\"; }\n  function kingo { '/x/kingo-pod/kingo' \"$@\"; }\nfi\n# <<< kingo shortcuts <<<\n"
 	os.WriteFile(rc, []byte(old), 0o644)
 	r := l.run("", "setup")
-	if r.code != 0 || !strings.Contains(r.out, "~/.bash_profile has the shortcuts of kingo 1 too. kingo-pod leaves them alone; its own begin with kp.") {
+	if r.code != 0 || !strings.Contains(r.out, "~/.bash_profile has the shortcuts of kingo 1 too. kingo-pod leaves them alone. Its own shortcuts begin with kp.") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	if have, _ := shell.Have(rc); !slices.Contains(have, "kpc") || !slices.Contains(have, "kp") || !slices.Contains(have, "kpo") {
@@ -313,7 +313,7 @@ func TestUninstallFindsTheFile(t *testing.T) {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	delete(l.env, "ZDOTDIR")
-	if r := l.run("", "uninstall", "--yes"); r.code != 0 || !strings.Contains(r.out, "Took kingo-pod's lines out of ~/.config/zsh/.zshrc") {
+	if r := l.run("", "uninstall", "--yes"); r.code != 0 || !strings.Contains(r.out, "kingo-pod took its lines out of ~/.config/zsh/.zshrc") {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)
 	}
 }

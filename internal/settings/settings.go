@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -56,17 +57,17 @@ func Load(path string) (Settings, error) {
 		var bad *toml.DecodeError
 		switch {
 		case errors.As(err, &missing):
-			return Defaults(), fmt.Errorf("%s: kingo-pod does not know this setting:\n%s", path, missing.String())
+			return Defaults(), fmt.Errorf("kingo-pod does not know this setting in %s:\n%s", path, missing.String())
 		case errors.As(err, &bad):
 			row, _ := bad.Position()
-			return Defaults(), fmt.Errorf("%s, line %d: %s", path, row, bad.Error())
+			return Defaults(), fmt.Errorf("there is a mistake in line %d of %s: %s", row, path, bad.Error())
 		default:
 			return Defaults(), fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	for _, e := range s.RightClick {
 		if !slices.Contains(RightClickEntries, e) {
-			return Defaults(), fmt.Errorf("%s: right-click: kingo-pod has no entry %q (it has %v)", path, e, RightClickEntries)
+			return Defaults(), fmt.Errorf("%s names the right-click entry %q, which kingo-pod does not have. It has these entries: %s", path, e, strings.Join(RightClickEntries, " "))
 		}
 	}
 	return s, nil

@@ -174,7 +174,7 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 func TestKeysWithoutKeys(t *testing.T) {
 	l := newLaptop(t)
 	r := l.run("", "keys")
-	if r.code != 0 || !strings.Contains(r.out, `No keys yet. Add one: kp keys add "course key"`) {
+	if r.code != 0 || !strings.Contains(r.out, `You have no keys yet. Add one: kp keys add "course key"`) {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)
 	}
 	if r := l.run("", "help"); !strings.Contains(r.out, "kp keys") {
@@ -189,7 +189,7 @@ func TestKeysAddGetCheckRemove(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("add: %d %q %q", r.code, r.out, r.err)
 	}
-	for _, want := range []string{`✓ Saved "course key" (openrouter, sk-or-v1-…3f9a).`, "$7.40 of $10 left this week", "Your disk is not encrypted"} {
+	for _, want := range []string{`✓ kingo-pod saved your OpenRouter key "course key" (sk-or-v1-…3f9a).`, "$7.40 of $10 left this week", "Your disk is not encrypted"} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("add output lacks %q:\n%s", want, r.out)
 		}
@@ -216,7 +216,7 @@ func TestKeysAddGetCheckRemove(t *testing.T) {
 	}
 
 	r = l.run("", "keys", "check")
-	if r.code != 0 || !strings.Contains(r.out, "✓ course key: $7.40 of $10 left this week") {
+	if r.code != 0 || !strings.Contains(r.out, `✓ Your key "course key" has $7.40 of $10 left this week.`) {
 		t.Errorf("check: %d %q %q", r.code, r.out, r.err)
 	}
 
@@ -225,10 +225,10 @@ func TestKeysAddGetCheckRemove(t *testing.T) {
 		t.Errorf("remove without --yes: %d %q", r.code, r.err)
 	}
 	r = l.run("", "keys", "remove", "course key", "--yes")
-	if r.code != 0 || !strings.Contains(r.out, `✓ Removed "course key".`) {
+	if r.code != 0 || !strings.Contains(r.out, `✓ kingo-pod removed your key "course key".`) {
 		t.Errorf("remove: %d %q %q", r.code, r.out, r.err)
 	}
-	if r := l.run("", "keys"); !strings.Contains(r.out, "No keys yet") {
+	if r := l.run("", "keys"); !strings.Contains(r.out, "You have no keys yet") {
 		t.Errorf("after remove:\n%s", r.out)
 	}
 
@@ -327,7 +327,7 @@ func TestWhen(t *testing.T) {
 func TestKeysOfAnyKind(t *testing.T) {
 	l := newLaptop(t)
 	r := l.run(anthropicKey+"\n", "keys", "add", "claude")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"claude\" (anthropic, sk-ant-…Ab12).\n  Anthropic accepts it.\n  Anthropic keeps what your agent sends with this key for up to 30 days.\n") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod saved your Anthropic key \"claude\" (sk-ant-…Ab12).\n  Anthropic accepts it.\n  Anthropic keeps what your agent sends with this key for up to 30 days.\n") {
 		t.Fatalf("anthropic: %d %s %s", r.code, r.out, r.err)
 	}
 	r = l.run("naver-0123456789abcdef\n", "keys", "add", "naver")
@@ -335,7 +335,7 @@ func TestKeysOfAnyKind(t *testing.T) {
 		t.Errorf("unknown: %d %s", r.code, r.err)
 	}
 	r = l.run("naver-0123456789abcdef\n", "keys", "add", "naver", "--kind", "naver")
-	if r.code != 0 || !strings.Contains(r.out, "✓ Saved \"naver\" (naver, naver-…cdef).\n  kingo-pod cannot ask naver whether it works; it keeps it as you gave it.\n") || strings.Contains(r.out, "30 days") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod saved your naver key \"naver\" (naver-…cdef).\n  kingo-pod cannot ask naver whether the key works. It keeps the key as you gave it.\n") || strings.Contains(r.out, "30 days") {
 		t.Errorf("naver: %d %s %s", r.code, r.out, r.err)
 	}
 	r = l.run(workspaceKey+"\n", "keys", "add", "work")
@@ -348,11 +348,11 @@ func TestKeysOfAnyKind(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		{"sk-ant-api03-0000000000000000000000000000000000\n", []string{"bad"}, "Anthropic does not accept this key. Copy all of it and try again; nothing changed"},
-		{goodKey + "\n", []string{"x", "--kind", "anthropic"}, "this looks like a key for OpenRouter, not for Anthropic; nothing changed"},
-		{"sk-ant-oat01-0123456789abcdef\n", []string{"x"}, "this is the token of a Claude login, not an API key. For your Claude subscription, start Claude Code with kpcl"},
+		{"sk-ant-api03-0000000000000000000000000000000000\n", []string{"bad"}, "Anthropic does not accept this key. Nothing changed. Copy all of the key and try again"},
+		{goodKey + "\n", []string{"x", "--kind", "anthropic"}, "this looks like a key for OpenRouter, not for Anthropic. Nothing changed"},
+		{"sk-ant-oat01-0123456789abcdef\n", []string{"x"}, "this is the token of a Claude login, not an API key. To use your Claude subscription, start Claude Code with kpcl"},
 		{"sk-or-v1-0123 4567\n", []string{"x"}, "a key is one word of letters, digits and signs"},
-		{goodKey + "\n", []string{"claude", "--replace"}, `your key "claude" is for Anthropic, and this one is for OpenRouter. Give it a name of its own`},
+		{goodKey + "\n", []string{"claude", "--replace"}, `your key "claude" is for Anthropic, and this one is for OpenRouter. Nothing changed. Give the new key a name of its own`},
 		{goodKey + "\n", []string{"x", "--kind", "Open AI"}, `"Open AI" cannot name a kind of key`},
 	} {
 		r := l.run(c.stdin, append([]string{"keys", "add"}, c.args...)...)
@@ -372,9 +372,9 @@ func TestKeysOfAnyKind(t *testing.T) {
 	}
 	r = l.run("", "keys", "check")
 	for _, want := range []string{
-		"✓ claude: Anthropic accepts it.",
-		"· naver: kingo-pod cannot ask naver whether it works.",
-		"✗ work: Anthropic wants the workspace of this key in each request.",
+		"✓ Anthropic accepts your key \"claude\".",
+		"· kingo-pod cannot ask naver whether your key \"naver\" works.",
+		"✗ kingo-pod found a problem with your key \"work\". Anthropic wants the workspace of this key in each request.",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("check lacks %q:\n%s", want, r.out)

@@ -98,7 +98,7 @@ func TestDoctorAsksTheCourse(t *testing.T) {
 func TestRemoveAndUninstallWithCourse(t *testing.T) {
 	l, _, dir := installedCourse(t)
 	r := l.run("", "projects", "remove", dir, "--yes")
-	contains(t, "remove", r.out, "kingo-pod keeps the course abp-fmba-2027. To install it in another folder: kp install <its address>")
+	contains(t, "remove", r.out, "kingo-pod keeps the course abp-fmba-2027. To install it in another folder, run: kp install <its address>")
 	if installs(t, l).Find("abp-fmba-2027") == nil {
 		t.Error("the course is gone")
 	}
@@ -114,7 +114,7 @@ func TestRemoveAndUninstallWithCourse(t *testing.T) {
 	}
 
 	r = l.run("", "uninstall", "--yes", "--keys-and-data")
-	contains(t, "uninstall", r.out, "Your signing keys for courses stay in ~/.config/kingo-pod/course-keys: keep them")
+	contains(t, "uninstall", r.out, "Your signing keys for courses stay in ~/.config/kingo-pod/course-keys. Keep them")
 	for _, gone := range []string{l.places.CoursesFile(), l.places.Courses(), l.places.CourseState("abp-fmba-2027")} {
 		if _, err := os.Stat(gone); err == nil {
 			t.Errorf("%s stayed", gone)

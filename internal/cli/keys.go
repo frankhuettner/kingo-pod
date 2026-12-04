@@ -133,7 +133,7 @@ func (a *App) keysAdd(ctx context.Context, name, kind string, replace bool) erro
 	old, existed := f.Find(name)
 	if existed && !replace {
 		if !a.interactive() {
-			return fmt.Errorf("you already have a key named %q. To replace it: kp keys add %q --replace", old.Name, old.Name)
+			return fmt.Errorf("you already have a key named %q. To replace it, run: kp keys add %q --replace", old.Name, old.Name)
 		}
 		yes, err := a.confirm(fmt.Sprintf("Replace your key %q (%s)?", old.Name, keys.Mask(old.Value)))
 		if err != nil {
@@ -149,22 +149,22 @@ func (a *App) keysAdd(ctx context.Context, name, kind string, replace bool) erro
 			return usageError{err.Error()}
 		}
 	}
-	value, err := a.askSecret("Paste your key (it stays hidden), then press Enter")
+	value, err := a.askSecret("Paste your key, then press Enter. The key stays hidden on the screen.")
 	if err != nil {
 		return err
 	}
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return errors.New("no key given; nothing changed")
+		return errors.New("you gave no key. Nothing changed")
 	}
 	if err := keys.CheckValue(value); err != nil {
-		return fmt.Errorf("%w; nothing changed", err)
+		return fmt.Errorf("%w. Nothing changed", err)
 	}
 	if kind, err = a.keyKind(name, value, kind); err != nil {
 		return err
 	}
 	if existed && old.Kind != kind {
-		return fmt.Errorf("your key %q is for %s, and this one is for %s. Give it a name of its own: kp keys add <name>; nothing changed",
+		return fmt.Errorf("your key %q is for %s, and this one is for %s. Nothing changed. Give the new key a name of its own: kp keys add <name>",
 			old.Name, keys.KindName(old.Kind), keys.KindName(kind))
 	}
 	return a.saveKey(ctx, f, checks, keys.Key{Name: name, Kind: kind, Value: value, Added: a.Now()}, existed)
@@ -176,9 +176,9 @@ func (a *App) keyKind(name, value, given string) (string, error) {
 	seen, err := keys.KindOf(value)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("%w; nothing changed", err)
+		return "", fmt.Errorf("%w. Nothing changed", err)
 	case given != "" && seen != "" && given != seen:
-		return "", fmt.Errorf("this looks like a key for %s, not for %s; nothing changed", keys.KindName(seen), keys.KindName(given))
+		return "", fmt.Errorf("this looks like a key for %s, not for %s. Nothing changed", keys.KindName(seen), keys.KindName(given))
 	case given != "":
 		return given, nil
 	case seen != "":
@@ -186,7 +186,7 @@ func (a *App) keyKind(name, value, given string) (string, error) {
 	case !a.interactive():
 		return "", fmt.Errorf("kingo-pod cannot tell what this key is for. Say it: kp keys add %q --kind <what>, for example --kind naver", name)
 	}
-	return a.askText("What is the key for? One word, for example naver or openai", "", keys.CheckKind)
+	return a.askText("What is the key for? Type one word, for example naver or openai.", "", keys.CheckKind)
 }
 
 // saveKey checks a key with its provider, where kingo can, and keeps it; a
@@ -197,7 +197,7 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 	}
 	credit, cerr := a.checkKey(ctx, k, checks, 10*time.Second)
 	if errors.Is(cerr, keys.ErrRejected) {
-		return fmt.Errorf("%s does not accept this key. Copy all of it and try again; nothing changed", keys.KindName(k.Kind))
+		return fmt.Errorf("%s does not accept this key. Nothing changed. Copy all of the key and try again", keys.KindName(k.Kind))
 	}
 	if err := f.Put(k); err != nil {
 		return err
@@ -206,20 +206,20 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 		return err
 	}
 	checks.Save(a.checksFile())
-	fmt.Fprintf(a.Out, "✓ Saved %q (%s, %s).\n", k.Name, k.Kind, keys.Mask(k.Value))
+	fmt.Fprintf(a.Out, "✓ kingo-pod saved your %s key %q (%s).\n", keys.KindName(k.Kind), k.Name, keys.Mask(k.Value))
 	switch {
 	case cerr == nil && credit.Known:
-		fmt.Fprintf(a.Out, "  %s\n", credit)
+		fmt.Fprintf(a.Out, "  It has %s.\n", credit)
 	case cerr == nil:
 		fmt.Fprintf(a.Out, "  %s accepts it.\n", keys.KindName(k.Kind))
 	case errors.Is(cerr, errUnchecked):
-		fmt.Fprintf(a.Out, "  kingo-pod cannot ask %s whether it works; it keeps it as you gave it.\n", k.Kind)
+		fmt.Fprintf(a.Out, "  kingo-pod cannot ask %s whether the key works. It keeps the key as you gave it.\n", k.Kind)
 	case errors.Is(cerr, keys.ErrOffline):
 		fmt.Fprintf(a.Out, "! kingo-pod could not reach %s. It checks the key at your next start.\n", keys.KindName(k.Kind))
 	case errors.Is(cerr, keys.ErrWorkspace):
 		fmt.Fprintf(a.Out, "! %v.\n", cerr)
 	default:
-		fmt.Fprintf(a.Out, "! kingo-pod could not check the key: %v\n", cerr)
+		fmt.Fprintf(a.Out, "! kingo-pod could not check the key. %v.\n", cerr)
 	}
 	if k.Kind == "anthropic" {
 		// Frank, 30 Nov: "ja". Unlike the course's OpenRouter keys, which
@@ -244,7 +244,7 @@ func (a *App) offerProjects(f *keys.File, k keys.Key) {
 		return
 	}
 	if !a.interactive() {
-		fmt.Fprintln(a.Out, "  Your projects keep their keys. To give one this key: kp projects")
+		fmt.Fprintln(a.Out, "  Your projects keep their keys. To give a project this key, run: kp projects")
 		return
 	}
 	var list []choice
@@ -271,7 +271,7 @@ func (a *App) diskNote(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if encrypted, known := a.DiskEncrypted(ctx); known && !encrypted {
-		fmt.Fprintf(a.Out, "! Your disk is not encrypted: anyone with your laptop can read your keys.\n  %s\n", keys.DiskAdvice)
+		fmt.Fprintf(a.Out, "! Your disk is not encrypted. Anyone who has your laptop can read your keys.\n  %s\n", keys.DiskAdvice)
 	}
 }
 
@@ -289,7 +289,7 @@ func (a *App) keysCheck(ctx context.Context, name string) error {
 		list = []keys.Key{k}
 	}
 	if len(list) == 0 {
-		fmt.Fprintln(a.Out, "No keys yet. Add one: kp keys add \"course key\"")
+		fmt.Fprintln(a.Out, "You have no keys yet. Add one: kp keys add \"course key\"")
 		return nil
 	}
 	failed := false
@@ -297,26 +297,24 @@ func (a *App) keysCheck(ctx context.Context, name string) error {
 		credit, err := a.checkKey(ctx, k, checks, 10*time.Second)
 		switch {
 		case err == nil && !credit.Known:
-			fmt.Fprintf(a.Out, "✓ %s: %s accepts it.\n", k.Name, keys.KindName(k.Kind))
+			fmt.Fprintf(a.Out, "✓ %s accepts your key %q.\n", keys.KindName(k.Kind), k.Name)
+		case err == nil && credit.Low():
+			fmt.Fprintf(a.Out, "! Your key %q has only %s.\n", k.Name, credit)
 		case err == nil:
-			sign := "✓"
-			if credit.Low() {
-				sign = "!"
-			}
-			fmt.Fprintf(a.Out, "%s %s: %s\n", sign, k.Name, credit)
+			fmt.Fprintf(a.Out, "✓ Your key %q has %s.\n", k.Name, credit)
 		case errors.Is(err, errUnchecked):
-			fmt.Fprintf(a.Out, "· %s: kingo-pod cannot ask %s whether it works.\n", k.Name, k.Kind)
+			fmt.Fprintf(a.Out, "· kingo-pod cannot ask %s whether your key %q works.\n", k.Kind, k.Name)
 		case errors.Is(err, keys.ErrRejected):
 			failed = true
-			fmt.Fprintf(a.Out, "✗ %s: %s does not accept it. Replace it: kp keys add %q --replace\n", k.Name, keys.KindName(k.Kind), k.Name)
+			fmt.Fprintf(a.Out, "✗ %s does not accept your key %q. Replace it: kp keys add %q --replace\n", keys.KindName(k.Kind), k.Name, k.Name)
 		case errors.Is(err, keys.ErrOffline):
-			fmt.Fprintf(a.Out, "! %s: no answer from %s; are you online?\n", k.Name, keys.KindName(k.Kind))
+			fmt.Fprintf(a.Out, "! kingo-pod got no answer from %s about your key %q. Is this laptop online?\n", keys.KindName(k.Kind), k.Name)
 		case errors.Is(err, keys.ErrWorkspace):
 			failed = true
-			fmt.Fprintf(a.Out, "✗ %s: %v.\n", k.Name, err)
+			fmt.Fprintf(a.Out, "✗ kingo-pod found a problem with your key %q. %v.\n", k.Name, err)
 		default:
 			failed = true
-			fmt.Fprintf(a.Out, "✗ %s: %v\n", k.Name, err)
+			fmt.Fprintf(a.Out, "✗ kingo-pod could not check your key %q. %v.\n", k.Name, err)
 		}
 	}
 	checks.Save(a.checksFile())
@@ -337,7 +335,7 @@ func (a *App) keysRemove(name string, yes bool) error {
 	}
 	if !yes {
 		if !a.interactive() {
-			return fmt.Errorf("to remove %q without a question: kp keys remove %q --yes", k.Name, k.Name)
+			return fmt.Errorf("kingo-pod asks before it removes a key. To remove %q without the question, run: kp keys remove %q --yes", k.Name, k.Name)
 		}
 		sure, err := a.confirm(fmt.Sprintf("Remove your key %q (%s)?", k.Name, keys.Mask(k.Value)))
 		if err != nil {
@@ -354,7 +352,7 @@ func (a *App) keysRemove(name string, yes bool) error {
 	}
 	delete(checks, k.ID())
 	checks.Save(a.checksFile())
-	fmt.Fprintf(a.Out, "✓ Removed %q.\n", k.Name)
+	fmt.Fprintf(a.Out, "✓ kingo-pod removed your key %q.\n", k.Name)
 	return nil
 }
 
@@ -367,7 +365,7 @@ func (a *App) keysGet(name string) error {
 	}
 	k, ok := f.Find(name)
 	if !ok {
-		return fmt.Errorf("no key %q", name)
+		return fmt.Errorf("there is no key named %q", name)
 	}
 	_, err = io.WriteString(a.Out, k.Value)
 	return err
@@ -383,7 +381,7 @@ func (a *App) noKey(f *keys.File, name string) error {
 // writeKeys prints the list, without the keys themselves.
 func (a *App) writeKeys(w io.Writer, f *keys.File, checks keys.Checks) {
 	if len(f.Keys) == 0 {
-		fmt.Fprintln(w, "No keys yet. Add one: kp keys add \"course key\"")
+		fmt.Fprintln(w, "You have no keys yet. Add one: kp keys add \"course key\"")
 		return
 	}
 	fmt.Fprintln(w, "Your keys")
@@ -450,7 +448,7 @@ func (a *App) keysMenu(ctx context.Context) error {
 		return a.keysAdd(ctx, name, "", false)
 	}
 	k, _ := f.Find(picked)
-	what, err := a.choose(k.Name+": what now?", []choice{
+	what, err := a.choose(fmt.Sprintf("What do you want to do with your key %q?", k.Name), []choice{
 		{"Check it now", "check"},
 		{"Replace it", "replace"},
 		{"Remove it", "remove"},

@@ -64,9 +64,9 @@ func TestRefused(t *testing.T) {
 		"~":                                    "inside your home folder",
 		"/usr":                                 "inside your home folder",
 		"~/.config":                            "hidden folder",
-		"~/Desktop":                            "too wide",
-		"~/Documents":                          "too wide",
-		"~/Library":                            "too wide",
+		"~/Desktop":                            "holds too much to give to the agent as a whole",
+		"~/Documents":                          "holds too much to give to the agent as a whole",
+		"~/Library":                            "holds too much to give to the agent as a whole",
 		"~/dotfiles":                           "keeps its keys and settings", // holds what ~/.dots points to
 		"~/dotfiles/config":                    "keeps its keys and settings",
 		"~/Library/LaunchAgents":               "LaunchAgents",

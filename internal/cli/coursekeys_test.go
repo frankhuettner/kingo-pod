@@ -120,7 +120,7 @@ func TestCourseKeysRefuse(t *testing.T) {
 		t.Errorf("another key: %d %s", r.code, r.err)
 	}
 	r = l.run("", "course", "keys", "add")
-	if r.code != 1 || !strings.Contains(r.err, "no key on the input; nothing changed") {
+	if r.code != 1 || !strings.Contains(r.err, "no key on the input. Nothing changed") {
 		t.Errorf("no line: %d %s", r.code, r.err)
 	}
 	if _, err := os.Stat(l.places.CourseKeys()); err == nil {

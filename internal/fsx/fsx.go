@@ -109,7 +109,7 @@ func OpenIn(root *os.Root, name string) (*os.File, int64, error) {
 	}
 	fi, err := f.Stat()
 	if err == nil && !fi.Mode().IsRegular() {
-		err = fmt.Errorf("%s is no file", name)
+		err = fmt.Errorf("%s is not a file", name)
 	}
 	if err != nil {
 		f.Close()
@@ -166,7 +166,7 @@ func write(root *os.Root, name string, r io.Reader, perm os.FileMode, replace, s
 		return root.Link(tmp, name) // the deferred Remove drops tmp
 	}
 	if err := root.Rename(tmp, name); err != nil {
-		return fmt.Errorf("cannot replace %s: %w", filepath.Join(root.Name(), name), err)
+		return fmt.Errorf("kingo-pod cannot replace %s: %w", filepath.Join(root.Name(), name), err)
 	}
 	ok = true
 	return nil

@@ -135,14 +135,14 @@ func LockUnixSockets() error {
 // because the sandbox would not hold without the lock.
 func ExecLocked(argv, env []string) error {
 	if len(argv) == 0 {
-		return errors.New("no program to start")
+		return errors.New("there is no program to start")
 	}
 	if err := LockUnixSockets(); err != nil {
 		return err
 	}
 	path, err := exec.LookPath(argv[0])
 	if err != nil {
-		return fmt.Errorf("cannot find %s: %w", argv[0], err)
+		return fmt.Errorf("kingo-pod cannot find %s: %w", argv[0], err)
 	}
 	return unix.Exec(path, argv, env)
 }

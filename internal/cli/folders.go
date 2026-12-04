@@ -18,7 +18,7 @@ import (
 // project to write in.
 
 // noCopy is what kingo says of a folder the agent may change.
-const noCopy = "kingo-pod keeps no copy of it: its commits and undo reach only the project"
+const noCopy = "kingo-pod keeps no copy of this folder, because its commits and undo reach only the project"
 
 // splitFolders takes kc's own options from the start of its arguments:
 // the project's folder, and --read and --write with theirs. The rest goes
@@ -68,12 +68,12 @@ func (a *App) moreFolder(l *project.List, p *project.Project, want string, write
 	case folder.Within(dir, p.Dir):
 		return "", fmt.Errorf("%s is in the project %s already", a.short(dir), p.Name)
 	case folder.Within(p.Dir, dir):
-		return "", fmt.Errorf("%s holds the project %s: choose a folder beside it", a.short(dir), p.Name)
+		return "", fmt.Errorf("%s holds the project %s. Choose a folder beside it", a.short(dir), p.Name)
 	}
 	if write {
 		for _, q := range l.Projects {
 			if q.ID != p.ID && (folder.Within(dir, q.Dir) || folder.Within(q.Dir, dir)) {
-				return "", fmt.Errorf("%s is or holds the kingo-pod project %s: an agent of %s would change it without its commits. Give it to read only (--read), or open %s itself", a.short(dir), q.Name, p.Name, q.Name)
+				return "", fmt.Errorf("%s is or holds the kingo-pod project %s. An agent of %s would change it without the commits that kingo-pod makes for %s. Give it to the agent to read only (--read), or open %s itself", a.short(dir), q.Name, p.Name, q.Name, q.Name)
 			}
 		}
 	}
@@ -90,7 +90,7 @@ func (a *App) startFolders(l *project.List, p *project.Project, read, write []st
 	for _, f := range p.Folders {
 		dir, err := a.moreFolder(l, p, f.Dir, f.Write)
 		if err != nil {
-			fmt.Fprintf(a.Err, "! kpc leaves out %s: %v. To take it away: kp projects, then %s, then Folders\n", a.short(f.Dir), err, p.Name)
+			fmt.Fprintf(a.Err, "! kingo-pod leaves out %s, because %v. To take it off the list, run kp projects and choose %s, then Folders.\n", a.short(f.Dir), err, p.Name)
 			continue
 		}
 		if f.Write {
@@ -102,14 +102,14 @@ func (a *App) startFolders(l *project.List, p *project.Project, read, write []st
 	for _, want := range read {
 		dir, err := a.moreFolder(l, p, want, false)
 		if err != nil {
-			return nil, nil, fmt.Errorf("--read %s: %w", want, err)
+			return nil, nil, fmt.Errorf("kingo-pod cannot give the agent %s to read: %w", want, err)
 		}
 		r = append(r, dir)
 	}
 	for _, want := range write {
 		dir, err := a.moreFolder(l, p, want, true)
 		if err != nil {
-			return nil, nil, fmt.Errorf("--write %s: %w", want, err)
+			return nil, nil, fmt.Errorf("kingo-pod cannot give the agent %s to change: %w", want, err)
 		}
 		w = append(w, dir)
 	}
@@ -142,7 +142,7 @@ func (a *App) addFolder(l *project.List, p *project.Project, want string, write 
 		return err
 	}
 	if write {
-		fmt.Fprintf(a.Out, "✓ The agents of %s may read and change %s at each start; %s.\n", p.Name, a.short(dir), noCopy)
+		fmt.Fprintf(a.Out, "✓ The agents of %s may read and change %s at each start. %s.\n", p.Name, a.short(dir), noCopy)
 	} else {
 		fmt.Fprintf(a.Out, "✓ The agents of %s may read %s at each start.\n", p.Name, a.short(dir))
 	}
@@ -165,7 +165,7 @@ func (a *App) projectFolders(l *project.List, p *project.Project) error {
 	for _, f := range p.Folders {
 		list = append(list, choice{fmt.Sprintf("%s  (%s) · take it away", a.short(f.Dir), f.How()), f.Dir})
 	}
-	picked, err := a.choose(fmt.Sprintf("More folders for %s: its agents may use them at each start", p.Name), list)
+	picked, err := a.choose(fmt.Sprintf("More folders for %s. Its agents may use them at each start.", p.Name), list)
 	if err != nil {
 		return err
 	}
@@ -182,7 +182,7 @@ func (a *App) projectFolders(l *project.List, p *project.Project) error {
 		return err
 	}
 	if want == "" {
-		return errors.New("no folder given; nothing changed")
+		return errors.New("you gave no folder. Nothing changed")
 	}
 	how, err := a.choose("May the agents change it?", []choice{
 		{"Read only", "read"},

@@ -175,15 +175,15 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) *looked 
 	var err error
 	if lk.projects, err = a.loadProjects(); err != nil {
 		lk.projects, lk.projectsBroken = &project.List{}, true
-		broken("the list of your projects", a.Places.ProjectsFile(), err, "Correct it, or move it away: your folders stay, and kp projects new <folder> adds each again")
+		broken("the list of your projects", a.Places.ProjectsFile(), err, "Correct the file, or move it away. Your folders stay. Run kp projects new <folder> to add each of them again")
 	}
 	if lk.keys, lk.checks, err = a.loadKeys(); err != nil {
 		lk.keys, lk.checks, lk.keysBroken = &keys.File{}, keys.Checks{}, true
-		broken("your keys", a.Places.KeysFile(), err, `Correct it, or move it away and add your key again: kp keys add "course key"`)
+		broken("your keys", a.Places.KeysFile(), err, `Correct the file, or move it away and add your key again: kp keys add "course key"`)
 	}
 	if lk.settings, err = settings.Load(a.Places.SettingsFile()); err != nil {
 		lk.settings, lk.settingsBroken = settings.Defaults(), true
-		broken("your settings", a.Places.SettingsFile(), err, "Correct it, or move it away and run: kp setup")
+		broken("your settings", a.Places.SettingsFile(), err, "Correct the file, or move it away and run: kp setup")
 	}
 	_, err = os.Stat(a.Places.SettingsFile())
 	lk.setUp = err == nil
@@ -249,7 +249,7 @@ func (a *App) problems(lk *looked) []finding {
 	switch {
 	case lk.settingsBroken:
 	case !lk.setUp:
-		add(finding{warn, "kingo-pod is not set up yet: kpc is not in your terminal. Set it up: kp setup"})
+		add(finding{warn, "kingo-pod is not set up yet, so kpc is not in your terminal. Set it up: kp setup"})
 	default:
 		add(a.terminalFinding(lk))
 		add(a.rightClickFinding(lk))
@@ -274,15 +274,15 @@ func (a *App) keyFinding(lk *looked) finding {
 	c, ok := lk.checks[k.ID()]
 	switch {
 	case !ok:
-		return finding{good, fmt.Sprintf("Your key %q: not checked yet", k.Name)}
+		return finding{good, fmt.Sprintf("kingo-pod has not checked your key %q yet", k.Name)}
 	case c.Rejected:
 		return finding{bad, rejected(*k)}
 	case !c.Credit.Known:
-		return finding{good, fmt.Sprintf("Your key %q works: %s accepts it", k.Name, keys.KindName(k.Kind))}
+		return finding{good, fmt.Sprintf("Your key %q works. %s accepts it", k.Name, keys.KindName(k.Kind))}
 	case c.Credit.Low():
-		return finding{warn, fmt.Sprintf("Your key %q is nearly used up: %s. %s", k.Name, c.Credit, refill(c.Credit))}
+		return finding{warn, fmt.Sprintf("Your key %q has only %s. %s", k.Name, c.Credit, refill(c.Credit))}
 	}
-	return finding{good, fmt.Sprintf("Your key %q works: %s", k.Name, c.Credit)}
+	return finding{good, fmt.Sprintf("Your key %q works. It has %s", k.Name, c.Credit)}
 }
 
 // refill says when a key's money comes back.
@@ -291,7 +291,7 @@ func refill(c keys.Credit) string {
 	if when == "" {
 		return "If you need more, ask your teacher."
 	}
-	return "It fills up again " + when + "; if you need more now, ask your teacher."
+	return "It fills up again " + when + ". If you need more now, ask your teacher."
 }
 
 func (a *App) roomFinding(in machine.Info) finding {
@@ -303,11 +303,11 @@ func (a *App) roomFinding(in machine.Info) finding {
 		// macOS frees some room only when it is needed (local Time Machine
 		// snapshots, iCloud files); the Finder counts it, statfs does not,
 		// so kingo cannot know (Frank, 30 Nov: "ok")
-		return finding{warn, fmt.Sprintf("Your Mac is nearly full (%s free; the Finder may show more, which macOS frees only when it is needed). If the agents fail, delete files you no longer need%s", free, trash(a.GOOS))}
+		return finding{warn, fmt.Sprintf("Your Mac is nearly full. It has %s free. The Finder may show more, because macOS frees some room only when it is needed. If the agents fail, delete files that you no longer need%s", free, trash(a.GOOS))}
 	case in.DiskFree < roomFull:
-		return finding{bad, fmt.Sprintf("Your laptop is nearly full (%s free), so the agents may fail. Delete files you no longer need%s", free, trash(a.GOOS))}
+		return finding{bad, fmt.Sprintf("Your laptop is nearly full. It has only %s free, so the agents may fail. Delete files that you no longer need%s", free, trash(a.GOOS))}
 	case in.DiskFree < roomLow:
-		return finding{warn, fmt.Sprintf("Little room left on your laptop (%s free). Delete files you no longer need%s", free, trash(a.GOOS))}
+		return finding{warn, fmt.Sprintf("Your laptop has little room left. It has %s free. Delete files that you no longer need%s", free, trash(a.GOOS))}
 	}
 	return finding{good, free + " free on the laptop"}
 }
@@ -324,13 +324,13 @@ func (a *App) terminalFinding(lk *looked) finding {
 	case lk.rcErr != nil:
 		return finding{good, ""} // a shell kingo does not know: setup said so
 	case lk.blockErr != nil:
-		return finding{warn, fmt.Sprintf("kingo-pod cannot read its lines in %s: %v. Take them out by hand, from %q to %q, then: kp setup", a.short(lk.rc), lk.blockErr, shell.Start, shell.End)}
+		return finding{warn, fmt.Sprintf("kingo-pod cannot read its lines in %s: %v. Take them out by hand, from %q to %q, then run: kp setup", a.short(lk.rc), lk.blockErr, shell.Start, shell.End)}
 	case !lk.hasBlock:
 		return finding{warn, "kpc is not in your terminal yet. Add it: kp setup"}
 	case len(lk.names) == 0:
-		return finding{good, fmt.Sprintf("kingo-pod's lines in %s, without shortcuts: you kept your own", a.short(lk.rc))}
+		return finding{good, fmt.Sprintf("kingo-pod's lines are in %s. They have no shortcuts, because you kept your own", a.short(lk.rc))}
 	}
-	return finding{good, fmt.Sprintf("kingo-pod's lines in %s: %s", a.short(lk.rc), strings.Join(lk.names, " "))}
+	return finding{good, fmt.Sprintf("kingo-pod's lines in %s give you these shortcuts: %s", a.short(lk.rc), strings.Join(lk.names, " "))}
 }
 
 func (a *App) rightClickFinding(lk *looked) finding {
@@ -353,7 +353,7 @@ func (a *App) kingoFinding(lk *looked) finding {
 	case unknown:
 		return finding{good, "kingo-pod " + v}
 	case newerOut:
-		return finding{warn, fmt.Sprintf("A newer kingo-pod is out (%s). Get it: kp update", lk.newest.Version)}
+		return finding{warn, fmt.Sprintf("kingo-pod %s is out, and it is newer than yours. Get it: kp update", lk.newest.Version)}
 	}
 	return finding{good, "kingo-pod " + v + ", the newest"}
 }
@@ -453,7 +453,7 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		line += ", the newest"
 	}
 	fmt.Fprintln(w, line)
-	fmt.Fprintln(w, "Stuck? Send your teacher: kp status --all")
+	fmt.Fprintln(w, "Stuck? Run kp status --all and send what it shows to your teacher.")
 }
 
 // kingoUses is the room of the agents and their files, and of the apps'

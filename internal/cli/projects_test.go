@@ -41,7 +41,7 @@ func subjects(t *testing.T, dir string) []string {
 
 func TestProjectsNew(t *testing.T) {
 	l := newLaptop(t)
-	if r := l.run("", "projects"); r.code != 0 || !strings.Contains(r.out, "No projects yet. Make one: kp projects new ~/projects/practice") {
+	if r := l.run("", "projects"); r.code != 0 || !strings.Contains(r.out, "You have no projects yet. Make one: kp projects new ~/projects/practice") {
 		t.Errorf("no projects: %d %q", r.code, r.out)
 	}
 	l.run(goodKey+"\n", "keys", "add", "course key")
@@ -111,7 +111,7 @@ func TestKcWithoutFolder(t *testing.T) {
 	l.env["KINGO_DRY_RUN"] = "1"
 	// in no project's folder: the one used last
 	r := l.run("", "kpc")
-	if r.code != 0 || !strings.Contains(r.out, "in "+b+":") || !strings.Contains(r.err, "Opening other (~/projects/other), the project you used last.") {
+	if r.code != 0 || !strings.Contains(r.out, "in "+b+":") || !strings.Contains(r.err, "kingo-pod opens other (~/projects/other), the project that you used last.") {
 		t.Errorf("last: %d %q\n%s", r.code, r.err, r.out)
 	}
 	// in a project's folder, also deeper: that one
@@ -230,7 +230,7 @@ func TestKeyPerProject(t *testing.T) {
 	l := newLaptop(t)
 	practice(t, l)
 	r := l.run(goodKey+"\n", "keys", "add", "my own")
-	if r.code != 0 || !strings.Contains(r.out, "Your projects keep their keys. To give one this key: kp projects") {
+	if r.code != 0 || !strings.Contains(r.out, "Your projects keep their keys. To give a project this key, run: kp projects") {
 		t.Errorf("second key: %d %q", r.code, r.out)
 	}
 	if r := l.run("", "projects", "new", "~/projects/thesis"); r.code != 1 || !strings.Contains(r.err, `--key "my own"`) {
@@ -251,7 +251,7 @@ func TestKeyPerProject(t *testing.T) {
 		t.Fatalf("keys add spare: %q", r.err)
 	}
 	l.run("", "keys", "remove", "course key", "--yes")
-	if r := l.run("", "kpc", "~/projects/practice"); r.code != 1 || !strings.Contains(r.err, "say which one practice uses") {
+	if r := l.run("", "kpc", "~/projects/practice"); r.code != 1 || !strings.Contains(r.err, "Say which one practice should use") {
 		t.Errorf("practice without its key: %d %q", r.code, r.err)
 	}
 }
@@ -299,7 +299,7 @@ func TestProjectInsideARepository(t *testing.T) {
 	os.MkdirAll(repo, 0o755)
 	project.Init(repo)
 	r := l.run("", "projects", "new", "~/GitHub/thesis/practice")
-	if r.code != 0 || !strings.Contains(r.out, "inside the git repository ~/GitHub/thesis: kingo-pod does not start git here and does not commit") {
+	if r.code != 0 || !strings.Contains(r.out, "inside the git repository ~/GitHub/thesis. kingo-pod does not start git here, and it does not commit") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	if _, err := os.Stat(filepath.Join(repo, "practice", ".git")); err == nil {

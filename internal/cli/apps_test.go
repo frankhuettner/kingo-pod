@@ -614,7 +614,7 @@ func TestStatusWithApps(t *testing.T) {
 	// a Mac's machine with less memory than the apps want
 	f := l.podman.(*fakePodman)
 	f.machines = `[{"Name":"podman-machine-default*","Default":true,"Running":true,"Memory":"2147483648"}]`
-	more := "The apps of " + course + " want 2.5 GB of memory, and Podman's machine has 2 GB. Give it more: kp apps, then Give the apps more memory"
+	more := "The apps of " + course + " want 2.5 GB of memory, and Podman's machine has 2 GB. To give it more, run kp apps and choose Give the apps more memory"
 	if r = l.run("", "status"); !strings.Contains(r.out, more) {
 		t.Errorf("too little memory:\n%s", r.out)
 	}
@@ -693,16 +693,16 @@ func TestDoctorWithApps(t *testing.T) {
 	// without systemd (step 5, part 5e); in WSL, how to turn it on
 	systemdDir = filepath.Join(t.TempDir(), "none")
 	l.wsl = true
-	if out := doctor(); !strings.Contains(out, "! systemd does not run in this Linux, and Podman leans on it for your apps. Add these two lines to /etc/wsl.conf") {
+	if out := doctor(); !strings.Contains(out, "! systemd does not run in this Linux, and Podman leans on it for your apps. Add the two lines [boot] and systemd=true to /etc/wsl.conf") {
 		t.Errorf("no systemd:\n%s", out)
 	}
 	// an old Podman: apt-get gives what the Ubuntu has, so: Ubuntu 24.04
 	l.podman = &fakePodman{version: "3.4.4"}
-	if out := doctor(); !strings.Contains(out, "Podman 3.4.4 is older than 4.9.3, which the apps of "+course+" need. Ubuntu 24.04 has it: in Windows' PowerShell, wsl --install -d Ubuntu-24.04") {
+	if out := doctor(); !strings.Contains(out, "Podman 3.4.4 is older than 4.9.3, which the apps of "+course+" need. Ubuntu 24.04 has it. To get Ubuntu 24.04, type wsl --install -d Ubuntu-24.04 in Windows' PowerShell") {
 		t.Errorf("an old Podman in WSL:\n%s", out)
 	}
 	l.wsl = false
-	if out := doctor(); !strings.Contains(out, "Ubuntu 24.04 has it (sudo apt-get install podman there); for another Linux, see podman.io") {
+	if out := doctor(); !strings.Contains(out, "On Ubuntu 24.04, sudo apt-get install podman gets one that is new enough. For another Linux, see podman.io") {
 		t.Errorf("an old Podman, not in WSL:\n%s", out)
 	}
 	l.podman = &fakePodman{noImages: true}
@@ -713,21 +713,21 @@ func TestDoctorWithApps(t *testing.T) {
 	// a Mac: its machine, which kingo makes and starts itself
 	l.goos = "darwin"
 	l.podman = &fakePodman{machines: "[]"}
-	if out := doctor(); !strings.Contains(out, "✓ Podman has no machine yet, where the apps run: kingo-pod makes it when they first start") {
+	if out := doctor(); !strings.Contains(out, "✓ Podman has no machine for the apps yet. kingo-pod makes it when the apps start for the first time") {
 		t.Errorf("no machine:\n%s", out)
 	}
 	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":false,"Memory":"4294967296"}]`}
-	if out := doctor(); !strings.Contains(out, "✓ Podman's machine podman-machine-default, where the apps run, has 4 GB of memory and does not run now: kpc starts it") {
+	if out := doctor(); !strings.Contains(out, "✓ Podman's machine podman-machine-default, where the apps run, has 4 GB of memory. It does not run now, but kpc starts it") {
 		t.Errorf("a machine that does not run:\n%s", out)
 	}
 	l.podman = &fakePodman{machines: `[{"Name":"podman-machine-default*","Running":true,"Memory":2147483648}]`}
 	out := doctor()
 	if !strings.Contains(out, "has 2 GB of memory and runs") ||
-		!strings.Contains(out, "! The apps of abp-fmba-2027-preview want 2.5 GB of memory, and Podman's machine has 2 GB. Give it more: kp apps, then Give the apps more memory") {
+		!strings.Contains(out, "! The apps of abp-fmba-2027-preview want 2.5 GB of memory, and Podman's machine has 2 GB. To give it more, run kp apps and choose Give the apps more memory") {
 		t.Errorf("a machine that runs, with too little memory:\n%s", out)
 	}
 	l.machine.MemTotal = 5 << 30 // the 2 GB are all it can spare
-	if out := doctor(); !strings.Contains(out, "! The apps of abp-fmba-2027-preview want 2.5 GB of memory, and Podman's machine has 2 GB, all this Mac can spare: macOS keeps 3 GB. They may be slow") {
+	if out := doctor(); !strings.Contains(out, "! The apps of abp-fmba-2027-preview want 2.5 GB of memory, and Podman's machine has 2 GB. That is all this Mac can spare, because macOS keeps 3 GB for itself. The apps may be slow") {
 		t.Errorf("a Mac that cannot spare more:\n%s", out)
 	}
 }

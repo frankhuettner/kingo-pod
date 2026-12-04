@@ -157,7 +157,7 @@ func TestCheckAnthropic(t *testing.T) {
 		}
 	}
 	code = 500
-	if err := CheckAnthropic(ctx, srv.Client(), srv.URL, "k"); err == nil || !strings.Contains(err.Error(), "Anthropic answered 500") {
+	if err := CheckAnthropic(ctx, srv.Client(), srv.URL, "k"); err == nil || !strings.Contains(err.Error(), "Anthropic answered with the error 500") {
 		t.Errorf("500: %v", err)
 	}
 	srv.Close()
@@ -224,7 +224,7 @@ func TestCheckOpenRouter(t *testing.T) {
 		t.Errorf("limit: %q %v", c, err)
 	}
 	c, err = CheckOpenRouter(ctx, srv.Client(), srv.URL, "free")
-	if err != nil || c.String() != "no limit set, $1.25 used" {
+	if err != nil || c.String() != "used $1.25 and has no spending limit" {
 		t.Errorf("free: %q %v", c, err)
 	}
 	if _, err := CheckOpenRouter(ctx, srv.Client(), srv.URL, "wrong"); !errors.Is(err, ErrRejected) {

@@ -54,13 +54,16 @@ type Credit struct {
 	Usage     float64 `toml:"usage"`
 }
 
-// String says the credit in the students' words.
+// String says a known credit in the students' words, as a phrase that
+// goes after "has" in a sentence: "Your key "course key" has $4.20 of $5
+// left this week." A low credit always has a limit, so it reads after
+// "has only" too. Callers say an unknown credit in their own words.
 func (c Credit) String() string {
 	switch {
 	case !c.Known:
 		return "credit unknown"
 	case c.Limit <= 0:
-		return fmt.Sprintf("no limit set, $%.2f used", c.Usage)
+		return fmt.Sprintf("used $%.2f and has no spending limit", c.Usage)
 	}
 	s := fmt.Sprintf("$%.2f of $%s left", c.Remaining, money(c.Limit))
 	switch c.Reset {

@@ -17,7 +17,7 @@ const OpenRouterURL = "https://openrouter.ai/api/v1/key"
 var ErrRejected = errors.New("the provider does not accept this key")
 
 // ErrOffline means kingo got no answer in time; the key may be fine.
-var ErrOffline = errors.New("no answer from the provider")
+var ErrOffline = errors.New("the provider did not answer")
 
 // CheckOpenRouter asks OpenRouter about a key and returns its credit.
 // The key goes only into the Authorization header of this one request.
@@ -36,7 +36,7 @@ func CheckOpenRouter(ctx context.Context, client *http.Client, url, value string
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return Credit{}, ErrRejected
 	case resp.StatusCode != http.StatusOK:
-		return Credit{}, fmt.Errorf("OpenRouter answered %d", resp.StatusCode)
+		return Credit{}, fmt.Errorf("OpenRouter answered with the error %d", resp.StatusCode)
 	}
 	return parseOpenRouter(io.LimitReader(resp.Body, 1<<20))
 }

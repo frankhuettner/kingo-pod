@@ -35,7 +35,7 @@ type Server struct {
 // program ends. It returns the program's exit code.
 func RunWithServer(s Server, argv, env []string) (int, error) {
 	if len(s.Argv) == 0 || len(argv) == 0 {
-		return 1, errors.New("no program to start")
+		return 1, errors.New("there is no program to start")
 	}
 	// Stopping it: TERM, and KILL if it has not ended after 3 s.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -57,7 +57,7 @@ func RunWithServer(s Server, argv, env []string) (int, error) {
 	err = srv.Start()
 	w.Close()
 	if err != nil {
-		return 1, fmt.Errorf("cannot start %s: %w", s.Argv[0], err)
+		return 1, fmt.Errorf("kingo-pod cannot start %s: %w", s.Argv[0], err)
 	}
 	exited := make(chan struct{})
 	go func() { srv.Wait(); close(exited) }()
@@ -100,7 +100,7 @@ func RunWithServer(s Server, argv, env []string) (int, error) {
 	prog.Stdin, prog.Stdout, prog.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := prog.Start(); err != nil {
 		stop()
-		return 1, fmt.Errorf("cannot start %s: %w", argv[0], err)
+		return 1, fmt.Errorf("kingo-pod cannot start %s: %w", argv[0], err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- prog.Wait() }()

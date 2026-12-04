@@ -39,5 +39,5 @@ func CheckAnthropic(ctx context.Context, client *http.Client, url, value string)
 	case http.StatusBadRequest:
 		return ErrWorkspace
 	}
-	return fmt.Errorf("Anthropic answered %d", resp.StatusCode)
+	return fmt.Errorf("Anthropic answered with the error %d", resp.StatusCode)
 }

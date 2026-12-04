@@ -76,9 +76,9 @@ func (a *App) newerPodmanHow() string {
 	case a.GOOS != "linux":
 		return "Get a newer one with " + a.podmanHow()
 	case a.WSL:
-		return "Ubuntu 24.04 has it: in Windows' PowerShell, wsl --install -d Ubuntu-24.04, then paste kingo-pod's line there"
+		return "Ubuntu 24.04 has it. To get Ubuntu 24.04, type wsl --install -d Ubuntu-24.04 in Windows' PowerShell. Then paste kingo-pod's line into the new Ubuntu"
 	}
-	return "Ubuntu 24.04 has it (sudo apt-get install podman there); for another Linux, see podman.io/docs/installation"
+	return "On Ubuntu 24.04, sudo apt-get install podman gets one that is new enough. For another Linux, see podman.io/docs/installation"
 }
 
 // podmanHow says how to get Podman on this laptop.
@@ -118,7 +118,7 @@ func (a *App) appsFinding(al *appsLook, total uint64) finding {
 	switch {
 	case al == nil:
 	case errors.Is(al.err, apps.ErrNoPodman):
-		return finding{warn, fmt.Sprintf("The apps of %s need Podman, which is not on this laptop: until then, kpc starts the agent without them. Get it with %s", al.c.Name, a.podmanHow())}
+		return finding{warn, fmt.Sprintf("The apps of %s need Podman, which is not on this laptop. Until you get it, kpc starts the agent without the apps. Get it with %s", al.c.Name, a.podmanHow())}
 	case al.machine != nil:
 		return memoryFinding(al.c, *al.machine, total, true)
 	}
@@ -134,11 +134,11 @@ func memoryFinding(c apps.Course, mc apps.Machine, total uint64, onlyIfMore bool
 	case mc.Memory == 0 || have >= want:
 		return finding{}
 	case len(memorySizes(have, limit, want, c.Name)) > 0: // what kingo apps offers
-		return finding{warn, fmt.Sprintf("The apps of %s want %s of memory, and Podman's machine has %s. Give it more: kp apps, then Give the apps more memory", c.Name, apps.GiB(want), apps.GiB(have))}
+		return finding{warn, fmt.Sprintf("The apps of %s want %s of memory, and Podman's machine has %s. To give it more, run kp apps and choose Give the apps more memory", c.Name, apps.GiB(want), apps.GiB(have))}
 	case onlyIfMore || limit == 0: // the Mac's memory unknown: kingo cannot say
 		return finding{}
 	}
-	return finding{warn, fmt.Sprintf("The apps of %s want %s of memory, and Podman's machine has %s, all this Mac can spare: macOS keeps %s. They may be slow; close what you do not need", c.Name, apps.GiB(want), apps.GiB(have), apps.GiB(apps.MacKeeps))}
+	return finding{warn, fmt.Sprintf("The apps of %s want %s of memory, and Podman's machine has %s. That is all this Mac can spare, because macOS keeps %s for itself. The apps may be slow. Close the programs that you do not need", c.Name, apps.GiB(want), apps.GiB(have), apps.GiB(apps.MacKeeps))}
 }
 
 // appsRows are the apps in status --all: Podman's version, the set of
@@ -217,9 +217,9 @@ func (a *App) appsFindings(ctx context.Context, lk *looked) []finding {
 		switch {
 		case err != nil || len(missing) == 0:
 		case lk.laptop.DiskTotal > 0 && lk.laptop.DiskFree < imagesRoom:
-			out = append(out, finding{bad, fmt.Sprintf("The apps of %s are not downloaded yet, and need about 4.3 GB; %s are free. Make room: empty the %s", c.Name, size(lk.laptop.DiskFree, 1e9), trash(a.GOOS))})
+			out = append(out, finding{bad, fmt.Sprintf("The apps of %s are not downloaded yet, and they need about 4.3 GB. Only %s are free. To make room, delete files that you no longer need%s", c.Name, size(lk.laptop.DiskFree, 1e9), trash(a.GOOS))})
 		default:
-			out = append(out, finding{warn, fmt.Sprintf("The apps of %s are not downloaded yet (about 4.3 GB). kpc gets them at its next start, or now: kp up", c.Name)})
+			out = append(out, finding{warn, fmt.Sprintf("The apps of %s are not downloaded yet. They take about 4.3 GB. kpc gets them at its next start. To get them now, run: kp up", c.Name)})
 		}
 	}
 	return out
@@ -247,9 +247,9 @@ func (a *App) systemdFinding() finding {
 	if fi, err := os.Stat(systemdDir); err == nil && fi.IsDir() {
 		return finding{}
 	}
-	how := "Start this Linux with systemd, as most Linux start; your Linux's help says how"
+	how := "Start this Linux with systemd, as most Linux systems start. The help of your Linux says how"
 	if a.WSL {
-		how = "Add these two lines to /etc/wsl.conf (sudo nano /etc/wsl.conf): [boot] and systemd=true; then, in Windows' PowerShell: wsl --shutdown, and open Ubuntu again"
+		how = "Add the two lines [boot] and systemd=true to /etc/wsl.conf. You can open that file with sudo nano /etc/wsl.conf. Then type wsl --shutdown in Windows' PowerShell, and open Ubuntu again"
 	}
 	return finding{warn, "systemd does not run in this Linux, and Podman leans on it for your apps. " + how}
 }
@@ -280,13 +280,13 @@ func (a *App) machineFindings(ctx context.Context, m *apps.Manager, cs []apps.Co
 	case err != nil:
 		return []finding{{warn, "Podman cannot list its machines: " + err.Error()}}
 	case mc == nil:
-		return []finding{{good, "Podman has no machine yet, where the apps run: kingo-pod makes it when they first start"}}
+		return []finding{{good, "Podman has no machine for the apps yet. kingo-pod makes it when the apps start for the first time"}}
 	}
-	state := "runs"
+	state := " and runs"
 	if !mc.Running {
-		state = "does not run now: kpc starts it"
+		state = ". It does not run now, but kpc starts it"
 	}
-	out := []finding{{good, fmt.Sprintf("Podman's machine %s, where the apps run, has %s of memory and %s", mc.Name, apps.GiB(int(mc.Memory>>20)), state)}}
+	out := []finding{{good, fmt.Sprintf("Podman's machine %s, where the apps run, has %s of memory%s", mc.Name, apps.GiB(int(mc.Memory>>20)), state)}}
 	for _, c := range cs {
 		if f := memoryFinding(c, *mc, total, false); f.text != "" {
 			out = append(out, f)

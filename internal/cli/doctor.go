@@ -94,12 +94,12 @@ func (a *App) doctor(ctx context.Context) error {
 	case 0:
 		fmt.Fprintln(a.Out, a.paint(good, "✓ Everything works."))
 	case 1:
-		fmt.Fprintln(a.Out, "1 thing needs you: see the line with ! or ✗ above.")
+		fmt.Fprintln(a.Out, "1 thing needs you. See the line with ! or ✗ above.")
 	default:
-		fmt.Fprintf(a.Out, "%d things need you: see the lines with ! or ✗ above, from the top.\n", need)
+		fmt.Fprintf(a.Out, "%d things need you. See the lines with ! or ✗ above, and start at the top.\n", need)
 	}
 	if broken > 0 {
-		fmt.Fprintln(a.Out, "Stuck? Send your teacher: kp status --all")
+		fmt.Fprintln(a.Out, "Stuck? Run kp status --all and send what it shows to your teacher.")
 		return exitCode(1)
 	}
 	return nil
@@ -115,11 +115,11 @@ func (a *App) internetFinding(lk *looked) finding {
 	case err == nil:
 	case errors.As(err, &invalid) && invalid.Reason == x509.Expired,
 		strings.Contains(err.Error(), "certificate has expired or is not yet valid"):
-		return finding{bad, "The laptop's clock seems wrong: GitHub's certificate looks out of date to it. " + a.clockAdvice()}
+		return finding{bad, "The laptop's clock seems wrong, because GitHub's certificate looks out of date to it. " + a.clockAdvice()}
 	case errors.As(err, &unverified), strings.Contains(err.Error(), "x509:"):
-		return finding{warn, fmt.Sprintf("kingo-pod's connection to GitHub did not check out (%v). A wrong clock does this, and so does a network that reads along (some campus or hotel networks). If the clock is wrong: %s", err, a.clockAdvice())}
+		return finding{warn, fmt.Sprintf("kingo-pod cannot trust its connection to GitHub. The error was: %v. A wrong clock causes this. A network that reads along causes it too, as some campus or hotel networks do. Check the clock first. %s", err, a.clockAdvice())}
 	case lk.serverTime.IsZero():
-		return finding{warn, fmt.Sprintf("kingo-pod could not reach GitHub, where updates come from (%v). Check the internet connection", err)}
+		return finding{warn, fmt.Sprintf("kingo-pod could not reach GitHub, where its updates come from. The error was: %v. Check the internet connection", err)}
 	}
 	if !lk.serverTime.IsZero() {
 		off := lk.answered.Sub(lk.serverTime)
@@ -132,7 +132,7 @@ func (a *App) internetFinding(lk *looked) finding {
 	}
 	switch {
 	case err != nil:
-		return finding{warn, fmt.Sprintf("GitHub answered, but kingo-pod could not read which kingo-pod is the newest (%v). Try again later; if it stays so, tell your teacher", err)}
+		return finding{warn, fmt.Sprintf("GitHub answered, but kingo-pod could not read which kingo-pod is the newest. The error was: %v. Try again later. If it stays so, tell your teacher", err)}
 	case lk.serverTime.IsZero():
 		return finding{good, "kingo-pod can reach where its updates come from"}
 	}
@@ -157,11 +157,11 @@ func span(d time.Duration) string {
 func (a *App) clockAdvice() string {
 	switch {
 	case a.GOOS == "darwin":
-		return `Set it right: System Settings, General, Date & Time, then turn on "Set time and date automatically"`
+		return `To set the clock right, open System Settings, then General, then Date & Time, and turn on "Set time and date automatically"`
 	case a.WSL:
-		return "Set it right: close Ubuntu, type wsl --shutdown in PowerShell, then open Ubuntu again"
+		return "To set the clock right, close Ubuntu, type wsl --shutdown in PowerShell, then open Ubuntu again"
 	}
-	return "Set it right: sudo timedatectl set-ntp true"
+	return "To set the clock right, run: sudo timedatectl set-ntp true"
 }
 
 // sandboxFinding asks nono whether its sandbox works on this laptop
@@ -186,7 +186,7 @@ func (a *App) sandboxFinding(ctx context.Context) finding {
 		if why == "" {
 			why = err.Error()
 		}
-		return finding{bad, fmt.Sprintf("The sandbox (nono %s) does not work on this laptop: %s", it.Version, why)}
+		return finding{bad, fmt.Sprintf("The sandbox (nono %s) does not work on this laptop. nono says: %s", it.Version, why)}
 	}
 	return finding{good, fmt.Sprintf("The sandbox (nono %s) works on this laptop", it.Version)}
 }
@@ -227,7 +227,7 @@ func (a *App) liveKeyFinding(ctx context.Context, lk *looked) finding {
 	case errors.Is(err, keys.ErrOffline):
 		return finding{warn, fmt.Sprintf("kingo-pod could not reach %s to check your key %q. Check the internet connection", keys.KindName(k.Kind), k.Name)}
 	case err != nil && !errors.Is(err, keys.ErrRejected):
-		return finding{warn, fmt.Sprintf("kingo-pod could not check your key %q: %v", k.Name, err)}
+		return finding{warn, fmt.Sprintf("kingo-pod could not check your key %q. %v", k.Name, err)}
 	}
 	return a.keyFinding(lk)
 }
@@ -240,7 +240,7 @@ func (a *App) diskFinding(ctx context.Context) finding {
 	case !known:
 		return finding{}
 	case !encrypted:
-		return finding{warn, "Your disk is not encrypted: anyone with your laptop can read your keys. " + keys.DiskAdvice}
+		return finding{warn, "Your disk is not encrypted. Anyone who has your laptop can read your keys. " + keys.DiskAdvice}
 	}
 	return finding{good, "Your disk is encrypted"}
 }
@@ -256,7 +256,7 @@ func (a *App) foldersFinding(lk *looked) finding {
 	case n == 0:
 		return finding{}
 	case len(gone) > 0:
-		return finding{warn, fmt.Sprintf("The folder of %s is gone. Moved it? Then start kpc in the new folder. Else take the project off the list: kp projects", strings.Join(gone, ", "))}
+		return finding{warn, fmt.Sprintf("The folder of %s is gone. If you moved it, start kpc in the new folder. If not, take the project off the list: kp projects", strings.Join(gone, ", "))}
 	case n == 1:
 		return finding{good, "Your project's folder is there"}
 	default:

@@ -27,7 +27,7 @@ type Places struct {
 // Directory Specification says a relative path "should" be ignored.
 func From(home string, getenv func(string) string) (Places, error) {
 	if home == "" || !filepath.IsAbs(home) {
-		return Places{}, errors.New("cannot find your home folder")
+		return Places{}, errors.New("kingo-pod cannot find your home folder")
 	}
 	home = filepath.Clean(home)
 	xdg := func(name string, fallback ...string) string {
@@ -50,7 +50,7 @@ func From(home string, getenv func(string) string) (Places, error) {
 func Current() (Places, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return Places{}, errors.New("cannot find your home folder")
+		return Places{}, errors.New("kingo-pod cannot find your home folder")
 	}
 	return From(home, os.Getenv)
 }

@@ -219,7 +219,7 @@ func Write(path string, s Spec) error {
 		return err
 	}
 	if err := fsx.WriteFile(path, append(data, '\n'), 0o644, 0o755); err != nil {
-		return fmt.Errorf("cannot write the sandbox profile: %w", err)
+		return fmt.Errorf("kingo-pod cannot write the sandbox profile: %w", err)
 	}
 	return nil
 }

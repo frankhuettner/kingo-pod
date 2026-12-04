@@ -61,7 +61,7 @@ func check(want string, env Env, write bool) (Result, error) {
 		want = filepath.Join(env.Cwd, want)
 	}
 	if isWindows(want) {
-		return Result{}, fmt.Errorf("%s is a Windows folder. kingo-pod takes a folder in Linux, for example %s: there the sandbox is tested. To see that folder in Windows, open it with: explorer.exe .", want, ex)
+		return Result{}, fmt.Errorf("%s is a Windows folder. kingo-pod takes a folder in Linux, for example %s. The sandbox is tested there. To see that folder in Windows, open it with: explorer.exe .", want, ex)
 	}
 	fi, err := os.Stat(want)
 	if err != nil || !fi.IsDir() {
@@ -69,7 +69,7 @@ func check(want string, env Env, write bool) (Result, error) {
 	}
 	dir, err := filepath.EvalSymlinks(want)
 	if err != nil {
-		return Result{}, fmt.Errorf("cannot open the folder %s", want)
+		return Result{}, fmt.Errorf("kingo-pod cannot open the folder %s", want)
 	}
 	if isWindows(dir) {
 		return Result{}, fmt.Errorf("%s is a Windows folder (%s). kingo-pod takes a folder in Linux", want, dir)
@@ -77,14 +77,14 @@ func check(want string, env Env, write bool) (Result, error) {
 	home := real(env.Home)
 	rel, inside := below(dir, home)
 	if !inside || rel == "" {
-		return Result{}, fmt.Errorf("choose a folder inside your home folder (%s), not %s and not the home folder itself: the agent may read and change everything in the folder you give it", home, dir)
+		return Result{}, fmt.Errorf("choose a folder inside your home folder (%s), not %s and not the home folder itself. The agent may read and change everything in the folder that you give it", home, dir)
 	}
 	if strings.HasPrefix(rel, ".") {
 		return Result{}, fmt.Errorf("%s is a hidden folder of your home folder, where programs keep their settings and keys. Choose a folder for your work, or copy the files into one", dir)
 	}
 	for _, w := range wide {
 		if same(dir, filepath.Join(home, w)) {
-			return Result{}, fmt.Errorf("%s is too wide: the agent may read and change everything in it. Choose a folder inside it, or make one: mkdir -p %s", dir, ex)
+			return Result{}, fmt.Errorf("%s holds too much to give to the agent as a whole. The agent may read and change everything in it. Choose a folder inside it, or make one: mkdir -p %s", dir, ex)
 		}
 	}
 	for _, p := range privatePlaces(env) {
@@ -96,20 +96,20 @@ func check(want string, env Env, write bool) (Result, error) {
 		}
 	}
 	if _, in := below(dir, filepath.Join(home, "Library", "LaunchAgents")); in && write {
-		return Result{}, fmt.Errorf("%s is in ~/Library/LaunchAgents, where your Mac keeps programs it starts by itself at login: a program the agent put there would run outside the sandbox. Choose another folder", dir)
+		return Result{}, fmt.Errorf("%s is in ~/Library/LaunchAgents, where your Mac keeps programs it starts by itself at login. A program that the agent put there would run outside the sandbox. Choose another folder", dir)
 	}
 	for _, p := range commandPlaces(env) {
 		if _, holds := below(p, dir); holds && write {
-			return Result{}, fmt.Errorf("%s is or holds %s, a folder where your terminal finds its commands: a program the agent put there would run outside the sandbox. Choose a folder without commands in it. Is a Python environment on in this terminal? Type deactivate, then start again", dir, p)
+			return Result{}, fmt.Errorf("%s is or holds %s, a folder where your terminal finds its commands. A program that the agent put there would run outside the sandbox. Choose a folder without commands in it. Is a Python environment on in this terminal? Type deactivate, then start again", dir, p)
 		}
 	}
 	res := Result{Dir: dir}
 	for _, c := range cloudRoots(home) {
 		if same(dir, c) {
-			return Result{}, fmt.Errorf("%s is the top of a cloud folder: too wide. Choose a folder inside it, or make one", dir)
+			return Result{}, fmt.Errorf("%s is the top of a cloud folder, which holds too much to give to the agent as a whole. Choose a folder inside it, or make one", dir)
 		}
 		if _, in := below(dir, c); in {
-			res.Warning = fmt.Sprintf("%s is in a cloud folder (%s). The agent's sessions may break when the cloud syncs them; a folder outside, like ~/projects, is safer.", dir, c)
+			res.Warning = fmt.Sprintf("%s is in a cloud folder (%s). The agent's sessions may break when the cloud syncs them. A folder outside the cloud, like ~/projects, is safer.", dir, c)
 		}
 	}
 	return res, nil

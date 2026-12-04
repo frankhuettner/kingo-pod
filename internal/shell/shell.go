@@ -161,7 +161,7 @@ func Write(rc, body string, now time.Time) (Result, error) {
 		r, err := filepath.EvalSymlinks(rc)
 		if err != nil {
 			to, _ := os.Readlink(rc)
-			return Result{}, fmt.Errorf("it is a link to %s, which is not there; kingo-pod changed nothing", to)
+			return Result{}, fmt.Errorf("it is a link to %s, which is not there. kingo-pod changed nothing", to)
 		}
 		target = r
 	}

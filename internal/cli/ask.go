@@ -14,7 +14,7 @@ import (
 )
 
 // errAborted means the student pressed Esc or Ctrl-C in a menu.
-var errAborted = errors.New("stopped; nothing changed")
+var errAborted = errors.New("you stopped. Nothing changed")
 
 func (a *App) interactive() bool { return ui.Interactive(a.In, a.Out) }
 
@@ -46,7 +46,7 @@ func (a *App) askSecret(title string) (string, error) {
 			if strings.Contains(strings.ToLower(title), "password") {
 				what = "password"
 			}
-			return "", fmt.Errorf("no %s on the input; nothing changed", what)
+			return "", fmt.Errorf("kingo-pod found no %s on the input. Nothing changed", what)
 		}
 		return strings.TrimSpace(line), nil
 	}

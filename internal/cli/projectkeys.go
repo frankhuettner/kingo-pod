@@ -77,7 +77,7 @@ func (a *App) pickKey(f *keys.File, name string, p *project.Project, agent, proj
 	}
 	mine := f.OfKind(agentKinds(agent)...)
 	if !a.interactive() {
-		return nil, fmt.Errorf("you have %d keys for the model; say which one %s uses: %s", len(mine), projectName, hint)
+		return nil, fmt.Errorf("you have %d keys for the model. Say which one %s should use: %s", len(mine), projectName, hint)
 	}
 	picked, err := a.chooseKey(fmt.Sprintf("Which key should %s use?", projectName), mine)
 	if err != nil {
@@ -98,7 +98,7 @@ func (a *App) chooseKey(title string, list []keys.Key) (keys.Key, error) {
 	}
 	i := slices.IndexFunc(list, func(k keys.Key) bool { return k.ID() == id })
 	if i < 0 {
-		return keys.Key{}, errors.New("no key chosen")
+		return keys.Key{}, errors.New("you chose no key")
 	}
 	return list[i], nil
 }
@@ -113,7 +113,7 @@ func keyLabel(k keys.Key) string {
 // take.
 func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) error {
 	if len(f.Keys) == 0 {
-		fmt.Fprintln(a.Out, "No keys yet. Add one: kp keys add \"course key\"")
+		fmt.Fprintln(a.Out, "You have no keys yet. Add one: kp keys add \"course key\"")
 		return nil
 	}
 	var list []choice
@@ -126,14 +126,14 @@ func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) err
 	}
 	var chosen map[string]string
 	for {
-		picked, err := a.chooseSome(fmt.Sprintf("Which keys should %s use? One of each kind.  (Space ticks, Enter saves)", p.Name), list, ticked)
+		picked, err := a.chooseSome(fmt.Sprintf("Which keys should %s use? Tick only one of each kind.  (Space ticks, Enter saves)", p.Name), list, ticked)
 		if err != nil {
 			return err
 		}
 		if chosen, err = keysByKind(f, picked); err == nil {
 			break
 		}
-		fmt.Fprintln(a.Out, "! "+err.Error())
+		fmt.Fprintln(a.Out, "! "+err.Error()+".")
 		ticked = picked
 	}
 	p.Keys = chosen
@@ -155,8 +155,31 @@ func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) err
 	if err := a.saveProjects(l); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "✓ %s: %s.\n", p.Name, projectKeysLine(*p, f))
+	names := projectKeyNames(*p, f)
+	switch len(names) {
+	case 0:
+		fmt.Fprintf(a.Out, "✓ %s uses no key now.\n", p.Name)
+	case 1:
+		fmt.Fprintf(a.Out, "✓ %s uses the key %q now.\n", p.Name, names[0])
+	default:
+		fmt.Fprintf(a.Out, "✓ %s uses the keys %s now.\n", p.Name, quotedList(names))
+		if kind := agentsKind(*p); kind != "" {
+			fmt.Fprintf(a.Out, "  Its agents use the %s key.\n", keys.KindName(kind))
+		}
+	}
 	return nil
+}
+
+// quotedList joins names in quotes, the last with "and": "a", "b" and "c".
+func quotedList(names []string) string {
+	q := make([]string, len(names))
+	for i, n := range names {
+		q[i] = fmt.Sprintf("%q", n)
+	}
+	if len(q) < 2 {
+		return strings.Join(q, "")
+	}
+	return strings.Join(q[:len(q)-1], ", ") + " and " + q[len(q)-1]
 }
 
 // keysByKind are the ticked keys by their kind; two of one kind are no
@@ -170,7 +193,7 @@ func keysByKind(f *keys.File, picked []string) (map[string]string, error) {
 		}
 		if other, ok := out[k.Kind]; ok {
 			o, _ := f.Find(other)
-			return nil, fmt.Errorf("%q and %q are both for %s; a project takes one key of each kind", o.Name, k.Name, keys.KindName(k.Kind))
+			return nil, fmt.Errorf("%q and %q are both for %s. A project takes only one key of each kind", o.Name, k.Name, keys.KindName(k.Kind))
 		}
 		out[k.Kind] = k.ID()
 	}
@@ -207,12 +230,7 @@ func agentLabel(kind, name string) string {
 // agents can use, which they take: "keys: course key, claude · agents:
 // Anthropic's".
 func projectKeysLine(p project.Project, f *keys.File) string {
-	var names []string
-	for _, kind := range slices.Sorted(maps.Keys(p.Keys)) {
-		if k, ok := f.Find(p.Keys[kind]); ok && k.Kind == kind {
-			names = append(names, k.Name)
-		}
-	}
+	names := projectKeyNames(p, f)
 	switch len(names) {
 	case 0:
 		return "no key yet"
@@ -220,14 +238,33 @@ func projectKeysLine(p project.Project, f *keys.File) string {
 		return "key: " + names[0]
 	}
 	s := "keys: " + strings.Join(names, ", ")
-	if len(agentChoices(&p)) > 1 {
-		kind := keys.ForAgents[0]
-		if p.Agents != "" {
-			kind = p.Agents
-		}
+	if kind := agentsKind(p); kind != "" {
 		s += " · agents: " + keys.KindName(kind) + "'s"
 	}
 	return s
+}
+
+// projectKeyNames are the names of the keys p uses, by their kind A to Z.
+func projectKeyNames(p project.Project, f *keys.File) []string {
+	var names []string
+	for _, kind := range slices.Sorted(maps.Keys(p.Keys)) {
+		if k, ok := f.Find(p.Keys[kind]); ok && k.Kind == kind {
+			names = append(names, k.Name)
+		}
+	}
+	return names
+}
+
+// agentsKind is the kind of key p's agents take when p has keys of two
+// kinds they can use; else "".
+func agentsKind(p project.Project) string {
+	if len(agentChoices(&p)) < 2 {
+		return ""
+	}
+	if p.Agents != "" {
+		return p.Agents
+	}
+	return keys.ForAgents[0]
 }
 
 // giveKey makes k the project's key of its kind. The agents keep the kind
@@ -247,4 +284,4 @@ func giveKey(p *project.Project, k keys.Key) {
 }
 
 // errOnlyAnthropic: ko found only Anthropic keys, which OpenCode cannot take.
-var errOnlyAnthropic = errors.New("OpenCode takes only an OpenRouter key, and you have none yet. Add one: kp keys add \"course key\". Or start Claude Code, which takes your Anthropic key: kpc")
+var errOnlyAnthropic = errors.New("OpenCode takes only an OpenRouter key, and you have none yet. Claude Code takes your Anthropic key, so you can start it with kpc. Or add an OpenRouter key: kp keys add \"course key\"")

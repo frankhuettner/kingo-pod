@@ -136,7 +136,7 @@ func TestProjectFolders(t *testing.T) {
 	if err := a.addFolder(list, p, "~/data", true); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, "add", said.String(), "✓ The agents of practice may read and change ~/data at each start; kingo-pod keeps no copy of it: its commits and undo reach only the project.")
+	contains(t, "add", said.String(), "✓ The agents of practice may read and change ~/data at each start. kingo-pod keeps no copy of this folder, because its commits and undo reach only the project.")
 	if got := projects(t, l).Projects[0].Folders; len(got) != 1 || got[0].Dir != data || !got[0].Write {
 		t.Fatalf("folders %+v", got)
 	}
@@ -153,7 +153,7 @@ func TestProjectFolders(t *testing.T) {
 	l.env["KINGO_DRY_RUN"] = "1"
 	os.RemoveAll(data)
 	r = l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! kpc leaves out ~/data: there is no folder") || strings.Contains(r.out, "--add-dir") {
+	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod leaves out ~/data, because there is no folder") || strings.Contains(r.out, "--add-dir") {
 		t.Errorf("gone: %d %s\n%s", r.code, r.err, r.out)
 	}
 }

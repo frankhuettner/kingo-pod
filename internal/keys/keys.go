@@ -60,7 +60,7 @@ func KindOf(value string) (string, error) {
 	case strings.HasPrefix(value, "sk-ant-api"):
 		return "anthropic", nil
 	case strings.HasPrefix(value, "sk-ant-"):
-		return "", errors.New("this is the token of a Claude login, not an API key. For your Claude subscription, start Claude Code with kpcl; it keeps the login itself")
+		return "", errors.New("this is the token of a Claude login, not an API key. To use your Claude subscription, start Claude Code with kpcl. Then Claude Code keeps the login itself")
 	}
 	return "", nil
 }
@@ -77,7 +77,7 @@ func CheckKind(kind string) error {
 	if ok {
 		return nil
 	}
-	return fmt.Errorf("%q cannot name a kind of key: a to z, 0 to 9 and -, starting with a letter, for example openrouter", kind)
+	return fmt.Errorf("%q cannot name a kind of key. Use only a to z, 0 to 9 and -, and start with a letter, for example openrouter", kind)
 }
 
 // CheckValue says whether value can be a key: one word of letters, digits
@@ -90,7 +90,7 @@ func CheckValue(value string) error {
 	case len(value) > 4096:
 		return errors.New("this is too long for a key. Copy the key alone")
 	case strings.ContainsFunc(value, func(r rune) bool { return r <= ' ' || r > '~' }):
-		return errors.New("a key is one word of letters, digits and signs; this has a space, a line break or another character in it. Copy the key alone")
+		return errors.New("a key is one word of letters, digits and signs. This one has a space, a line break or another character in it. Copy the key alone")
 	}
 	return nil
 }
@@ -125,7 +125,7 @@ func CheckName(name string) error {
 		return errors.New("a key needs a short name, for example \"course key\"")
 	}
 	if len([]rune(name)) > 32 {
-		return fmt.Errorf("%q is too long: at most 32 characters", name)
+		return fmt.Errorf("%q is too long. A name has at most 32 characters", name)
 	}
 	some := false
 	for _, r := range name {
@@ -134,11 +134,11 @@ func CheckName(name string) error {
 			some = true
 		case r == ' ' || r == '-':
 		default:
-			return fmt.Errorf("%q: use letters, digits, spaces and hyphens only", name)
+			return fmt.Errorf("%q has a sign that a name cannot have. Use only letters, digits, spaces and hyphens", name)
 		}
 	}
 	if !some {
-		return fmt.Errorf("%q: a name needs a letter or a digit", name)
+		return fmt.Errorf("%q cannot be a name, because a name needs a letter or a digit", name)
 	}
 	return nil
 }
@@ -167,7 +167,7 @@ func Load(path string) (*File, error) {
 		var bad *toml.DecodeError
 		if errors.As(err, &bad) {
 			row, _ := bad.Position()
-			return nil, fmt.Errorf("%s, line %d: %s", path, row, bad.Error())
+			return nil, fmt.Errorf("there is a mistake in line %d of %s: %s", row, path, bad.Error())
 		}
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -219,7 +219,7 @@ func (f *File) Accepts(k Key) error {
 		return fmt.Errorf("this looks like a key for %s, not for %s", KindName(seen), KindName(k.Kind))
 	}
 	if old, ok := f.Find(k.Name); ok && old.Kind != k.Kind {
-		return fmt.Errorf("your key %q is for %s, and this one is for %s. Give it a name of its own", old.Name, KindName(old.Kind), KindName(k.Kind))
+		return fmt.Errorf("your key %q is for %s, and this one is for %s. Give the new key a name of its own", old.Name, KindName(old.Kind), KindName(k.Kind))
 	}
 	return nil
 }

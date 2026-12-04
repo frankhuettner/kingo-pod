@@ -176,7 +176,7 @@ func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
 		case movedFolder:
 			fmt.Fprintf(a.Err, "kingo-pod found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
 		case usedLast:
-			fmt.Fprintf(a.Err, "Opening %s (%s), the project you used last.\n", p.Name, a.short(p.Dir))
+			fmt.Fprintf(a.Err, "kingo-pod opens %s (%s), the project that you used last.\n", p.Name, a.short(p.Dir))
 		}
 		if p != nil {
 			return open(p)
@@ -208,7 +208,7 @@ func (a *App) projectFor(want string) (*project.Project, *project.List, error) {
 		return nil, nil, err
 	}
 	if !yes {
-		fmt.Fprintln(a.Out, "Nothing changed. kpc and kpo work in kingo-pod projects; see yours: kp projects")
+		fmt.Fprintln(a.Out, "Nothing changed. kpc and kpo work only in kingo-pod projects. To see yours, run: kp projects")
 		return nil, nil, nil
 	}
 	p, err := a.makeProject(l, projectToMake{dir: res.Dir})
@@ -293,9 +293,9 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 	}
 	switch above := project.GitAbove(dir, a.Places.Home); {
 	case project.HasGit(dir):
-		fmt.Fprintln(a.Out, "This folder has git already: kingo-pod added only its own files and its lines in .gitignore.")
+		fmt.Fprintln(a.Out, "This folder has git already. kingo-pod added only its own files and its lines in .gitignore.")
 	case above != "":
-		fmt.Fprintf(a.Out, "! This folder is inside the git repository %s: kingo-pod does not start git here and does not commit.\n", a.short(above))
+		fmt.Fprintf(a.Out, "! This folder is inside the git repository %s. kingo-pod does not start git here, and it does not commit.\n", a.short(above))
 	default:
 		if err := project.Init(dir); err != nil {
 			return nil, fmt.Errorf("kingo-pod could not start git in %s: %w", dir, err)
@@ -327,10 +327,10 @@ func (a *App) commit(dir, message string, outOfGit ...string) {
 		return
 	}
 	for _, f := range s.LeftOut {
-		fmt.Fprintf(a.Err, "! kingo-pod left %s out of git: it has over %d MB.\n", f, project.MaxFile>>20)
+		fmt.Fprintf(a.Err, "! kingo-pod left %s out of git, because it has over %d MB.\n", f, project.MaxFile>>20)
 	}
 	if s.Why != "" && s.Why != "this folder has no git" {
-		fmt.Fprintf(a.Err, "! kingo-pod did not commit your files: %s.\n", s.Why)
+		fmt.Fprintf(a.Err, "! kingo-pod did not commit your files, because %s.\n", s.Why)
 	}
 }
 
@@ -429,7 +429,7 @@ func (a *App) projectsRemove(want string, yes bool) error {
 	}
 	if !yes {
 		if !a.interactive() {
-			return fmt.Errorf("to remove %s without a question: kp projects remove %s --yes", p.Name, quoteArg(a.short(p.Dir)))
+			return fmt.Errorf("kingo-pod asks before it removes a project. To remove %s without the question, run: kp projects remove %s --yes", p.Name, quoteArg(a.short(p.Dir)))
 		}
 		sure, err := a.confirmWith(fmt.Sprintf("Remove %s from kingo-pod?", p.Name),
 			fmt.Sprintf("The folder %s stays, with your files and git. kingo-pod forgets the project and deletes the agents' settings for it.", a.short(p.Dir)))
@@ -467,7 +467,7 @@ func (a *App) removeCourse(name string, l *project.List, yes bool) error {
 		return nil
 	}
 	if yes || !a.interactive() {
-		fmt.Fprintf(a.Out, "  kingo-pod keeps the course %s. To install it in another folder: kp install <its address>\n", name)
+		fmt.Fprintf(a.Out, "  kingo-pod keeps the course %s. To install it in another folder, run: kp install <its address>\n", name)
 		return nil
 	}
 	sure, err := a.confirmWith(fmt.Sprintf("Remove the course %s too?", name),
@@ -512,7 +512,7 @@ func (a *App) forget(l *project.List, id string) error {
 // writeProjects prints the list.
 func (a *App) writeProjects(w io.Writer, l *project.List, f *keys.File) {
 	if len(l.Projects) == 0 {
-		fmt.Fprintln(w, "No projects yet. Make one: kp projects new ~/projects/practice")
+		fmt.Fprintln(w, "You have no projects yet. Make one: kp projects new ~/projects/practice")
 		return
 	}
 	fmt.Fprintln(w, "Your projects")
@@ -578,7 +578,7 @@ func (a *App) projectsMenu(ctx context.Context) error {
 		return a.projectsNew(dir, "")
 	}
 	p := l.ByID(picked)
-	what, err := a.choose(p.Name+": what now?", []choice{
+	what, err := a.choose(fmt.Sprintf("What do you want to do with %s?", p.Name), []choice{
 		{"Open with Claude Code", "kpc"},
 		{"Open with OpenCode", "kpo"},
 		{"Show the folder", "show"},
