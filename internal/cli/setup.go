@@ -26,12 +26,12 @@ func (a *App) setupCmds() []*cobra.Command {
 	var courseSrc string
 	setup := &cobra.Command{
 		Use:   "setup [--yes] [--course <address>]",
-		Short: "set up kingo-pod: shortcuts, right-click, Tab completion, commits, your course",
+		Short: "set up kingo-pod: shortcuts, right-click, your course",
 		Args:  cobra.NoArgs,
 		RunE:  func(c *cobra.Command, _ []string) error { return a.setup(c.Context(), yes, courseSrc) },
 	}
 	setup.Flags().BoolVar(&yes, "yes", false, "no questions: keep the choices as they are")
-	setup.Flags().StringVar(&courseSrc, "course", "", "install the course at this address (the installer's line passes it)")
+	setup.Flags().StringVar(&courseSrc, "course", "", "install the course at this address (from the installer)")
 
 	var sure, all bool
 	uninstall := &cobra.Command{

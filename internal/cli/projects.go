@@ -27,7 +27,7 @@ import (
 func (a *App) projectsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "projects",
-		Short:       "your projects: open, new, pack into one file, load one, remove",
+		Short:       "your projects: open, new, pack, load, remove",
 		Annotations: map[string]string{levelKey: Student},
 		Args:        cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -37,7 +37,7 @@ func (a *App) projectsCmd() *cobra.Command {
 	var key string
 	add := &cobra.Command{
 		Use:   "new <folder>",
-		Short: "make a folder a project; kingo-pod makes the folder if it is not there",
+		Short: "make a folder a project, and the folder if it is not there",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return a.projectsNew(args[0], key)
@@ -56,7 +56,7 @@ func (a *App) projectsCmd() *cobra.Command {
 	remove.Flags().BoolVar(&yes, "yes", false, "remove without asking")
 	pack := &cobra.Command{
 		Use:   "pack [<folder>]",
-		Short: "pack the project into one file in your Downloads: its files, workflows and flows, to hand in or to share",
+		Short: "pack files, workflows and flows into one file, to hand in",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			return a.packProject(c.Context(), firstArg(args))
@@ -64,7 +64,7 @@ func (a *App) projectsCmd() *cobra.Command {
 	}
 	load := &cobra.Command{
 		Use:   "load <file> [<folder>]",
-		Short: "load a packed file into the project; kingo-pod saves how it is first",
+		Short: "load a packed file; kingo-pod saves the project first",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(c *cobra.Command, args []string) error {
 			return a.loadPacked(c.Context(), args[0], firstArg(args[1:]))

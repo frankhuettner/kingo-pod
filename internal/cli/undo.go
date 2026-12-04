@@ -31,7 +31,7 @@ func (a *App) undoCmd() *cobra.Command {
 	var to, what string
 	cmd := &cobra.Command{
 		Use:   "undo [<folder>]",
-		Short: "bring back your files, workflows and flows as they were, or start anew",
+		Short: "bring back files, workflows and flows as they were",
 		Long: "Shows the moments kingo-pod saved: before each session, and when you said so.\n" +
 			"Pick one, then what should go back: everything, your files, n8n, Langflow,\n" +
 			"or one workflow, flow or file. kingo-pod saves how it is now first, so you can\n" +
@@ -43,7 +43,7 @@ func (a *App) undoCmd() *cobra.Command {
 			return a.undo(c.Context(), firstArg(args), to, what, executions)
 		},
 	}
-	cmd.Flags().BoolVar(&executions, "executions", false, "with + Save this moment, save n8n's executions too; only the 3 newest such moments keep them")
+	cmd.Flags().BoolVar(&executions, "executions", false, "save n8n's executions too (only the 3 newest such moments)")
 	// for scripts and tests: the menu's choices as words
 	cmd.Flags().StringVar(&to, "to", "", `the moment: its folder's name, "beginning", or "now" to save this moment`)
 	cmd.Flags().StringVar(&what, "what", "", "what goes back: everything, files, n8n, langflow, n8n/<id>, langflow/<id>, files/<path>; at the beginning: n8n, langflow, course-data, everything")

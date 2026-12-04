@@ -28,7 +28,7 @@ import (
 func (a *App) doctorCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
-		Short: "check kingo-pod, the sandbox, the agents and your key, and say what to do",
+		Short: "check everything in detail and say what to do",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			return a.doctor(c.Context())

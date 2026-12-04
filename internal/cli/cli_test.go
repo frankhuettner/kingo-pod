@@ -62,7 +62,7 @@ func TestBareKingoShowsHelp(t *testing.T) {
 	if strings.Contains(help.out, "completion") {
 		t.Errorf("help shows cobra's completion command:\n%s", help.out)
 	}
-	if !strings.Contains(help.out, "kpc · kpo") || strings.Contains(help.out, "kp kpcy") || strings.Contains(help.out, "sandbox-exec") {
+	if !strings.Contains(help.out, "  kpc                start Claude Code with your API key\n") || strings.Contains(help.out, "kp kpcy") || strings.Contains(help.out, "sandbox-exec") {
 		t.Errorf("help shows the shortcuts wrongly:\n%s", help.out)
 	}
 }
@@ -77,8 +77,8 @@ func TestHelpLevels(t *testing.T) {
 	if !strings.Contains(short, "kp panel") || strings.Contains(short, "kp journal") || strings.Contains(short, "kp doctor") || strings.Contains(short, "kp course") {
 		t.Errorf("kp help:\n%s", short)
 	}
-	if !strings.Contains(short, "kpc · kpo") {
-		t.Errorf("kp help lacks kpc · kpo:\n%s", short)
+	if !strings.Contains(short, "  kpcyl              start Claude Code with your login; it acts without asking\n") {
+		t.Errorf("kp help lacks kpcyl:\n%s", short)
 	}
 	all := run(t, []string{"help", "all"}, student, more, teacher, kc).out
 	for _, want := range []string{"kp panel", "kp status", "More:", "kp journal", "kp doctor", "For teachers:", "kp course", "kp --version"} {

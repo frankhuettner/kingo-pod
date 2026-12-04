@@ -43,7 +43,7 @@ func (a *App) updateCmd() *cobra.Command {
 	var programs, next bool
 	cmd := &cobra.Command{
 		Use:         "update",
-		Short:       "get the newest kingo-pod, the agents it works with, and your course's newest version",
+		Short:       "get the newest kingo-pod, its agents and your course",
 		Annotations: map[string]string{levelKey: Student},
 		Args:        cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -66,7 +66,7 @@ func (a *App) updateCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&programs, "programs", false, "only the agents and kingo-pod's lines (the new kingo-pod runs this)")
 	cmd.Flags().MarkHidden("programs")
-	cmd.Flags().BoolVar(&next, "next", false, "get the test version of the next kingo-pod; after that, kp update gets each test version until the release")
+	cmd.Flags().BoolVar(&next, "next", false, "get test versions of kingo-pod too, until the next release")
 	return cmd
 }
 

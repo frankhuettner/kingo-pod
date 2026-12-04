@@ -32,15 +32,17 @@ func (a *App) keysCmd() *cobra.Command {
 	add := &cobra.Command{
 		Use:   "add <name>",
 		Short: "add a key; kingo-pod asks you to paste it",
-		Long: "Adds a key under a short name. kingo-pod asks you to paste it. From a pipe, it reads one line.\n" +
-			"It tells OpenRouter's and Anthropic's keys by their beginning; for any other, it asks what the key is for.",
+		Long: "Adds a key under a short name. kingo-pod asks you to paste it.\n" +
+			"From a pipe, it reads one line.\n" +
+			"kingo-pod knows keys of OpenRouter and Anthropic by their beginning.\n" +
+			"For any other key, it asks what the key is for.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			return a.keysAdd(c.Context(), args[0], kind, replace)
 		},
 	}
-	add.Flags().BoolVar(&replace, "replace", false, "replace a key with the same name without asking")
-	add.Flags().StringVar(&kind, "kind", "", "what the key is for, if kingo-pod cannot tell: openrouter, anthropic, or another, such as naver")
+	add.Flags().BoolVar(&replace, "replace", false, "replace a key of this name without asking")
+	add.Flags().StringVar(&kind, "kind", "", "what the key is for, such as naver, if kingo-pod asks")
 	check := &cobra.Command{
 		Use:   "check [<name>]",
 		Short: "ask the provider whether a key works and what it may still spend",

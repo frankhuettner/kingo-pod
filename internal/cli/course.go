@@ -28,17 +28,20 @@ func (a *App) courseCmd() *cobra.Command {
 	}
 	c.AddCommand(&cobra.Command{
 		Use:   "new <folder>",
-		Short: "make a course folder, with an example in each part, and your signing key",
+		Short: "make a course folder with examples, and your signing key",
 		Long: "Makes a course folder, with an example in each part, and your signing key.\n" +
-			"The name of the folder is the name of the course, for example ~/courses/abp-fmba-2027.",
+			"The name of the folder is the name of the course,\n" +
+			"for example ~/courses/abp-fmba-2027.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error { return a.courseNew(args[0]) },
 	})
 	build := &cobra.Command{
 		Use:   "build [<folder>]",
-		Short: "make the course package for your students, signed with your key: <course>.kp",
-		Long: "Makes the course package <course>.kp in the course folder: the course in one file, signed with your key.\n" +
-			"Upload it to your website or to GitHub. For a new version, upload the new package to the same place.\n" +
+		Short: "make the course package <course>.kp, signed with your key",
+		Long: "Makes the course package <course>.kp in the course folder.\n" +
+			"The package is the course in one file, signed with your key.\n" +
+			"Upload it to your website or to GitHub.\n" +
+			"For a new version, upload the new package to the same place.\n" +
 			"Without a folder, kingo-pod builds the course you are in.",
 		Args: cobra.MaximumNArgs(1),
 	}
@@ -46,10 +49,11 @@ func (a *App) courseCmd() *cobra.Command {
 	build.RunE = func(_ *cobra.Command, args []string) error { return a.courseBuild(args, *password) }
 	preview := &cobra.Command{
 		Use:   "preview [<folder>]",
-		Short: "see the course as your students will, in a preview project: ~/kingo-pod-preview/<course>",
-		Long: "Puts the course, as it is in its folder, into a preview project, as your students' kingo-pod will:\n" +
-			"the first time like an install, after that like an update, with the same message.\n" +
-			"It needs no file, and your students see nothing of it.\n" +
+		Short: "see the course as your students will, in a preview project",
+		Long: "Puts the course, as it is in its folder, into a preview project:\n" +
+			"~/kingo-pod-preview/<course>. The first time, this works like an install.\n" +
+			"After that, it works like an update, with the message your students see.\n" +
+			"It needs no package, and your students see nothing of it.\n" +
 			"Without a folder, kingo-pod takes the course you are in.",
 		Args: cobra.MaximumNArgs(1),
 	}

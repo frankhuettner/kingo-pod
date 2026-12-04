@@ -32,10 +32,12 @@ func (a *App) installCmd() *cobra.Command {
 	var newKey bool
 	c := &cobra.Command{
 		Use:   "install <address or file>",
-		Short: "install a course from its address (https://…/<course>.kp) or a package file",
-		Long: "Installs a course from the address your teacher gave you, or from a package you downloaded.\n" +
-			"kingo-pod checks the teacher's signature, asks for the password if the course has one,\n" +
-			"and makes the course's project. A course from an address gets its new versions by itself.",
+		Short: "install a course from its address or from a package file",
+		Long: "Installs a course from the address your teacher gave you,\n" +
+			"or from a package that you downloaded.\n" +
+			"kingo-pod checks the teacher's signature. It asks for the password,\n" +
+			"if the course has one, and it makes the course's project.\n" +
+			"A course from an address gets its new versions by itself.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			_, err := a.installCourse(c.Context(), args[0], newKey)

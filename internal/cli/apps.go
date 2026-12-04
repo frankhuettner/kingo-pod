@@ -48,7 +48,7 @@ func (a *App) appsCmds() []*cobra.Command {
 	}
 	logs := &cobra.Command{
 		Use:   "logs [<app>]",
-		Short: "what the apps of your course wrote last: postgres, n8n, langflow",
+		Short: "show what the apps of your course wrote last",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			return a.appsLogs(c.Context(), args)
@@ -56,7 +56,7 @@ func (a *App) appsCmds() []*cobra.Command {
 	}
 	menu := &cobra.Command{
 		Use:         "apps [<folder>]",
-		Short:       "the apps of your course: their addresses, your n8n login, restart",
+		Short:       "the apps of your course: addresses, n8n login, restart",
 		Args:        cobra.MaximumNArgs(1),
 		Annotations: map[string]string{levelKey: Student},
 		RunE: func(c *cobra.Command, args []string) error {

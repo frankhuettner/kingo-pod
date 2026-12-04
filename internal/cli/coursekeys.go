@@ -19,24 +19,26 @@ import (
 func (a *App) courseKeysCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "keys",
-		Short: "your signing keys: see one as a line of text for your password manager, or add one on another computer",
+		Short: "your signing keys: show one as a line of text, or add one",
 		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.courseKeysMenu() },
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "show <course>",
-		Short: "show the signing key of a course as one line of text, for your password manager",
+		Short: "show a signing key as one line, for your password manager",
 		Args:  cobra.ExactArgs(1),
 		RunE:  func(_ *cobra.Command, args []string) error { return a.courseKeysShow(args[0]) },
 	})
 	add := &cobra.Command{
 		Use:   "add",
-		Short: "add a signing key from its line of text, on another computer; kingo-pod asks for the line",
-		Long: "Adds a signing key from its line of text, which kp course keys show gave on your other computer.\n" +
-			"kingo-pod asks for the line and keeps it hidden on the screen. From a pipe, it reads one line.",
+		Short: "add a signing key from its line, on another computer",
+		Long: "Adds a signing key from its line of text.\n" +
+			"kp course keys show gave you the line on your other computer.\n" +
+			"kingo-pod asks for the line and keeps it hidden on the screen.\n" +
+			"From a pipe, it reads one line.",
 		Args: cobra.NoArgs,
 	}
-	replace := add.Flags().Bool("replace", false, "replace the signing key this computer has for the course; kingo-pod keeps the old one beside it")
+	replace := add.Flags().Bool("replace", false, "replace the key this computer has; kingo-pod keeps the old one")
 	add.RunE = func(*cobra.Command, []string) error { return a.courseKeysAdd(*replace) }
 	cmd.AddCommand(add)
 	return cmd

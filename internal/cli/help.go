@@ -47,11 +47,16 @@ func (a *App) writeHelp(w io.Writer, root *cobra.Command, all bool) {
 	if kc, _, err := root.Find([]string{"kpc"}); err == nil && kc != root {
 		// Frank, 4 Dec 2026: "hilfe und menu verständlich halten (kann kurz
 		// sein wenn klar)"
-		line(w, "kpc · kpo", "start Claude Code · OpenCode in your project")
-		line(w, "kpcy · kpoy", "the same, but the agent asks no questions and can reach every port on this laptop")
-		line(w, "kpcl · kpcyl", "Claude Code with your own Claude login instead of a key")
-		line(w, "--read <folder>", "after kpc or kpo: the agent may also read this folder, for this start")
-		line(w, "--write <folder>", "after kpc or kpo: the agent may also read and change this folder, for this start")
+		// sein wenn klar)"; each line on its own, for "the same" is lost
+		// when a line wraps ("text verschiebt oft im terminal")
+		line(w, "kpc", "start Claude Code with your API key")
+		line(w, "kpo", "start OpenCode with your API key")
+		line(w, "kpcy", "start Claude Code with your API key; it acts without asking")
+		line(w, "kpoy", "start OpenCode with your API key; it acts without asking")
+		line(w, "kpcl", "start Claude Code with your Claude login")
+		line(w, "kpcyl", "start Claude Code with your login; it acts without asking")
+		line(w, "--read <folder>", "with kpc or kpo: the agent may read this folder too")
+		line(w, "--write <folder>", "with kpc or kpo: the agent may change this folder too")
 	}
 	for _, c := range student {
 		line(w, "kp "+c.Name(), c.Short)
