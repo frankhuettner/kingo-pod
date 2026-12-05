@@ -2,7 +2,7 @@
 or the build fails here and not in a student's notebook (plan of step 6,
 part 6m): MNIST from the image, a network of two Dense layers as in the
 course's notebook, its seeds and determinism, two epochs, the test set, and
-a save and load in .h5 (h5py 3.16 against TensorFlow's ~=3.15.1). At the end
+a save and load in .h5, the format of older courses' notebooks. At the end
 the memory it took, for the app's memory in kingo-pod."""
 
 import os

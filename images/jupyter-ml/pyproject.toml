@@ -1,0 +1,45 @@
+# The Python packages of Jupyter ML (plan of step 6, part 6m; Frank, 5 Dec:
+# "Beide Images mit uv"): uv resolves them together, and uv.lock holds each
+# by version and hash, for Linux on amd64 and on arm64. A new version:
+# change this file, then `uv lock` (uv as in the Dockerfile).
+[project]
+name = "kingo-pod-jupyter-ml"
+version = "1"
+requires-python = "==3.14.*"
+dependencies = [
+    # Jupyter, as in the image jupyter, and jupyter-mcp for the agent
+    "jupyterlab==4.6.6",
+    "ipykernel",
+    "ipywidgets",
+    "jupyter-collaboration==5.0.4",
+    "jupyter-mcp-server==2.2.6",
+    # a first neural network: TensorFlow with Keras, without CUDA on amd64
+    "tensorflow-cpu==2.22.0; platform_machine == 'x86_64'",
+    "tensorflow==2.22.0; platform_machine == 'aarch64'",
+    # the data around it
+    "numpy",
+    "pandas",
+    "matplotlib",
+    "seaborn",
+    "scikit-learn",
+    "scipy",
+    # the solvers that come as wheels (Ipopt and Julia are in jupyter)
+    "highspy",
+    "pulp",
+    "pyomo",
+    # the course's PostgreSQL
+    "psycopg[binary]",
+    # %pip install in a notebook, until the container is made anew
+    "pip",
+]
+
+[tool.uv]
+package = false
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]

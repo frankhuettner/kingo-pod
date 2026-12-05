@@ -1,3 +1,0 @@
-# The Jupyter image keeps its h5py from conda: TensorFlow 2.22 says
-# h5py~=3.15.1, which pip would put over conda's (requirements.txt).
-h5py==3.16.0
