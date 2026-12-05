@@ -24,6 +24,7 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
@@ -124,6 +125,22 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err != nil {
 		return err
 	}
+	if !a.DryRun() {
+		// a shared hold: kp setup --touch-id waits for no agent, and no
+		// agent starts while it changes the keys
+		unlock, err := fsx.LockShared(a.agentsLock())
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+	if f, _, err := a.loadKeys(); err == nil && f.Seal != nil && !login && !a.DryRun() {
+		// Touch ID before the apps start: a cancel stops here, and the apps
+		// do not ask once more (the opener remembers it)
+		if _, err := a.opener().Identity(ctx, f.Seal); err != nil {
+			return fmt.Errorf("%w. The agent did not start", err)
+		}
+	}
 	// the course's apps and a new version of the course: beside the check
 	// of the key
 	started := a.startApps(ctx, p)
@@ -213,9 +230,9 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		}
 		sess := &keys.Session{File: a.Places.KeysFile(), ID: key.ID(), Key: id, Peer: a.KeyPeer, Log: a.Log.Info}
 		if sess.Peer == nil {
-			sess.Peer = keys.NonoChild(nono, self)
+			sess.Peer = keys.NonoChild(nono, self, key.ID())
 		}
-		if err := sess.Serve(filepath.Join(a.Places.State, "run")); err != nil {
+		if err := sess.Serve(a.keySockets()); err != nil {
 			return fmt.Errorf("kingo-pod could not hold your key for the session: %w", err)
 		}
 		defer func() {

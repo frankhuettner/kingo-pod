@@ -1,7 +1,6 @@
 package keys
 
 import (
-	"bytes"
 	"errors"
 	"net"
 
@@ -43,19 +42,22 @@ func parentPID(pid int) (int, error) {
 	return int(kp.Eproc.Ppid), nil
 }
 
-// exeOf reads the program's path from kern.procargs2: the count of the
-// arguments, then the path, ended by a zero.
+// exeOf reads the program's path from kern.procargs2.
 func exeOf(pid int) (string, error) {
+	exe, _, err := procArgs(pid)
+	return exe, err
+}
+
+// argvOf reads the arguments from kern.procargs2.
+func argvOf(pid int) ([]string, error) {
+	_, args, err := procArgs(pid)
+	return args, err
+}
+
+func procArgs(pid int) (string, []string, error) {
 	b, err := unix.SysctlRaw("kern.procargs2", pid)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if len(b) < 5 {
-		return "", errors.New("no path in kern.procargs2")
-	}
-	rest := b[4:]
-	if i := bytes.IndexByte(rest, 0); i > 0 {
-		return string(rest[:i]), nil
-	}
-	return "", errors.New("no path in kern.procargs2")
+	return ParseProcArgs(b)
 }

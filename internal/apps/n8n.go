@@ -370,7 +370,7 @@ func (m *Manager) n8nCredentials(ctx context.Context, key api, have []n8nListed,
 			func() error { return want.send(ctx, key, "POST", "/api/v1/credentials") },
 			func() error { return want.send(ctx, key, "PATCH", "/api/v1/credentials/"+have[i].ID) },
 			save)
-		if m.skipKey("n8n", err) {
+		if m.skipKey(ctx, "n8n", err) {
 			continue
 		}
 		if err == nil && was != "" { // the note goes with the name

@@ -29,8 +29,9 @@ func (a *App) setupCmds() []*cobra.Command {
 		Short: "set up kingo-pod: shortcuts, right-click, your course",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			if touch != "" && touch != "on" && touch != "off" {
-				return usageError{fmt.Sprintf("--touch-id takes on or off, not %q", touch)}
+			touch, err := touchIDValue(touch)
+			if err != nil {
+				return err
 			}
 			return a.setup(c.Context(), yes, courseSrc, touch)
 		},

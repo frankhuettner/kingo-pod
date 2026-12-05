@@ -110,7 +110,7 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 				return v.send(ctx, key, "PATCH", "/api/v1/variables/"+have[i].ID, map[string]any{"id": have[i].ID, "name": v.Name, "value": v.Value})
 			},
 			save)
-		if m.skipKey("Langflow", err) {
+		if m.skipKey(ctx, "Langflow", err) {
 			continue
 		}
 		if err != nil {

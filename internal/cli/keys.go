@@ -136,7 +136,9 @@ func (a *App) keysAdd(ctx context.Context, name, kind string, replace bool) erro
 	if err != nil {
 		return err
 	}
-	a.dropForeign(f) // before Find: a key of another Mac is no key here
+	if err := foreignSeal(f); err != nil {
+		return err
+	}
 	old, existed := f.Find(name)
 	if existed && !replace {
 		if !a.interactive() {
@@ -199,7 +201,9 @@ func (a *App) keyKind(name, value, given string) (string, error) {
 // saveKey checks a key with its provider, where kingo can, and keeps it; a
 // key the provider does not accept is not kept.
 func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k keys.Key, existed bool) error {
-	a.dropForeign(f) // every save of a key goes through here, or keysRemove, or touchID
+	if err := foreignSeal(f); err != nil { // every save of a key comes here, keysRemove or touchID
+		return err
+	}
 	if err := f.Accepts(k); err != nil {
 		return err
 	}
@@ -354,8 +358,10 @@ func (a *App) keysRemove(name string, yes bool) error {
 			return nil
 		}
 	}
+	if err := foreignSeal(f); err != nil {
+		return err
+	}
 	f.Remove(k.Name)
-	a.dropForeign(f)
 	if err := f.Save(a.Places.KeysFile()); err != nil {
 		return err
 	}

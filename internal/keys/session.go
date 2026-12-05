@@ -53,21 +53,30 @@ type Session struct {
 	served atomic.Int64
 }
 
-// Serve starts s: its socket's folder goes under base (kp's state
-// folder), or into the temporary folder where base is too deep for a
-// socket's path (104 bytes on a Mac).
+// Serve starts s: its socket's folder goes under base, kp's state
+// folder, which the sandbox cannot write (never the temporary folder:
+// under Linux nono opens /tmp to the agent). Folders that sessions before
+// left behind (kp killed) go first: their sockets answer no one.
 func (s *Session) Serve(base string) error {
 	s.token = rand.Text()
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(base, "key-") // 0700
-	if err == nil && len(filepath.Join(dir, "s")) > 100 {
-		os.Remove(dir)
-		dir, err = os.MkdirTemp("", "kp-key-")
+	old, _ := filepath.Glob(filepath.Join(base, "key-*"))
+	for _, d := range old {
+		if c, err := net.DialTimeout("unix", filepath.Join(d, "s"), time.Second); err == nil {
+			c.Close() // a session of another start that runs
+		} else {
+			os.RemoveAll(d)
+		}
 	}
+	dir, err := os.MkdirTemp(base, "key-") // 0700
 	if err != nil {
 		return err
+	}
+	if len(filepath.Join(dir, "s")) > 100 { // sun_path: 104 bytes on a Mac
+		os.Remove(dir)
+		return fmt.Errorf("the path of %s is too long for a socket", base)
 	}
 	ln, err := net.Listen("unix", filepath.Join(dir, "s"))
 	if err != nil {
@@ -196,18 +205,22 @@ func Fetch(getenv func(string) string, id string) (string, error) {
 	return value, nil
 }
 
-// NonoChild accepts a process that runs kp (self) and whose parent runs
-// nono and is a child of this kp: the `kp keys get` that nono starts. The
-// agent is nono's child too, but runs Claude Code or OpenCode; what the
-// agent starts is one step further from this kp, so a kp it starts is
-// refused. Under Linux nono makes itself undumpable, and its program
-// (/proc/<pid>/exe) cannot be read (CI 47545264358): there its name
-// (comm) must be nono. Only kp starts children of kp, so no process of
-// the sandbox can be one.
-func NonoChild(nono, self string) func(pid int) error {
+// NonoChild accepts a process that runs kp (self) as `kp keys get <id>`,
+// and whose parent runs nono and is a child of this kp: the command nono
+// starts for the key. The agent is nono's child too, but runs Claude Code
+// or OpenCode, or under Linux first `kp sandbox-exec`, which the argument
+// check refuses; what the agent starts is one step further from this kp,
+// so a kp it starts is refused. Under Linux nono makes itself
+// undumpable, and its program (/proc/<pid>/exe) cannot be read (CI
+// 47545264358): there its name (comm) must be nono. Only kp starts
+// children of kp, so no process of the sandbox can be one.
+func NonoChild(nono, self, id string) func(pid int) error {
 	return func(pid int) error {
 		if exe := exePath(pid); !sameFile(exe, self) {
 			return fmt.Errorf("it runs %q, not kp", exe)
+		}
+		if args, err := argvOf(pid); err != nil || !IsKeysGet(args, id) {
+			return fmt.Errorf("it runs kp with %q, not keys get %s: %v", args, id, err)
 		}
 		parent, err := parentPID(pid)
 		if err != nil {
@@ -225,6 +238,12 @@ func NonoChild(nono, self string) func(pid int) error {
 		}
 		return nil
 	}
+}
+
+// IsKeysGet reports whether args, a process's arguments, are kp keys get
+// id: the command nono runs for the key (agent.Build's KeyCommand).
+func IsKeysGet(args []string, id string) bool {
+	return len(args) == 4 && args[1] == "keys" && args[2] == "get" && args[3] == id
 }
 
 // nameOf names a process for kp's log: its program, or its name.

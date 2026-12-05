@@ -82,6 +82,9 @@ type App struct {
 	// key; nil: kp itself, started by the nono this kp started
 	// (keys.NonoChild). The tests ask from their own process.
 	KeyPeer func(pid int) error
+	// KeySockets is the folder of the sessions' sockets; "": kp's state
+	// folder (keySockets). The tests' homes are too deep for a socket.
+	KeySockets string
 
 	openerOnce sync.Once
 	keyOpener  *keys.Opener // opens the keys, one Touch ID per kp

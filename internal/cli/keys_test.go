@@ -55,6 +55,7 @@ type laptop struct {
 	needs     []string     // packages the browser lacks (Linux)
 	podman    apps.Runner  // nil: no Podman on this laptop
 	enclave   keys.Enclave // Touch ID's stand-in (part 7d); nil: the real one
+	sockets   string       // the folder of the sessions' sockets; "": kp's
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -171,6 +172,7 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		FindPodman:   func() (string, error) { return "", apps.ErrNoPodman },
 		Enclave:      l.enclave,
 		KeyPeer:      func(int) error { return nil }, // the test asks from its own process
+		KeySockets:   l.sockets,
 	}
 }
 

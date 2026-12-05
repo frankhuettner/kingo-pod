@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeenclave"
@@ -22,6 +23,12 @@ func touchLaptop(t *testing.T) (*laptop, *fakeenclave.Enclave, string) {
 	l := newLaptop(t)
 	e := &fakeenclave.Enclave{}
 	l.enclave = e
+	sockets, err := os.MkdirTemp("/tmp", "kps-") // a socket's path must be short; t.TempDir on a Mac is not
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockets) })
+	l.sockets = sockets
 	dir := practice(t, l)
 	installed(t, l, "nono", "claude")
 	if err := l.touchID("on"); err != nil {
@@ -160,8 +167,17 @@ func TestTouchIDAtAStart(t *testing.T) {
 	}
 }
 
-// Keys that Touch ID locked on another Mac: every path that saves takes
-// them out first and names them; the new key is kept without Touch ID.
+// answerSetAside answers kp setup's question whether to set the locked
+// keys aside, for the test.
+func answerSetAside(t *testing.T, yes bool) {
+	old := askSetAside
+	askSetAside = func(*App, error) (bool, error) { return yes, nil }
+	t.Cleanup(func() { askSetAside = old })
+}
+
+// Keys that Touch ID locked on another Mac: no path that saves deletes
+// them; kp setup --touch-id off sets them aside after a yes, and the
+// student pastes the key again.
 func TestTouchIDFromAnotherMac(t *testing.T) {
 	l, _, _ := touchLaptop(t)
 	if keys.ThisHost() == "" {
@@ -173,33 +189,64 @@ func TestTouchIDFromAnotherMac(t *testing.T) {
 		t.Fatalf("no foreign host in:\n%s", data)
 	}
 	r := l.run(goodKey+"\n", "keys", "add", "new key")
-	if r.code != 0 || !strings.Contains(r.err, `Touch ID guarded your keys on another Mac, and this Mac cannot open them. kingo-pod takes them out of your keys: "course key".`) {
-		t.Fatalf("%d %s %s", r.code, r.out, r.err)
+	if r.code == 0 || !strings.Contains(r.err, "Touch ID guarded your keys on another Mac, and this Mac cannot open them. Nothing changed. To set them aside and paste them again, run in a terminal: kp setup --touch-id off") {
+		t.Fatalf("add: %d %s %s", r.code, r.out, r.err)
 	}
-	f, err := keys.Load(l.places.KeysFile())
-	if err != nil || f.Seal != nil || len(f.Keys) != 1 || f.Keys[0].Name != "new key" || f.Keys[0].Value != goodKey {
+	if err := l.touchID("off"); err == nil || !strings.Contains(err.Error(), "In a terminal, kp setup --touch-id off offers to set your locked keys aside") {
+		t.Errorf("off without a terminal: %v", err)
+	}
+	answerSetAside(t, true)
+	a, out := l.app()
+	if err := a.touchID(context.Background(), "off"); err != nil || !strings.Contains(out.String(), `✓ kingo-pod set aside "course key", in ~/.config/kingo-pod/keys.toml.locked-2027-03-02-1140. Paste them again`) {
+		t.Fatalf("off: %v %s", err, out)
+	}
+	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
+		t.Fatalf("add again: %d %s", r.code, r.err)
+	}
+	if f, err := keys.Load(l.places.KeysFile()); err != nil || f.Seal != nil || len(f.Keys) != 1 || f.Keys[0].Value != goodKey {
 		t.Errorf("%+v %v", f, err)
 	}
 }
 
-// Off after a failed Touch ID changes nothing and names the cause; only
-// age-plugin-se's own "not in this Secure Enclave" takes the keys out.
+// Off when Touch ID fails, whatever the cause: it names the cause, and
+// only after a yes sets the keys aside; nothing is ever deleted.
 func TestTouchIDOffWhenItFails(t *testing.T) {
 	l, e, _ := touchLaptop(t)
-	for _, fail := range []error{keys.ErrCancelled, errors.New("Touch ID could not open your keys: Biometry is locked out.")} {
+	for _, fail := range []error{keys.ErrCancelled, keys.ErrNotInEnclave, errors.New("Touch ID could not open your keys: Biometry is locked out.")} {
 		e.Err = fail
+		answerSetAside(t, false)
 		a, out := l.app()
-		if err := a.touchID(context.Background(), "off"); err == nil || !strings.Contains(err.Error(), "Nothing changed") || !strings.Contains(err.Error(), fail.Error()) || !l.keysFileHolds("[seal]") {
-			t.Fatalf("%v: %v %s", fail, err, out)
+		if err := a.touchID(context.Background(), "off"); err != nil || !strings.Contains(out.String(), "Nothing changed.") || !l.keysFileHolds("[seal]") {
+			t.Fatalf("%v, no: %v %s", fail, err, out)
 		}
 	}
-	e.Err = fmt.Errorf("%w. age-plugin-se said: the key is gone", keys.ErrNotInEnclave)
+	answerSetAside(t, true)
 	a, out := l.app()
-	if err := a.touchID(context.Background(), "off"); err != nil || !strings.Contains(out.String(), `kingo-pod took out "course key". Paste them again`) {
-		t.Fatalf("not in the Secure Enclave: %v %s", err, out)
+	if err := a.touchID(context.Background(), "off"); err != nil || !strings.Contains(out.String(), `✓ kingo-pod set aside "course key"`) {
+		t.Fatalf("yes: %v %s", err, out)
 	}
-	if f, _ := keys.Load(l.places.KeysFile()); f.Seal != nil || len(f.Keys) != 0 {
-		t.Errorf("%+v", f)
+	aside, _ := os.ReadFile(l.places.KeysFile() + ".locked-2027-03-02-1140")
+	if !strings.Contains(string(aside), "[seal]") || l.keysFileHolds("[seal]") {
+		t.Errorf("set aside:\n%s", aside)
+	}
+}
+
+// Not while an agent runs: its way to its key was set at its start.
+func TestTouchIDWaitsForTheAgents(t *testing.T) {
+	l, _, _ := touchLaptop(t)
+	a, _ := l.app()
+	unlock, err := fsx.LockShared(a.agentsLock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if err := l.touchID("off"); err == nil || !strings.Contains(err.Error(), "Close your agents first") {
+		t.Errorf("%v", err)
+	}
+	for in, want := range map[string]string{" ON ": "on", "Off": "off", "": ""} {
+		if got, err := touchIDValue(in); err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
 	}
 }
 

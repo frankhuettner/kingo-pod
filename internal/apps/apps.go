@@ -15,6 +15,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
@@ -398,11 +399,14 @@ func (k Key) open(ctx context.Context) (string, error) {
 	return v, nil
 }
 
-// skipKey says a key that did not open, and reports whether err was one:
-// the loop of the app goes on with its other things.
-func (m *Manager) skipKey(app string, err error) bool {
+// skipKey says a key that did not open because the student cancelled
+// Touch ID or the Mac could not ask, and reports whether err was such:
+// the loop of the app goes on with its other things, kp up ends well,
+// and the next kp up asks again (kp asks once per run: keys.Opener). Ctrl-C
+// stops at once; a lasting error (another Mac, no plugin) fails kp up.
+func (m *Manager) skipKey(ctx context.Context, app string, err error) bool {
 	var ke *keyError
-	if !errors.As(err, &ke) {
+	if !errors.As(err, &ke) || ctx.Err() != nil || !errors.Is(err, keys.ErrCancelled) && !errors.Is(err, keys.ErrLocked) {
 		return false
 	}
 	m.say("! %s did not get your %s key, because %v. kp up asks again.", app, ke.kind, ke.err)

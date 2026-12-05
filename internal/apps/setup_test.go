@@ -2,7 +2,6 @@ package apps
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -13,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
 )
 
@@ -194,15 +194,15 @@ func TestSetUpOpensKeysOnlyToSend(t *testing.T) {
 		t.Errorf("n8n %+v; Langflow %+v", creds, lf.Vars())
 	}
 	c.Keys = []Key{sealed("sk-or-v1-third"), testKey("anthropic", "sk-ant-api03-first", "n8n")}
-	c.Keys[0].Open = func(context.Context) (string, error) { return "", errors.New("Touch ID was cancelled") }
+	c.Keys[0].Open = func(context.Context) (string, error) { return "", keys.ErrCancelled }
 	n8n.DeleteCred(CredAnthropic)
 	var said []string
 	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
 	if err := m.Up(ctx, c); err != nil {
 		t.Fatalf("cancelled: %v", err)
 	}
-	if !slices.Contains(said, "! n8n did not get your openrouter key, because Touch ID was cancelled. kp up asks again.") ||
-		!slices.Contains(said, "! Langflow did not get your openrouter key, because Touch ID was cancelled. kp up asks again.") {
+	if !slices.Contains(said, "! n8n did not get your openrouter key, because "+keys.ErrCancelled.Error()+". kp up asks again.") ||
+		!slices.Contains(said, "! Langflow did not get your openrouter key, because "+keys.ErrCancelled.Error()+". kp up asks again.") {
 		t.Errorf("said %q", said)
 	}
 	if !slices.ContainsFunc(n8n.Creds(), func(cr fakeapps.Cred) bool { return cr.Name == CredAnthropic }) {
@@ -211,6 +211,17 @@ func TestSetUpOpensKeysOnlyToSend(t *testing.T) {
 	c.Keys[0] = sealed("sk-or-v1-third") // the next up asks again
 	if err := m.Up(ctx, c); err != nil || opens != 9 {
 		t.Errorf("again: %v, %d opens", err, opens)
+	}
+	// a lasting error fails kp up; Ctrl-C stops it
+	c.Keys = []Key{sealed("sk-or-v1-fourth")}
+	c.Keys[0].Open = func(context.Context) (string, error) { return "", keys.ErrOtherMac }
+	if err := m.Up(ctx, c); err == nil || !strings.Contains(err.Error(), keys.ErrOtherMac.Error()) {
+		t.Errorf("another Mac: %v", err)
+	}
+	stopped, stop := context.WithCancel(ctx)
+	c.Keys[0].Open = func(context.Context) (string, error) { stop(); return "", keys.ErrCancelled }
+	if err := m.Up(stopped, c); err == nil {
+		t.Error("Ctrl-C: kp up went on")
 	}
 }
 

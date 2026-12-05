@@ -55,8 +55,8 @@ const minHidden = 32
 
 // sealedMask is what a sealed key shows: a provider's known beginning and
 // its last 4 characters, and only when at least minHidden characters stay
-// hidden; else "…" alone.
-func sealedMask(value string) string {
+// hidden (end); else "…" alone.
+func sealedMask(value string) (mask string, end bool) {
 	head := ""
 	for _, h := range knownHeads {
 		if strings.HasPrefix(value, h) {
@@ -65,9 +65,9 @@ func sealedMask(value string) string {
 		}
 	}
 	if len(value)-len(head)-4 < minHidden {
-		return "…"
+		return "…", false
 	}
-	return head + "…" + value[len(value)-4:]
+	return head + "…" + value[len(value)-4:], true
 }
 
 // slowSum is the sum of a sealed key that a copy of keys.toml shows:
@@ -94,8 +94,9 @@ func (s *Seal) lock(k *Key) error {
 	if err != nil {
 		return err
 	}
-	k.Sealed, k.Shown, k.Sum, k.Size = sealed, sealedMask(k.Value), "", 0
-	if strings.Contains(k.Shown, "…") && k.Shown != "…" { // a key long enough to show its end
+	mask, end := sealedMask(k.Value)
+	k.Sealed, k.Shown, k.Sum, k.Size = sealed, mask, "", 0
+	if end { // long enough to be looked for in a file
 		k.Sum, k.Size = slowSum(s.Salt, k.Value), len(k.Value)
 	}
 	k.Value = ""
@@ -247,8 +248,6 @@ func openError(id *pluginIdentity, err error) error {
 	said := strings.Join(id.said, "; ")
 	all := strings.ToLower(said + " " + err.Error())
 	switch {
-	case errors.Is(err, errNoPlugin):
-		return err
 	case strings.Contains(all, "cancel"):
 		return ErrCancelled
 	case strings.Contains(all, "interaction is not allowed"), strings.Contains(all, "not interactive"), strings.Contains(all, "notinteractive"):
@@ -268,15 +267,18 @@ func cause(said string, err error) string {
 }
 
 // Opener opens the keys of a file: the file key once per kp (one Touch
-// ID), then each key with it. Host names this Mac: a seal made on
-// another is refused before anything asks.
+// ID), then each key with it. A failed or cancelled Touch ID is not
+// asked again in the same kp: the apps beside a start would otherwise ask
+// once more. Host names this Mac (ThisHost), asked only for a seal that
+// names one: a seal made on another is refused before anything asks.
 type Opener struct {
 	Enclave Enclave
-	Host    string
+	Host    func() string
 
 	mu     sync.Mutex
 	locked string              // the file key it opened, locked
 	id     *age.X25519Identity // and opened
+	err    error               // or why it could not
 }
 
 // Seal makes a seal: a key in the Secure Enclave, a file key locked to
@@ -300,21 +302,28 @@ func (o *Opener) Seal(ctx context.Context) (*Seal, error) {
 	}
 	salt := make([]byte, 16)
 	rand.Read(salt)
-	return &Seal{Identity: identity, Locked: locked, To: fileKey.Recipient().String(), Salt: hex.EncodeToString(salt), Host: o.Host}, nil
+	host := ""
+	if o.Host != nil {
+		host = o.Host()
+	}
+	return &Seal{Identity: identity, Locked: locked, To: fileKey.Recipient().String(), Salt: hex.EncodeToString(salt), Host: host}, nil
 }
 
 // Identity is the file key of s, opened: Touch ID once per Opener.
 func (o *Opener) Identity(ctx context.Context, s *Seal) (*age.X25519Identity, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.id != nil && o.locked == s.Locked {
-		return o.id, nil
+	if o.locked == s.Locked && (o.id != nil || o.err != nil) {
+		return o.id, o.err
 	}
-	if s.Host != "" && o.Host != "" && s.Host != o.Host {
+	if s.Foreign(o.Host) {
 		return nil, ErrOtherMac
 	}
 	v, err := o.Enclave.Open(ctx, s.Identity, s.Locked)
 	if err != nil {
+		if ctx.Err() == nil { // Ctrl-C is no answer to remember
+			o.locked, o.id, o.err = s.Locked, nil, err
+		}
 		return nil, err
 	}
 	id, err := age.ParseX25519Identity(strings.TrimSpace(v))
@@ -347,6 +356,16 @@ func OpenWith(id *age.X25519Identity, k Key) (string, error) {
 		return "", fmt.Errorf("kingo-pod could not open your key %q with the key of keys.toml: %w. Paste it again: kp keys add %q --replace", k.Name, err, k.Name)
 	}
 	return v, nil
+}
+
+// Foreign reports whether s was made on another Mac than host names; host
+// is asked only when s names one.
+func (s *Seal) Foreign(host func() string) bool {
+	if s == nil || s.Host == "" || host == nil {
+		return false
+	}
+	here := host()
+	return here != "" && here != s.Host
 }
 
 // thisHost is HostID, asked once per kp.

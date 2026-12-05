@@ -49,7 +49,7 @@ func TestRealAgePluginSE(t *testing.T) {
 	}
 
 	e := keys.SecureEnclave{Plugin: func(context.Context) (string, error) { return path, nil }, AccessControl: "none"}
-	o := &keys.Opener{Enclave: e, Host: keys.ThisHost()}
+	o := &keys.Opener{Enclave: e, Host: keys.ThisHost}
 	seal, err := o.Seal(ctx)
 	if errors.Is(err, keys.ErrNoEnclave) {
 		t.Logf("outcome: this Mac has no Secure Enclave, and kingo-pod says: %v", err)

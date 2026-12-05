@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,7 +28,7 @@ const (
 func sealedFile(t *testing.T, e keys.Enclave) (string, *keys.Opener) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kingo-pod", "keys.toml")
-	o := &keys.Opener{Enclave: e, Host: keys.ThisHost()}
+	o := &keys.Opener{Enclave: e, Host: keys.ThisHost}
 	seal, err := o.Seal(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -99,9 +100,10 @@ func TestSealLocksAndOpens(t *testing.T) {
 	}
 }
 
-// Unseal keeps every field; DropForeign takes out another Mac's keys;
-// Save refuses another Mac's seal.
-func TestUnsealAndForeign(t *testing.T) {
+// Unseal keeps every field; Save refuses another Mac's seal; SetAside
+// keeps the whole file beside it and the open keys in it, and deletes
+// nothing.
+func TestUnsealAndSetAside(t *testing.T) {
 	e := &fakeenclave.Enclave{}
 	path, o := sealedFile(t, e)
 	f, _ := keys.Load(path)
@@ -117,20 +119,55 @@ func TestUnsealAndForeign(t *testing.T) {
 	if err := f.Unseal(func(keys.Key) (string, error) { return "", keys.ErrCancelled }); !errors.Is(err, keys.ErrCancelled) || f.Seal == nil || !f.Keys[0].IsSealed() {
 		t.Errorf("a failed unseal changed f: %v %+v", err, f.Keys[0])
 	}
-	if gone := f.DropForeign(f.Seal.Host); gone != nil {
-		t.Errorf("this Mac's keys taken out: %v", gone)
-	}
 	if keys.ThisHost() != "" {
 		f.Seal.Host = "another-mac"
 		if err := f.Save(path); !errors.Is(err, keys.ErrOtherMac) {
 			t.Errorf("saved another Mac's seal: %v", err)
 		}
-		if gone := f.DropForeign(keys.ThisHost()); strings.Join(gone, ",") != "course key,claude,mine" || f.Seal != nil || len(f.Keys) != 0 {
-			t.Errorf("another Mac: %v %+v", gone, f)
+	}
+	if _, err := (&keys.Opener{Enclave: e, Host: func() string { return "this" }}).Identity(context.Background(), &keys.Seal{Host: "that"}); !errors.Is(err, keys.ErrOtherMac) {
+		t.Errorf("an opener on another Mac: %v", err)
+	}
+
+	before, _ := os.ReadFile(path)
+	names, aside, err := keys.SetAside(path, time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC))
+	if err != nil || strings.Join(names, ",") != "course key,claude,mine" || filepath.Base(aside) != "keys.toml.locked-2027-03-02-1140" {
+		t.Fatalf("%v %q %v", names, aside, err)
+	}
+	if kept, _ := os.ReadFile(aside); string(kept) != string(before) {
+		t.Error("the file set aside is not the whole file")
+	}
+	if fi, _ := os.Stat(aside); fi.Mode().Perm() != 0o600 {
+		t.Errorf("the file set aside: %v", fi.Mode())
+	}
+	if f, err := keys.Load(path); err != nil || f.Seal != nil || len(f.Keys) != 0 {
+		t.Errorf("after: %+v %v", f, err)
+	}
+}
+
+// A failed or cancelled Touch ID is not asked again in the same kp.
+func TestOpenerRemembersAFailure(t *testing.T) {
+	e := &fakeenclave.Enclave{}
+	path, o := sealedFile(t, e)
+	f, _ := keys.Load(path)
+	e.Err = keys.ErrCancelled
+	o2 := &keys.Opener{Enclave: e, Host: o.Host}
+	for range 3 {
+		if _, err := o2.Identity(context.Background(), f.Seal); !errors.Is(err, keys.ErrCancelled) {
+			t.Fatal(err)
 		}
 	}
-	if _, err := (&keys.Opener{Enclave: e, Host: "this"}).Identity(context.Background(), &keys.Seal{Host: "that"}); !errors.Is(err, keys.ErrOtherMac) {
-		t.Errorf("an opener on another Mac: %v", err)
+	if e.Count() != 1 {
+		t.Errorf("Touch ID asked %d times", e.Count())
+	}
+	// Ctrl-C is no answer: the next ask asks
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	o3 := &keys.Opener{Enclave: e}
+	o3.Identity(stopped, f.Seal)
+	o3.Identity(context.Background(), f.Seal)
+	if e.Count() != 3 {
+		t.Errorf("after Ctrl-C: %d", e.Count())
 	}
 }
 
@@ -219,7 +256,7 @@ func TestSession(t *testing.T) {
 		}
 		return nil
 	}}
-	if err := s.Serve(filepath.Join(t.TempDir(), "run")); err != nil {
+	if err := s.Serve(shortDir(t)); err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{}
@@ -271,29 +308,79 @@ func TestSession(t *testing.T) {
 	}
 }
 
-// A folder too deep for a socket's path: the session goes to the
-// temporary folder.
-func TestSessionDeepFolder(t *testing.T) {
+// shortDir is a folder whose path a socket's fits (t.TempDir on a Mac is
+// too deep).
+func shortDir(t *testing.T) string {
+	d, err := os.MkdirTemp("/tmp", "kpk-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
+}
+
+// A folder too deep for a socket's path: no session, and no temporary
+// folder instead (nono opens /tmp to the agent under Linux); a folder a
+// session before left (kp killed) goes, one that answers stays.
+func TestSessionFolder(t *testing.T) {
 	deep := filepath.Join(t.TempDir(), strings.Repeat("d", 60), strings.Repeat("e", 60))
+	if err := (&keys.Session{ID: "k"}).Serve(deep); err == nil || !strings.Contains(err.Error(), "too long for a socket") {
+		t.Errorf("deep: %v", err)
+	}
+	base := shortDir(t)
+	os.MkdirAll(filepath.Join(base, "key-left"), 0o700)
+	os.WriteFile(filepath.Join(base, "key-left", "s"), nil, 0o600)
+	live := &keys.Session{ID: "k"}
+	if err := live.Serve(base); err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
 	s := &keys.Session{ID: "k"}
-	if err := s.Serve(deep); err != nil {
+	if err := s.Serve(base); err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if path := strings.TrimPrefix(s.Env()[0], keys.SessionVar+"="); len(path) > 100 || strings.HasPrefix(path, deep) {
-		t.Errorf("socket at %s", path)
+	dirs, _ := filepath.Glob(filepath.Join(base, "key-*"))
+	if len(dirs) != 2 || slices.Contains(dirs, filepath.Join(base, "key-left")) {
+		t.Errorf("folders: %v", dirs)
 	}
 }
 
-// NonoChild refuses this test: it does not run kp, and nono did not
-// start it.
+// NonoChild refuses this test: it does not run kp keys get, and nono did
+// not start it. IsKeysGet takes the command nono runs, and nothing else.
 func TestNonoChild(t *testing.T) {
 	self, _ := os.Executable()
-	if err := keys.NonoChild("/bin/sh", self)(os.Getpid()); err == nil {
-		t.Error("the test passed for nono's child")
+	if err := keys.NonoChild("/bin/sh", self, "course-key")(os.Getpid()); err == nil || !strings.Contains(err.Error(), "not keys get") {
+		t.Errorf("the test itself: %v", err)
 	}
-	if err := keys.NonoChild("/bin/sh", "/bin/sh")(os.Getpid()); err == nil || !strings.Contains(err.Error(), "not kp") {
+	if err := keys.NonoChild("/bin/sh", "/bin/sh", "course-key")(os.Getpid()); err == nil || !strings.Contains(err.Error(), "not kp") {
 		t.Errorf("another program: %v", err)
+	}
+	kp := "/h/.local/bin/kp"
+	for args, want := range map[string]bool{
+		kp + " keys get course-key":       true,
+		kp + " keys get claude":           false,
+		kp + " sandbox-exec -- claude":    false,
+		kp + " keys get course-key extra": false,
+		kp + " keys check course-key":     false,
+	} {
+		if got := keys.IsKeysGet(strings.Fields(args), "course-key"); got != want {
+			t.Errorf("%q: %t", args, got)
+		}
+	}
+}
+
+// ParseProcArgs reads macOS's kern.procargs2: the count, the program's
+// path, zeros, the arguments, the environment.
+func TestParseProcArgs(t *testing.T) {
+	b := []byte{4, 0, 0, 0}
+	b = append(b, "/h/kp\x00\x00\x00\x00kp\x00keys\x00get\x00course-key\x00HOME=/h\x00"...)
+	exe, args, err := keys.ParseProcArgs(b)
+	if err != nil || exe != "/h/kp" || strings.Join(args, " ") != "kp keys get course-key" {
+		t.Errorf("%q %q %v", exe, args, err)
+	}
+	if _, _, err := keys.ParseProcArgs(b[:20]); err == nil {
+		t.Error("a short one")
 	}
 }
 
@@ -318,7 +405,7 @@ func TestSecureEnclaveWithThePlugin(t *testing.T) {
 	if os.Getenv("PATH") != path0 {
 		t.Error("PATH changed")
 	}
-	open := func() error {
+	open := func() error { // a new kp each time: the opener remembers a failure
 		_, err := (&keys.Opener{Enclave: e}).Identity(context.Background(), f.Seal)
 		return err
 	}

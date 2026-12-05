@@ -245,9 +245,9 @@ func Load(path string) (*File, error) {
 // Save writes keys.toml in one step, readable by the user only. With a
 // Seal, it locks each key that is not locked yet: that needs no Touch ID,
 // only opening does. It refuses a Seal of another Mac: a key locked to it
-// could not be opened here (DropForeign first).
+// could not be opened here (SetAside first).
 func (f *File) Save(path string) error {
-	if f.Seal != nil && f.Seal.Host != "" && ThisHost() != "" && f.Seal.Host != ThisHost() {
+	if f.Seal.Foreign(ThisHost) {
 		return ErrOtherMac
 	}
 	if f.Seal != nil {
@@ -353,28 +353,32 @@ func (f *File) Unseal(open func(Key) (string, error)) error {
 	return nil
 }
 
-// DropSealed takes out the sealed keys and the Seal, and returns their
-// names: what cannot be opened on this Mac (another Mac's, or one whose
-// Secure Enclave lost the key).
-func (f *File) DropSealed() []string {
-	var gone []string
+// SetAside moves the locked keys of path aside, when they cannot be
+// opened any more (another Mac, an erased one, a key of the Secure Enclave
+// gone): kingo-pod deletes no key. The whole file goes to
+// path.locked-<when> (0600); path keeps the open keys, without a seal. It
+// returns the names of the keys set aside and that file.
+func SetAside(path string, when time.Time) (names []string, aside string, err error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "", err
+	}
+	f, err := Load(path)
+	if err != nil {
+		return nil, "", err
+	}
+	aside = fsx.FreeName(filepath.Dir(path), filepath.Base(path)+".locked-"+when.Format("2006-01-02-1504"), "")
+	if err := fsx.WriteFile(aside, data, 0o600, 0o700); err != nil {
+		return nil, "", err
+	}
 	f.Keys = slices.DeleteFunc(f.Keys, func(k Key) bool {
 		if k.IsSealed() {
-			gone = append(gone, k.Name)
+			names = append(names, k.Name)
 		}
 		return k.IsSealed()
 	})
 	f.Seal = nil
-	return gone
-}
-
-// DropForeign is DropSealed when Touch ID locked the keys on another Mac
-// than host; else it changes nothing.
-func (f *File) DropForeign(host string) []string {
-	if f.Seal == nil || f.Seal.Host == "" || host == "" || f.Seal.Host == host {
-		return nil
-	}
-	return f.DropSealed()
+	return names, aside, f.Save(path)
 }
 
 // Remove removes the key with this name or id and reports whether it was there.

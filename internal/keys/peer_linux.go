@@ -49,6 +49,15 @@ func parentPID(pid int) (int, error) {
 
 func exeOf(pid int) (string, error) { return os.Readlink(fmt.Sprintf("/proc/%d/exe", pid)) }
 
+// argvOf is a process's arguments, from /proc/<pid>/cmdline.
+func argvOf(pid int) ([]string, error) {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00"), nil
+}
+
 // commOf is a process's name, which /proc shows also for one that hides
 // its program.
 func commOf(pid int) string {
