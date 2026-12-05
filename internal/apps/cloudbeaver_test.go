@@ -107,7 +107,7 @@ func TestCloudBeaverSources(t *testing.T) {
 	}
 	json.Unmarshal(data, &sources)
 	conf := sources.Connections["classroom"].Configuration
-	if err != nil || conf["host"] != "kingo-pod-om-2027-postgres" || conf["database"] != "classroom" || conf["user"] != "student" || conf["password"] != "studentpw" {
+	if err != nil || conf["host"] != "postgres" || conf["database"] != "classroom" || conf["user"] != "student" || conf["password"] != "studentpw" {
 		t.Errorf("the file: %s %v", data, err)
 	}
 	fi, _ := os.Stat(file)

@@ -132,13 +132,18 @@ func (w *world) courseApps(name, lines string) string {
 	text := strings.Replace(string(data), "# port-offset = ", "port-offset = ", 1)
 	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\n"+lines, 1)
 	text = strings.Replace(text, `openrouter = { for = ["agents"] }`, `openrouter = { for = ["agents", "n8n", "langflow"] }`, 1)
-	// a command of the course (part 4i), which reaches the apps
+	// a command of the course (part 4i), which reaches the apps, and puts
+	// a file of the course where the apps see it (Workshop I's data, part
+	// 7a)
 	text += "\n[commands]\ncheck-apps = { run = \"commands/check-apps.sh\", about = \"ask the apps\" }\n"
 	os.WriteFile(spec, []byte(text), 0o644)
 	os.MkdirAll(filepath.Join(src, "commands"), 0o755)
+	os.WriteFile(filepath.Join(src, "course-material", "data.csv"), []byte("id,name\n1,kingo\n"), 0o644)
 	os.WriteFile(filepath.Join(src, "commands", "check-apps.sh"), []byte("set -e\n"+
 		"\"$KINGO_PODMAN\" exec \"$KINGO_POSTGRES_CONTAINER\" pg_isready\n"+
 		"curl -fsS \"$KINGO_N8N_URL/healthz\"; echo\n"+
+		"mkdir -p \"$KINGO_PROJECT/files-for-apps/ws1\"\n"+
+		"cp \"$(dirname \"$0\")/../course-material/data.csv\" \"$KINGO_PROJECT/files-for-apps/ws1/\"\n"+
 		"echo \"in $(pwd) for $KINGO_COURSE: $1\"\n"), 0o644)
 	if code, _, e := w.kingo(w.home, "course", "preview", src); code != 0 {
 		w.t.Fatal(e)
@@ -330,6 +335,56 @@ func n8nOwner(t *testing.T, sec apps.Secrets) *http.Client {
 		t.Fatalf("login: %d %.300s", code, out)
 	}
 	return c
+}
+
+// hookRun makes a workflow, a webhook at path → node, activates it, calls
+// the webhook once and deletes the workflow; it returns the webhook's
+// answer, every item node gave, and n8n's error of the run. The nodes' IDs
+// come from path, so that no two workflows share one.
+func hookRun(t *testing.T, sec apps.Secrets, name, path string, node map[string]any) (int, string, string) {
+	t.Helper()
+	key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
+	id := func(what string) string { // a UUID's form
+		sum := md5.Sum([]byte(path + " " + what))
+		h := hex.EncodeToString(sum[:])
+		return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+	}
+	hook := map[string]any{"id": id("webhook"), "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
+		"position": []int{0, 0}, "webhookId": id("webhookId"),
+		"parameters": map[string]any{"httpMethod": "GET", "path": path, "responseMode": "lastNode", "responseData": "allEntries", "options": map[string]any{}}}
+	node = maps.Clone(node)
+	node["id"], node["position"] = id("node"), []int{400, 0}
+	wf, _ := json.Marshal(map[string]any{"name": name, "settings": map[string]any{}, "nodes": []any{hook, node},
+		"connections": map[string]any{"Webhook": map[string]any{"main": [][]map[string]any{{{"node": node["name"], "type": "main", "index": 0}}}}}})
+	code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", string(wf), key...)
+	var made struct{ ID string }
+	if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
+		t.Fatalf("workflow %s: %d %.300s", name, code, out)
+	}
+	defer deleteWorkflow(t, n8nURL, made.ID, key)
+	if code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/activate", "", key...); code != 200 {
+		t.Fatalf("activate %s: %d %.300s", name, code, out)
+	}
+	// the webhook comes a moment after the activation
+	code, out = call(http.DefaultClient, "GET", n8nURL+"/webhook/"+path, "")
+	for asked := time.Now(); code == 404 && time.Since(asked) < 30*time.Second; {
+		time.Sleep(time.Second)
+		code, out = call(http.DefaultClient, "GET", n8nURL+"/webhook/"+path, "")
+	}
+	_, last := call(http.DefaultClient, "GET", n8nURL+"/api/v1/executions?includeData=true&limit=1&workflowId="+made.ID, "", key...)
+	var ex struct {
+		Data []struct {
+			Data struct {
+				ResultData struct{ Error json.RawMessage }
+			}
+		}
+	}
+	json.Unmarshal([]byte(last), &ex)
+	why := ""
+	if len(ex.Data) > 0 {
+		why = string(ex.Data[0].Data.ResultData.Error)
+	}
+	return code, out, why
 }
 
 // credentials are n8n's credentials by "name type": their IDs.
@@ -739,7 +794,7 @@ func TestAppsInPodman(t *testing.T) {
 		// jupyter-mcp (6o)
 		// (Frank, 5 Dec 2026: the app, and what it is for)
 		if ids["PostgreSQL (classroom) postgres"] == "" || ids["OpenRouter (your key) openRouterApi"] == "" || ids["Qdrant (vector search) qdrantApi"] == "" ||
-			ids["Mailbox (mail tables) postgres"] == "" || ids["Jupyter (run code) httpBearerAuth"] == "" || len(ids) != 5 {
+			ids["Mailbox (mail tables) postgres"] == "" || ids["Jupyter (run code) httpBearerAuth"] == "" || ids["Langflow (run flows) httpHeaderAuth"] == "" || len(ids) != 6 {
 			t.Errorf("credentials: %v", ids)
 		}
 		testClassroom(t, sec)
@@ -758,7 +813,7 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		// Langflow: the key as a variable of the kind Credential, whose value its API keeps to itself
 		code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/variables/", "", "x-api-key", sec.Langflow.APIKey)
-		if code != 200 || !strings.Contains(out, `"name":"openrouter"`) || !strings.Contains(out, "Credential") || strings.Contains(out, fakeKey) {
+		if code != 200 || !strings.Contains(out, `"name":"openrouter"`) || !strings.Contains(out, `"name":"`+apps.OpenRouterVariable+`"`) || !strings.Contains(out, "Credential") || strings.Contains(out, fakeKey) {
 			t.Errorf("Langflow's variables: %d %.500s", code, out)
 		}
 		// a second up puts nothing in again
@@ -799,9 +854,10 @@ func TestAppsInPodman(t *testing.T) {
 			t.Errorf("Langflow's variables: %d %.500s", code, out)
 		}
 		newCollection(t, sec, "notes", 3)
-		// Langflow's Python finds it by its name in the course's network
+		// Langflow's Python finds it by its name in the course's network,
+		// the app's (part 7a)
 		got := w.podmanOut(t, "exec", "-e", "KEY="+sec.Get("qdrant", "api-key"), lf, "/app/.venv/bin/python", "-c",
-			"import os, qdrant_client; print(qdrant_client.QdrantClient(url='http://kingo-pod-"+c+"-qdrant:6333', api_key=os.environ['KEY']).count('notes').count)")
+			"import os, qdrant_client; print(qdrant_client.QdrantClient(url='http://qdrant:6333', api_key=os.environ['KEY']).count('notes').count)")
 		// the last line: onnxruntime and qdrant_client warn before it
 		if lines := strings.Split(strings.TrimSpace(got), "\n"); lines[len(lines)-1] != "3" {
 			t.Errorf("Langflow counts %q points", got)
@@ -919,7 +975,6 @@ func TestAppsInPodman(t *testing.T) {
 		// see them (CI run 47505832790); the Code node's test restarts n8n
 		// in between.
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
-		key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
 		token := sec.Get("jupyter", "token")
 		jup := box(c, "jupyter")
 		id := credentials(t, sec)["Jupyter (run code) httpBearerAuth"]
@@ -927,56 +982,21 @@ func TestAppsInPodman(t *testing.T) {
 			t.Fatal("no credential jupyter")
 		}
 		code, out := call(n8nOwner(t, sec), "GET", n8nURL+"/rest/credentials/"+id+"?includeData=true", "", "browser-id", "test")
-		if code != 200 || !strings.Contains(out, `"allowedHttpRequestDomains":"domains"`) || !strings.Contains(out, `"allowedDomains":"`+jup+`"`) {
+		if code != 200 || !strings.Contains(out, `"allowedHttpRequestDomains":"domains"`) || !strings.Contains(out, `"allowedDomains":"jupyter,`+jup+`"`) {
 			t.Errorf("jupyter: %d %.500s", code, strings.ReplaceAll(out, token, "<token>"))
 		}
 		// run makes a workflow, webhook → MCP Client with execute_code at
-		// endpoint, runs it once and deletes it; it returns the webhook's
-		// answer and n8n's error of the run
+		// endpoint, and runs it once (hookRun)
 		run := func(name, path, endpoint string) (int, string, string) {
-			hook := map[string]any{"id": "6f0c1d2e-0000-4000-8000-0000000000" + path[len(path)-2:], "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
-				"position": []int{0, 0}, "webhookId": "6f0c1d2e-0000-4000-8000-0000000001" + path[len(path)-2:],
-				"parameters": map[string]any{"httpMethod": "GET", "path": path, "responseMode": "lastNode", "options": map[string]any{}}}
-			mcp := map[string]any{"id": "6f0c1d2e-0000-4000-8000-0000000002" + path[len(path)-2:], "name": "Jupyter", "type": "@n8n/n8n-nodes-langchain.mcpClient", "typeVersion": 1.1,
-				"position": []int{400, 0},
+			return hookRun(t, sec, name, path, map[string]any{"name": "Jupyter", "type": "@n8n/n8n-nodes-langchain.mcpClient", "typeVersion": 1.1,
 				"parameters": map[string]any{"serverTransport": "httpStreamable", "endpointUrl": endpoint, "authentication": "bearerAuth",
 					"tool":      map[string]any{"__rl": true, "mode": "id", "value": "execute_code"},
 					"inputMode": "json", "jsonInput": `{"code": "print('kingo', 6 * 7)"}`, "options": map[string]any{}},
-				"credentials": map[string]any{"httpBearerAuth": map[string]any{"id": id, "name": "Jupyter (run code)"}}}
-			wf, _ := json.Marshal(map[string]any{"name": name, "settings": map[string]any{}, "nodes": []any{hook, mcp},
-				"connections": map[string]any{"Webhook": map[string]any{"main": [][]map[string]any{{{"node": "Jupyter", "type": "main", "index": 0}}}}}})
-			code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", string(wf), key...)
-			var made struct{ ID string }
-			if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
-				t.Fatalf("workflow %s: %d %.300s", name, code, out)
-			}
-			defer deleteWorkflow(t, n8nURL, made.ID, key)
-			if code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/activate", "", key...); code != 200 {
-				t.Fatalf("activate %s: %d %.300s", name, code, out)
-			}
-			// the webhook comes a moment after the activation
-			code, out = call(http.DefaultClient, "GET", n8nURL+"/webhook/"+path, "")
-			for asked := time.Now(); code == 404 && time.Since(asked) < 30*time.Second; {
-				time.Sleep(time.Second)
-				code, out = call(http.DefaultClient, "GET", n8nURL+"/webhook/"+path, "")
-			}
-			_, last := call(http.DefaultClient, "GET", n8nURL+"/api/v1/executions?includeData=true&limit=1&workflowId="+made.ID, "", key...)
-			var ex struct {
-				Data []struct {
-					Data struct {
-						ResultData struct{ Error json.RawMessage }
-					}
-				}
-			}
-			json.Unmarshal([]byte(last), &ex)
-			why := ""
-			if len(ex.Data) > 0 {
-				why = string(ex.Data[0].Data.ResultData.Error)
-			}
-			return code, out, why
+				"credentials": map[string]any{"httpBearerAuth": map[string]any{"id": id, "name": "Jupyter (run code)"}}})
 		}
 		start := time.Now()
-		code, out, why := run("Jupyter from n8n", "kingo-jupyter-01", "http://"+jup+":8888/mcp")
+		// by Jupyter's name in the course's network (part 7a)
+		code, out, why := run("Jupyter from n8n", "kingo-jupyter-01", "http://jupyter:8888/mcp")
 		t.Logf("the run took %s", time.Since(start).Round(time.Millisecond))
 		if code != 200 || !strings.Contains(out, "kingo 42") {
 			n8nLog, _ := w.podman("", "logs", "--tail", "40", n8n)
@@ -984,11 +1004,37 @@ func TestAppsInPodman(t *testing.T) {
 			t.Errorf("the workflow: %d %.1500s\nits error: %.1500s\nn8n's log:\n%s\nJupyter's log:\n%s", code, out, why,
 				strings.ReplaceAll(n8nLog, token, "<token>"), strings.ReplaceAll(jupyterLog, token, "<token>"))
 		}
+		// a workflow from before part 7a, by the name of Jupyter's container
+		if code, out, why := run("Jupyter from n8n, by its container's name", "kingo-jupyter-03", "http://"+jup+":8888/mcp"); code != 200 || !strings.Contains(out, "kingo 42") {
+			t.Errorf("by the container's name: %d %.500s\nits error: %.1000s", code, out, why)
+		}
 		// the credential only for Jupyter: n8n refuses it for another
 		// address, before it sends the token there
-		code, out, why = run("Jupyter's token elsewhere", "kingo-jupyter-02", "http://"+lf+":7860/mcp")
+		code, out, why = run("Jupyter's token elsewhere", "kingo-jupyter-02", "http://langflow:7860/mcp")
 		if code == 200 || !strings.Contains(why, "Domain not allowed") {
 			t.Errorf("the token went elsewhere: %d %.500s\nits error: %.1000s", code, out, why)
+		}
+	})
+
+	t.Run("n8n reaches Langflow by its name, with the credential Langflow (run flows)", func(t *testing.T) {
+		// part 7a: the address of a course's templates, the same in its
+		// preview; a key of Langflow's for n8n, only for Langflow's name
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		id := credentials(t, sec)["Langflow (run flows) httpHeaderAuth"]
+		if id == "" {
+			t.Fatal("no credential Langflow (run flows)")
+		}
+		ask := func(name, path, url string) (int, string, string) {
+			return hookRun(t, sec, name, path, map[string]any{"name": "Langflow", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2,
+				"parameters":  map[string]any{"url": url, "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth", "options": map[string]any{}},
+				"credentials": map[string]any{"httpHeaderAuth": map[string]any{"id": id, "name": "Langflow (run flows)"}}})
+		}
+		// the variables' names, the OpenRouter key's second one among them
+		if code, out, why := ask("Langflow from n8n", "kingo-langflow-01", "http://langflow:7860/api/v1/variables/"); code != 200 || !strings.Contains(out, `"name":"`+apps.OpenRouterVariable+`"`) {
+			t.Errorf("Langflow from n8n: %d %.500s\nits error: %.1000s", code, out, why)
+		}
+		if code, out, why := ask("Langflow's key elsewhere", "kingo-langflow-02", "http://jupyter:8888/api/status"); code == 200 || !strings.Contains(why, "Domain not allowed") {
+			t.Errorf("Langflow's key went elsewhere: %d %.500s\nits error: %.1000s", code, out, why)
 		}
 	})
 
@@ -1589,6 +1635,10 @@ func TestAppsInPodman(t *testing.T) {
 			if code != 0 || !strings.Contains(out, want) {
 				t.Errorf("%d: no %q in\n%s%s", code, want, out, errOut)
 			}
+		}
+		// the course's file, copied by the command, in Langflow
+		if got, err := w.podman("", "exec", lf, "cat", "/files-for-apps/ws1/data.csv"); err != nil || got != "id,name\n1,kingo" {
+			t.Errorf("the course's data in Langflow: %v %q", err, got)
 		}
 	})
 

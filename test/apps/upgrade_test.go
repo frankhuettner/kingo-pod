@@ -51,18 +51,24 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 	// last release that has them: TestSetUpRenamesTheCredentialsOfBefore
 	// in internal/apps checks it.
 	credsAfter := upgradeCredentials(t, w, "upgrade-2027", c)
-	for _, name := range []string{"PostgreSQL (classroom) postgres", "OpenRouter (your key) openRouterApi"} {
+	for _, name := range []string{"PostgreSQL (classroom) postgres", "OpenRouter (your key) openRouterApi", "Langflow (run flows) httpHeaderAuth"} {
 		if credsAfter[name] == "" {
 			t.Errorf("no credential %s: %v", name, credsAfter)
 		}
 	}
+	// added on purpose: the way to Langflow (part 7a), until the next release
+	delete(credsAfter, "Langflow (run flows) httpHeaderAuth")
 	if !slices.Equal(slices.Sorted(maps.Values(credsAfter)), slices.Sorted(maps.Values(credsBefore))) {
 		t.Errorf("credentials now: %v, with the last release %v", credsAfter, credsBefore)
 	}
-	// made anew or added on purpose since the last release: none. A part
-	// that means to change a container names it in anew or added, until
-	// the next release.
+	// made anew or added on purpose since the last release: every
+	// container, for the apps' names in its /etc/hosts and the addresses
+	// by them (part 7a). A part that means to change a container names it
+	// in anew or added, until the next release.
 	anew := map[string]bool{}
+	for name := range before {
+		anew[name] = true
+	}
 	var added []string
 	for name, then := range before {
 		if idOf(after[name]) != idOf(then) && !anew[name] {
