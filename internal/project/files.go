@@ -560,7 +560,7 @@ If the course has Jupyter, n8n has the credential ` + "`jupyter`" + ` (Bearer Au
  "credentials": {"httpBearerAuth": {"id": "<its ID>", "name": "jupyter"}}}
 ` + "```" + `
 
-- ` + "`execute_code`" + ` runs code in a kernel of its own and saves nothing in a notebook; ` + "`use_notebook`" + ` and ` + "`execute_cell`" + ` work in a notebook. Your own MCP server ` + "`jupyter`" + ` has the same tools: try one there first.
+- ` + "`execute_code`" + ` saves nothing in a notebook. It runs in the kernel of the notebook last chosen with ` + "`use_notebook`" + `, by a workflow or by you, else in a kernel of its own; workflows and you share that kernel and its variables. ` + "`use_notebook`" + ` and ` + "`execute_cell`" + ` work in a notebook. Your own MCP server ` + "`jupyter`" + ` has the same tools: try one there first.
 - For an AI Agent, the node is the MCP Client Tool (` + "`@n8n/n8n-nodes-langchain.mcpClientTool`" + `) with the same address and credential.
 - Code from n8n runs in Jupyter as the role ` + "`agent`" + ` of PostgreSQL, which has fewer rights than n8n's own.
 
