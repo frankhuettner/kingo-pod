@@ -48,3 +48,10 @@ func parentPID(pid int) (int, error) {
 }
 
 func exeOf(pid int) (string, error) { return os.Readlink(fmt.Sprintf("/proc/%d/exe", pid)) }
+
+// commOf is a process's name, which /proc shows also for one that hides
+// its program.
+func commOf(pid int) string {
+	data, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+	return strings.TrimSpace(string(data))
+}

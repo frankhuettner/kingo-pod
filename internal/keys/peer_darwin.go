@@ -26,6 +26,15 @@ func peerPID(c net.Conn) (int, error) {
 	return pid, serr
 }
 
+// commOf is a process's name.
+func commOf(pid int) string {
+	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil {
+		return ""
+	}
+	return unix.ByteSliceToString(kp.Proc.P_comm[:])
+}
+
 func parentPID(pid int) (int, error) {
 	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {

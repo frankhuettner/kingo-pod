@@ -197,35 +197,42 @@ func Fetch(getenv func(string) string, id string) (string, error) {
 }
 
 // NonoChild accepts a process that runs kp (self) and whose parent runs
-// nono, a nono that this kp started: its parent, or up to three nono
-// processes above it (nono may run its proxy in a process of its own).
-// That is the `kp keys get` nono starts. The agent is nono's child too,
-// but runs Claude Code or OpenCode; what the agent starts has the agent
-// as its parent.
+// nono and is a child of this kp: the `kp keys get` that nono starts. The
+// agent is nono's child too, but runs Claude Code or OpenCode; what the
+// agent starts is one step further from this kp, so a kp it starts is
+// refused. Under Linux nono makes itself undumpable, and its program
+// (/proc/<pid>/exe) cannot be read (CI 47545264358): there its name
+// (comm) must be nono. Only kp starts children of kp, so no process of
+// the sandbox can be one.
 func NonoChild(nono, self string) func(pid int) error {
 	return func(pid int) error {
 		if exe := exePath(pid); !sameFile(exe, self) {
 			return fmt.Errorf("it runs %q, not kp", exe)
 		}
-		p, err := parentPID(pid)
+		parent, err := parentPID(pid)
 		if err != nil {
 			return err
 		}
-		for range 4 {
-			if exe := exePath(p); !sameFile(exe, nono) {
-				return fmt.Errorf("process %d above it runs %q, not nono", p, exe)
-			}
-			up, err := parentPID(p)
-			if err != nil {
-				return err
-			}
-			if up == os.Getpid() {
-				return nil
-			}
-			p = up
+		if up, err := parentPID(parent); err != nil || up != os.Getpid() {
+			return fmt.Errorf("its parent %d (%s) is not a child of this kp (%d), but of %d (%s): %v", parent, nameOf(parent), os.Getpid(), up, nameOf(up), err)
 		}
-		return errors.New("no nono of this kp above it")
+		if exe := exePath(parent); exe != "" {
+			if !sameFile(exe, nono) {
+				return fmt.Errorf("its parent runs %q, not nono", exe)
+			}
+		} else if name := commOf(parent); name != "nono" {
+			return fmt.Errorf("its parent %d is %q, not nono", parent, name)
+		}
+		return nil
 	}
+}
+
+// nameOf names a process for kp's log: its program, or its name.
+func nameOf(pid int) string {
+	if exe := exePath(pid); exe != "" {
+		return exe
+	}
+	return commOf(pid)
 }
 
 // exePath is the program pid runs, or "".

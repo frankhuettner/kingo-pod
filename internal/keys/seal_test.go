@@ -261,11 +261,11 @@ func TestSession(t *testing.T) {
 	if _, err := keys.Fetch(func(string) string { return "" }, "course-key"); !errors.Is(err, keys.ErrNoSession) {
 		t.Errorf("no session: %v", err)
 	}
+	idle.Close()
+	s.Close() // and its answers counted
 	if s.Served() != 2 {
 		t.Errorf("served %d times, want 2", s.Served())
 	}
-	idle.Close()
-	s.Close()
 	if _, err := os.Stat(filepath.Dir(env[keys.SessionVar])); !os.IsNotExist(err) {
 		t.Errorf("the socket's folder stayed: %v", err)
 	}
