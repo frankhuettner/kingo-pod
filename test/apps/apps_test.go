@@ -151,8 +151,10 @@ func (w *world) courseApps(name, lines string) string {
 func box(c, app string) string { return apps.Course{Name: c}.Container(app) }
 
 // allApps are every app a course of the set 2.0.0 can choose:
-// TestAppsInPodman and TestAppsLifecycleInPodman run all of them.
-var allApps = apps.Choosable("2.0.0")
+// TestAppsInPodman and TestAppsLifecycleInPodman run all of them, but
+// Metabase, which has a test and a job of its own (TestMetabaseInPodman):
+// its JVM's start would lengthen every up of the lifecycle test.
+var allApps = slices.DeleteFunc(apps.Choosable("2.0.0"), func(a string) bool { return a == "metabase" })
 
 // startAllApps makes the course apps-2027 with every app (ports +2028), as
 // a preview with a key, and starts them (up): what kp up said, c, the

@@ -102,7 +102,7 @@ func TestParseErrors(t *testing.T) {
 		{head + "[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "on line 4 of kingo-pod-course.toml, a course with apps needs a port-offset"},
 		{head + "port-offset = 30000\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n", "on line 4 of kingo-pod-course.toml, a course with apps needs a port-offset from 1 to 23789"},
 		{head + "port-offset = 2028\n[apps]\non = [\"postgres\"]\nfrom = \"2.0.0\"\n", "on line 6 of kingo-pod-course.toml, on in [apps] names \"postgres\", but PostgreSQL always comes along"},
-		{head + "port-offset = 2028\n[apps]\non = [\"metabase\"]\nfrom = \"2.0.0\"\n", `on line 6 of kingo-pod-course.toml, on in [apps] names the app "metabase", but the app versions of kingo-pod 2.0.0 have no such app. They have "n8n", "langflow"`},
+		{head + "port-offset = 2028\n[apps]\non = [\"superset\"]\nfrom = \"2.0.0\"\n", `on line 6 of kingo-pod-course.toml, on in [apps] names the app "superset", but the app versions of kingo-pod 2.0.0 have no such app. They have "n8n", "langflow"`},
 		{head + "port-offset = 2028\n[apps]\non = [\"n8n\", \"n8n\"]\nfrom = \"2.0.0\"\n", `on line 6 of kingo-pod-course.toml, on in [apps] names "n8n" twice`},
 		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\nvariants = { jupyter = \"ml\" }\n", `on line 8 of kingo-pod-course.toml, variants in [apps] chooses a variant of "jupyter", but on does not name that app`},
 		{head + "port-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\nvariants = { n8n = \"ml\" }\n", `on line 8 of kingo-pod-course.toml, variants in [apps] chooses the variant "ml" of "n8n", but the app versions of kingo-pod 2.0.0 have no variants of that app`},

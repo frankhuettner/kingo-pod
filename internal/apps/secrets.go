@@ -26,6 +26,7 @@ type Secrets struct {
 		Langflow string `toml:"langflow"`
 		Student  string `toml:"student"` // n8n's workflows write classroom with it
 		Agent    string `toml:"agent"`   // reads classroom, builds in schema project
+		Metabase string `toml:"metabase"`
 	} `toml:"postgres"`
 	N8n struct {
 		Email    string `toml:"email"`     // the login in n8n's page
@@ -73,7 +74,7 @@ func EnsureSecrets(path string) (Secrets, error) {
 			*v, changed = make(), true
 		}
 	}
-	for _, v := range []*string{&s.Postgres.Kingo, &s.Postgres.N8n, &s.Postgres.Langflow, &s.Postgres.Student, &s.Postgres.Agent} {
+	for _, v := range []*string{&s.Postgres.Kingo, &s.Postgres.N8n, &s.Postgres.Langflow, &s.Postgres.Student, &s.Postgres.Agent, &s.Postgres.Metabase} {
 		fill(v, password)
 	}
 	for _, a := range table {
@@ -108,6 +109,7 @@ func (s Secrets) Named() map[string]string {
 		"the key for Langflow": s.Langflow.APIKey, "a password of PostgreSQL": s.Postgres.Student,
 		"the agent's password for PostgreSQL": s.Postgres.Agent, "kingo-pod's password for PostgreSQL": s.Postgres.Kingo,
 		"n8n's password for PostgreSQL": s.Postgres.N8n, "Langflow's password for PostgreSQL": s.Postgres.Langflow,
+		"Metabase's password for PostgreSQL": s.Postgres.Metabase, "kingo-pod's key for Metabase": s.Get("metabase", metabaseKey),
 	}
 	for _, a := range table {
 		for _, x := range a.Secrets {

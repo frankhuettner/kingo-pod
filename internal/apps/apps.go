@@ -175,6 +175,18 @@ var table = []App{
 			{Name: "agent", Named: "Langflow's password for the mail tables (n8n_workshop_mail_agent)"},
 			{Name: "reply", Named: "Langflow's password for replies (n8n_workshop_mail_reply)"},
 		}},
+	// charts and dashboards on the course's data (part 7b; metabase.go):
+	// its own database holds the questions, dashboards and its users;
+	// classroom it reads and writes as the role student, as CloudBeaver.
+	// Memory: -Xmx1g and what the JVM takes beside it.
+	{Name: "metabase", Label: "Metabase", Port: 3000, Health: "/api/health", DB: true, Memory: 1536, Disk: 1000,
+		Anew: "an empty Metabase: your questions and dashboards go", Holds: "questions, dashboards and collections",
+		// its log of each query and of its own tasks (sync, scans)
+		Logs: []string{"query_execution", "task_history", "audit_log", "view_log", "login_history"},
+		// what Metabase writes by itself: the logins of the browser and of
+		// kingo's key, its scheduler
+		Noise:   []string{"core_session", "qrtz_*"},
+		Secrets: []Secret{{Name: "password", Named: "your password for Metabase", Login: true}}},
 }
 
 // ItemApps are the apps that hold items (see App.Item).
