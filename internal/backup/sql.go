@@ -28,11 +28,11 @@ func SQL(noisy ...string) Summer { return &sqlSum{h: sha256.New(), noisy: noisy}
 type sqlSum struct {
 	h     hash.Hash
 	noisy []string
-	rest  []byte         // the start of a line that has not ended yet
-	in    bool           // in a table's rows (COPY … FROM stdin;)
-	skip  bool           // they do not count
-	blank []int          // the columns of these rows that do not count
-	when  map[int]string // a row with one of these values does not count
+	rest  []byte           // the start of a line that has not ended yet
+	in    bool             // in a table's rows (COPY … FROM stdin;)
+	skip  bool             // they do not count
+	blank []int            // the columns of these rows that do not count
+	when  map[int][]string // a row with one of these values does not count
 	rows  [][16]byte
 }
 
@@ -62,8 +62,8 @@ func (s *sqlSum) line(l []byte) {
 			if !s.skip {
 				if len(s.blank)+len(s.when) > 0 {
 					fields := bytes.Split(l, []byte{'\t'})
-					for i, v := range s.when {
-						if i < len(fields) && string(fields[i]) == v {
+					for i, vs := range s.when {
+						if i < len(fields) && slices.Contains(vs, string(fields[i])) {
 							return
 						}
 					}
@@ -118,8 +118,9 @@ func nameIn(s string) string {
 // columns are the places of the columns of table that noisy names, in the
 // rows the COPY line copy brings ("COPY public.flow (name, …, updated_at)
 // FROM stdin;"): blank, those that do not count, and when, those whose
-// value makes a row not count.
-func (s *sqlSum) columns(table, copy string) (blank []int, when map[int]string) {
+// value makes a row not count: one or more per column (Metabase's
+// setting.key, part 7b).
+func (s *sqlSum) columns(table, copy string) (blank []int, when map[int][]string) {
 	start, end := strings.IndexByte(copy, '('), strings.LastIndexByte(copy, ')')
 	if start < 0 || end < start {
 		return nil, nil
@@ -136,9 +137,9 @@ func (s *sqlSum) columns(table, copy string) (blank []int, when map[int]string) 
 		case i < 0:
 		case isValue:
 			if when == nil {
-				when = map[int]string{}
+				when = map[int][]string{}
 			}
-			when[i] = value
+			when[i] = append(when[i], value)
 		default:
 			blank = append(blank, i)
 		}
