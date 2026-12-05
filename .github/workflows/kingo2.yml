@@ -1,9 +1,14 @@
 name: kingo 2.0
 
-# Only this branch. kingo 1.x keeps its own CI on main (ci.yml there).
+# Only this branch and its side branches (feature/kingo-2.0-<part>, one
+# part each, built at the same time; Frank, 5 Dec: "Ja, parallel"). kingo
+# 1.x keeps its own CI on main (ci.yml there). A push that changes only
+# images/ runs none of this: the image is not in apps.toml yet, so the
+# run would test the old one; the images workflow builds it.
 on:
   push:
-    branches: [feature/kingo-2.0]
+    branches: [feature/kingo-2.0, "feature/kingo-2.0-*"]
+    paths-ignore: ["images/**"]
   workflow_dispatch:
 
 concurrency:
