@@ -40,7 +40,7 @@ func init() {
 			}
 		},
 		files: func(r runCtx) map[string]string {
-			return map[string]string{"/opt/cloudbeaver/conf/initial-data-sources.conf": cloudBeaverSources(r.c, r.sec)}
+			return map[string]string{"/opt/cloudbeaver/conf/initial-data-sources.conf": cloudBeaverSources(r.sec)}
 		},
 		// whether CloudBeaver still takes the password, which its workspace
 		// holds from its first start; once for each password: CloudBeaver
@@ -91,14 +91,13 @@ var errCloudBeaverLogin = errors.New("CloudBeaver does not take the password kin
 // workspace, as the role student with its password, which CloudBeaver
 // keeps then (DBeaver reads user and password of a connection's
 // configuration; kingo 1.x: cloudbeaver/data-sources.json, without them).
-func cloudBeaverSources(c Course, sec Secrets) string {
-	pg := c.Container("postgres")
+func cloudBeaverSources(sec Secrets) string {
 	data, _ := json.MarshalIndent(map[string]any{
 		"folders": map[string]any{},
 		"connections": map[string]any{"classroom": map[string]any{
 			"provider": "postgresql", "driver": "postgres-jdbc", "name": "classroom", "save-password": true,
 			"configuration": map[string]any{
-				"host": pg, "port": "5432", "database": "classroom", "url": "jdbc:postgresql://" + pg + ":5432/classroom",
+				"host": "postgres", "port": "5432", "database": "classroom", "url": "jdbc:postgresql://postgres:5432/classroom",
 				"configurationType": "MANUAL", "type": "dev", "auth-model": "native",
 				"user": "student", "password": sec.Postgres.Student,
 			},

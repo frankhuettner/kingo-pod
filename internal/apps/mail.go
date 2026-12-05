@@ -22,7 +22,7 @@ func init() {
 	appHooks["mail"] = hooks{
 		// libpq's variables, which the service's psycopg reads (db.py)
 		env: func(r runCtx) map[string]string {
-			return classroomEnv(r.c, "n8n_workshop_mail_container", r.sec.Get("mail", "container"))
+			return classroomEnv("n8n_workshop_mail_container", r.sec.Get("mail", "container"))
 		},
 		// the schema with the roles' passwords and the case's calendar,
 		// then the agent's rights: when the image, a password, the calendar
@@ -58,7 +58,7 @@ func init() {
 		// the workflows of the mail assistant write to the outbox as this role
 		credentials: func(c Course, sec Secrets) []n8nCredential {
 			return []n8nCredential{{Name: CredMail, Type: "postgres", Data: map[string]any{
-				"host": c.Container("postgres"), "port": 5432, "database": "classroom",
+				"host": "postgres", "port": 5432, "database": "classroom",
 				"user": "n8n_workshop_mail_n8n", "password": sec.Get("mail", "n8n"),
 				"ssl": "disable", "allowUnauthorizedCerts": false, "sshTunnel": false,
 			}}}
@@ -94,9 +94,9 @@ func (m *Manager) mailTablesThere(ctx context.Context, c Course) bool {
 }
 
 // classroomEnv are libpq's variables for classroom as the role user.
-func classroomEnv(c Course, user, password string) map[string]string {
+func classroomEnv(user, password string) map[string]string {
 	return map[string]string{
-		"PGHOST": c.Container("postgres"), "PGPORT": "5432", "PGDATABASE": "classroom",
+		"PGHOST": "postgres", "PGPORT": "5432", "PGDATABASE": "classroom",
 		"PGUSER": user, "PGPASSWORD": password,
 	}
 }

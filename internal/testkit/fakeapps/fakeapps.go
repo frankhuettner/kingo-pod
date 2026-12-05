@@ -505,6 +505,14 @@ func (l *Langflow) Called(call string) int {
 	return len(slices.DeleteFunc(slices.Clone(l.calls), func(c string) bool { return c != call }))
 }
 
+// ForgetKeys forgets every API key, as a Langflow made anew or from an
+// older backup.
+func (l *Langflow) ForgetKeys() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.keys = nil
+}
+
 // HasKey reports whether Langflow takes the API key.
 func (l *Langflow) HasKey(key string) bool {
 	l.mu.Lock()

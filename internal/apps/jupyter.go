@@ -16,7 +16,7 @@ package apps
 func init() {
 	appHooks["jupyter"] = hooks{
 		env: func(r runCtx) map[string]string {
-			env := classroomEnv(r.c, "agent", r.sec.Postgres.Agent)
+			env := classroomEnv("agent", r.sec.Postgres.Agent)
 			// Jupyter Server takes its token from JUPYTER_TOKEN
 			env["JUPYTER_TOKEN"] = r.sec.Get("jupyter", "token")
 			return env
@@ -47,7 +47,7 @@ func init() {
 		credentials: func(c Course, sec Secrets) []n8nCredential {
 			return []n8nCredential{{Name: CredJupyter, Type: "httpBearerAuth", Data: map[string]any{
 				"token":                     sec.Get("jupyter", "token"),
-				"allowedHttpRequestDomains": "domains", "allowedDomains": c.Container("jupyter"),
+				"allowedHttpRequestDomains": "domains", "allowedDomains": "jupyter",
 			}}}
 		},
 		login: func(sec Secrets) [][2]string {

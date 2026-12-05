@@ -67,7 +67,7 @@ func TestSetUp(t *testing.T) {
 	for _, cr := range n8n.Creds() {
 		creds[cr.Name] = cr
 	}
-	if pg := creds[CredClassroom]; pg.Type != "postgres" || pg.Data["host"] != "kingo-pod-om-2027-postgres" || pg.Data["user"] != "student" ||
+	if pg := creds[CredClassroom]; pg.Type != "postgres" || pg.Data["host"] != "postgres" || pg.Data["user"] != "student" ||
 		pg.Data["password"] != sec.Postgres.Student || pg.Data["database"] != "classroom" {
 		t.Errorf("classroom: %+v", pg)
 	}
@@ -80,15 +80,22 @@ func TestSetUp(t *testing.T) {
 			t.Errorf("%s: %+v", name, cr)
 		}
 	}
-	if len(creds) != 3 {
+	// a key of Langflow's of its own, only for Langflow's name (part 7a)
+	if cr := creds[CredLangflow]; cr.Type != "httpHeaderAuth" || cr.Data["name"] != "x-api-key" || cr.Data["value"] != sec.Langflow.N8nKey ||
+		sec.Langflow.N8nKey == sec.Langflow.APIKey || !lf.HasKey(sec.Langflow.N8nKey) || cr.Data["allowedDomains"] != "langflow" {
+		t.Errorf("%s: %+v", CredLangflow, cr)
+	}
+	if len(creds) != 4 {
 		t.Errorf("credentials: %v", creds)
 	}
 
-	// Langflow: a key, and OpenRouter's key as a variable of the kind Credential
+	// Langflow: a key, and OpenRouter's key as a variable of the kind
+	// Credential, also by the name of Workshop I's flows (part 7a)
 	if !lf.HasKey(sec.Langflow.APIKey) {
 		t.Errorf("Langflow's key %q", sec.Langflow.APIKey)
 	}
-	if vars := lf.Vars(); len(vars) != 1 || vars[0] != (fakeapps.Var{ID: vars[0].ID, Name: "openrouter", Type: "Credential", Value: "sk-or-v1-first"}) {
+	if vars := lf.Vars(); len(vars) != 2 || vars[0] != (fakeapps.Var{ID: vars[0].ID, Name: "openrouter", Type: "Credential", Value: "sk-or-v1-first"}) ||
+		vars[1] != (fakeapps.Var{ID: vars[1].ID, Name: OpenRouterVariable, Type: "Credential", Value: "sk-or-v1-first"}) {
 		t.Errorf("variables: %+v", vars)
 	}
 	if data, _ := os.ReadFile(m.Secrets); strings.Contains(string(data), "sk-or-v1-first") {
@@ -113,7 +120,8 @@ func TestSetUpAgain(t *testing.T) {
 			t.Errorf("%s: %d times, want %d", call, got, want)
 		}
 	}
-	if lf.Called("POST /api/v1/api_key/") != 1 || lf.Called("POST /api/v1/variables/") != 1 {
+	// kingo's key and n8n's, the two names of the OpenRouter key
+	if lf.Called("POST /api/v1/api_key/") != 2 || lf.Called("POST /api/v1/variables/") != 2 {
 		t.Error("Langflow got something twice")
 	}
 
@@ -134,6 +142,40 @@ func TestSetUpAgain(t *testing.T) {
 	}
 	if vars := lf.Vars(); vars[0].Value != "sk-or-v1-second" || lf.Called("PATCH /api/v1/variables/"+vars[0].ID) != 1 {
 		t.Errorf("Langflow's variable: %+v", vars)
+	}
+}
+
+// A Langflow that does not know n8n's key (made anew, or from an older
+// backup) makes a new one, and n8n's credential Langflow (run flows) gets
+// it in place; a course without n8n gets no such key (part 7a).
+func TestLangflowKeyForN8n(t *testing.T) {
+	c, f, n8n, lf := withApps(t)
+	m := newManager(t, f)
+	ctx := context.Background()
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := LoadSecrets(m.Secrets)
+	lf.ForgetKeys()
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := LoadSecrets(m.Secrets)
+	creds := n8n.Creds()
+	i := slices.IndexFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == CredLangflow })
+	if after.Langflow.N8nKey == before.Langflow.N8nKey || !lf.HasKey(after.Langflow.N8nKey) || i < 0 ||
+		creds[i].Data["value"] != after.Langflow.N8nKey || n8n.Called("PATCH /api/v1/credentials/"+creds[i].ID) != 1 {
+		t.Errorf("n8n's key: %q, then %q; credentials %+v", before.Langflow.N8nKey, after.Langflow.N8nKey, creds)
+	}
+
+	c, f, _, lf = withApps(t)
+	c.On = []string{"langflow"}
+	m = newManager(t, f)
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if sec, _ := LoadSecrets(m.Secrets); sec.Langflow.N8nKey != "" || lf.Called("POST /api/v1/api_key/") != 1 {
+		t.Errorf("a key for n8n without n8n: %q", sec.Langflow.N8nKey)
 	}
 }
 
@@ -168,9 +210,10 @@ func TestSetUpLostSecrets(t *testing.T) {
 			t.Errorf("SQL on the command line: %v", call)
 		}
 	}
-	// the credentials stayed, and got the new database password
+	// the credentials stayed, and got the new database password and
+	// Langflow's new key for n8n
 	creds := n8n.Creds()
-	if len(creds) != 3 || creds[0].Data["password"] != after.Postgres.Student {
+	if len(creds) != 4 || creds[0].Data["password"] != after.Postgres.Student || creds[3].Data["value"] != after.Langflow.N8nKey {
 		t.Errorf("credentials: %+v", creds)
 	}
 }

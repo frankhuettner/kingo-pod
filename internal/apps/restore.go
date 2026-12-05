@@ -124,7 +124,16 @@ func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.
 	if err := m.waitFor(ctx, c, []App{app}, false); err != nil {
 		return err
 	}
-	return m.setUpApp(ctx, c, app, &sec)
+	if err := m.setUpApp(ctx, c, app, &sec); err != nil {
+		return err
+	}
+	// n8n's credential Langflow (run flows) holds Langflow's key for n8n,
+	// which a Langflow from a backup may not know: then Langflow just made
+	// a new one (part 7a)
+	if n8n, _ := Lookup("n8n"); app.Name == "langflow" && c.Runs("n8n") {
+		return m.setUpApp(ctx, c, n8n, &sec)
+	}
+	return nil
 }
 
 // swap puts the database tmp in the place of db in one transaction, so

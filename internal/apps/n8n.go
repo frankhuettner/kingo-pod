@@ -35,6 +35,7 @@ const (
 	CredQdrant     = "Qdrant (vector search)"
 	CredMail       = "Mailbox (mail tables)"
 	CredJupyter    = "Jupyter (run code)"
+	CredLangflow   = "Langflow (run flows)"
 )
 
 // credentialWas: the short name each had until rc.12, and its name now. An
@@ -94,7 +95,7 @@ func init() {
 // course's network reaches.
 func n8nEnv(r runCtx) map[string]string {
 	return map[string]string{
-		"DB_TYPE": "postgresdb", "DB_POSTGRESDB_HOST": r.c.Container("postgres"), "DB_POSTGRESDB_PORT": "5432",
+		"DB_TYPE": "postgresdb", "DB_POSTGRESDB_HOST": "postgres", "DB_POSTGRESDB_PORT": "5432",
 		"DB_POSTGRESDB_DATABASE": "n8n", "DB_POSTGRESDB_USER": "n8n", "DB_POSTGRESDB_PASSWORD": r.sec.Postgres.N8n,
 		// no N8N_ENCRYPTION_KEY: n8n makes one and keeps it in its
 		// volume (n8n Docs, "Set a custom encryption key")
@@ -115,7 +116,7 @@ func n8nEnv(r runCtx) map[string]string {
 func runnersEnv(r runCtx) map[string]string {
 	return map[string]string{
 		"N8N_RUNNERS_AUTH_TOKEN":      r.sec.Get("n8n-runners", "auth-token"),
-		"N8N_RUNNERS_TASK_BROKER_URI": "http://" + r.c.Container(r.a.With) + ":5679",
+		"N8N_RUNNERS_TASK_BROKER_URI": "http://" + r.a.With + ":5679",
 		// as N8N_RUNNERS_MAX_OLD_SPACE_SIZE did in n8n: without it, V8
 		// takes half the memory it sees, and a runaway Code node ends with
 		// the machine's kernel killing Langflow (kingo 1.x, compose.yml)
@@ -292,7 +293,7 @@ type n8nCredential struct {
 // (hooks.credentials).
 func wantedCredentials(c Course, sec Secrets) []n8nCredential {
 	out := []n8nCredential{{Name: CredClassroom, Type: "postgres", Data: map[string]any{
-		"host": c.Container("postgres"), "port": 5432, "database": "classroom",
+		"host": "postgres", "port": 5432, "database": "classroom",
 		"user": "student", "password": sec.Postgres.Student,
 		"ssl": "disable", "allowUnauthorizedCerts": false, "sshTunnel": false,
 	}}}

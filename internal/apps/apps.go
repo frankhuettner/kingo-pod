@@ -371,9 +371,10 @@ func (c Course) LocalURL(a App) string {
 }
 
 // NetworkURL is where the app a answers in the course's network, for the
-// other apps: "http://kingo-pod-abp-fmba-2027-qdrant:6333".
-func (c Course) NetworkURL(a App) string {
-	return fmt.Sprintf("http://%s:%d", c.Container(a.Name), a.Port)
+// other apps: "http://qdrant:6333", by the app's name, which each
+// container's /etc/hosts holds (runArgs).
+func (Course) NetworkURL(a App) string {
+	return fmt.Sprintf("http://%s:%d", a.Name, a.Port)
 }
 
 // Image is the image of app in the course's set: of its variant, if the

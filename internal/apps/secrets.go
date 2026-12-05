@@ -35,6 +35,7 @@ type Secrets struct {
 	} `toml:"n8n"`
 	Langflow struct {
 		APIKey string `toml:"api-key"`
+		N8nKey string `toml:"n8n-key"` // n8n's, for its credential Langflow (run flows) (part 7a)
 	} `toml:"langflow"`
 	// App are the apps' own secrets (App.Secrets): "n8n-runners" →
 	// "auth-token" → the token.
@@ -105,7 +106,7 @@ func EnsureSecrets(path string) (Secrets, error) {
 func (s Secrets) Named() map[string]string {
 	out := map[string]string{
 		"kingo-pod's key for n8n": s.N8n.KingoKey, "the agent's key for n8n": s.N8n.AgentKey, "your password for n8n": s.N8n.Password,
-		"the key for Langflow": s.Langflow.APIKey, "a password of PostgreSQL": s.Postgres.Student,
+		"the key for Langflow": s.Langflow.APIKey, "n8n's key for Langflow": s.Langflow.N8nKey, "a password of PostgreSQL": s.Postgres.Student,
 		"the agent's password for PostgreSQL": s.Postgres.Agent, "kingo-pod's password for PostgreSQL": s.Postgres.Kingo,
 		"n8n's password for PostgreSQL": s.Postgres.N8n, "Langflow's password for PostgreSQL": s.Postgres.Langflow,
 	}

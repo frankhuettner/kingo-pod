@@ -20,7 +20,7 @@ func TestJupyterHooks(t *testing.T) {
 	if !strings.Contains(line, "-v "+filepath.Join(c.Dir, "notebooks")+":/home/jovyan/work") || !strings.Contains(line, "--userns keep-id:uid=1000,gid=100") || strings.Contains(line, "files-for-apps") {
 		t.Errorf("args: %s", line)
 	}
-	for _, want := range []string{"JUPYTER_TOKEN=jt", "PGUSER=agent", "PGPASSWORD=agentpw", "PGHOST=kingo-pod-om-2027-postgres"} {
+	for _, want := range []string{"JUPYTER_TOKEN=jt", "PGUSER=agent", "PGPASSWORD=agentpw", "PGHOST=postgres"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("no %s in %v", want, env)
 		}
@@ -59,15 +59,15 @@ func TestJupyterForN8n(t *testing.T) {
 	creds := wantedCredentials(c, sec)
 	i := slices.IndexFunc(creds, func(x n8nCredential) bool { return x.Name == CredJupyter })
 	if i < 0 || creds[i].Type != "httpBearerAuth" || creds[i].Data["token"] != "jt" ||
-		creds[i].Data["allowedHttpRequestDomains"] != "domains" || creds[i].Data["allowedDomains"] != "kingo-pod-om-2027-jupyter" {
+		creds[i].Data["allowedHttpRequestDomains"] != "domains" || creds[i].Data["allowedDomains"] != "jupyter" {
 		t.Errorf("n8n's credentials: %+v", creds)
 	}
-	if got := AgentAccess(c, sec).Env["N8N_JUPYTER_MCP_URL"]; got != "http://kingo-pod-om-2027-jupyter:8888/mcp" {
+	if got := AgentAccess(c, sec).Env["N8N_JUPYTER_MCP_URL"]; got != "http://jupyter:8888/mcp" {
 		t.Errorf("the address for n8n: %q", got)
 	}
 	// the variant ml: the same app, the same address (part 6m)
 	c.Variants = map[string]string{"jupyter": "ml"}
-	if got := AgentAccess(c, sec).Env["N8N_JUPYTER_MCP_URL"]; got != "http://kingo-pod-om-2027-jupyter:8888/mcp" {
+	if got := AgentAccess(c, sec).Env["N8N_JUPYTER_MCP_URL"]; got != "http://jupyter:8888/mcp" {
 		t.Errorf("the address for n8n with the variant ml: %q", got)
 	}
 	// a course without Jupyter: no credential for it

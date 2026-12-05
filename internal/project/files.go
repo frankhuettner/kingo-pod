@@ -495,8 +495,22 @@ func appsSection(names []string) string {
 		}
 	}
 	b.WriteString(". Reach them only this way; the sandbox opens nothing else.\n\n")
+	if slices.Contains(names, "n8n") || slices.Contains(names, "langflow") {
+		// the names in the course's network, the same in its preview (part 7a)
+		b.WriteString("- Inside n8n and Langflow, a workflow or a flow reaches the other apps by their names: `postgres:5432`")
+		for _, a := range names {
+			if app, ok := apps.Lookup(a); ok && app.Port > 0 {
+				b.WriteString(fmt.Sprintf(", `http://%s:%d`", a, app.Port))
+			}
+		}
+		b.WriteString(". You reach them by the addresses below, on this laptop.\n")
+	}
 	if slices.Contains(names, "n8n") {
-		b.WriteString("- n8n: its API at `$N8N_BASE_URL/api/v1/`, with the header `X-N8N-API-KEY: $N8N_API_KEY`. Your key makes, reads, changes and activates workflows and reads their executions; it does not delete workflows or make credentials. Use the credentials n8n has, by their names: `" + apps.CredClassroom + "` for the database, and one per key, such as `" + apps.CredOpenRouter + "`.\n")
+		b.WriteString("- n8n: its API at `$N8N_BASE_URL/api/v1/`, with the header `X-N8N-API-KEY: $N8N_API_KEY`. Your key makes, reads, changes and activates workflows and reads their executions; it does not delete workflows or make credentials. Use the credentials n8n has, by their names: `" + apps.CredClassroom + "` for the database, and one per key, such as `" + apps.CredOpenRouter + "`.")
+		if slices.Contains(names, "langflow") {
+			b.WriteString(" A workflow runs a Langflow flow with the credential `" + apps.CredLangflow + "` (Header Auth); the skill /use-the-apps has a node to copy.")
+		}
+		b.WriteString("\n")
 	}
 	if slices.Contains(names, "jupyter") {
 		b.WriteString("- Jupyter: your MCP server `jupyter` (jupyter-mcp) works in the student's notebooks, which are `notebooks/` of the project. Code you run there runs outside your sandbox, as the role `agent` in PostgreSQL.\n")
@@ -521,7 +535,7 @@ func appsSection(names []string) string {
 		b.WriteString("- Mail has no page or API for you. Its mails are rows in the schema `n8n_workshop_mail`, which you read with `psql` while it holds the course's mailbox; a mailbox of the student's own you cannot read.\n")
 	}
 	if slices.Contains(names, "langflow") {
-		b.WriteString("- Langflow: its API at `$LANGFLOW_BASE_URL/api/v1/`, with the header `x-api-key: $LANGFLOW_API_KEY`. The project's keys are global variables named like their kind, such as `openrouter`.\n")
+		b.WriteString("- Langflow: its API at `$LANGFLOW_BASE_URL/api/v1/`, with the header `x-api-key: $LANGFLOW_API_KEY`. The project's keys are global variables named like their kind, such as `openrouter`; the OpenRouter key is also `" + apps.OpenRouterVariable + "`, the name older flows use.\n")
 	}
 	b.WriteString("- PostgreSQL: run `psql`; you are the role `agent` in the database `classroom`. Read the course's data in the schema `public`; make your own tables only in the schema `project`.\n")
 	b.WriteString("- The apps' pages are for the student, in the browser; look and clickthrough do not open them.\n")
@@ -561,7 +575,7 @@ curl -s -H "$H" "$N8N_BASE_URL/api/v1/credentials"                  # their name
 
 ### Code in Jupyter, from a workflow
 
-If the course has Jupyter, n8n has the credential ` + "`" + apps.CredJupyter + "`" + ` (Bearer Auth), and a workflow runs code in Jupyter's kernel through jupyter-mcp. Its address in n8n is in ` + "`$N8N_JUPYTER_MCP_URL`" + `, such as ` + "`http://kingo-pod-<course>-jupyter:8888/mcp`" + `: the name of Jupyter's container, which n8n reaches; ` + "`$JUPYTER_URL`" + ` is this laptop's address, which n8n does not reach. The node, with the credential's ID from the list:
+If the course has Jupyter, n8n has the credential ` + "`" + apps.CredJupyter + "`" + ` (Bearer Auth), and a workflow runs code in Jupyter's kernel through jupyter-mcp. Its address in n8n is in ` + "`$N8N_JUPYTER_MCP_URL`" + `, ` + "`http://jupyter:8888/mcp`" + `: Jupyter's name in the course's network, which n8n reaches; ` + "`$JUPYTER_URL`" + ` is this laptop's address, which n8n does not reach. The node, with the credential's ID from the list:
 
 ` + "```" + `json
 {"name": "Jupyter", "type": "@n8n/n8n-nodes-langchain.mcpClient", "typeVersion": 1.1, "position": [400, 0],
@@ -574,6 +588,18 @@ If the course has Jupyter, n8n has the credential ` + "`" + apps.CredJupyter + "
 - ` + "`execute_code`" + ` saves nothing in a notebook. It runs in the kernel of the notebook last chosen with ` + "`use_notebook`" + `, by a workflow or by you, else in a kernel of its own; workflows and you share that kernel and its variables. ` + "`use_notebook`" + ` and ` + "`execute_cell`" + ` work in a notebook. Your own MCP server ` + "`jupyter`" + ` has the same tools: try one there first.
 - For an AI Agent, the node is the MCP Client Tool (` + "`@n8n/n8n-nodes-langchain.mcpClientTool`" + `) with the same address and credential.
 - Code from n8n runs in Jupyter as the role ` + "`agent`" + ` of PostgreSQL, which has fewer rights than n8n's own.
+
+### A Langflow flow, from a workflow
+
+If the course has Langflow, n8n has the credential ` + "`" + apps.CredLangflow + "`" + ` (Header Auth, a key of Langflow's), only for Langflow's name in the course's network. An HTTP Request node runs a flow, with the flow's id from Langflow's list and the credential's ID from n8n's:
+
+` + "```" + `json
+{"name": "Run flow", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [400, 0],
+ "parameters": {"method": "POST", "url": "http://langflow:7860/api/v1/run/<flow id>",
+   "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth",
+   "sendBody": true, "specifyBody": "json", "jsonBody": "{\"input_value\": \"Hello\", \"input_type\": \"chat\", \"output_type\": \"chat\"}", "options": {}},
+ "credentials": {"httpHeaderAuth": {"id": "<its ID>", "name": "` + apps.CredLangflow + `"}}}
+` + "```" + `
 
 ## Langflow
 
