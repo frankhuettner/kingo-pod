@@ -104,6 +104,7 @@ see "The open laptop").
 | from a page in the browser of a project (browser-mcp) and from the agent through it: a service on this laptop by fetch, picture, form, WebSocket, service worker or `localhost`; the dev server only from its own page or the agent; with y the agent reaches this laptop's services | M2, O9 |
 | in that browser: the Unix socket Playwright's MCP server opens for its browser (`browser.bind()`) | M1 |
 | through that browser's tool that runs the agent's code (`browser_run_code_unsafe`): a file outside the project, a connection to a Unix socket of this laptop | M2 |
+| through that browser's other tools, which go without asking: a file by `file://` (also one the agent's rules protect, such as `.env`), and writing a file outside `look/browser/` | M2 |
 | changing the programs that browser runs (browser-mcp, setup.js, Node.js, Chrome, playwright-core) | M5 |
 | a hard link in the project to a file outside, such as kingo-pod's keys | H1 |
 | in n8n: making a credential, deleting a workflow (its key's scopes) | A3 |
@@ -251,16 +252,21 @@ step: Playwright's MCP server, with tools such as `browser_navigate`,
 `browser_click` and `browser_snapshot` (Frank, 6 Dec 2026: per project, as
 its tools take room in every request to the model). It is the server inside
 kingo-pod's own playwright-core, started by kingo-pod's Node.js with
-`setup.js` first (`browser-mcp`, next to look and clickthrough), so both
-locks above hold for it, and the dev server opens as with `clickthrough
---dev`. The agent starts it itself, as an MCP server of its own (stdio): it
+`setup.js` first (`browser-mcp`, next to look and clickthrough, all three
+through one launcher), so both locks above hold for it, and the dev server
+opens as with `clickthrough --dev`, after the same checks of its port. The agent starts it itself, as an MCP server of its own (stdio): it
 runs inside the same sandbox, under Linux and WSL under the same lock of
 Unix sockets. Not outside the sandbox: its tool `browser_run_code_unsafe`
 runs any code the agent writes in the server ("RCE-equivalent", says its
 README), and a server outside would run it there.
 
-What differs from clickthrough:
+What differs from clickthrough (the reasons in one place:
+`internal/tools/assets/browser-mcp.sh`):
 
+- Files. Its tools go without asking, so it reaches no file of the
+  project: its workspace is `look/browser/`, where its pictures and PDFs
+  go and from where it reads, and it opens no `file://` address. A file of
+  the project is for look, clickthrough or the dev server.
 - Playwright's server makes every browser it starts reachable for other
   programs (`browser.bind()`), on a Unix socket; the sandbox refuses it (the
   reason the server failed in kingo 1.4, 14 Nov 2026), and no switch turns it
@@ -273,7 +279,7 @@ What differs from clickthrough:
 - Its tools go without asking; `browser_run_code_unsafe` asks, as a command
   does. With y nothing asks.
 - Each session gets a profile of its own in the agent's temporary folder,
-  which goes when the server ends; its pictures go to `look/browser/`.
+  which the server's own process deletes when it ends.
 
 ## /tmp: what stays shared
 

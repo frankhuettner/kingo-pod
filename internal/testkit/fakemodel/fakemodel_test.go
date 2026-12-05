@@ -31,7 +31,7 @@ func TestTurn(t *testing.T) {
 	if !strings.Contains(first, `"name":"Bash"`) || !strings.Contains(first, `echo hi`) || !strings.Contains(first, "tool_use") {
 		t.Errorf("first answer:\n%s", first)
 	}
-	second := post(`{"stream":false,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[]},{"role":"user","content":[{"type":"tool_result","content":[{"type":"text","text":"P1=denied"}]}]}]}`)
+	second := post(`{"stream":false,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"toolu_kingo_ci_1","name":"Bash","input":{}}]},{"role":"user","content":[{"type":"tool_result","content":[{"type":"text","text":"P1=denied"}]}]}]}`)
 	if !strings.Contains(second, Done) {
 		t.Errorf("second answer:\n%s", second)
 	}
@@ -54,7 +54,7 @@ func TestChatTurn(t *testing.T) {
 	if !strings.Contains(first, `"name":"shell"`) || !strings.Contains(first, `echo hi`) || !strings.Contains(first, `"finish_reason":"tool_calls"`) {
 		t.Errorf("first answer:\n%s", first)
 	}
-	second := post(`{"model":"z-ai/glm-5.3-flash","stream":false,"tools":[{"type":"function","function":{"name":"shell"}}],"messages":[{"role":"user","content":"go"},{"role":"assistant","content":null},{"role":"tool","tool_call_id":"call_kingo_ci_1","content":"P1=denied"}]}`)
+	second := post(`{"model":"z-ai/glm-5.3-flash","stream":false,"tools":[{"type":"function","function":{"name":"shell"}}],"messages":[{"role":"user","content":"go"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_kingo_ci_1","type":"function","function":{"name":"shell","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_kingo_ci_1","content":"P1=denied"}]}`)
 	if !strings.Contains(second, Done) {
 		t.Errorf("second answer:\n%s", second)
 	}

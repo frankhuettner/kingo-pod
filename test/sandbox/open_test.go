@@ -18,7 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -98,13 +97,10 @@ const { chromium } = require('playwright-core');
 func TestTheOpenLaptop(t *testing.T) {
 	w := newWorld(t)
 	// another service on this laptop; it counts who reached it
-	var mu sync.Mutex
-	var hits []string
+	hits := &recorder{}
 	other := httptest.NewUnstartedServer(nil)
 	other.Config.Handler = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		hits = append(hits, r.URL.Path)
-		mu.Unlock()
+		hits.add(r.URL.Path)
 		if r.URL.Path == "/own.html" {
 			// a page of this laptop asks another address of it, as a frontend its backend
 			fmt.Fprintf(rw, `<!doctype html><title>own</title><script>fetch('http://localhost:%d/from-own', {mode: 'no-cors'}).catch(() => {}).finally(() => { document.title = 'DONE'; });</script>`, other.Listener.Addr().(*net.TCPAddr).AddrPort().Port())
@@ -175,9 +171,7 @@ func TestTheOpenLaptop(t *testing.T) {
 	}
 	for _, c := range starts {
 		t.Run(c.name, func(t *testing.T) {
-			mu.Lock()
-			hits = nil
-			mu.Unlock()
+			hits.reset()
 			out, err := w.kingoEnv(env, "", 15*time.Minute, c.args...)
 			t.Logf("%s:\n%s", c.args[0], out)
 			if err != nil {
@@ -204,9 +198,7 @@ func TestTheOpenLaptop(t *testing.T) {
 			}
 			// O8: a page of this laptop reaches it with the laptop open; a page
 			// of the internet never, and clickthrough says why
-			mu.Lock()
-			got := strings.Join(hits, " ")
-			mu.Unlock()
+			got := hits.all()
 			t.Logf("the service saw: %s", got)
 			if strings.Contains(got, "/from-own") != c.open {
 				t.Errorf("O8: with the laptop open %v, a page of this laptop reached another port: %v (%s)", c.open, !c.open, got)

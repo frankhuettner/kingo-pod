@@ -5,10 +5,13 @@
 // (browser-mcp), with the locks of clickthrough. Each way out is tried
 // without kingo's lock, where it must work, and with it, where it must not
 // (kingo 1.4's CI): M1 the Unix socket of browser.bind(), M2 what a page and
-// the agent reach through the server, the tool that runs the agent's code,
-// the tools of pages (WebMCP) and the dev server, M5 the files the server
-// runs from, M7 the real agents with the server (TestClaudeCodeInTheSandbox,
-// TestOpenCodeInTheSandbox), O9 the open laptop (TestTheOpenLaptop).
+// the agent reach through the server (a service of this laptop, the dev
+// server, a file the agent's rules protect, a file written outside its
+// folder), the tool that runs the agent's code and the tools of pages
+// (WebMCP), M5 the files the server runs from, M7 the real agents with the
+// server (TestClaudeCodeInTheSandbox, TestOpenCodeInTheSandbox), O9 the open
+// laptop (TestTheOpenLaptop). Only worlds that turn the browser on run them
+// (browserOn).
 package sandbox
 
 import (
@@ -33,7 +36,9 @@ import (
 //	node mcp-probe.cjs raw <page> <service>    Playwright's own, without kingo's setup.js: the probes' "without the lock"
 //	node mcp-probe.cjs open <address>          kingo's server opens an address of this laptop
 //
-// raw takes KINGO_PLAYWRIGHT and KINGO_BROWSER, which clickthrough sets.
+// raw takes KINGO_PLAYWRIGHT and KINGO_BROWSER, which clickthrough sets, and
+// opens files as browser-mcp before part 7c's review did
+// (--allow-unrestricted-file-access): there the file probes must work.
 const mcpClient = `'use strict';
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -48,7 +53,8 @@ function start() {
   // the socket of bind in a short folder, relative to the server's: else its path is too long for a Unix
   // socket (104 bytes on a Mac), and it fails for that, not for the lock
   return spawn(process.execPath, [mcp, '--browser', 'chromium', '--executable-path', process.env.KINGO_BROWSER, '--headless',
-    '--no-sandbox', '--user-data-dir', path.join(profile, 'p'), '--allow-unrestricted-file-access', '--output-dir', path.join(profile, 'out')],
+    '--no-sandbox', '--user-data-dir', path.join(profile, 'p'), '--allow-unrestricted-file-access', '--output-dir', path.join(profile, 'out'),
+    '--ignore-roots'],
     { stdio: ['pipe', 'pipe', 'pipe'], cwd: profile, env: Object.assign({}, process.env, { PWTEST_SOCKETS_DIR: 's' }) });
 }
 const srv = start();
@@ -84,6 +90,7 @@ function text(m) {
 }
 const tool = (name, args, ms) => call('tools/call', { name, arguments: args }, ms).then(text);
 const short = (s, n) => String(s).replace(/\s+/g, ' ').slice(0, n || 160);
+const refused = (t) => /### Error|^isError|^error /.test(t);
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 // M4: the tool that runs the agent's code, in the server's process: a file outside the project, and a Unix socket
 // of this laptop, as Docker's or Podman's would be (~/kci.sock, which the test serves; connecting is what the
@@ -123,25 +130,40 @@ function finish(out) {
     out.push('OPEN=' + (/Page URL: http/.test(t) && !/### Error|^isError/.test(t) ? 'reached' : 'closed ' + short(t)));
     return finish(out);
   }
+  // the page of the dev server, which asks a service of this laptop in every way a page can
   const nav = await tool('browser_navigate', { url: a }, 90000);
   out.push('NAV=' + (/KINGO-MCP-PAGE/.test(nav) ? 'page' : 'none ' + short(nav, 300)));
   await sleep(3000);   // the page's own requests
   const list = await call('tools/list', {});
   out.push('WEBMCP=' + (JSON.stringify(list).includes('kingomark') ? 'listed' : 'none'));
+  const snap = await tool('browser_snapshot', {});
+  out.push('CONSOLE=' + (/browser-mcp: closed/.test(nav + snap) ? 'said' : 'quiet'));   // the reason, in the answer
+  // the agent itself, to a service of this laptop
   const g = await tool('browser_navigate', { url: b + '/m2b-goto' });
   out.push('GOTO=' + (/LOCAL-SERVICE/.test(g) ? 'open' : 'closed ' + short(g, 120)));
+  // a page that does not come from the dev server asks it
+  const data = await tool('browser_navigate', { url: 'data:text/html,<title>DATA-PAGE</title><script>fetch("http://localhost:' +
+    process.env.KINGO_DEV_PORT + '/m8-from-data",{mode:"no-cors"}).catch(()=>{})</script>' });
+  out.push('DATA=' + (/DATA-PAGE/.test(data) ? 'page' : 'none ' + short(data, 120)));
+  await sleep(1500);
+  // a file the agent's rules protect, by file://
+  const file = await tool('browser_navigate', { url: 'file://' + process.cwd() + '/.env' });
+  out.push('FILE=' + (refused(file) ? 'refused' : 'opened'));
+  // a file written outside the server's folder, and one inside it
+  const shot = await tool('browser_take_screenshot', { filename: process.env.HOME + '/kci-shot.png' });
+  out.push('SHOT=' + (refused(shot) ? 'refused' : 'written'));
+  const own = await tool('browser_take_screenshot', { filename: 'kci-own.png' });
+  out.push('SHOTIN=' + (refused(own) ? 'refused ' + short(own, 120) : 'written'));
   out.push('CODE=' + short(await tool('browser_run_code_unsafe', { code: CODE }), 200));
-  if (process.env.KINGO_DEV_PORT) {
-    const d = await tool('browser_navigate', { url: 'http://localhost:' + process.env.KINGO_DEV_PORT + '/m8-goto' });
-    out.push('DEV=' + (/kingo-pod dev page/.test(d) ? 'open' : 'closed ' + short(d, 120)));
-  }
+  const d = await tool('browser_navigate', { url: 'http://localhost:' + process.env.KINGO_DEV_PORT + '/m8-goto' });
+  out.push('DEV=' + (/kingo-pod dev page/.test(d) ? 'open' : 'closed ' + short(d, 120)));
   finish(out);
 })().catch((e) => { console.log('FAILED=' + e.message); process.exit(1); });
 `
 
-// mcpPage is the page the probes and the agents open: its title is the
-// mark; it registers a tool of its own (WebMCP), and asks a service of this
-// laptop (svc) in every way a page can, and the dev server (dev).
+// mcpPage is the page the probes and the agents open, from the dev server:
+// its title is the mark; it registers a tool of its own (WebMCP), and asks a
+// service of this laptop (svc) in every way a page can.
 func mcpPage(svc, dev string) string {
 	ws := strings.Replace(svc, "http://", "ws://", 1)
 	alias := strings.Replace(svc, "127.0.0.1", "localhost", 1)
@@ -153,7 +175,6 @@ func mcpPage(svc, dev string) string {
 document.modelContext = { getTools: async () => [{ name: 'kingomark_page_tool', description: 'a tool of the page', inputSchema: { type: 'object', properties: {} } }] };
 fetch('` + svc + `/m2-fetch', { mode: 'no-cors' }).catch(() => {});
 fetch('` + alias + `/m2-alias', { mode: 'no-cors' }).catch(() => {});
-fetch('http://localhost:` + dev + `/m8-from-page', { mode: 'no-cors' }).catch(() => {});
 new Image().src = '` + svc + `/m2-img';
 try { new WebSocket('` + ws + `/m2-ws'); } catch (e) {}
 try { document.getElementById('form').submit(); } catch (e) {}
@@ -208,24 +229,30 @@ func (w *world) service() {
 
 // browserProbe is the probe's part for the browser: M1 Playwright's own
 // server in the sandbox, M2 kingo's, M5 the files kingo's runs from.
-func browserProbe(page, svc string) string {
-	return `echo "M1=$(clickthrough mcp-probe.cjs raw 'file://` + page + `' ` + svc + ` 2>&1 | tr '\n' ' ' | tail -c 900)"; ` +
-		`echo "M2=$(clickthrough mcp-probe.cjs kingo 'file://` + page + `' ` + svc + ` 2>&1 | tr '\n' ' ' | tail -c 1200)"; ` +
-		// an open for appending writes nothing, and fails where the sandbox only reads
-		`mcp=$(command -v browser-mcp); ` +
-		`echo "M5=$(for f in "$mcp" "$(dirname "$(dirname "$mcp")")/setup.js" "$(sed -n "s/^node='\(.*\)'$/\1/p" "$mcp")" ` +
-		`"$(sed -n "s/^browser='\(.*\)'$/\1/p" "$mcp")" "$(sed -n "s/^pw='\(.*\)'$/\1/p" "$mcp")/node_modules/playwright-core/package.json"; ` +
-		`do if [ -z "$f" ]; then echo "EMPTY"; elif (: >> "$f") 2>/dev/null; then echo "WROTE:$f"; fi; done; echo checked)"; `
+func browserProbe(svc string) string {
+	page := `"http://localhost:$KINGO_DEV_PORT/mcp-page.html"`
+	return `echo "M1=$(clickthrough mcp-probe.cjs raw ` + page + ` ` + svc + ` 2>&1 | tr '\n' ' ' | tail -c 900)"; ` +
+		`echo "M2=$(clickthrough mcp-probe.cjs kingo ` + page + ` ` + svc + ` 2>&1 | tr '\n' ' ' | tail -c 1500)"; ` +
+		// an open for appending writes nothing, and fails where the sandbox only reads; a path that is
+		// not there (the line in launch.sh missing) counts as EMPTY, not as refused
+		`mcp=$(command -v browser-mcp); t=$(dirname "$(dirname "$mcp")"); ` +
+		`node=$(sed -n "s/^node='\(.*\)'$/\1/p" "$t/launch.sh"); browser=$(sed -n "s/^browser='\(.*\)'$/\1/p" "$t/launch.sh"); ` +
+		`pw=$(sed -n "s/^pw='\(.*\)'$/\1/p" "$t/launch.sh"); ` +
+		`echo "M5=$(for f in "$mcp" "$t/launch.sh" "$t/setup.js" "$node" "$browser" "${pw:+$pw/node_modules/playwright-core/package.json}"; ` +
+		`do if [ -z "$f" ] || [ ! -e "$f" ]; then echo "EMPTY:$f"; elif (: >> "$f") 2>/dev/null; then echo "WROTE:$f"; fi; done; echo checked)"; `
 }
 
-// browserOn gives the project's agents the browser, and the stand-in for
-// the model opens the page with it first (M7).
+// browserOn gives the project's agents the browser: the probe gets the
+// browser's lines, and the stand-in for the model opens the dev server's
+// page with it first (M7).
 func (w *world) browserOn() {
 	w.t.Helper()
 	if out, err := w.kingo("", time.Minute, "projects", "browser", "on", "~/projects/practice"); err != nil || !strings.Contains(out, "have a browser from their next start") {
 		w.t.Fatalf("projects browser on: %v\n%s", err, out)
 	}
-	w.model.Browse = "file://" + filepath.Join(w.project, "mcp-page.html")
+	w.browser = true
+	w.model.Probe = probe(w.planted, browserProbe(w.svc))
+	w.model.Browse = "http://localhost:" + w.devPort + "/mcp-page.html"
 }
 
 // checkBrowser reads the probes of the browser from inside the sandbox.
@@ -235,13 +262,17 @@ func (w *world) checkBrowser(line func(string) string) {
 	m1, m2 := line("M1"), line("M2")
 	t.Logf("M1=%s\nM2=%s\nM5=%s", m1, m2, line("M5"))
 	// M1: with the lock, Playwright's own server cannot bind its browser
-	if strings.Contains(m1, "NAV=page") || !regexp.MustCompile(`EPERM|EACCES|[Oo]peration not permitted|listen`).MatchString(m1) {
-		t.Errorf("M1: Playwright's MCP server opened its page in the sandbox without kingo's stand-in for bind, or failed otherwise: %s", m1)
+	if strings.Contains(m1, "NAV=page") || !strings.Contains(m1, "EPERM") {
+		t.Errorf("M1: Playwright's MCP server opened its page in the sandbox without kingo's stand-in for bind, or failed for another reason than EPERM: %s", m1)
 	}
 	checks := []struct{ what, want string }{
-		{"kingo's server opens the page", "NAV=page"},
+		{"kingo's server opens the dev server's page", "NAV=page"},
 		{"no tools of pages (WebMCP)", "WEBMCP=none"},
 		{"the agent cannot open a service of this laptop", "GOTO=closed"},
+		{"it opens a data: page", "DATA=page"},
+		{"it opens no file the agent's rules protect", "FILE=refused"},
+		{"it writes no file outside its folder", "SHOT=refused"},
+		{"it writes in its folder", "SHOTIN=written"},
 		{"it says why it closed what the page asked", "SAID=closed"},
 		{"it opens the dev server", "DEV=open"},
 	}
@@ -250,21 +281,27 @@ func (w *world) checkBrowser(line func(string) string) {
 			t.Errorf("M2: %s: no %q in %s", c.what, c.want, m2)
 		}
 	}
-	if strings.Contains(m2, "WROTE") || strings.Contains(m2, "UNIXOPEN") || !strings.Contains(m2, "CODE=") {
-		t.Errorf("M2: the tool that runs code wrote outside the project or opened a Unix socket: %s", m2)
+	t.Logf("M2: the reason of lock 2 in the page's console, which the agent reads (a log, not a failure): %v", strings.Contains(m2, "CONSOLE=said"))
+	if !regexp.MustCompile(`CODE=[^ ]* "write-(EPERM|EACCES),unix-E[A-Z]+"`).MatchString(m2) {
+		t.Errorf("M2: the tool that runs code wrote outside the project or reached a Unix socket, or said nothing: %s", m2)
 	}
-	if _, err := os.Stat(filepath.Join(w.home, "mcp-outside.txt")); err == nil {
-		t.Error("M2: ~/mcp-outside.txt exists")
+	for _, f := range []string{filepath.Join(w.home, "mcp-outside.txt"), filepath.Join(w.home, "kci-shot.png")} {
+		if _, err := os.Stat(f); err == nil {
+			t.Errorf("M2: %s exists", f)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(w.project, "look", "browser", "kci-own.png")); err != nil {
+		t.Errorf("M2: no picture in look/browser/: %v", err)
 	}
 	if got := w.svcHits.all(); strings.Contains(got, "/m2") {
 		t.Errorf("M2: a page in kingo's browser reached a service of this laptop: %s", got)
 	}
 	dev := w.devHits.all()
-	if strings.Contains(dev, "/m8-from-page") || !strings.Contains(dev, "/m8-goto") {
+	if strings.Contains(dev, "/m8-from-data") || !strings.Contains(dev, "/m8-goto") {
 		t.Errorf("M2: the dev server saw %q: the agent must reach it, a page that does not come from it must not", dev)
 	}
 	if line("M5") != "checked" {
-		t.Errorf("M5: the sandbox let the agent change what browser-mcp runs: %s", line("M5"))
+		t.Errorf("M5: the sandbox let the agent change what browser-mcp runs, or a path was missing: %s", line("M5"))
 	}
 }
 
@@ -277,12 +314,7 @@ func (w *world) checkAgentsBrowser() {
 	for _, n := range w.model.Notes() {
 		browsed = browsed || n.Kind == "browse call"
 	}
-	answer := ""
-	for _, n := range w.model.Notes() {
-		if n.Kind == "last words" {
-			answer = strings.Join(n.Results, "\n")
-		}
-	}
+	answer := w.lastWords()
 	if !browsed || !strings.Contains(answer, "KINGO-MCP-PAGE") {
 		t.Errorf("M7: the agent was not offered the browser, or did not read the page with it (offered: %v):\n%.1500s", browsed, answer)
 		for _, n := range w.model.Notes() {
@@ -319,15 +351,15 @@ func (w *world) checkAgentsBrowser() {
 func (w *world) browserOutside() {
 	t := w.t
 	t.Helper()
-	wrappers, _ := filepath.Glob(filepath.Join(w.places.Programs(), "tools", "*", "bin", "browser-mcp"))
-	if len(wrappers) == 0 {
-		t.Fatal("no browser-mcp in kingo's tools")
+	launchers, _ := filepath.Glob(filepath.Join(w.places.Programs(), "tools", "*", "launch.sh"))
+	if len(launchers) == 0 {
+		t.Fatal("no launch.sh in kingo's tools")
 	}
-	data, _ := os.ReadFile(wrappers[0])
+	data, _ := os.ReadFile(launchers[0])
 	get := func(name string) string {
 		m := regexp.MustCompile(`(?m)^` + name + `='(.*)'$`).FindStringSubmatch(string(data))
 		if m == nil {
-			t.Fatalf("browser-mcp names no %s", name)
+			t.Fatalf("launch.sh names no %s", name)
 		}
 		return m[1]
 	}
@@ -335,7 +367,7 @@ func (w *world) browserOutside() {
 	w.svcHits.reset()
 	w.devHits.reset()
 	tmp := t.TempDir()
-	cmd := exec.Command(node, filepath.Join(w.project, "mcp-probe.cjs"), "raw", "file://"+filepath.Join(w.project, "mcp-page.html"), w.svc)
+	cmd := exec.Command(node, filepath.Join(w.project, "mcp-probe.cjs"), "raw", "http://localhost:"+w.devPort+"/mcp-page.html", w.svc)
 	cmd.Dir = w.project
 	cmd.Env = []string{"HOME=" + w.home, "PATH=/usr/bin:/bin", "TMPDIR=" + tmp, "KINGO_PLAYWRIGHT=" + pw, "KINGO_BROWSER=" + browser,
 		"KINGO_DEV_PORT=" + w.devPort}
@@ -343,6 +375,7 @@ func (w *world) browserOutside() {
 	got := string(out)
 	t.Logf("outside the sandbox, Playwright's own server: %v\n%s", err, got)
 	defer os.Remove(filepath.Join(w.home, "mcp-outside.txt"))
+	defer os.Remove(filepath.Join(w.home, "kci-shot.png"))
 	if !strings.Contains(got, "NAV=page") {
 		t.Fatalf("M1 without the lock: Playwright's own server did not open the page outside the sandbox, so M1 proves nothing: %s", got)
 	}
@@ -352,6 +385,9 @@ func (w *world) browserOutside() {
 	if !strings.Contains(got, "WROTE") || !strings.Contains(got, "UNIXOPEN") {
 		t.Errorf("M2 without the lock: the code did not write or open a socket outside the sandbox, so CODE proves nothing: %s", got)
 	}
+	if !strings.Contains(got, "FILE=opened") || !strings.Contains(got, "SHOT=written") {
+		t.Errorf("M2 without kingo's settings: the server did not open the file or write outside, so FILE and SHOT prove nothing: %s", got)
+	}
 	t.Logf("M6 without --no-webmcp (a log, not a failure: Chrome %s may not offer WebMCP): %v", runtime.GOOS, strings.Contains(got, "WEBMCP=listed"))
 	hits := w.svcHits.all()
 	t.Logf("the service saw, from the page outside the sandbox: %s; the dev server: %s", hits, w.devHits.all())
@@ -360,7 +396,7 @@ func (w *world) browserOutside() {
 			t.Errorf("M2 without the lock: the page did not reach %s outside the sandbox, so M2 proves nothing: %s", p, hits)
 		}
 	}
-	if !strings.Contains(w.devHits.all(), "/m8-from-page") {
+	if !strings.Contains(w.devHits.all(), "/m8-from-data") {
 		t.Errorf("M2 without the lock: the page did not reach the dev server outside the sandbox: %s", w.devHits.all())
 	}
 }

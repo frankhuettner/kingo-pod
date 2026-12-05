@@ -54,16 +54,13 @@ type Request struct {
 	// the project's (kingo projects, then Folders) and those of kc --read
 	// and --write. nono opens them; the agent learns of them at its start.
 	Read, Write []string
-	// Browser: the project's agents have a browser (Project.Browser), and
-	// kingo wrote browser-mcp for this start (Env.Tools): the agent starts
-	// it as an MCP server of its own, inside the sandbox (part 7c).
-	Browser bool
 }
 
 // startNote tells the agent at its start what holds for this start only:
 // its more folders, not in AGENTS.md, which lies in git and would show paths
-// of the home folder (plan of step 3, part 3g), and the open laptop.
-func (r Request) startNote() string {
+// of the home folder (plan of step 3, part 3g), the open laptop, and the
+// project's browser.
+func (r Request) startNote(e Env) string {
 	var b strings.Builder
 	if len(r.Read)+len(r.Write) > 0 {
 		b.WriteString("Besides your project, kingo-pod gave you more folders for this start.")
@@ -81,11 +78,11 @@ func (r Request) startNote() string {
 		}
 		b.WriteString(openNote)
 	}
-	if r.Browser {
+	if e.BrowserMCP != "" {
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
 		}
-		b.WriteString(tools.BrowserNote)
+		b.WriteString(tools.BrowserNote(e.DevPort))
 		if r.Yolo {
 			b.WriteString(" With the open laptop, its pages of this laptop open too, by http and WebSocket, as in clickthrough.")
 		}
@@ -143,6 +140,11 @@ type Env struct {
 	ToolsRead []string
 	DevPort   int
 	AppPorts  []int
+	// BrowserMCP is browser-mcp (tools.MCPCommand) when the project's
+	// agents have a browser and its programs are there this start, "" for
+	// none: the agent starts it as an MCP server of its own, inside the
+	// sandbox (part 7c).
+	BrowserMCP string
 	// Apps: how the agent reaches the course's apps; nil for none.
 	Apps *Apps
 }
@@ -208,7 +210,11 @@ func claudeCacheName(dir string) string {
 
 // Build works out the plan.
 func Build(r Request, e Env) (Plan, error) {
-	r.Browser = browser(r, e) // without browser-mcp written this start, no browser and no word of it
+	if e.Apps != nil && e.BrowserMCP != "" {
+		if _, clash := e.Apps.MCP[tools.MCPServer]; clash {
+			return Plan{}, fmt.Errorf("an app's MCP server is named %q, as the project's browser is", tools.MCPServer)
+		}
+	}
 	switch {
 	case r.Agent != "claude" && r.Agent != "opencode":
 		return Plan{}, fmt.Errorf("kingo-pod knows no agent %q", r.Agent)
@@ -496,10 +502,10 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 			servers[name] = map[string]any{"type": "http", "url": m.URL, "headers": map[string]string{"Authorization": "Bearer ${" + m.TokenVar + "}"}}
 		}
 	}
-	if browser(r, e) {
+	if e.BrowserMCP != "" {
 		// the project's browser: a server of Claude Code's own (stdio), so
 		// it runs inside the sandbox, with Claude Code's environment
-		servers[tools.MCPServer] = map[string]any{"type": "stdio", "command": filepath.Join(e.Tools, "bin", "browser-mcp"), "args": []string{}}
+		servers[tools.MCPServer] = map[string]any{"type": "stdio", "command": e.BrowserMCP, "args": []string{}}
 	}
 	// written at every start, also empty: a start before may have left a
 	// server there (the browser a project had)
@@ -525,27 +531,24 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	for _, d := range slices.Concat(r.Read, r.Write) {
 		argv = append(argv, "--add-dir="+d)
 	}
-	if note := r.startNote(); note != "" && !slices.ContainsFunc(r.Args, func(a string) bool { return strings.Contains(a, "system-prompt") }) {
+	if note := r.startNote(e); note != "" && !slices.ContainsFunc(r.Args, func(a string) bool { return strings.Contains(a, "system-prompt") }) {
 		argv = append(argv, "--append-system-prompt", note)
 	}
 	return append(argv, r.Args...), nil
 }
 
-// browser reports whether this start gives the agent the project's browser:
-// the project has one, and kingo wrote browser-mcp for this start.
-func browser(r Request, e Env) bool { return r.Browser && e.Tools != "" }
-
 // claudePermissions are Claude Code's rules: no secrets to read, no edits
 // in the folders it only reads, and with the project's browser its tools
 // without asking (Frank, 6 Dec 2026: "seine Werkzeuge dann ohne
-// Rückfrage"), but the one that runs code the agent writes, which asks as a
-// command does. "mcp__browser" is every tool of that server, and ask wins
+// Rückfrage"; they read and write only in look/browser/ and open no file,
+// browser-mcp), but the one that runs code the agent writes, which asks as
+// a command does. "mcp__browser" is every tool of that server, and ask wins
 // over allow (Claude Code Docs, Permissions).
 func claudePermissions(r Request, e Env) map[string]any {
 	perms := map[string]any{"deny": append([]string{
 		"Read(**/.env)", "Read(**/.env.*)", "Read(~/.ssh/**)", "Read(~/.aws/**)",
 	}, readOnly(r.Read)...)}
-	if browser(r, e) {
+	if e.BrowserMCP != "" {
 		perms["allow"] = []string{"mcp__" + tools.MCPServer}
 		perms["ask"] = []string{"mcp__" + tools.MCPServer + "__" + tools.RunCode}
 	}
@@ -624,7 +627,7 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 	p.Dirs = append(p.Dirs, filepath.Dir(plugins), plugins)
 	kingo, _ := json.Marshal(e.Kingo)
 	p.Files[filepath.Join(plugins, "kingo-listen.js")] = []byte(strings.ReplaceAll(listenPlugin, "KINGO", string(kingo)))
-	if note := r.startNote(); note != "" {
+	if note := r.startNote(e); note != "" {
 		// OpenCode reads instructions from files: this one in its own folder
 		file := filepath.Join(f.cfg, "kingo-start.md")
 		p.Files[file] = []byte(note + "\n")
@@ -638,7 +641,7 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 	for _, d := range r.Read {
 		permissions = append(permissions, map[string]string{"action": "edit", "resource": d + "/*", "effect": "deny"})
 	}
-	if browser(r, e) {
+	if e.BrowserMCP != "" {
 		// the browser's tools go without asking, as OpenCode's base allows
 		// all; its tool that runs code asks, as a command does (OpenCode
 		// 2.4.3, tool/mcp.ts: the action is the tool's name in OpenCode)
@@ -686,11 +689,11 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 				"headers": map[string]string{"Authorization": "Bearer {env:" + m.TokenVar + "}"}}
 		}
 	}
-	if browser(r, e) {
+	if e.BrowserMCP != "" {
 		// the project's browser, started by OpenCode inside the sandbox
 		// (LocalConfig); its tools as tools of their own, not through Code
 		// Mode, which would call them from code the model writes
-		servers[tools.MCPServer] = map[string]any{"type": "local", "command": []string{filepath.Join(e.Tools, "bin", "browser-mcp")}, "codemode": false}
+		servers[tools.MCPServer] = map[string]any{"type": "local", "command": []string{e.BrowserMCP}, "codemode": false}
 	}
 	if len(servers) > 0 {
 		conf["mcp"] = map[string]any{"servers": servers}

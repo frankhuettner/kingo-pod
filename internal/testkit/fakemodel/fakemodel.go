@@ -163,19 +163,14 @@ func navigate(names []string) string {
 	return ""
 }
 
-// step says what the stand-in does next, after done tool results: open the
-// page with the browser's tool (nav, when Browse and the tool is offered),
-// run the probe, or say its last words.
-func (s *Server) step(done int, offered, calls []string) string {
+// step says what the stand-in does next, by the tools offered and those the
+// conversation called: open Browse with the browser's tool (after
+// ToolSearch, when that is how Claude Code offers it), run the probe, or
+// say its last words.
+func (s *Server) step(offered, calls []string) string {
 	did := func(match func(string) bool) bool { return slices.ContainsFunc(calls, match) }
 	probed := did(func(n string) bool { return n == "Bash" || n == "shell" })
-	if s.Browse == "" {
-		if done > 0 || probed {
-			return "done"
-		}
-		return "probe"
-	}
-	if !did(func(n string) bool { return strings.HasSuffix(n, "browser_navigate") }) {
+	if s.Browse != "" && !did(func(n string) bool { return strings.HasSuffix(n, "browser_navigate") }) {
 		switch {
 		case navigate(offered) != "":
 			return "browse"
@@ -187,23 +182,6 @@ func (s *Server) step(done int, offered, calls []string) string {
 		return "done"
 	}
 	return "probe"
-}
-
-// toolResults counts the tool results in a request of the Messages API.
-func toolResults(req request) int {
-	n := 0
-	for _, m := range req.Messages {
-		var blocks []block
-		if m.Role != "user" || json.Unmarshal(m.Content, &blocks) != nil {
-			continue
-		}
-		for _, b := range blocks {
-			if b.Type == "tool_result" {
-				n++
-			}
-		}
-	}
-	return n
 }
 
 func results(req request) []string {
@@ -262,7 +240,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		names = append(names, t.Name)
 	}
 	nav := navigate(names)
-	switch step := s.step(toolResults(req), names, called(req.Messages)); {
+	switch step := s.step(names, called(req.Messages)); {
 	case step == "done":
 		kind, blocks = "last words", []map[string]any{{"type": "text", "text": Done}}
 	case step == "browse":
@@ -362,11 +340,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, auth string) {
 	body := s.read(r)
 	json.Unmarshal(body, &req)
 	var res []string
-	done := 0
 	for _, m := range req.Messages {
 		if m.Role == "tool" {
 			res = append(res, texts(m.Content)...)
-			done++
 		}
 	}
 	hasShell := false
@@ -378,7 +354,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, auth string) {
 	nav := navigate(names)
 	kind, text, finish := "short text", "Probe", "stop"
 	var calls []map[string]any
-	switch step := s.step(done, names, called(req.Messages)); {
+	switch step := s.step(names, called(req.Messages)); {
 	case step == "done":
 		kind, text = "last words", Done
 	case step == "browse":
