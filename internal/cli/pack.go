@@ -14,6 +14,7 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/packed"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
@@ -66,7 +67,18 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	}
 	// kingo packs nothing that holds a key it knows (Skizze: "packt nicht,
 	// wenn ein Key darin steht, den kingo kennt")
-	secrets := a.knownSecrets(p)
+	secrets, sealed := a.knownSecrets(p)
+	holds := func(data []byte) string {
+		if name := packed.Holds(data, secrets); name != "" {
+			return name
+		}
+		for _, k := range sealed { // Touch ID guards it: by its fingerprint, without Touch ID
+			if k.FoundIn(data) {
+				return fmt.Sprintf("your key %q", k.Name)
+			}
+		}
+		return ""
+	}
 	var leaks []string
 	root, err := os.OpenRoot(p.Dir)
 	if err != nil {
@@ -82,7 +94,7 @@ func (a *App) packProject(ctx context.Context, want string) error {
 		if err != nil {
 			return err
 		}
-		if name := packed.Holds(data, secrets); name != "" {
+		if name := holds(data); name != "" {
 			leaks = append(leaks, f.Path+" holds "+name)
 		}
 		if err := w.File(f.Path, f.Exec, now, bytes.NewReader(data)); err != nil {
@@ -93,7 +105,7 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	for _, app := range apps.ItemApps {
 		for _, id := range slices.Sorted(maps.Keys(items[app])) {
 			raw := items[app][id]
-			if name := packed.Holds(raw, secrets); name != "" {
+			if name := holds(raw); name != "" {
 				leaks = append(leaks, fmt.Sprintf("the %s %s holds %s", apps.ItemWord(app), nameOf(raw, id), name))
 			}
 			if err := w.Item(app, id, now, raw); err != nil {
@@ -153,20 +165,26 @@ func (a *App) packPlace(p *project.Project) string {
 // knownSecrets are the keys and passwords kingo knows, by what they are:
 // the student's keys, and the apps' of p's course (the agent's keys among
 // them, plan of 4c: "Pack into one file muss auch auf diese Keys prüfen").
-func (a *App) knownSecrets(p *project.Project) map[string]string {
+// Keys that Touch ID guards come apart, unopened: Key.FoundIn finds them.
+func (a *App) knownSecrets(p *project.Project) (map[string]string, []keys.Key) {
 	out := map[string]string{}
+	var sealed []keys.Key
 	if f, _, err := a.loadKeys(); err == nil {
 		for _, k := range f.Keys {
-			out[fmt.Sprintf("your key %q", k.Name)] = k.Value
+			if k.IsSealed() {
+				sealed = append(sealed, k)
+			} else {
+				out[fmt.Sprintf("your key %q", k.Name)] = k.Value
+			}
 		}
 	}
 	if p.Course == "" {
-		return out
+		return out, sealed
 	}
 	if sec, err := apps.LoadSecrets(a.Places.AppsSecrets(p.Course)); err == nil {
 		maps.Copy(out, sec.Named())
 	}
-	return out
+	return out, sealed
 }
 
 // packedWords say what a packed file holds: "12 files, 2 workflows and 1

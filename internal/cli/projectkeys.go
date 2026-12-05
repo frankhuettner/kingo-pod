@@ -105,7 +105,7 @@ func (a *App) chooseKey(title string, list []keys.Key) (keys.Key, error) {
 
 // keyLabel is a key in a menu: its name, kind and beginning.
 func keyLabel(k keys.Key) string {
-	return fmt.Sprintf("%-14s %s · %s", k.Name, k.Kind, keys.Mask(k.Value))
+	return fmt.Sprintf("%-14s %s · %s", k.Name, k.Kind, k.Masked())
 }
 
 // projectKeys lets the student tick the keys a project uses, one of each

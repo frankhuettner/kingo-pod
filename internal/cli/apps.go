@@ -453,7 +453,11 @@ func (a *App) appKeys(p *project.Project, spec *course.Spec) ([]apps.Key, error)
 			to = slices.DeleteFunc(to, func(app string) bool { return !slices.Contains(use.For, app) })
 		}
 		if len(to) > 0 {
-			out = append(out, apps.Key{Kind: kind, Value: k.Value, Apps: to})
+			ak := apps.Key{Kind: kind, Value: k.Value, Sum: k.Print(), Apps: to}
+			if k.IsSealed() { // opened only when an app must get it (part 7d)
+				ak.Open = func() (string, error) { return a.keyValue(context.Background(), f, k) }
+			}
+			out = append(out, ak)
 		}
 	}
 	return out, nil

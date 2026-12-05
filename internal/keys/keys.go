@@ -1,9 +1,11 @@
 // Package keys keeps the keys a student types in once.
 //
-// They live in ~/.config/kingo/keys.toml, readable by the user only
+// They live in ~/.config/kingo-pod/keys.toml, readable by the user only
 // (decided 30 Nov 2026, Runde 34: the same key sits in n8n anyway, and the
 // per-person limit bounds the damage). The agent never sees a key: nono
-// fetches it with `kingo keys get` and puts it into the request.
+// fetches it with `kp keys get` and puts it into the request. On a Mac,
+// Touch ID may guard the keys (seal.go, part 7d): then keys.toml holds
+// each key locked, and its name, its mask and its sum in the open.
 //
 // keys.toml changes only when the student changes a key. What a check
 // found (credit, time) goes to ~/.local/state/kingo/checks.toml, so that
@@ -12,6 +14,8 @@ package keys
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -97,18 +101,83 @@ func CheckValue(value string) error {
 
 // Key is one key with its short name ("course key", "my own").
 type Key struct {
-	Name  string    `toml:"name"`
-	Kind  string    `toml:"kind"`
-	Value string    `toml:"value"`
-	Added time.Time `toml:"added"`
+	Name  string `toml:"name"`
+	Kind  string `toml:"kind"`
+	Value string `toml:"value,omitempty"` // "" when Touch ID guards the key
+	// Sealed is the key locked with Touch ID (File.Seal): age, armored.
+	// Shown, Sum and Size tell what the key is without opening it: its
+	// mask, the SHA-256 of the key, and its length.
+	Sealed string    `toml:"sealed,omitempty"`
+	Shown  string    `toml:"shown,omitempty"`
+	Sum    string    `toml:"sum,omitempty"`
+	Size   int       `toml:"size,omitempty"`
+	Added  time.Time `toml:"added"`
+}
+
+// Masked shows the key without its middle: "sk-or-v1-…3f9a". It never
+// opens a sealed key.
+func (k Key) Masked() string {
+	if k.Value != "" {
+		return Mask(k.Value)
+	}
+	return k.Shown
+}
+
+// IsSealed reports whether Touch ID guards the key: kingo must open it
+// to use it.
+func (k Key) IsSealed() bool { return k.Value == "" && k.Sealed != "" }
+
+// Fingerprint is what tells a key from another without the key: the
+// SHA-256 of it, as Key.Sum holds it.
+func Fingerprint(value string) string {
+	h := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(h[:])
+}
+
+// Print is the fingerprint of k, sealed or not.
+func (k Key) Print() string {
+	if k.Value != "" {
+		return Fingerprint(k.Value)
+	}
+	return k.Sum
+}
+
+// FoundIn reports whether data holds the key: the key itself, or, for a
+// sealed key, a piece of data with its mask, its length and its sum.
+// Keys under 12 characters count as not found: they would match by
+// chance (packed.Holds).
+func (k Key) FoundIn(data []byte) bool {
+	if k.Value != "" {
+		return len(k.Value) >= 12 && bytes.Contains(data, []byte(k.Value))
+	}
+	if k.Size < 12 || k.Sum == "" {
+		return false
+	}
+	head, tail, _ := strings.Cut(k.Shown, "…")
+	for i := 0; i+k.Size <= len(data); i++ {
+		if head != "" {
+			j := bytes.Index(data[i:], []byte(head))
+			if j < 0 || i+j+k.Size > len(data) {
+				return false
+			}
+			i += j
+		}
+		piece := data[i : i+k.Size]
+		if bytes.HasSuffix(piece, []byte(tail)) && Fingerprint(string(piece)) == k.Sum {
+			return true
+		}
+	}
+	return false
 }
 
 // ID is the key's name as kingo uses it in commands and profiles:
 // lower case, spaces as hyphens ("course key" → "course-key").
 func (k Key) ID() string { return ID(k.Name) }
 
-// File is the content of keys.toml.
+// File is the content of keys.toml. With Seal, Touch ID guards the keys:
+// Save locks each one.
 type File struct {
+	Seal *Seal `toml:"seal,omitempty"`
 	Keys []Key `toml:"key"`
 }
 
@@ -174,8 +243,17 @@ func Load(path string) (*File, error) {
 	return f, nil
 }
 
-// Save writes keys.toml in one step, readable by the user only.
+// Save writes keys.toml in one step, readable by the user only. With a
+// Seal, it locks each key that is not locked yet: that needs no Touch ID,
+// only opening does.
 func (f *File) Save(path string) error {
+	if f.Seal != nil {
+		for i := range f.Keys {
+			if err := f.Seal.lock(&f.Keys[i]); err != nil {
+				return err
+			}
+		}
+	}
 	body, err := toml.Marshal(f)
 	if err != nil {
 		return err
@@ -242,6 +320,7 @@ func (f *File) Put(k Key) error {
 	}
 	k.Name = strings.TrimSpace(k.Name)
 	k.Value = strings.TrimSpace(k.Value)
+	k.Sealed, k.Shown, k.Sum, k.Size = "", "", "", 0 // Save locks it anew
 	for i := range f.Keys {
 		if f.Keys[i].ID() == k.ID() {
 			f.Keys[i] = k

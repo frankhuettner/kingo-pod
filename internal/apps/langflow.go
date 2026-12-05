@@ -98,10 +98,27 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 	for _, v := range wantedVariables(c, *sec) {
 		want := map[string]any{"name": v.Name, "value": v.Value, "type": v.Type, "default_fields": []string{}}
 		i := slices.IndexFunc(have, func(h langflowVar) bool { return h.Name == v.Name })
+		value := func() (string, error) { // the key itself, if Touch ID guards it
+			if v.key == nil {
+				return v.Value, nil
+			}
+			return v.key.open()
+		}
 		err := sec.put(slot("langflow", v.Name), sumOf(want), i >= 0,
-			func() error { return key.do(ctx, "POST", "/api/v1/variables/", want, nil) },
 			func() error {
-				return key.do(ctx, "PATCH", "/api/v1/variables/"+have[i].ID, map[string]any{"id": have[i].ID, "name": v.Name, "value": v.Value}, nil)
+				val, err := value()
+				if err != nil {
+					return err
+				}
+				want["value"] = val
+				return key.do(ctx, "POST", "/api/v1/variables/", want, nil)
+			},
+			func() error {
+				val, err := value()
+				if err != nil {
+					return err
+				}
+				return key.do(ctx, "PATCH", "/api/v1/variables/"+have[i].ID, map[string]any{"id": have[i].ID, "name": v.Name, "value": val}, nil)
 			},
 			save)
 		if err != nil {
@@ -113,7 +130,12 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 
 // langflowVariable is a global variable kingo-pod puts into Langflow: of
 // the type Credential, which Langflow's API does not show, or Generic.
-type langflowVariable struct{ Name, Value, Type string }
+// With key, Value is the stand-in of a key that Touch ID guards
+// (Key.shown), until Langflow gets the key itself.
+type langflowVariable struct {
+	Name, Value, Type string
+	key               *Key
+}
 
 // wantedVariables are the variables Langflow gets: one for each key of the
 // project, named by its kind, and what the course's other apps give
@@ -122,7 +144,7 @@ func wantedVariables(c Course, sec Secrets) []langflowVariable {
 	var out []langflowVariable
 	for _, k := range c.Keys {
 		if slices.Contains(k.Apps, "langflow") {
-			out = append(out, langflowVariable{Name: k.Kind, Value: k.Value, Type: "Credential"})
+			out = append(out, langflowVariable{Name: k.Kind, Value: k.shown(), Type: "Credential", key: &k})
 		}
 	}
 	for _, a := range c.Apps() {

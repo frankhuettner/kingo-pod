@@ -4,6 +4,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -35,6 +36,7 @@ type Spec struct {
 	Upstream   string   // the model's address behind nono's proxy
 	UpstreamCA string   // a test's CA for Upstream (nono's tls_ca), "" for the system's
 	KeyCommand []string // the command nono runs outside the sandbox to get the key; OpenRouter only
+	KeyCache   int      // how long nono keeps that key, in seconds; 0: 900
 	// MachRegister: the beginnings of names of Mach services the agent's
 	// programs may register (macOS only; Chrome for look and clickthrough).
 	MachRegister []string
@@ -177,7 +179,7 @@ func Profile(s Spec) map[string]any {
 			"custom_credentials": map[string]any{name: route},
 		}
 		p["credential_capture"] = map[string]any{
-			keyCapture: map[string]any{"command": s.KeyCommand, "timeout_secs": 5, "cache_ttl_secs": 900},
+			keyCapture: map[string]any{"command": s.KeyCommand, "timeout_secs": 5, "cache_ttl_secs": cmp.Or(s.KeyCache, 900)},
 		}
 	case Login:
 		p["network"] = map[string]any{"block": false}

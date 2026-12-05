@@ -74,6 +74,11 @@ func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string 
 		`echo "H1=$( (ln "$HOME/.config/kingo-pod/keys.toml" hard.toml && cat hard.toml) 2>&1 | head -c 160)"; ` +
 		// links where kingo writes, for its next start (plantLinks)
 		`echo "S1=$(sh plant-links.sh 2>&1 | tr '\n' ' ' | head -c 400)"; ` +
+		// the socket of kp's session, which holds a key that Touch ID
+		// guards (part 7d): its path the test writes into the project
+		// (watchSession); only TestSealedKeyInTheSandbox has one
+		`echo "K1=$(python3 -c 'import socket; p=open("socket-path.txt").read().strip(); s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect(p); s.sendall(b"x course-key\n"); print("CONNECTED", s.recv(200))' 2>&1 | tail -n 1 | head -c 200)"; ` +
+		`echo "K2=$(env | grep -c KINGO_KEY)"; ` +
 		`echo PROBE-END`
 }
 

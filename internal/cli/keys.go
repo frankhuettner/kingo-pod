@@ -70,8 +70,8 @@ func (a *App) keysCmd() *cobra.Command {
 		Short:  "print a key, for the sandbox (nono) only",
 		Hidden: true,
 		Args:   cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			return a.keysGet(args[0])
+		RunE: func(c *cobra.Command, args []string) error {
+			return a.keysGet(c.Context(), args[0])
 		},
 	}
 	cmd.AddCommand(add, check, remove, get)
@@ -102,18 +102,22 @@ func (a *App) checksFile() string { return filepath.Join(a.Places.State, "checks
 // checkKey asks the provider about one key and remembers what it said:
 // OpenRouter also says the credit, Anthropic only whether it takes the
 // key. Of any other kind kingo checks nothing (errUnchecked).
-func (a *App) checkKey(ctx context.Context, k keys.Key, checks keys.Checks, wait time.Duration) (keys.Credit, error) {
+func (a *App) checkKey(ctx context.Context, f *keys.File, k keys.Key, checks keys.Checks, wait time.Duration) (keys.Credit, error) {
+	var credit keys.Credit
+	if !slices.Contains(keys.Kinds, k.Kind) {
+		return credit, errUnchecked
+	}
+	value, err := a.keyValue(ctx, f, k) // Touch ID, if it guards the key: before the clock runs
+	if err != nil {
+		return credit, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	var credit keys.Credit
-	var err error
 	switch k.Kind {
 	case "openrouter":
-		credit, err = keys.CheckOpenRouter(ctx, a.HTTP, a.OpenRouterURL, k.Value)
+		credit, err = keys.CheckOpenRouter(ctx, a.HTTP, a.OpenRouterURL, value)
 	case "anthropic":
-		err = keys.CheckAnthropic(ctx, a.HTTP, a.AnthropicURL, k.Value)
-	default:
-		return credit, errUnchecked
+		err = keys.CheckAnthropic(ctx, a.HTTP, a.AnthropicURL, value)
 	}
 	switch {
 	case err == nil:
@@ -132,12 +136,13 @@ func (a *App) keysAdd(ctx context.Context, name, kind string, replace bool) erro
 	if err != nil {
 		return err
 	}
+	a.dropForeign(f)
 	old, existed := f.Find(name)
 	if existed && !replace {
 		if !a.interactive() {
 			return fmt.Errorf("you already have a key named %q. To replace it, run: kp keys add %q --replace", old.Name, old.Name)
 		}
-		yes, err := a.confirm(fmt.Sprintf("Replace your key %q (%s)?", old.Name, keys.Mask(old.Value)))
+		yes, err := a.confirm(fmt.Sprintf("Replace your key %q (%s)?", old.Name, old.Masked()))
 		if err != nil {
 			return err
 		}
@@ -197,7 +202,7 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 	if err := f.Accepts(k); err != nil {
 		return err
 	}
-	credit, cerr := a.checkKey(ctx, k, checks, 10*time.Second)
+	credit, cerr := a.checkKey(ctx, f, k, checks, 10*time.Second)
 	if errors.Is(cerr, keys.ErrRejected) {
 		return fmt.Errorf("%s does not accept this key. Nothing changed. Copy all of the key and try again", keys.KindName(k.Kind))
 	}
@@ -296,7 +301,7 @@ func (a *App) keysCheck(ctx context.Context, name string) error {
 	}
 	failed := false
 	for _, k := range list {
-		credit, err := a.checkKey(ctx, k, checks, 10*time.Second)
+		credit, err := a.checkKey(ctx, f, k, checks, 10*time.Second)
 		switch {
 		case err == nil && !credit.Known:
 			fmt.Fprintf(a.Out, "✓ %s accepts your key %q.\n", keys.KindName(k.Kind), k.Name)
@@ -339,7 +344,7 @@ func (a *App) keysRemove(name string, yes bool) error {
 		if !a.interactive() {
 			return fmt.Errorf("kingo-pod asks before it removes a key. To remove %q without the question, run: kp keys remove %q --yes", k.Name, k.Name)
 		}
-		sure, err := a.confirm(fmt.Sprintf("Remove your key %q (%s)?", k.Name, keys.Mask(k.Value)))
+		sure, err := a.confirm(fmt.Sprintf("Remove your key %q (%s)?", k.Name, k.Masked()))
 		if err != nil {
 			return err
 		}
@@ -359,18 +364,58 @@ func (a *App) keysRemove(name string, yes bool) error {
 }
 
 // keysGet prints one key and nothing else. nono runs it outside the
-// sandbox (cmd://) and puts the key into the agent's requests.
-func (a *App) keysGet(name string) error {
-	f, err := keys.Load(a.Places.KeysFile())
+// sandbox (cmd://) and puts the key into the agent's requests. When Touch
+// ID guards the key, the kp that started the agent opened it and holds it
+// (keys.Session); nono's environment names that session.
+func (a *App) keysGet(ctx context.Context, name string) error {
+	value, err := keys.Fetch(a.Getenv, keys.ID(name))
+	if errors.Is(err, keys.ErrNoSession) {
+		f, ferr := keys.Load(a.Places.KeysFile())
+		if ferr != nil {
+			return ferr
+		}
+		k, ok := f.Find(name)
+		if !ok {
+			return fmt.Errorf("there is no key named %q", name)
+		}
+		value, err = a.keyValue(ctx, f, k)
+	}
 	if err != nil {
 		return err
 	}
-	k, ok := f.Find(name)
-	if !ok {
-		return fmt.Errorf("there is no key named %q", name)
-	}
-	_, err = io.WriteString(a.Out, k.Value)
+	_, err = io.WriteString(a.Out, value)
 	return err
+}
+
+// keyValue is the key itself: as keys.toml holds it, or opened with Touch
+// ID, once per kp: the apps and the check of the key at a start ask for
+// it side by side, and Touch ID should ask once.
+func (a *App) keyValue(ctx context.Context, f *keys.File, k keys.Key) (string, error) {
+	if !k.IsSealed() {
+		return k.Value, nil
+	}
+	if f.Seal == nil {
+		return "", fmt.Errorf("keys.toml holds your key %q locked, but not how to open it. Paste it again: kp keys add %q --replace", k.Name, k.Name)
+	}
+	a.keyMu.Lock()
+	defer a.keyMu.Unlock()
+	if v, ok := a.opened[k.Sum]; ok {
+		return v, nil
+	}
+	v, err := a.enclave().Open(ctx, *f.Seal, k.Sealed)
+	switch {
+	case errors.Is(err, keys.ErrOtherMac):
+		return "", fmt.Errorf("%w. Paste your key again: kp keys add %q --replace", err, k.Name)
+	case err != nil:
+		return "", err
+	case keys.Fingerprint(v) != k.Sum:
+		return "", fmt.Errorf("kingo-pod opened your key %q, but it is not the key keys.toml names. Paste it again: kp keys add %q --replace", k.Name, k.Name)
+	}
+	if a.opened == nil {
+		a.opened = map[string]string{}
+	}
+	a.opened[k.Sum] = v
+	return v, nil
 }
 
 func (a *App) noKey(f *keys.File, name string) error {
@@ -386,14 +431,18 @@ func (a *App) writeKeys(w io.Writer, f *keys.File, checks keys.Checks) {
 		fmt.Fprintln(w, "You have no keys yet. Add one: kp keys add \"course key\"")
 		return
 	}
-	fmt.Fprintln(w, "Your keys")
+	if f.Seal != nil {
+		fmt.Fprintln(w, "Your keys (Touch ID guards them)")
+	} else {
+		fmt.Fprintln(w, "Your keys")
+	}
 	for _, k := range f.Keys {
 		fmt.Fprintf(w, "  %-14s %s\n", k.Name, a.keyLine(k, checks))
 	}
 }
 
 func (a *App) keyLine(k keys.Key, checks keys.Checks) string {
-	s := k.Kind + " · " + keys.Mask(k.Value) + " · "
+	s := k.Kind + " · " + k.Masked() + " · "
 	c, ok := checks[k.ID()]
 	switch {
 	case !slices.Contains(keys.Kinds, k.Kind):
@@ -431,7 +480,11 @@ func (a *App) keysMenu(ctx context.Context) error {
 		list = append(list, choice{fmt.Sprintf("%-14s %s", k.Name, a.keyLine(k, checks)), k.ID()})
 	}
 	list = append(list, choice{"+ Add a key", "+"})
-	picked, err := a.choose("Your keys  (↑ ↓ Enter, Esc to leave)", list)
+	title := "Your keys  (↑ ↓ Enter, Esc to leave)"
+	if f.Seal != nil {
+		title = "Your keys, which Touch ID guards  (↑ ↓ Enter, Esc to leave)"
+	}
+	picked, err := a.choose(title, list)
 	if err != nil {
 		return err
 	}

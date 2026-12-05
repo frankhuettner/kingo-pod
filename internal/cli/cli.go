@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -74,6 +75,12 @@ type App struct {
 	// AppsSettle is how long kp up gives an app without an address to stop
 	// right after its start (apps.Manager.Settle); tests: 0.
 	AppsSettle time.Duration
+	// Enclave locks and opens the keys with Touch ID (part 7d); nil: this
+	// Mac's Secure Enclave, through age-plugin-se (App.enclave).
+	Enclave keys.Enclave
+
+	keyMu  sync.Mutex
+	opened map[string]string // keys opened with Touch ID, by their sum
 }
 
 // Main runs kingo with the real streams and returns the exit code.

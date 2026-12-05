@@ -49,11 +49,12 @@ type laptop struct {
 	commands  [][]string
 	root      bool
 	machine   machine.Info
-	restarts  [][]string  // kingo update started another kingo
-	terminal  [][]string  // programs run in the terminal (sudo apt-get)
-	wsl       bool        // Linux inside Windows
-	needs     []string    // packages the browser lacks (Linux)
-	podman    apps.Runner // nil: no Podman on this laptop
+	restarts  [][]string   // kingo update started another kingo
+	terminal  [][]string   // programs run in the terminal (sudo apt-get)
+	wsl       bool         // Linux inside Windows
+	needs     []string     // packages the browser lacks (Linux)
+	podman    apps.Runner  // nil: no Podman on this laptop
+	enclave   keys.Enclave // Touch ID's stand-in (part 7d); nil: the real one
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -168,6 +169,7 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		BrowserNeeds: func(context.Context, string) []string { return l.needs },
 		Podman:       l.podman,
 		FindPodman:   func() (string, error) { return "", apps.ErrNoPodman },
+		Enclave:      l.enclave,
 	}
 }
 

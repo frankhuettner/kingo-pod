@@ -279,11 +279,27 @@ func (m *Manager) resetN8nLogin(ctx context.Context, c Course, sec *Secrets, sav
 	return save()
 }
 
-// n8nCredential is a credential kingo keeps in n8n.
+// n8nCredential is a credential kingo keeps in n8n. With key, its
+// apiKey is a key that Touch ID guards: Data holds its stand-in
+// (Key.shown) until fill puts in the key, right before n8n gets it.
 type n8nCredential struct {
 	Name string         `json:"name"`
 	Type string         `json:"type"`
 	Data map[string]any `json:"data"`
+	key  *Key
+}
+
+// fill puts the key itself into want's data.
+func (want n8nCredential) fill() error {
+	if want.key == nil {
+		return nil
+	}
+	v, err := want.key.open()
+	if err != nil {
+		return err
+	}
+	want.Data["apiKey"] = v
+	return nil
 }
 
 // wantedCredentials are the credentials n8n gets: PostgreSQL (classroom),
@@ -302,8 +318,8 @@ func wantedCredentials(c Course, sec Secrets) []n8nCredential {
 			continue
 		}
 		out = append(out, n8nCredential{Name: t.Name, Type: t.Type, Data: map[string]any{
-			"apiKey": k.Value, "allowedHttpRequestDomains": "domains", "allowedDomains": t.Domain,
-		}})
+			"apiKey": k.shown(), "allowedHttpRequestDomains": "domains", "allowedDomains": t.Domain,
+		}, key: &k})
 	}
 	for _, a := range c.Apps() { // the way to Qdrant (part 6d)
 		if h := appHooks[a.Name].credentials; h != nil {
@@ -348,8 +364,18 @@ func (m *Manager) n8nCredentials(ctx context.Context, key api, have []n8nListed,
 			}
 		}
 		err := sec.put(slot("n8n", want.Name), sumOf(want), i >= 0,
-			func() error { return key.do(ctx, "POST", "/api/v1/credentials", want, nil) },
-			func() error { return key.do(ctx, "PATCH", "/api/v1/credentials/"+have[i].ID, want, nil) },
+			func() error {
+				if err := want.fill(); err != nil {
+					return err
+				}
+				return key.do(ctx, "POST", "/api/v1/credentials", want, nil)
+			},
+			func() error {
+				if err := want.fill(); err != nil {
+					return err
+				}
+				return key.do(ctx, "PATCH", "/api/v1/credentials/"+have[i].ID, want, nil)
+			},
 			save)
 		if err == nil && was != "" { // the note goes with the name
 			delete(sec.Sums, slot("n8n", was))

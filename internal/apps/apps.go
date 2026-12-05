@@ -334,9 +334,31 @@ type Course struct {
 // Langflow a global variable, each named by its kind (Skizze, "Keys für
 // Langflow und n8n").
 type Key struct {
-	Kind  string   // "openrouter", "anthropic"
-	Value string   //
-	Apps  []string // which apps get it: "n8n", "langflow"
+	Kind  string // "openrouter", "anthropic"
+	Value string // "" when Touch ID guards it: Open gives it, Sum tells it
+	Sum   string // the key's fingerprint (keys.Fingerprint)
+	// Open opens a key that Touch ID guards; kingo-pod calls it only when
+	// an app must get the key: anew, or changed (part 7d).
+	Open func() (string, error)
+	Apps []string // which apps get it: "n8n", "langflow"
+}
+
+// shown is what stands for k in what kingo-pod sums of an app: the key,
+// or for a key that Touch ID guards, its fingerprint, so that kp up asks
+// for no finger while the apps hold the key already.
+func (k Key) shown() string {
+	if k.Value != "" || k.Open == nil {
+		return k.Value
+	}
+	return "sealed:" + k.Sum
+}
+
+// open is the key itself, opened if Touch ID guards it.
+func (k Key) open() (string, error) {
+	if k.Value != "" || k.Open == nil {
+		return k.Value, nil
+	}
+	return k.Open()
 }
 
 // Apps are PostgreSQL, the chosen apps and the sidecars that come along

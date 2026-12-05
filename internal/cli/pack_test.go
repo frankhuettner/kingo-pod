@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/packed"
+	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeenclave"
 )
 
 // readPacked opens the packed file at file.
@@ -87,6 +89,23 @@ func TestPackAndLoad(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(downloads); len(entries) != 0 {
 		t.Errorf("a file was left: %v", entries)
+	}
+
+	// the same when Touch ID guards the key: found by its fingerprint,
+	// without Touch ID (part 7d)
+	e := &fakeenclave.Enclave{Host: thisHost()}
+	l.enclave, l.env[testPlugin] = e, "stand-in"
+	a, _ := l.app()
+	if err := a.touchID(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	// the first start of the apps after that gives them the key once more:
+	// kingo's sums of the apps hold its fingerprint now, not the key
+	l.run("", "projects", "pack", dir)
+	opens := e.Opens
+	r = l.run("", "projects", "pack", dir)
+	if r.code == 0 || !strings.Contains(r.err, "secret.md holds your key \"course key\".") || opens > 1 || e.Opens != opens {
+		t.Errorf("a key Touch ID guards: %d, then %d opens; %d %s %s", opens, e.Opens, r.code, r.out, r.err)
 	}
 }
 

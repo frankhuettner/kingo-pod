@@ -131,12 +131,14 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	defer lk.close()
 
 	req := agent.Request{Agent: name, Yolo: yolo, Login: login, Dir: p.Dir, Args: args, ID: p.ID, Read: read, Write: write}
+	var key keys.Key
+	keyValue := ""
 	if !login {
-		k, err := a.keyFor(ctx, p, name)
-		if err != nil {
+		var err error
+		if key, keyValue, err = a.keyFor(ctx, p, name); err != nil {
 			return err
 		}
-		req.KeyID, req.KeyKind = k.ID(), k.Kind
+		req.KeyID, req.KeyKind = key.ID(), key.Kind
 	}
 	a.takeCourse(lk)
 	started.wait(ctx, a)
@@ -187,9 +189,23 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		Places: a.Places, GOOS: a.GOOS, Kingo: self, Nono: nono, Program: prog,
 		NonoList: s.NonoList, Upstream: up, UpstreamCA: upCA, Parent: a.Environ(), WSL: a.WSL,
 		ServerPort: port, Tools: tdir, ToolsRead: read, DevPort: a.devPort(appPorts), AppPorts: appPorts, Apps: a.agentApps(p),
+		KeyCache: testSeconds(a.Getenv, "KINGO_TEST_KEY_CACHE"),
 	})
 	if err != nil {
 		return err
+	}
+	if key.IsSealed() && !a.DryRun() {
+		// Touch ID asked once, in keyFor; kp holds the key for nono until
+		// the session ends (part 7d)
+		sess, err := keys.Serve(filepath.Join(a.Places.State, "run"), key.ID(), keyValue)
+		if err != nil {
+			return fmt.Errorf("kingo-pod could not hold your key for the session: %w", err)
+		}
+		defer func() {
+			sess.Close()
+			a.Log.Info("key session", "answers", sess.Served())
+		}()
+		plan.Env = append(plan.Env, sess.Env()...)
 	}
 	// before Prepare, which writes the login's folder that a running
 	// session uses (code review of 6o)
@@ -233,31 +249,37 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 
 // keyFor is the project's OpenRouter key, checked in a few seconds; without
 // an answer the agent starts anyway (Runde 34: offline is fine). A project
-// without a key takes the only one, or the one the student picks.
-func (a *App) keyFor(ctx context.Context, p *project.Project, agentName string) (keys.Key, error) {
+// without a key takes the only one, or the one the student picks. It
+// returns the key itself too: opened with Touch ID, if it guards the key,
+// once per start ("" in a dry run).
+func (a *App) keyFor(ctx context.Context, p *project.Project, agentName string) (keys.Key, string, error) {
 	f, checks, err := a.loadKeys()
 	if err != nil {
-		return keys.Key{}, err
+		return keys.Key{}, "", err
 	}
 	picked, err := a.pickKey(f, "", p, agentName, p.Name, "kp projects, then "+p.Name+", then Choose its keys")
 	switch {
 	case err != nil:
-		return keys.Key{}, err
+		return keys.Key{}, "", err
 	case picked == nil && agentName == "opencode" && slices.ContainsFunc(f.Keys, func(k keys.Key) bool { return k.Kind == "anthropic" }):
-		return keys.Key{}, errOnlyAnthropic
+		return keys.Key{}, "", errOnlyAnthropic
 	case picked == nil:
-		return keys.Key{}, errors.New("you " + noKeyYet)
+		return keys.Key{}, "", errors.New("you " + noKeyYet)
 	}
 	k := *picked
 	giveKey(p, k)
 	if a.DryRun() {
-		return k, nil
+		return k, "", nil
 	}
-	credit, err := a.checkKey(ctx, k, checks, 3*time.Second)
+	value, err := a.keyValue(ctx, f, k)
+	if err != nil {
+		return keys.Key{}, "", fmt.Errorf("%w. The agent did not start", err)
+	}
+	credit, err := a.checkKey(ctx, f, k, checks, 3*time.Second)
 	checks.Save(a.checksFile())
 	switch {
 	case errors.Is(err, keys.ErrRejected):
-		return keys.Key{}, errors.New(rejected(k))
+		return keys.Key{}, "", errors.New(rejected(k))
 	case errors.Is(err, keys.ErrOffline):
 		fmt.Fprintln(a.Err, "! kingo-pod could not check your key, because this laptop seems to be offline. The agent starts anyway.")
 	case err != nil:
@@ -265,7 +287,7 @@ func (a *App) keyFor(ctx context.Context, p *project.Project, agentName string) 
 	case credit.Low():
 		fmt.Fprintf(a.Err, "! Your key %q has only %s.\n", k.Name, credit)
 	}
-	return k, nil
+	return k, value, nil
 }
 
 // program makes sure the fixed copy is there.

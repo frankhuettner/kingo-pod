@@ -448,7 +448,7 @@ students get the release only then.
 | Place | What |
 |---|---|
 | `~/.local/bin/kp` | the program |
-| `~/.config/kingo-pod/` | `settings.toml`, `keys.toml` (readable by you only); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
+| `~/.config/kingo-pod/` | `settings.toml`, `keys.toml` (readable by you only; with Touch ID each key locked); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
 | `~/.local/share/kingo-pod/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo-pod wrote them; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data; `backups/<course>/`: the backups, which the sandbox does not reach |
 | `~/.local/state/kingo-pod/` | `kingo-pod.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles; `apps/lock`: one kingo-pod at a time starts or stops apps |
 | `~/.cache/kingo-pod/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
@@ -515,6 +515,28 @@ would write the tokens back. Your Claude account stays as it is.
 OpenCode with a ChatGPT login (`kpol`) comes after v2.0.0. At the login
 OpenCode checks the signature of OpenAI's ID token, and nono replaces that
 token or refuses the answer, in every version so far.
+
+## Touch ID for your keys
+
+On a Mac with Touch ID or Apple silicon and macOS 14 or newer, `kp setup`
+offers to guard your keys with Touch ID (off until you turn it on;
+`kp setup --touch-id on`, and `off` again). Then `keys.toml` holds each key
+locked with [age](https://age-encryption.org) to a key in your Mac's
+Secure Enclave, made by
+[age-plugin-se](https://github.com/remko/age-plugin-se) 0.3.0, which
+kingo-pod downloads with a fixed checksum. Touch ID or your Mac's password
+opens it; a copy of the file is useless on any other Mac.
+
+- Touch ID asks once at each start of an agent. kingo-pod holds the key
+  for the session and gives it to nono through a socket of its own, which
+  the agent cannot reach.
+- `kp keys`, `kp status`, `kp projects` and `kp doctor` never ask; `kp keys
+  check` does, and `kp up` only when the apps must get a key anew (once
+  after you turn Touch ID on).
+- On a new or erased Mac your keys cannot be opened: kingo-pod names them,
+  takes them out, and asks you to paste them again.
+- Not guarded: the copies in n8n and Langflow, and the apps' secrets.
+  Backups from before you turned it on may hold your keys readable.
 
 ## The sandbox
 

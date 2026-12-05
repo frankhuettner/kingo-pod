@@ -23,15 +23,22 @@ import (
 // `kingo setup` asks the same again; `kingo uninstall` takes it all out.
 func (a *App) setupCmds() []*cobra.Command {
 	var yes bool
-	var courseSrc string
+	var courseSrc, touch string
 	setup := &cobra.Command{
-		Use:   "setup [--yes] [--course <address>]",
+		Use:   "setup [--yes] [--course <address>] [--touch-id on|off]",
 		Short: "set up kingo-pod: shortcuts, right-click, your course",
 		Args:  cobra.NoArgs,
-		RunE:  func(c *cobra.Command, _ []string) error { return a.setup(c.Context(), yes, courseSrc) },
+		RunE: func(c *cobra.Command, _ []string) error {
+			on, set, err := touchIDFlag(touch)
+			if err != nil {
+				return err
+			}
+			return a.setup(c.Context(), yes, courseSrc, setupTouch{on, set})
+		},
 	}
 	setup.Flags().BoolVar(&yes, "yes", false, "no questions: keep the choices as they are")
 	setup.Flags().StringVar(&courseSrc, "course", "", "install the course at this address (from the installer)")
+	setup.Flags().StringVar(&touch, "touch-id", "", "on a Mac, Touch ID guards your keys: `on` or off")
 
 	var sure, all bool
 	uninstall := &cobra.Command{
@@ -53,7 +60,10 @@ func (a *App) setupCmds() []*cobra.Command {
 	return []*cobra.Command{setup, uninstall, rightClick}
 }
 
-func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
+// setupTouch is what kp setup does about Touch ID for the keys: set, to on.
+type setupTouch struct{ on, set bool }
+
+func (a *App) setup(ctx context.Context, yes bool, courseSrc string, touch setupTouch) error {
 	if a.Root() {
 		// with sudo, the files in the home folder would belong to root, and
 		// kingo would fail for the student later
@@ -115,8 +125,11 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 			{"kingo-pod keeps your files in git: a commit before and after each session", "commits"},
 			{"After a session, the sandbox lists what it blocked", "nono-list"},
 		}
+		if a.enclaveHere() && !touch.set {
+			also = append(also, choice{"Touch ID guards your keys: kingo-pod asks for your finger at each start of an agent", "touch-id"})
+		}
 		var on []string
-		for v, b := range map[string]bool{"tab": s.TabCompletion, "commits": s.Commits, "nono-list": s.NonoList} {
+		for v, b := range map[string]bool{"tab": s.TabCompletion, "commits": s.Commits, "nono-list": s.NonoList, "touch-id": f.Seal != nil} {
 			if b {
 				on = append(on, v)
 			}
@@ -126,6 +139,9 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 			return err
 		}
 		s.TabCompletion, s.Commits, s.NonoList = slices.Contains(picked, "tab"), slices.Contains(picked, "commits"), slices.Contains(picked, "nono-list")
+		if a.enclaveHere() && !touch.set {
+			touch = setupTouch{on: slices.Contains(picked, "touch-id"), set: (f.Seal != nil) != slices.Contains(picked, "touch-id")}
+		}
 		if !hasKey && courseSrc == "" { // a course asks for the keys it needs
 			if key, err = a.askSecret("Paste your course key from OpenRouter. The key stays hidden on the screen. Press Enter to skip this."); err != nil {
 				return err
@@ -135,6 +151,14 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 
 	if err := settings.Save(a.Places.SettingsFile(), s); err != nil {
 		return err
+	}
+	if touch.set {
+		if err := a.touchID(ctx, touch.on); err != nil {
+			fmt.Fprintf(a.Err, "! %v\n", err)
+		}
+		if f, checks, err = a.loadKeys(); err != nil {
+			return err
+		}
 	}
 	// both agents and the browser now, so that the first kc starts at once
 	// (Gesamtbild, 1; the browser: Frank, 30 Nov, "In setup")

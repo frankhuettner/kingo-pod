@@ -38,6 +38,20 @@ func TestEveryProgramOnEveryPlatform(t *testing.T) {
 	}
 }
 
+// age-plugin-se is for a Mac only: Touch ID for the keys (part 7d). The
+// zip of 0.3.0 has the program for both kinds of Mac in one file.
+func TestAgePluginOnMacsOnly(t *testing.T) {
+	for _, platform := range []string{"darwin-arm64", "darwin-amd64"} {
+		it, err := Item("age-plugin-se", platform)
+		if err != nil || !hex64.MatchString(it.SHA256) || it.Member != "age-plugin-se" || !strings.Contains(it.URL, "/v"+it.Version+"/") {
+			t.Errorf("%s: %+v %v", platform, it, err)
+		}
+	}
+	if _, err := Item("age-plugin-se", "linux-amd64"); err == nil {
+		t.Error("age-plugin-se for Linux")
+	}
+}
+
 // kp login logout edits nono's file of logins (internal/sandbox/loginstore.go),
 // as nono 0.83.0 writes it (crates/nono-proxy/src/oauth_capture/persist.rs)
 // and names who may use a token (crates/nono-cli/src/proxy_runtime.rs and,

@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -134,6 +135,46 @@ func TestSetUpAgain(t *testing.T) {
 	}
 	if vars := lf.Vars(); vars[0].Value != "sk-or-v1-second" || lf.Called("PATCH /api/v1/variables/"+vars[0].ID) != 1 {
 		t.Errorf("Langflow's variable: %+v", vars)
+	}
+}
+
+// A key that Touch ID guards (part 7d): the apps get it opened, once;
+// a second up opens nothing, since its fingerprint stands in for it in
+// kingo's sums; a new key opens once more.
+func TestSetUpSealedKey(t *testing.T) {
+	c, f, n8n, lf := withApps(t)
+	opens := 0
+	sealed := func(value string) Key {
+		return Key{Kind: "openrouter", Sum: "sum-of-" + value, Apps: []string{"n8n", "langflow"},
+			Open: func() (string, error) { opens++; return value, nil }}
+	}
+	c.Keys = []Key{sealed("sk-or-v1-first")}
+	m := newManager(t, f)
+	ctx := context.Background()
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	creds := n8n.Creds()
+	i := slices.IndexFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == CredOpenRouter })
+	if i < 0 || creds[i].Data["apiKey"] != "sk-or-v1-first" || lf.Vars()[0].Value != "sk-or-v1-first" || opens != 2 {
+		t.Fatalf("%d opens; n8n %+v; Langflow %+v", opens, creds, lf.Vars())
+	}
+	if err := m.Up(ctx, c); err != nil || opens != 2 {
+		t.Errorf("a second up: %v, %d opens", err, opens)
+	}
+	c.Keys = []Key{sealed("sk-or-v1-second")}
+	if err := m.Up(ctx, c); err != nil || opens != 4 {
+		t.Fatalf("a new key: %v, %d opens", err, opens)
+	}
+	creds = n8n.Creds()
+	i = slices.IndexFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == CredOpenRouter })
+	if creds[i].Data["apiKey"] != "sk-or-v1-second" || lf.Vars()[0].Value != "sk-or-v1-second" {
+		t.Errorf("n8n %+v; Langflow %+v", creds, lf.Vars())
+	}
+	c.Keys[0].Open = func() (string, error) { return "", errors.New("Touch ID was cancelled") }
+	n8n.DeleteCred(CredOpenRouter)
+	if err := m.Up(ctx, c); err == nil || !strings.Contains(err.Error(), "Touch ID was cancelled") {
+		t.Errorf("cancelled: %v", err)
 	}
 }
 

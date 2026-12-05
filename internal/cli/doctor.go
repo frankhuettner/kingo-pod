@@ -215,13 +215,15 @@ func (a *App) programFinding(name string) finding {
 }
 
 // liveKeyFinding asks the provider now about the key kc takes; checkKey
-// records the answer, which keyFinding then reads as status does.
+// records the answer, which keyFinding then reads as status does. A key
+// that Touch ID guards keeps its last check: doctor asks for no finger
+// (kp keys check does).
 func (a *App) liveKeyFinding(ctx context.Context, lk *looked) finding {
 	k := lk.key
-	if k == nil || a.DryRun() { // a dry run checks no key
+	if k == nil || a.DryRun() || k.IsSealed() { // a dry run checks no key
 		return a.keyFinding(lk)
 	}
-	_, err := a.checkKey(ctx, *k, lk.checks, 10*time.Second)
+	_, err := a.checkKey(ctx, lk.keys, *k, lk.checks, 10*time.Second)
 	lk.checks.Save(a.checksFile())
 	switch {
 	case errors.Is(err, keys.ErrOffline):
