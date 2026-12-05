@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
@@ -36,6 +38,15 @@ func LoginStore(getenv func(string) string, home string) string {
 	return filepath.Join(base, "nono", "oauth-capture", "providers.json")
 }
 
+// HasLogin reports whether nono's store at path holds a token that
+// provider or route may use. It holds the real tokens for 90 days, also
+// after Claude Code's own /logout emptied its stand-ins (code review of
+// 6o), so kp login looks here too.
+func HasLogin(path, provider, route string) (bool, error) {
+	_, _, theirs, err := readStore(path, provider, route)
+	return len(theirs) > 0, err
+}
+
 // ForgetLogin deletes from nono's store at path every token that provider or
 // route may use, and reports how many it deleted. The tokens of other logins
 // stay as they are, also the fields kingo does not know. No file: nothing to
@@ -46,45 +57,12 @@ func LoginStore(getenv func(string) string, home string) string {
 // captures a token: a sandbox with this login that runs now would write the
 // tokens back. The caller makes sure none runs (the login lock).
 func ForgetLogin(path, provider, route string) (int, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return 0, nil
-	}
-	if err != nil {
+	store, tokens, theirs, err := readStore(path, provider, route)
+	if err != nil || len(theirs) == 0 {
 		return 0, err
 	}
-	var store map[string]json.RawMessage
-	if err := json.Unmarshal(data, &store); err != nil {
-		return 0, fmt.Errorf("kingo-pod cannot read the sandbox's file of logins, %s: %w", path, err)
-	}
-	var version int
-	if err := json.Unmarshal(store["version"], &version); err != nil || version != 1 {
-		return 0, fmt.Errorf("the sandbox's file of logins, %s, has a format kingo-pod does not know (version %s)", path, store["version"])
-	}
-	var tokens map[string]json.RawMessage
-	if raw, ok := store["tokens"]; ok {
-		if err := json.Unmarshal(raw, &tokens); err != nil {
-			return 0, fmt.Errorf("kingo-pod cannot read the sandbox's file of logins, %s: %w", path, err)
-		}
-	}
-	gone := 0
-	for stand, raw := range tokens {
-		var t struct {
-			Consumers []string `json:"admitted_consumers"`
-		}
-		if err := json.Unmarshal(raw, &t); err != nil {
-			return 0, fmt.Errorf("kingo-pod cannot read the sandbox's file of logins, %s: %w", path, err)
-		}
-		for _, c := range t.Consumers {
-			if usedBy(c, provider, route) {
-				delete(tokens, stand)
-				gone++
-				break
-			}
-		}
-	}
-	if gone == 0 {
-		return 0, nil
+	for _, stand := range theirs {
+		delete(tokens, stand)
 	}
 	if store["tokens"], err = json.Marshal(tokens); err != nil {
 		return 0, err
@@ -97,7 +75,47 @@ func ForgetLogin(path, provider, route string) (int, error) {
 	if err := fsx.WriteFile(path, append(out, '\n'), 0o600, 0o700); err != nil {
 		return 0, fmt.Errorf("kingo-pod could not write the sandbox's file of logins, %s: %w", path, err)
 	}
-	return gone, nil
+	return len(theirs), nil
+}
+
+// readStore reads nono's store at path: the whole of it, its tokens, and
+// the stand-ins of the tokens that provider or route may use. No file:
+// all empty.
+func readStore(path, provider, route string) (store, tokens map[string]json.RawMessage, theirs []string, err error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	bad := func(err error) error {
+		return fmt.Errorf("kingo-pod cannot read the sandbox's file of logins, %s: %w", path, err)
+	}
+	if err := json.Unmarshal(data, &store); err != nil {
+		return nil, nil, nil, bad(err)
+	}
+	var version int
+	if err := json.Unmarshal(store["version"], &version); err != nil || version != 1 {
+		return nil, nil, nil, fmt.Errorf("the sandbox's file of logins, %s, has a format kingo-pod does not know (version %s)", path, store["version"])
+	}
+	if raw, ok := store["tokens"]; ok {
+		if err := json.Unmarshal(raw, &tokens); err != nil {
+			return nil, nil, nil, bad(err)
+		}
+	}
+	for stand, raw := range tokens {
+		var t struct {
+			Consumers []string `json:"admitted_consumers"`
+		}
+		if err := json.Unmarshal(raw, &t); err != nil {
+			return nil, nil, nil, bad(err)
+		}
+		if slices.ContainsFunc(t.Consumers, func(c string) bool { return usedBy(c, provider, route) }) {
+			theirs = append(theirs, stand)
+		}
+	}
+	return store, tokens, theirs, nil
 }
 
 // usedBy reports whether consumer, a name in nono's store, is provider's at
@@ -107,13 +125,6 @@ func usedBy(consumer, provider, route string) bool {
 		return true
 	}
 	n, ok := strings.CutPrefix(consumer, "proxy."+route+"_")
-	if !ok || n == "" {
-		return false
-	}
-	for _, r := range n {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
+	_, err := strconv.ParseUint(n, 10, 64)
+	return ok && err == nil
 }

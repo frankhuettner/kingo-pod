@@ -2,6 +2,7 @@ package apps
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -24,14 +25,14 @@ func TestHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	inner()
-	if _, ok := fsx.TryLock(m.Lock); ok {
-		t.Fatal("free while the outer still holds it")
+	if _, err := fsx.TryLock(m.Lock); !errors.Is(err, fsx.ErrHeld) {
+		t.Fatal("free while the outer still holds it:", err)
 	}
 	outer()
 	outer() // once only
-	free, ok := fsx.TryLock(m.Lock)
-	if !ok {
-		t.Fatal("still held")
+	free, err := fsx.TryLock(m.Lock)
+	if err != nil {
+		t.Fatal("still held:", err)
 	}
 
 	// another kingo holds it: StopAll waits

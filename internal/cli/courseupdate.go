@@ -138,8 +138,8 @@ func (a *App) lookAtCourse(ctx context.Context, p *project.Project) *look {
 	if in == nil || in.Address == "" {
 		return nil
 	}
-	unlock, ok := fsx.TryLock(a.Places.CourseLock(in.Name))
-	if !ok {
+	unlock, err := fsx.TryLock(a.Places.CourseLock(in.Name))
+	if err != nil {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -326,18 +326,21 @@ func (e errApps) Error() string { return string(e) }
 // appsChange says how the course's apps change from old to new; "" for
 // none, or only fewer apps.
 func appsChange(old, new course.Spec) errApps {
+	label := func(name string) string {
+		app, _ := apps.Lookup(name)
+		return cmp.Or(app.Label, name)
+	}
 	var added []string
 	for _, name := range new.Apps.On {
 		if !slices.Contains(old.Apps.On, name) {
-			app, _ := apps.Lookup(name)
-			added = append(added, cmp.Or(app.Label, name))
+			added = append(added, label(name))
 		}
 	}
 	switch {
 	case len(added) == 1:
 		return errApps("it brings the app " + added[0])
 	case len(added) > 1:
-		return errApps("it brings the apps " + strings.Join(added, " and "))
+		return errApps("it brings the apps " + andList(added))
 	case !old.HasApps() || !new.HasApps():
 		return ""
 	case new.Apps.From != old.Apps.From:
@@ -350,12 +353,11 @@ func appsChange(old, new course.Spec) errApps {
 	var other []string
 	for _, name := range new.Apps.On {
 		if new.Apps.Variants[name] != old.Apps.Variants[name] {
-			app, _ := apps.Lookup(name)
-			other = append(other, cmp.Or(app.Label, name))
+			other = append(other, label(name))
 		}
 	}
 	if len(other) > 0 {
-		return errApps("it brings " + strings.Join(other, " and ") + " with other packages")
+		return errApps("it brings " + andList(other) + " with other packages")
 	}
 	return ""
 }

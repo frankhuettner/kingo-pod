@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/block"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
@@ -482,37 +483,44 @@ func linkSkills(root *os.Root) error {
 	return nil
 }
 
-// appLabels are the apps' names as AGENTS.md writes them; the list of
-// apps names only these (apps.App.Label, which this package does not
-// import).
-var appLabels = map[string]string{"n8n": "n8n", "langflow": "Langflow", "qdrant": "Qdrant",
-	"cloudbeaver": "CloudBeaver", "jupyter": "Jupyter", "mail": "Mail"}
-
 // appsSection tells the agent how it reaches the course's apps (plan of
 // step 4, part 4c): each on its port, nothing else; the skill
 // use-the-apps has the recipes.
-func appsSection(apps []string) string {
+func appsSection(names []string) string {
 	var b strings.Builder
 	b.WriteString("\n## The apps of this course\n\nThe course brings apps that run on this laptop, each with its own data: PostgreSQL")
-	for _, a := range apps {
-		if label := appLabels[a]; label != "" {
-			b.WriteString(", " + label)
+	for _, a := range names {
+		if app, ok := apps.Lookup(a); ok {
+			b.WriteString(", " + app.Label)
 		}
 	}
 	b.WriteString(". Reach them only this way; the sandbox opens nothing else.\n\n")
-	if slices.Contains(apps, "n8n") {
+	if slices.Contains(names, "n8n") {
 		b.WriteString("- n8n: its API at `$N8N_BASE_URL/api/v1/`, with the header `X-N8N-API-KEY: $N8N_API_KEY`. Your key makes, reads, changes and activates workflows and reads their executions; it does not delete workflows or make credentials. Use the credentials n8n has, by their names: `classroom` for PostgreSQL, and one per key named like its kind, such as `openrouter`.\n")
 	}
-	if slices.Contains(apps, "jupyter") {
+	if slices.Contains(names, "jupyter") {
 		b.WriteString("- Jupyter: your MCP server `jupyter` (jupyter-mcp) works in the student's notebooks, which are `notebooks/` of the project. Code you run there runs outside your sandbox, as the role `agent` in PostgreSQL.\n")
-		if slices.Contains(apps, "n8n") {
+		if slices.Contains(names, "n8n") {
 			b.WriteString("- n8n runs code in Jupyter too: an MCP Client node, or the MCP Client Tool of an AI Agent, with the endpoint `$N8N_JUPYTER_MCP_URL` and the credential `jupyter` (Bearer Auth). The skill /use-the-apps has a node to copy.\n")
 		}
 	}
-	if slices.Contains(apps, "qdrant") {
-		b.WriteString("- Qdrant: its API at `$QDRANT_URL`, with the header `api-key: $QDRANT_API_KEY`. In n8n it is the credential `qdrant`; in Langflow the global variables `qdrant_url` and `qdrant`.\n")
+	if slices.Contains(names, "qdrant") {
+		b.WriteString("- Qdrant: its API at `$QDRANT_URL`, with the header `api-key: $QDRANT_API_KEY`.")
+		if slices.Contains(names, "n8n") {
+			b.WriteString(" In n8n it is the credential `qdrant`.")
+		}
+		if slices.Contains(names, "langflow") {
+			b.WriteString(" In Langflow it is the global variables `qdrant_url` and `qdrant`.")
+		}
+		b.WriteString("\n")
 	}
-	if slices.Contains(apps, "langflow") {
+	if slices.Contains(names, "cloudbeaver") {
+		b.WriteString("- CloudBeaver is the student's page for SQL in the browser. You do not reach it; use `psql`.\n")
+	}
+	if slices.Contains(names, "mail") {
+		b.WriteString("- Mail has no page or API for you. Its mails are rows in the schema `n8n_workshop_mail`, which you read with `psql` while it holds the course's mailbox; a mailbox of the student's own you cannot read.\n")
+	}
+	if slices.Contains(names, "langflow") {
 		b.WriteString("- Langflow: its API at `$LANGFLOW_BASE_URL/api/v1/`, with the header `x-api-key: $LANGFLOW_API_KEY`. The project's keys are global variables named like their kind, such as `openrouter`.\n")
 	}
 	b.WriteString("- PostgreSQL: run `psql`; you are the role `agent` in the database `classroom`. Read the course's data in the schema `public`; make your own tables only in the schema `project`.\n")

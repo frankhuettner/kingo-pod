@@ -1,10 +1,5 @@
 package apps
 
-import (
-	"slices"
-	"strconv"
-)
-
 // Jupyter, for the course's optimization (plan of step 6, part 6f):
 // notebooks in Python and Julia, in the project's notebooks/, with a token
 // of its own. jupyter-mcp runs inside it (images/jupyter): the agent works
@@ -34,8 +29,8 @@ func init() {
 			env := map[string]string{"JUPYTER_URL": c.LocalURL(a), "JUPYTER_TOKEN": token}
 			// the address a workflow the agent builds gives the MCP Client
 			// node: n8n's, in the course's network, not this laptop's
-			if slices.Contains(c.On, "n8n") {
-				env["N8N_JUPYTER_MCP_URL"] = jupyterMCPInside(c, a)
+			if c.Runs("n8n") {
+				env["N8N_JUPYTER_MCP_URL"] = c.NetworkURL(a) + appHooks["jupyter"].mcp.path
 			}
 			return env
 		},
@@ -64,10 +59,4 @@ func init() {
 		// logged in already (Jupyter's ?token=)
 		open: func(sec Secrets) string { return "/lab?token=" + sec.Get("jupyter", "token") },
 	}
-}
-
-// jupyterMCPInside is jupyter-mcp's address in the course's network, for
-// n8n: Jupyter's container by its name, on its own port.
-func jupyterMCPInside(c Course, a App) string {
-	return "http://" + c.Container(a.Name) + ":" + strconv.Itoa(a.Port) + "/mcp"
 }

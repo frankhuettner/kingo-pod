@@ -64,7 +64,10 @@ func init() {
 
 // qdrantURL is Qdrant's address in the course's network, for n8n and
 // Langflow.
-func qdrantURL(c Course) string { return "http://" + c.Container("qdrant") + ":6333" }
+func qdrantURL(c Course) string {
+	a, _ := Lookup("qdrant")
+	return c.NetworkURL(a)
+}
 
 // qdrantAPI is Qdrant's API on this laptop, with its key.
 func (m *Manager) qdrantAPI(c Course, sec Secrets) api {

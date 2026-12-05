@@ -179,11 +179,19 @@ func Lock(file string) (unlock func(), err error) {
 	return lock(file, syscall.LOCK_EX)
 }
 
-// TryLock is Lock without the wait: ok is false while another kingo holds
-// the lock.
-func TryLock(file string) (unlock func(), ok bool) {
-	unlock, err := lock(file, syscall.LOCK_EX|syscall.LOCK_NB)
-	return unlock, err == nil
+// ErrHeld: another kingo-pod holds the lock (TryLock).
+var ErrHeld = errors.New("another kingo-pod holds the lock")
+
+// TryLock is Lock without the wait: ErrHeld while another kingo-pod holds
+// the lock, another error when it could not be taken at all (a file it
+// cannot open, a file system without locks), which a caller must not take
+// for a held one (code review of 6o).
+func TryLock(file string) (unlock func(), err error) {
+	unlock, err = lock(file, syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, ErrHeld
+	}
+	return unlock, err
 }
 
 func lock(file string, how int) (func(), error) {

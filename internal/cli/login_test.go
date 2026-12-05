@@ -84,8 +84,8 @@ func TestLogout(t *testing.T) {
 	if r := l.run("", "status", "--all"); !strings.Contains(r.out, "Login        no Claude login") {
 		t.Errorf("status after:\n%s", r.out)
 	}
-	if unlock, ok := fsx.TryLock(filepath.Join(l.places.State, "claude-login.lock")); !ok {
-		t.Error("the lock stays")
+	if unlock, err := fsx.TryLock(filepath.Join(l.places.State, "claude-login.lock")); err != nil {
+		t.Error("the lock stays:", err)
 	} else {
 		unlock()
 	}
@@ -184,5 +184,38 @@ func TestLoginOnlyWithAToken(t *testing.T) {
 		if r := l.run("", "login"); !strings.Contains(r.out, c.want) {
 			t.Errorf("%s: %q", c.file, r.out)
 		}
+	}
+}
+
+// Claude Code's own /logout empties its stand-ins, but nono keeps the real
+// tokens: kp login still sees the login and logs out of it (code review
+// of 6o).
+func TestLoginInNonosFileOnly(t *testing.T) {
+	l := newLaptop(t)
+	store := loggedIn(t, l)
+	os.WriteFile(filepath.Join(l.places.Share, "agents", "claude-login", "shared", ".credentials.json"), []byte(`{}`), 0o600)
+	if r := l.run("", "login"); !strings.Contains(r.out, "has your Claude login") {
+		t.Fatalf("login: %q", r.out)
+	}
+	if r := l.run("", "login", "logout"); r.code != 0 {
+		t.Fatalf("logout: %d %q", r.code, r.err)
+	}
+	if data, _ := os.ReadFile(store); strings.Contains(string(data), "real-access") {
+		t.Errorf("nono's file:\n%s", data)
+	}
+	if r := l.run("", "login"); !strings.Contains(r.out, "has no Claude login") {
+		t.Errorf("login after: %q", r.out)
+	}
+}
+
+// A lock kingo-pod cannot take is no session: logout says what is wrong
+// (code review of 6o).
+func TestLoginLockThatCannotBeTaken(t *testing.T) {
+	l := newLaptop(t)
+	loggedIn(t, l)
+	os.MkdirAll(filepath.Join(l.places.State, "claude-login.lock"), 0o700) // a folder in its place
+	r := l.run("", "login", "logout")
+	if r.code == 0 || strings.Contains(r.err, "a session with your Claude login is open") || !strings.Contains(r.err, "could not take the lock of the Claude login") {
+		t.Fatalf("logout: %d %q", r.code, r.err)
 	}
 }

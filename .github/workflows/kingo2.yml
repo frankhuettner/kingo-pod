@@ -137,7 +137,21 @@ jobs:
         with:
           go-version-file: go.mod
       - run: test/apps/podman-setup.sh
-      - run: go test -tags apps -v -timeout 25m ./test/apps
+      - run: go test -tags apps -v -timeout 25m -skip TestJupyterVariantInPodman ./test/apps
+
+  # A variant of an app (test/apps/jupytervariant_test.go): beside the job
+  # apps, not after it, which is the longest job (/simplify of 6h-6o: 78 s
+  # of every run, most of it the download of Jupyter's ml).
+  apps-variants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/apps/podman-setup.sh
+      - run: go test -tags apps -v -timeout 15m -run TestJupyterVariantInPodman ./test/apps
 
   # The apps the last release started stay as they are when this kingo-pod
   # starts them (test/apps/upgrade_test.go; plan of step 6, part 6-0).

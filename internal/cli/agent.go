@@ -191,6 +191,15 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err != nil {
 		return err
 	}
+	// before Prepare, which writes the login's folder that a running
+	// session uses (code review of 6o)
+	if login && !a.DryRun() {
+		unlock, err := a.loginLock("a session with your login is open already. Close it first, because two sessions with the same login break each other's login")
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	if err := plan.Prepare(); err != nil {
 		return err
 	}
@@ -201,16 +210,6 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if a.DryRun() {
 		fmt.Fprint(a.Out, "dry run: kingo-pod would start "+name+", "+plan.Show())
 		return nil
-	}
-	if login {
-		unlock, ok, err := a.loginLock()
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return errors.New("a session with your login is open already. Close it first, because two sessions with the same login break each other's login")
-		}
-		defer unlock()
 	}
 	// kingo waits for the session, to commit after it (Skizze, "Projekt-Ordner")
 	if s.Commits {

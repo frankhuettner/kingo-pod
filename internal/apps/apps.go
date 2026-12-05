@@ -248,7 +248,8 @@ func init() {
 		}
 		for name := range set {
 			app, variant, _ := strings.Cut(name, ":")
-			if a, ok := Lookup(app); !ok || variant != "" && a.Variants[variant].About == "" {
+			a, ok := Lookup(app)
+			if _, known := a.Variants[variant]; !ok || variant != "" && !known {
 				panic(fmt.Sprintf("apps.toml: set %s has %s, which kingo-pod cannot run", v, name))
 			}
 		}
@@ -367,6 +368,12 @@ func (c Course) Runs(name string) bool {
 // "http://127.0.0.1:7706".
 func (c Course) LocalURL(a App) string {
 	return fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a))
+}
+
+// NetworkURL is where the app a answers in the course's network, for the
+// other apps: "http://kingo-pod-abp-fmba-2027-qdrant:6333".
+func (c Course) NetworkURL(a App) string {
+	return fmt.Sprintf("http://%s:%d", c.Container(a.Name), a.Port)
 }
 
 // Image is the image of app in the course's set: of its variant, if the

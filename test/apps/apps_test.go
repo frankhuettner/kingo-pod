@@ -199,6 +199,26 @@ func call(c *http.Client, method, url, body string, header ...string) (int, stri
 }
 
 // n8nOwner logs in to n8n as the student would, with what kingo noted.
+// deleteWorkflow deactivates the workflow id of a test and deletes it, or
+// the backups find it. Right after a run n8n may answer 409, "Workflow is
+// still being unpublished" (CI run 47507030917), so it asks again for up to
+// 30 seconds.
+func deleteWorkflow(t *testing.T, n8nURL, id string, key []string) {
+	t.Helper()
+	call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+id+"/deactivate", "", key...)
+	code, out := call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+id, "", key...)
+	if code != 200 {
+		t.Logf("delete workflow %s, at first: %d %.300s", id, code, out)
+	}
+	for asked := time.Now(); code != 200 && time.Since(asked) < 30*time.Second; {
+		time.Sleep(200 * time.Millisecond)
+		code, out = call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+id, "", key...)
+	}
+	if code != 200 {
+		t.Errorf("delete workflow %s: %d %.300s", id, code, out)
+	}
+}
+
 func n8nOwner(t *testing.T, sec apps.Secrets) *http.Client {
 	jar, _ := cookiejar.New(nil)
 	c := &http.Client{Jar: jar}
@@ -866,23 +886,7 @@ func TestAppsInPodman(t *testing.T) {
 			if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
 				t.Fatalf("workflow %s: %d %.300s", name, code, out)
 			}
-			// gone again, or the backups find it: right after the run, n8n
-			// kept both workflows (CI run 47507030917; its API names 409
-			// among DELETE's answers), so ask until it is gone
-			defer func() {
-				call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/deactivate", "", key...)
-				code, out := call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
-				if code != 200 {
-					t.Logf("delete %s, at first: %d %.300s", name, code, out)
-				}
-				for asked := time.Now(); code != 200 && time.Since(asked) < 30*time.Second; {
-					time.Sleep(time.Second)
-					code, out = call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
-				}
-				if code != 200 {
-					t.Errorf("delete %s: %d %.300s", name, code, out)
-				}
-			}()
+			defer deleteWorkflow(t, n8nURL, made.ID, key)
 			if code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/activate", "", key...); code != 200 {
 				t.Fatalf("activate %s: %d %.300s", name, code, out)
 			}
@@ -1066,7 +1070,7 @@ func TestAppsInPodman(t *testing.T) {
 		if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
 			t.Fatalf("workflow: %d %.300s", code, out)
 		}
-		defer call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
+		defer deleteWorkflow(t, n8nURL, made.ID, key)
 		if code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/activate", "", key...); code != 200 {
 			t.Fatalf("activate: %d %.300s", code, out)
 		}
