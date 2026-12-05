@@ -1,10 +1,10 @@
-# Jupyter with TensorFlow (plan of step 6, part 6m; Frank, 5 Dec: "Eigene
-# App jupyter-ml", for a colleague's first neural network on MNIST, and
-# "Beide Images mit uv"): Python from its official image, the packages by
+# The variant ml of Jupyter (plan of step 6, part 6m; Frank, 5 Dec, for a
+# colleague's first neural network on MNIST: "Beide Images mit uv",
+# "Varianten einer App"): Python from its official image, the packages by
 # uv.lock, TensorFlow with Keras and the MNIST data, so that the network
 # trains without the internet, and jupyter-mcp for the agent. No conda,
-# no Julia, no Ipopt (those are in jupyter); a course takes this app or
-# jupyter, not both.
+# no Julia, no Ipopt (those are in jupyter). A course chooses it with
+# [apps] variants = { jupyter = "ml" }; the app stays Jupyter.
 FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # The packages into /opt/venv, each by version and hash (uv.lock), no
@@ -54,11 +54,12 @@ RUN python /tmp/kingo-check.py \
  && jupyter kernelspec list \
  && rm -f /tmp/kingo-*
 
-# Jupyter on the app's port (App.Port in internal/apps/apps.go), for
-# everyone in the container's network; the token comes from JUPYTER_TOKEN.
-EXPOSE 8889
+# Jupyter on the app's port (App.Port of jupyter in internal/apps/apps.go),
+# for everyone in the container's network; the token comes from
+# JUPYTER_TOKEN.
+EXPOSE 8888
 ENTRYPOINT ["tini", "-g", "--"]
-CMD ["jupyter", "lab", "--ServerApp.ip=0.0.0.0", "--ServerApp.port=8889", "--ServerApp.open_browser=False", "--ServerApp.root_dir=/home/jovyan"]
+CMD ["jupyter", "lab", "--ServerApp.ip=0.0.0.0", "--ServerApp.port=8888", "--ServerApp.open_browser=False", "--ServerApp.root_dir=/home/jovyan"]
 
 LABEL org.opencontainers.image.source="https://github.com/frankhuettner/kingo-pod" \
       org.opencontainers.image.description="Jupyter with TensorFlow, MNIST and jupyter-mcp, for kingo-pod"
