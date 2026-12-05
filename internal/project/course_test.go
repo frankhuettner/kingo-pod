@@ -495,7 +495,7 @@ func TestCourseWithApps(t *testing.T) {
 	c.Apps = []string{"n8n", "langflow", "qdrant", "cloudbeaver", "jupyter", "mail"}
 	ensureCourse(t, dir, id, c)
 	agents = read(t, filepath.Join(dir, "AGENTS.md"))
-	for _, want := range []string{"PostgreSQL, n8n, Langflow, Qdrant, CloudBeaver, Jupyter, Mail.", "your MCP server `jupyter`", "`$N8N_JUPYTER_MCP_URL`", "the credential `jupyter`"} {
+	for _, want := range []string{"PostgreSQL, n8n, Langflow, Qdrant, CloudBeaver, Jupyter, Mail.", "your MCP server `jupyter`", "`$N8N_JUPYTER_MCP_URL`", "the credential `jupyter`", "`api-key: $QDRANT_API_KEY`"} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("AGENTS.md lacks %q:\n%s", want, agents)
 		}

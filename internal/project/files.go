@@ -509,6 +509,9 @@ func appsSection(apps []string) string {
 			b.WriteString("- n8n runs code in Jupyter too: an MCP Client node, or the MCP Client Tool of an AI Agent, with the endpoint `$N8N_JUPYTER_MCP_URL` and the credential `jupyter` (Bearer Auth). The skill /use-the-apps has a node to copy.\n")
 		}
 	}
+	if slices.Contains(apps, "qdrant") {
+		b.WriteString("- Qdrant: its API at `$QDRANT_URL`, with the header `api-key: $QDRANT_API_KEY`. In n8n it is the credential `qdrant`; in Langflow the global variables `qdrant_url` and `qdrant`.\n")
+	}
 	if slices.Contains(apps, "langflow") {
 		b.WriteString("- Langflow: its API at `$LANGFLOW_BASE_URL/api/v1/`, with the header `x-api-key: $LANGFLOW_API_KEY`. The project's keys are global variables named like their kind, such as `openrouter`.\n")
 	}
