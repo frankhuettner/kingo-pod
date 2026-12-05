@@ -12,7 +12,7 @@ pinned by version and hash.
 |---|---|
 | `n8n-runners` | n8n's task runners (`n8nio/runners`), for the Code node in its own container, with HiGHS, Pyomo, PuLP, numpy, pandas and scipy |
 | `langflow` | Langflow (`langflowai/langflow`) with ragas, statsmodels, NeMo Guardrails and the component Qdrant (`lfx-bundles[qdrant]`); scikit-network, which ragas needs for test sets, built from its source for Python 3.14 |
-| `jupyter` | Jupyter (`quay.io/jupyter/scipy-notebook`) with Pyomo, HiGHS, PuLP, Ipopt and cyipopt for Python, Julia with JuMP, HiGHS.jl and Ipopt.jl, and jupyter-mcp as an extension of Jupyter |
+| `jupyter` | Jupyter on Python's official image (`python:3.14-slim-trixie`), its packages by uv (`uv.lock`): those of Jupyter's scipy-notebook, Pyomo, HiGHS, PuLP and cyipopt for Python with Ipopt from Debian, Julia with JuMP, HiGHS.jl and Ipopt.jl, and jupyter-mcp as an extension of Jupyter |
 | `jupyter-ml` | the variant `ml` of the app `jupyter` (a course: `variants = { jupyter = "ml" }`): Jupyter on Python's official image (`python:3.14-slim-trixie`), its packages by uv (`uv.lock`): TensorFlow (`tensorflow-cpu` on amd64) with Keras and the MNIST data, which `mnist.load_data()` then finds without the internet, numpy, pandas, matplotlib, seaborn, scikit-learn, HiGHS, PuLP, Pyomo and jupyter-mcp; no Julia, no Ipopt |
 | `mail` | the mail service (Alpine with mbsync, notmuch, goimapnotify and Python), from kingo 1.x; a course's mailbox or a person's own |
 
@@ -35,19 +35,22 @@ gives them on free of charge, for teaching.
   typing-inspect, aiohttp-retry and appdirs (MIT). GCC's OpenMP library
   (libgomp, from Red Hat's UBI 10), which scikit-network uses: GPL-3.0 with the GCC
   Runtime Library Exception.
-- `jupyter`: Jupyter and its official image are under the BSD 3-Clause
-  License (<https://github.com/jupyter/docker-stacks/blob/main/LICENSE.md>).
-  Julia (<https://julialang.org/>) and IJulia are under the MIT License;
-  JuMP under the Mozilla Public License 2.0; HiGHS and HiGHS.jl under the
-  MIT License; Ipopt, Ipopt.jl and cyipopt under the Eclipse Public License
-  2.0, with the MUMPS solver (CeCILL-C) that conda-forge's Ipopt brings.
-  The added Python packages: jupyter-mcp-server, jupyter-collaboration and
-  the Jupyter packages they need, Pyomo, code-sandboxes, datalayer-reactor,
-  reactor-mcp-server, python-dotenv, sse-starlette, starlette, uvicorn and
-  websockets (BSD 3-Clause); psycopg (LGPL-3.0: its source is at
-  <https://github.com/psycopg/psycopg>); OpenTelemetry and
-  python-multipart (Apache-2.0); HiGHS, PuLP, mcp, FastAPI, Faker, rich,
-  typer, pycrdt, orloge and the rest (MIT or ISC).
+- `jupyter`: Python is under the PSF License
+  (<https://docs.python.org/3/license.html>), its official image under the
+  MIT License, Debian's packages under their own free licences (tini: MIT;
+  git and pandoc: GPL-2.0; TeX Live: LPPL and other free licences; Ipopt:
+  Eclipse Public License 2.0, with the MUMPS solver, CeCILL-C; their
+  sources are at <https://sources.debian.org/>). Julia
+  (<https://julialang.org/>) and IJulia are under the MIT License; JuMP
+  under the Mozilla Public License 2.0; HiGHS and HiGHS.jl under the MIT
+  License; Ipopt.jl and cyipopt under the Eclipse Public License 2.0.
+  Jupyter, numpy, pandas, scipy, scikit-learn, scikit-image, statsmodels,
+  seaborn, bokeh, altair, dask, numba, sympy, PyTables, Pyomo,
+  jupyter-mcp-server and jupyter-collaboration: BSD licences; matplotlib:
+  its PSF-based licence; psycopg (LGPL-3.0: its source is at
+  <https://github.com/psycopg/psycopg>); pyarrow, OpenTelemetry and
+  python-multipart (Apache-2.0); HiGHS, PuLP, SQLAlchemy, openpyxl, mcp,
+  FastAPI and the rest (MIT, ISC or BSD).
 - `jupyter-ml`: Python is under the PSF License
   (<https://docs.python.org/3/license.html>), its official image under the
   MIT License, Debian's packages under their own free licences (tini: MIT;

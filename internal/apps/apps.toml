@@ -39,8 +39,8 @@ digest = "sha256:a5a7db2e9c0b7c657a148d97af1db8391f741124759278d8602f8ba4f4b636a
 
 ["2.0.0".jupyter]
 repo = "ghcr.io/frankhuettner/kingo-pod-jupyter"
-tag = "2026-12-03-kingo1"
-digest = "sha256:67c605603dfbd0e398065fc3fbc04161e92226a56894f36d2be2ea362114a150"
+tag = "2026-12-05-kingo2"
+digest = "sha256:8b89a41b42dc80167a703ab05e509915ebd9120e26b0c179850ddf06570dcee4"
 
 ["2.0.0"."jupyter:ml"]
 repo = "ghcr.io/frankhuettner/kingo-pod-jupyter-ml"
