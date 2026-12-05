@@ -478,6 +478,9 @@ func TestCourseWithApps(t *testing.T) {
 			t.Errorf("AGENTS.md lacks %q:\n%s", want, agents)
 		}
 	}
+	if strings.Contains(agents, "Jupyter") {
+		t.Errorf("Jupyter in a course without it:\n%s", agents)
+	}
 	if strings.Contains(agents, "LANGFLOW") {
 		t.Error("Langflow, which the course does not have")
 	}
@@ -486,5 +489,18 @@ func TestCourseWithApps(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(dir, ".claude", "skills", "use-the-apps")); err != nil {
 		t.Errorf("not linked for Claude Code: %v", err)
+	}
+	// every app by its name, Jupyter's way for the agent and for n8n
+	// (part 6o)
+	c.Apps = []string{"n8n", "langflow", "qdrant", "cloudbeaver", "jupyter", "mail"}
+	ensureCourse(t, dir, id, c)
+	agents = read(t, filepath.Join(dir, "AGENTS.md"))
+	for _, want := range []string{"PostgreSQL, n8n, Langflow, Qdrant, CloudBeaver, Jupyter, Mail.", "your MCP server `jupyter`", "`$N8N_JUPYTER_MCP_URL`", "the credential `jupyter`"} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("AGENTS.md lacks %q:\n%s", want, agents)
+		}
+	}
+	if s := read(t, skill); !strings.Contains(s, "@n8n/n8n-nodes-langchain.mcpClient") || !strings.Contains(s, `"name": "jupyter"`) {
+		t.Errorf("the skill lacks the node for Jupyter:\n%s", s)
 	}
 }

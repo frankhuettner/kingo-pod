@@ -43,6 +43,38 @@ func TestJupyterHooks(t *testing.T) {
 	if q, _ := Lookup("qdrant"); OpenPage(q, sec) != "/dashboard" {
 		t.Errorf("Qdrant opens %s", OpenPage(q, sec))
 	}
+	// without n8n, no address for it
+	if _, has := access.Env["N8N_JUPYTER_MCP_URL"]; has {
+		t.Errorf("n8n's address without n8n: %+v", access.Env)
+	}
+}
+
+// n8n reaches jupyter-mcp (part 6o): the credential jupyter, with the
+// token, only for Jupyter's name in the course's network, and the agent
+// knows that address.
+func TestJupyterForN8n(t *testing.T) {
+	c := Course{Name: "om-2027", Offset: 2028, On: []string{"n8n", "jupyter"}, From: "2.0.0", Dir: t.TempDir()}
+	var sec Secrets
+	sec.App = map[string]map[string]string{"jupyter": {"token": "jt"}}
+	creds := wantedCredentials(c, sec)
+	i := slices.IndexFunc(creds, func(x n8nCredential) bool { return x.Name == "jupyter" })
+	if i < 0 || creds[i].Type != "httpBearerAuth" || creds[i].Data["token"] != "jt" ||
+		creds[i].Data["allowedHttpRequestDomains"] != "domains" || creds[i].Data["allowedDomains"] != "kingo-pod-om-2027-jupyter" {
+		t.Errorf("n8n's credentials: %+v", creds)
+	}
+	if got := AgentAccess(c, sec).Env["N8N_JUPYTER_MCP_URL"]; got != "http://kingo-pod-om-2027-jupyter:8888/mcp" {
+		t.Errorf("the address for n8n: %q", got)
+	}
+	// the variant ml: the same app, the same address (part 6m)
+	c.Variants = map[string]string{"jupyter": "ml"}
+	if got := AgentAccess(c, sec).Env["N8N_JUPYTER_MCP_URL"]; got != "http://kingo-pod-om-2027-jupyter:8888/mcp" {
+		t.Errorf("the address for n8n with the variant ml: %q", got)
+	}
+	// a course without Jupyter: no credential for it
+	c.On = []string{"n8n"}
+	if slices.ContainsFunc(wantedCredentials(c, sec), func(x n8nCredential) bool { return x.Name == "jupyter" }) {
+		t.Error("the credential jupyter in a course without Jupyter")
+	}
 }
 
 // The variant ml of Jupyter (part 6m) is the same app with another image:

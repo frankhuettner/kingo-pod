@@ -652,9 +652,10 @@ func TestAppsInPodman(t *testing.T) {
 			t.Fatalf("secrets: %v %v", err, sec.N8n.Email)
 		}
 		ids := credentials(t, sec)
-		// and the way to Qdrant (part 6d)
-		// and the way to Qdrant (part 6d) and to the mail tables (6g)
-		if ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" || ids["qdrant qdrantApi"] == "" || ids["mail postgres"] == "" || len(ids) != 4 {
+		// and the ways to Qdrant (part 6d), to the mail tables (6g) and to
+		// jupyter-mcp (6o)
+		if ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" || ids["qdrant qdrantApi"] == "" || ids["mail postgres"] == "" ||
+			ids["jupyter httpBearerAuth"] == "" || len(ids) != 5 {
 			t.Errorf("credentials: %v", ids)
 		}
 		testClassroom(t, sec)
@@ -822,6 +823,104 @@ func TestAppsInPodman(t *testing.T) {
 		code, _, out = mcpCall(token, session, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
 		if code != 200 || !strings.Contains(out, "execute_code") || !strings.Contains(out, "list_notebooks") {
 			t.Errorf("jupyter-mcp's tools: %d %.800s", code, out)
+		}
+	})
+
+	t.Run("n8n runs code in Jupyter through jupyter-mcp", func(t *testing.T) {
+		// part 6o: the credential jupyter, Bearer Auth with Jupyter's
+		// token, only for Jupyter's name in the course's network; a
+		// workflow's MCP Client node runs code in Jupyter's kernel with it.
+		// Not just before the backups: n8n writes the statistics of these
+		// runs a moment later, and the backups' "nothing changed" would
+		// see them (CI run 47505832790); the Code node's test restarts n8n
+		// in between.
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
+		token := sec.Get("jupyter", "token")
+		box := "kingo-pod-" + c + "-jupyter"
+		id := credentials(t, sec)["jupyter httpBearerAuth"]
+		if id == "" {
+			t.Fatal("no credential jupyter")
+		}
+		code, out := call(n8nOwner(t, sec), "GET", n8nURL+"/rest/credentials/"+id+"?includeData=true", "", "browser-id", "test")
+		if code != 200 || !strings.Contains(out, `"allowedHttpRequestDomains":"domains"`) || !strings.Contains(out, `"allowedDomains":"`+box+`"`) {
+			t.Errorf("jupyter: %d %.500s", code, strings.ReplaceAll(out, token, "<token>"))
+		}
+		// run makes a workflow, webhook → MCP Client with execute_code at
+		// endpoint, runs it once and deletes it; it returns the webhook's
+		// answer and n8n's error of the run
+		run := func(name, path, endpoint string) (int, string, string) {
+			hook := map[string]any{"id": "6f0c1d2e-0000-4000-8000-0000000000" + path[len(path)-2:], "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
+				"position": []int{0, 0}, "webhookId": "6f0c1d2e-0000-4000-8000-0000000001" + path[len(path)-2:],
+				"parameters": map[string]any{"httpMethod": "GET", "path": path, "responseMode": "lastNode", "options": map[string]any{}}}
+			mcp := map[string]any{"id": "6f0c1d2e-0000-4000-8000-0000000002" + path[len(path)-2:], "name": "Jupyter", "type": "@n8n/n8n-nodes-langchain.mcpClient", "typeVersion": 1.1,
+				"position": []int{400, 0},
+				"parameters": map[string]any{"serverTransport": "httpStreamable", "endpointUrl": endpoint, "authentication": "bearerAuth",
+					"tool":      map[string]any{"__rl": true, "mode": "id", "value": "execute_code"},
+					"inputMode": "json", "jsonInput": `{"code": "print('kingo', 6 * 7)"}`, "options": map[string]any{}},
+				"credentials": map[string]any{"httpBearerAuth": map[string]any{"id": id, "name": "jupyter"}}}
+			wf, _ := json.Marshal(map[string]any{"name": name, "settings": map[string]any{}, "nodes": []any{hook, mcp},
+				"connections": map[string]any{"Webhook": map[string]any{"main": [][]map[string]any{{{"node": "Jupyter", "type": "main", "index": 0}}}}}})
+			code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", string(wf), key...)
+			var made struct{ ID string }
+			if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
+				t.Fatalf("workflow %s: %d %.300s", name, code, out)
+			}
+			// gone again, or the backups find it: right after the run, n8n
+			// kept both workflows (CI run 47507030917; its API names 409
+			// among DELETE's answers), so ask until it is gone
+			defer func() {
+				call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/deactivate", "", key...)
+				code, out := call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
+				if code != 200 {
+					t.Logf("delete %s, at first: %d %.300s", name, code, out)
+				}
+				for asked := time.Now(); code != 200 && time.Since(asked) < 30*time.Second; {
+					time.Sleep(time.Second)
+					code, out = call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
+				}
+				if code != 200 {
+					t.Errorf("delete %s: %d %.300s", name, code, out)
+				}
+			}()
+			if code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/activate", "", key...); code != 200 {
+				t.Fatalf("activate %s: %d %.300s", name, code, out)
+			}
+			// the webhook comes a moment after the activation
+			code, out = call(http.DefaultClient, "GET", n8nURL+"/webhook/"+path, "")
+			for asked := time.Now(); code == 404 && time.Since(asked) < 30*time.Second; {
+				time.Sleep(time.Second)
+				code, out = call(http.DefaultClient, "GET", n8nURL+"/webhook/"+path, "")
+			}
+			_, last := call(http.DefaultClient, "GET", n8nURL+"/api/v1/executions?includeData=true&limit=1&workflowId="+made.ID, "", key...)
+			var ex struct {
+				Data []struct {
+					Data struct {
+						ResultData struct{ Error json.RawMessage }
+					}
+				}
+			}
+			json.Unmarshal([]byte(last), &ex)
+			why := ""
+			if len(ex.Data) > 0 {
+				why = string(ex.Data[0].Data.ResultData.Error)
+			}
+			return code, out, why
+		}
+		start := time.Now()
+		code, out, why := run("Jupyter from n8n", "kingo-jupyter-01", "http://"+box+":8888/mcp")
+		t.Logf("the run took %s", time.Since(start).Round(time.Millisecond))
+		if code != 200 || !strings.Contains(out, "kingo 42") {
+			n8nLog, _ := w.podman("", "logs", "--tail", "40", n8n)
+			jupyterLog, _ := w.podman("", "logs", "--tail", "40", box)
+			t.Errorf("the workflow: %d %.1500s\nits error: %.1500s\nn8n's log:\n%s\nJupyter's log:\n%s", code, out, why,
+				strings.ReplaceAll(n8nLog, token, "<token>"), strings.ReplaceAll(jupyterLog, token, "<token>"))
+		}
+		// the credential only for Jupyter: n8n refuses it for another
+		// address, before it sends the token there
+		code, out, why = run("Jupyter's token elsewhere", "kingo-jupyter-02", "http://"+lf+":7860/mcp")
+		if code == 200 || !strings.Contains(why, "Domain not allowed") {
+			t.Errorf("the token went elsewhere: %d %.500s\nits error: %.1000s", code, out, why)
 		}
 	})
 
