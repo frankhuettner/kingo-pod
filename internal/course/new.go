@@ -46,9 +46,9 @@ changes = "First version."
 # for says who uses the key: "agents" (Claude Code, OpenCode), "langflow"
 # or "n8n".
 # The agents never see the key itself. Langflow gets it as a global
-# variable, and n8n gets it as a credential. Both are named like the kind of
-# the key, for example "openrouter". A flow or a workflow can read the key
-# there.
+# variable named like the kind of the key, for example "openrouter", and
+# n8n as a credential named like its provider, "OpenRouter (your key)". A
+# flow or a workflow can read the key there.
 [keys]
 openrouter = { for = ["agents"] }
 

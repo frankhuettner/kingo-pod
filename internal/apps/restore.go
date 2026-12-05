@@ -229,7 +229,8 @@ func (f *fkReader) line(line string) string {
 // names the ID it has in this n8n, found by its name and type, if the ID
 // it names is not there: a workflow from another laptop (a packed file, a
 // course's template) or from before n8n started anew names other IDs
-// (Skizze: "Credentials über den Namen").
+// (Skizze: "Credentials über den Namen"). A name of kingo-pod's from
+// before rc.13 finds the credential by its name now (credentialWas).
 func ownCredentials(raw []byte, have []n8nListed) ([]byte, error) {
 	var w map[string]any
 	if err := json.Unmarshal(raw, &w); err != nil {
@@ -245,8 +246,13 @@ func ownCredentials(raw []byte, have []n8nListed) ([]byte, error) {
 			if ref == nil || slices.ContainsFunc(have, func(h n8nListed) bool { return h.ID == ref["id"] && h.Type == kind }) {
 				continue
 			}
-			if i := slices.IndexFunc(have, func(h n8nListed) bool { return h.Name == ref["name"] && h.Type == kind }); i >= 0 {
-				ref["id"], changed = have[i].ID, true
+			name, _ := ref["name"].(string)
+			i := slices.IndexFunc(have, func(h n8nListed) bool { return h.Name == name && h.Type == kind })
+			if now, ok := credentialWas[name]; i < 0 && ok {
+				i = slices.IndexFunc(have, func(h n8nListed) bool { return h.Name == now && h.Type == kind })
+			}
+			if i >= 0 {
+				ref["id"], ref["name"], changed = have[i].ID, have[i].Name, true
 			}
 		}
 	}

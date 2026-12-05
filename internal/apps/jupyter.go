@@ -45,7 +45,7 @@ func init() {
 		// address ("Allowed Domains", the MCP nodes check it as the HTTP
 		// Request node does).
 		credentials: func(c Course, sec Secrets) []n8nCredential {
-			return []n8nCredential{{Name: "jupyter", Type: "httpBearerAuth", Data: map[string]any{
+			return []n8nCredential{{Name: credJupyter, Type: "httpBearerAuth", Data: map[string]any{
 				"token":                     sec.Get("jupyter", "token"),
 				"allowedHttpRequestDomains": "domains", "allowedDomains": c.Container("jupyter"),
 			}}}

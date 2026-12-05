@@ -39,7 +39,7 @@ func init() {
 		// n8n's Qdrant nodes want the address with its port (n8n Docs,
 		// "Qdrant credentials")
 		credentials: func(c Course, sec Secrets) []n8nCredential {
-			return []n8nCredential{{Name: "qdrant", Type: "qdrantApi", Data: map[string]any{
+			return []n8nCredential{{Name: credQdrant, Type: "qdrantApi", Data: map[string]any{
 				"qdrantUrl": qdrantURL(c), "apiKey": sec.Get("qdrant", "api-key"),
 			}}}
 		},

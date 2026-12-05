@@ -495,12 +495,12 @@ func TestCourseWithApps(t *testing.T) {
 	c.Apps = []string{"n8n", "langflow", "qdrant", "cloudbeaver", "jupyter", "mail"}
 	ensureCourse(t, dir, id, c)
 	agents = read(t, filepath.Join(dir, "AGENTS.md"))
-	for _, want := range []string{"PostgreSQL, n8n, Langflow, Qdrant, CloudBeaver, Jupyter, Mail.", "your MCP server `jupyter`", "`$N8N_JUPYTER_MCP_URL`", "the credential `jupyter`", "`api-key: $QDRANT_API_KEY`", "In n8n it is the credential `qdrant`", "CloudBeaver is the student's page", "`n8n_workshop_mail`"} {
+	for _, want := range []string{"PostgreSQL, n8n, Langflow, Qdrant, CloudBeaver, Jupyter, Mail.", "your MCP server `jupyter`", "`$N8N_JUPYTER_MCP_URL`", "the credential `Jupyter (run code)`", "`api-key: $QDRANT_API_KEY`", "In n8n it is the credential `Qdrant (vector search)`", "CloudBeaver is the student's page", "`n8n_workshop_mail`"} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("AGENTS.md lacks %q:\n%s", want, agents)
 		}
 	}
-	if s := read(t, skill); !strings.Contains(s, "@n8n/n8n-nodes-langchain.mcpClient") || !strings.Contains(s, `"name": "jupyter"`) {
+	if s := read(t, skill); !strings.Contains(s, "@n8n/n8n-nodes-langchain.mcpClient") || !strings.Contains(s, `"name": "Jupyter (run code)"`) {
 		t.Errorf("the skill lacks the node for Jupyter:\n%s", s)
 	}
 }

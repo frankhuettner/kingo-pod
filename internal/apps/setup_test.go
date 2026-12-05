@@ -66,13 +66,13 @@ func TestSetUp(t *testing.T) {
 	for _, cr := range n8n.Creds() {
 		creds[cr.Name] = cr
 	}
-	if pg := creds["classroom"]; pg.Type != "postgres" || pg.Data["host"] != "kingo-pod-om-2027-postgres" || pg.Data["user"] != "student" ||
+	if pg := creds[credClassroom]; pg.Type != "postgres" || pg.Data["host"] != "kingo-pod-om-2027-postgres" || pg.Data["user"] != "student" ||
 		pg.Data["password"] != sec.Postgres.Student || pg.Data["database"] != "classroom" {
 		t.Errorf("classroom: %+v", pg)
 	}
 	for name, want := range map[string][3]string{
-		"openrouter": {"openRouterApi", "sk-or-v1-first", "openrouter.ai"},
-		"anthropic":  {"anthropicApi", "sk-ant-api03-first", "api.anthropic.com"},
+		"OpenRouter (your key)": {"openRouterApi", "sk-or-v1-first", "openrouter.ai"},
+		"Anthropic (your key)":  {"anthropicApi", "sk-ant-api03-first", "api.anthropic.com"},
 	} {
 		cr := creds[name]
 		if cr.Type != want[0] || cr.Data["apiKey"] != want[1] || cr.Data["allowedHttpRequestDomains"] != "domains" || cr.Data["allowedDomains"] != want[2] {
@@ -119,16 +119,16 @@ func TestSetUpAgain(t *testing.T) {
 	// a new key in the project: changed in place, where workflows find it
 	c.Keys[0].Value = "sk-or-v1-second"
 	// a credential the student deleted: made anew
-	n8n.DeleteCred("anthropic")
+	n8n.DeleteCred("Anthropic (your key)")
 	if err := m.Up(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	creds := n8n.Creds()
-	i := slices.IndexFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == "openrouter" })
+	i := slices.IndexFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == "OpenRouter (your key)" })
 	if i < 0 || creds[i].Data["apiKey"] != "sk-or-v1-second" || n8n.Called("PATCH /api/v1/credentials/"+creds[i].ID) != 1 {
 		t.Errorf("openrouter: %+v", creds)
 	}
-	if !slices.ContainsFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == "anthropic" }) {
+	if !slices.ContainsFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == "Anthropic (your key)" }) {
 		t.Error("anthropic not made anew")
 	}
 	if vars := lf.Vars(); vars[0].Value != "sk-or-v1-second" || lf.Called("PATCH /api/v1/variables/"+vars[0].ID) != 1 {
@@ -180,7 +180,7 @@ func TestWantedCredentials(t *testing.T) {
 		{Kind: "groq", Value: "gsk_x", Apps: []string{"n8n"}},                 // a kind n8n has no type for here
 	}}
 	got := wantedCredentials(c, Secrets{})
-	if len(got) != 1 || got[0].Name != "classroom" {
+	if len(got) != 1 || got[0].Name != "PostgreSQL (classroom)" {
 		t.Errorf("%+v", got)
 	}
 }
@@ -357,5 +357,56 @@ func TestSetUpWhileTheDatabaseComesBack(t *testing.T) {
 	SaveSecrets(m.Secrets, sec)
 	if err := m.Up(context.Background(), c); err == nil || !strings.Contains(err.Error(), "503") {
 		t.Errorf("up: %v", err)
+	}
+}
+
+// An n8n of rc.12 has the credentials by their short names: kp up renames
+// them in place, with their IDs, so that workflows keep them, and makes
+// no second one (Frank, 5 Dec 2026: "App und Zweck").
+func TestSetUpRenamesTheCredentialsOfBefore(t *testing.T) {
+	c, f, n8n, _ := withApps(t)
+	m := newManager(t, f)
+	ctx := context.Background()
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, cr := range n8n.Creds() {
+		ids[cr.Name] = cr.ID
+	}
+	// as rc.12 left them: short names, and its notes under them
+	sec, _ := LoadSecrets(m.Secrets)
+	for was, now := range credentialWas {
+		if _, ok := ids[now]; ok {
+			n8n.RenameCred(now, was)
+			sec.Sums[slot("n8n", was)] = sec.Sums[slot("n8n", now)]
+			delete(sec.Sums, slot("n8n", now))
+		}
+	}
+	if err := SaveSecrets(m.Secrets, sec); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	after := map[string]string{}
+	for _, cr := range n8n.Creds() {
+		after[cr.Name] = cr.ID
+	}
+	if len(after) != len(ids) {
+		t.Errorf("credentials now: %v, before %v", after, ids)
+	}
+	for name, id := range ids {
+		if after[name] != id {
+			t.Errorf("%s: %q, before %q", name, after[name], id)
+		}
+	}
+	// and a third up changes nothing
+	patched := n8n.Called("PATCH /api/v1/credentials/" + ids[credClassroom])
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if n8n.Called("PATCH /api/v1/credentials/"+ids[credClassroom]) != patched {
+		t.Error("renamed again")
 	}
 }

@@ -193,6 +193,18 @@ func (n *N8n) Workflow(id string) map[string]any {
 	return nil
 }
 
+// RenameCred gives the credential called name the name to, as an n8n of
+// rc.12 still has the short names.
+func (n *N8n) RenameCred(name, to string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for i := range n.creds {
+		if n.creds[i].Name == name {
+			n.creds[i].Name = to
+		}
+	}
+}
+
 // DeleteCred takes the credential called name away, as a student may.
 func (n *N8n) DeleteCred(name string) {
 	n.mu.Lock()
@@ -416,6 +428,9 @@ func (n *N8n) credentials(w http.ResponseWriter, r *http.Request, body map[strin
 			return
 		}
 		n.creds[i].Data = data
+		if name, _ := body["name"].(string); name != "" {
+			n.creds[i].Name = name
+		}
 		reply(w, 200, map[string]any{"id": id})
 	}
 }

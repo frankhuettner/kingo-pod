@@ -17,10 +17,30 @@ const N8nEmail = "student@kingo-pod.local"
 
 // n8nKinds are the credential types of the kinds of keys, with the one
 // address n8n may send each to (Frank, 1 Dec: a credential only for its
-// provider; probe 2 of step 4: n8n then refuses "Domain not allowed").
-var n8nKinds = map[string]struct{ Type, Domain string }{
-	"openrouter": {"openRouterApi", "openrouter.ai"},
-	"anthropic":  {"anthropicApi", "api.anthropic.com"},
+// provider; probe 2 of step 4: n8n then refuses "Domain not allowed"), and
+// the credential's name.
+var n8nKinds = map[string]struct{ Type, Domain, Name string }{
+	"openrouter": {"openRouterApi", "openrouter.ai", "OpenRouter (your key)"},
+	"anthropic":  {"anthropicApi", "api.anthropic.com", "Anthropic (your key)"},
+}
+
+// The names of the credentials kingo-pod makes in n8n: the app, and what
+// the credential is for (Frank, 5 Dec 2026: "eher länger (z.b. mail ist
+// auch mailbox)", then "App und Zweck"). The keys' are in n8nKinds.
+const (
+	credClassroom = "PostgreSQL (classroom)"
+	credQdrant    = "Qdrant (vector search)"
+	credMail      = "Mailbox (mail tables)"
+	credJupyter   = "Jupyter (run code)"
+)
+
+// credentialWas: the short name each had until rc.12, and its name now. An
+// n8n of before still holds them, and kp up renames them in place
+// (n8nCredentials); a workflow from before still names them, and finds
+// them by the new name (ownCredentials).
+var credentialWas = map[string]string{
+	"classroom": credClassroom, "qdrant": credQdrant, "mail": credMail, "jupyter": credJupyter,
+	"openrouter": n8nKinds["openrouter"].Name, "anthropic": n8nKinds["anthropic"].Name,
 }
 
 // agentScope reports whether the agent's n8n key gets the scope s (plan of
@@ -266,7 +286,7 @@ type n8nCredential struct {
 // the role student, one for each key of the project, named by its kind,
 // and what the course's other apps give (hooks.credentials).
 func wantedCredentials(c Course, sec Secrets) []n8nCredential {
-	out := []n8nCredential{{Name: "classroom", Type: "postgres", Data: map[string]any{
+	out := []n8nCredential{{Name: credClassroom, Type: "postgres", Data: map[string]any{
 		"host": c.Container("postgres"), "port": 5432, "database": "classroom",
 		"user": "student", "password": sec.Postgres.Student,
 		"ssl": "disable", "allowUnauthorizedCerts": false, "sshTunnel": false,
@@ -276,7 +296,7 @@ func wantedCredentials(c Course, sec Secrets) []n8nCredential {
 		if !ok || !slices.Contains(k.Apps, "n8n") {
 			continue
 		}
-		out = append(out, n8nCredential{Name: k.Kind, Type: t.Type, Data: map[string]any{
+		out = append(out, n8nCredential{Name: t.Name, Type: t.Type, Data: map[string]any{
 			"apiKey": k.Value, "allowedHttpRequestDomains": "domains", "allowedDomains": t.Domain,
 		}})
 	}
@@ -310,6 +330,12 @@ func n8nCredentialList(ctx context.Context, key api) ([]n8nListed, error) {
 func (m *Manager) n8nCredentials(ctx context.Context, key api, have []n8nListed, c Course, sec *Secrets, save func() error) error {
 	for _, want := range wantedCredentials(c, *sec) {
 		i := slices.IndexFunc(have, func(h n8nListed) bool { return h.Name == want.Name && h.Type == want.Type })
+		if i < 0 { // its name until rc.12: renamed in place, so that workflows keep it by its ID
+			i = slices.IndexFunc(have, func(h n8nListed) bool { return credentialWas[h.Name] == want.Name && h.Type == want.Type })
+			if i >= 0 {
+				delete(sec.Sums, slot("n8n", want.Name))
+			}
+		}
 		err := sec.put(slot("n8n", want.Name), sumOf(want), i >= 0,
 			func() error { return key.do(ctx, "POST", "/api/v1/credentials", want, nil) },
 			func() error { return key.do(ctx, "PATCH", "/api/v1/credentials/"+have[i].ID, want, nil) },
