@@ -173,7 +173,7 @@ func metabaseCourse(t *testing.T) (Course, *fakeMetabase, *Manager, *Secrets, *[
 	f := newFakeMetabase()
 	a, _ := Lookup("metabase")
 	fakeapps.Serve(t, c.HostPort(a), f)
-	m := newManager(t, &fake{mbSQL: f.SQL, tries: 1}) // PostgreSQL answered pg_isready
+	m := newManager(t, &fake{appSQL: map[string]func(string) string{"metabase": f.SQL}, tries: 1}) // PostgreSQL answered pg_isready
 	var said []string
 	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
 	sec, err := EnsureSecrets(m.Secrets)
@@ -193,14 +193,14 @@ func TestMetabaseSetUp(t *testing.T) {
 	if err := setUp(ctx, m, c, sec, save); err != nil || len(*said) != 0 {
 		t.Fatalf("%v %v", err, *said)
 	}
-	pw := sec.Get("metabase", "password")
-	if !f.logsIn(MetabaseEmail, pw) || sec.Get("metabase", metabaseEmail) != MetabaseEmail || f.token != "" {
-		t.Errorf("account: %q %q", sec.Get("metabase", metabaseEmail), pw)
+	pw := sec.Metabase.Password
+	if !f.logsIn(MetabaseEmail, pw) || sec.Metabase.Email != MetabaseEmail || f.token != "" {
+		t.Errorf("account: %q %q", sec.Metabase.Email, pw)
 	}
 	if login, _ := Login("metabase", *sec); !slices.Equal(login, [][2]string{{"Email", MetabaseEmail}, {"Password", pw}}) {
 		t.Errorf("login: %v", login)
 	}
-	key := sec.Get("metabase", metabaseKey)
+	key := sec.Metabase.KingoKey
 	if key == "" || len(f.keys) != 1 || len(f.sessions) != 0 {
 		t.Errorf("key %q, keys %v, sessions left %v", key, f.keys, f.sessions)
 	}
@@ -209,7 +209,7 @@ func TestMetabaseSetUp(t *testing.T) {
 		details["user"] != "student" || details["password"] != sec.Postgres.Student || details["dbname"] != "classroom" {
 		t.Errorf("databases: %v", f.dbs)
 	}
-	if saved, _ := LoadSecrets(m.Secrets); saved.Get("metabase", metabaseKey) != key {
+	if saved, _ := LoadSecrets(m.Secrets); saved.Metabase.KingoKey != key {
 		t.Error("the key is not in the file")
 	}
 
@@ -235,10 +235,10 @@ func TestMetabaseSetUp(t *testing.T) {
 	if err := setUp(ctx, m, c, sec, save); err != nil || len(*said) != 0 {
 		t.Fatalf("lost: %v %v", err, *said)
 	}
-	if !f.logsIn(MetabaseEmail, sec.Get("metabase", "password")) || sec.Get("metabase", metabaseEmail) != MetabaseEmail {
-		t.Errorf("after a lost file: %q", sec.Get("metabase", "password"))
+	if !f.logsIn(MetabaseEmail, sec.Metabase.Password) || sec.Metabase.Email != MetabaseEmail {
+		t.Errorf("after a lost file: %q", sec.Metabase.Password)
 	}
-	if k := sec.Get("metabase", metabaseKey); k == "" || k == key || len(f.keys) != 1 || f.names[f.next] != "kingo-pod" {
+	if k := sec.Metabase.KingoKey; k == "" || k == key || len(f.keys) != 1 || f.names[f.next] != "kingo-pod" {
 		t.Errorf("keys after a lost file: %q %v", k, f.keys)
 	}
 	if len(f.dbs) != 1 {
@@ -246,7 +246,7 @@ func TestMetabaseSetUp(t *testing.T) {
 	}
 
 	// Metabase refuses: kp up says so and goes on
-	sec.App["metabase"][metabaseKey] = "mb_gone"
+	sec.Metabase.KingoKey = "mb_gone"
 	f.mu.Lock()
 	f.email, f.token = "", "" // no account, and no token to make one
 	f.mu.Unlock()
@@ -264,14 +264,14 @@ func TestMetabaseReset(t *testing.T) {
 	if err := appHooks["metabase"].setUp(ctx, m, c, sec, save); err != nil {
 		t.Fatal(err)
 	}
-	oldPw, oldKey := sec.Get("metabase", "password"), sec.Get("metabase", metabaseKey)
-	m.Podman = &fake{mbSQL: f.SQL, tries: 1, ps: `[{"Names":["kingo-pod-om-2027-postgres"],"State":"running","Labels":{"io.kp.course":"om-2027"}}]`}
+	oldPw, oldKey := sec.Metabase.Password, sec.Metabase.KingoKey
+	m.Podman = &fake{appSQL: map[string]func(string) string{"metabase": f.SQL}, tries: 1, ps: `[{"Names":["kingo-pod-om-2027-postgres"],"State":"running","Labels":{"io.kp.course":"om-2027"}}]`}
 	login, err := m.ResetLogin(ctx, c, "metabase")
 	if err != nil || len(login) != 2 || login[0][1] != MetabaseEmail || login[1][1] == oldPw || !f.logsIn(MetabaseEmail, login[1][1]) {
 		t.Errorf("%v %v", login, err)
 	}
-	if after, _ := LoadSecrets(m.Secrets); after.Get("metabase", metabaseKey) != oldKey || after.Get("metabase", "password") != login[1][1] {
-		t.Errorf("the file: %v", after.App["metabase"])
+	if after, _ := LoadSecrets(m.Secrets); after.Metabase.KingoKey != oldKey || after.Metabase.Password != login[1][1] {
+		t.Errorf("the file: %+v", after.Metabase)
 	}
 	if ask, say, ok := ResetQuestion("metabase"); !ok || ask != "Give Metabase a new password?" || !strings.Contains(say, "questions and dashboards stay") {
 		t.Errorf("question: %q %q", ask, say)
@@ -315,18 +315,20 @@ func TestMetabaseHooks(t *testing.T) {
 			t.Errorf("no %q in initSQL", want)
 		}
 	}
-	// a backup takes its database, without its logs
+	// a backup takes its database, without its logs and its search index
 	dbs := c.Databases()
-	if len(dbs) != 2 || dbs[1].Name != "metabase" || !slices.Contains(dbs[1].Logs, "query_execution") {
+	if len(dbs) != 2 || dbs[1].Name != "metabase" || !slices.Contains(dbs[1].Logs, "query_execution") || !slices.Equal(dbs[1].Skip, []string{"search_index__*"}) {
 		t.Errorf("databases: %+v", dbs)
 	}
-	// its passwords as the student types them, and in the leak check of kp pack
+	// its role's password from the start; the account's once it is made;
+	// all in the leak check of kp pack
 	s, err := EnsureSecrets(t.TempDir() + "/x.toml")
-	if pw := s.Get("metabase", "password"); err != nil || !strings.HasPrefix(pw, "Kingo2-") || s.Postgres.Metabase == "" {
-		t.Errorf("secrets: %q %q %v", pw, s.Postgres.Metabase, err)
+	if err != nil || s.Postgres.Metabase == "" || s.Metabase.Password != "" {
+		t.Errorf("secrets: %+v %v", s.Metabase, err)
 	}
-	setApp(&s, "metabase", metabaseKey, "mb_abc")
-	if named := s.Named(); named["kingo-pod's key for Metabase"] != "mb_abc" || named["Metabase's password for PostgreSQL"] != s.Postgres.Metabase {
+	s.Metabase.KingoKey, s.Metabase.Password = "mb_abc", "Kingo2-def"
+	if named := s.Named(); named["kingo-pod's key for Metabase"] != "mb_abc" || named["your password for Metabase"] != "Kingo2-def" ||
+		named["Metabase's password for PostgreSQL"] != s.Postgres.Metabase {
 		t.Errorf("named: %v", named)
 	}
 }

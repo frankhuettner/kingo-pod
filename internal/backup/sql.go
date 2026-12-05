@@ -25,9 +25,25 @@ import (
 // "flow.user_id=\\N", whose rows with that value do not count (\N: NULL).
 func SQL(noisy ...string) Summer { return &sqlSum{h: sha256.New(), noisy: noisy} }
 
+// Counted are the lines of the dump that SQL(noisy) counts, as it counts
+// them: without the rows of noisy tables and the setvals of their
+// sequences, with noisy columns blank; each with its table ("public.x"),
+// "" for a line between tables. Two dumps with the same sum have the same
+// lines here, in any order: what tells two backups apart (test/apps).
+func Counted(dump []byte, noisy ...string) [][2]string {
+	var out [][2]string
+	s := &sqlSum{h: sha256.New(), noisy: noisy, keep: func(table, line string) { out = append(out, [2]string{table, line}) }}
+	s.Write(dump)
+	s.Sum()
+	return out
+}
+
 type sqlSum struct {
 	h     hash.Hash
 	noisy []string
+	// keep gets each line that counts, with its table (Counted)
+	keep  func(table, line string)
+	table string           // of the rows that come (COPY … FROM stdin;)
 	rest  []byte           // the start of a line that has not ended yet
 	in    bool             // in a table's rows (COPY … FROM stdin;)
 	skip  bool             // they do not count
@@ -76,6 +92,9 @@ func (s *sqlSum) line(l []byte) {
 				}
 				sum := sha256.Sum256(l)
 				s.rows = append(s.rows, [16]byte(sum[:16]))
+				if s.keep != nil {
+					s.keep(s.table, string(l))
+				}
 			}
 			return
 		}
@@ -90,8 +109,8 @@ func (s *sqlSum) line(l []byte) {
 		case strings.HasPrefix(text, `\restrict `), strings.HasPrefix(text, `\unrestrict `):
 			return
 		case strings.HasPrefix(text, "COPY ") && strings.HasSuffix(text, " FROM stdin;"):
-			s.in = true
-			table := nameIn(strings.Fields(text)[1])
+			s.in, s.table = true, strings.Fields(text)[1]
+			table := nameIn(s.table)
 			s.skip = s.isNoisy(table, false)
 			s.blank, s.when = s.columns(table, text)
 		case strings.HasPrefix(text, "SELECT pg_catalog.setval('"):
@@ -100,6 +119,9 @@ func (s *sqlSum) line(l []byte) {
 				return
 			}
 		}
+	}
+	if s.keep != nil {
+		s.keep("", string(l))
 	}
 	s.h.Write(l)
 	s.h.Write([]byte{'\n'})

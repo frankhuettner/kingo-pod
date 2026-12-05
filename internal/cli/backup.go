@@ -131,6 +131,9 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 		for _, t := range db.Logs {
 			args = append(args, "--exclude-table-data="+t)
 		}
+		for _, t := range db.Skip {
+			args = append(args, "--exclude-table="+t)
+		}
 		dump(backup.Database(db.Name), db.Name, backup.SQL(slices.Concat(db.Logs, db.Noise)...), args)
 	}
 	if executions && slices.Contains(c.On, "n8n") {

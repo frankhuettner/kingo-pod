@@ -185,11 +185,12 @@ type fake struct {
 	failOn   string // the first argument of a call that fails
 	notReady int    // PostgreSQL answers pg_isready only after so many tries
 	tries    int
-	inspect  string                  // what network inspect says; "": a /24
-	stopped  bool                    // container inspect says the container does not run
-	n8nSQL   func(sql string) string // psql in the database n8n
-	mbSQL    func(sql string) string // psql in the database metabase
-	execOut  map[string]string       // podman exec: what a command answers, by its words after the container
+	inspect  string // what network inspect says; "": a /24
+	stopped  bool   // container inspect says the container does not run
+	// appSQL answers psql in an app's database, by its name: what the
+	// stand-in for n8n or Metabase prints
+	appSQL  map[string]func(sql string) string
+	execOut map[string]string // podman exec: what a command answers, by its words after the container
 	// live: ps answers with the containers run made and rm did not take;
 	// apps answers for them on their ports, as a container would
 	live bool
@@ -400,10 +401,8 @@ func (f *fake) Run(ctx context.Context, in io.Reader, out, errOut io.Writer, arg
 	case slices.Contains(args, "psql") && f.tries <= f.notReady:
 		fmt.Fprintln(errOut, "psql: error: the database system is starting up")
 		return exitErr(2)
-	case slices.Contains(args, "psql") && slices.Contains(args, "n8n") && f.n8nSQL != nil:
-		io.WriteString(out, f.n8nSQL(f.stdin[len(f.stdin)-1]))
-	case slices.Contains(args, "psql") && slices.Contains(args, "metabase") && f.mbSQL != nil:
-		io.WriteString(out, f.mbSQL(f.stdin[len(f.stdin)-1]))
+	case slices.Contains(args, "psql") && f.appSQL[args[slices.Index(args, "-d")+1]] != nil:
+		io.WriteString(out, f.appSQL[args[slices.Index(args, "-d")+1]](f.stdin[len(f.stdin)-1]))
 	case slices.Contains(args, "psql"):
 		return f.psql(args, stdin, out, errOut)
 	case args[0] == "exec" && len(args) > 2 && f.execOut[strings.Join(args[2:], " ")] != "":

@@ -985,15 +985,6 @@ func (m *Manager) Restart(ctx context.Context, c Course, name string) error {
 	return m.waitFor(ctx, c, on, true)
 }
 
-// resetN8n gives n8n's account a new password (Frank, 1 Dec: in n8n's
-// table). PostgreSQL must run.
-func (m *Manager) resetN8n(ctx context.Context, c Course, sec *Secrets, save func() error) error {
-	if err := m.postgresRuns(ctx, c); err != nil {
-		return err
-	}
-	return m.resetN8nLogin(ctx, c, sec, save)
-}
-
 // postgresRuns says, as an error, that the course's PostgreSQL does not
 // run: a new password goes straight into an app's database (n8n's,
 // Metabase's).
@@ -1006,4 +997,21 @@ func (m *Manager) postgresRuns(ctx context.Context, c Course) error {
 		return errors.New("the apps are not running. Start them first with: kp up")
 	}
 	return nil
+}
+
+// newPassword runs sql in the database of the app called app, as kingo:
+// it gives the app's account a new password and prints the account's
+// email, which newPassword returns (n8n, Metabase). Through stdin, so
+// that ps shows nothing.
+func (m *Manager) newPassword(ctx context.Context, c Course, app, sql string) (string, error) {
+	a, _ := Lookup(app)
+	out, err := m.psql(ctx, c, app, strings.NewReader(sql), "-At")
+	if err != nil {
+		return "", fmt.Errorf("kingo-pod could not give %s a new password: %w", a.Label, err)
+	}
+	email, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	if email == "" {
+		return "", fmt.Errorf("kingo-pod could not give %s a new password, because %s has no account", a.Label, a.Label)
+	}
+	return email, nil
 }

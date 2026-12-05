@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -15,11 +15,8 @@ import (
 // MetabaseEmail is the login kingo-pod makes in Metabase, as in n8n.
 const MetabaseEmail = "student@kingo-pod.local"
 
-// metabaseKey is kingo-pod's API key for Metabase in the secrets file
-// ([app.metabase]): Metabase makes it, so it is no App.Secret, which
-// kingo-pod would make itself. metabaseEmail is the account's email, there
-// once kingo-pod made the account.
-const metabaseKey, metabaseEmail = "kingo-key", "email"
+// metabaseKeyName is the name of kingo-pod's API key in Metabase.
+const metabaseKeyName = "kingo-pod"
 
 // Metabase, charts and dashboards on the course's data (part 7b; Frank,
 // 6 Dec 2026, the research's recommendations): Metabase's long-term-support
@@ -51,18 +48,15 @@ func init() {
 			return nil
 		},
 		login: func(sec Secrets) [][2]string {
-			if email := sec.Get("metabase", metabaseEmail); email != "" {
-				return [][2]string{{"Email", email}, {"Password", sec.Get("metabase", "password")}}
+			if sec.Metabase.Email == "" {
+				return nil
 			}
-			return nil
+			return [][2]string{{"Email", sec.Metabase.Email}, {"Password", sec.Metabase.Password}}
 		},
 		reset: &reset{ask: "Give Metabase a new password?", say: "Your questions and dashboards stay. Use the new password from then on.",
 			do: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
-				if err := m.postgresRuns(ctx, c); err != nil {
-					return err
-				}
 				return m.resetMetabaseLogin(ctx, c, sec, save)
-			}},
+			}, postgres: true},
 	}
 }
 
@@ -77,7 +71,7 @@ func (m *Manager) setUpMetabase(ctx context.Context, c Course, sec *Secrets, sav
 
 // metabaseAPI is Metabase's API with kingo-pod's key.
 func (m *Manager) metabaseAPI(c Course, sec Secrets) api {
-	return m.appAPI(c, "metabase", header("X-API-Key", sec.Get("metabase", metabaseKey)))
+	return m.appAPI(c, "metabase", header("X-API-Key", sec.Metabase.KingoKey))
 }
 
 // metabaseAdmin makes Metabase's account at its first start, then
@@ -85,7 +79,7 @@ func (m *Manager) metabaseAPI(c Course, sec Secrets) api {
 // lost secrets file, an older database from a backup) gets a new password
 // first, straight in Metabase's database, as n8n's.
 func (m *Manager) metabaseAdmin(ctx context.Context, c Course, sec *Secrets, save func() error) error {
-	if sec.Get("metabase", metabaseKey) != "" {
+	if sec.Metabase.KingoKey != "" {
 		err := m.metabaseAPI(c, *sec).do(ctx, "GET", "/api/user/current", nil, nil)
 		switch status(err) {
 		case http.StatusUnauthorized, http.StatusForbidden: // the key is gone
@@ -104,18 +98,26 @@ func (m *Manager) metabaseAdmin(ctx context.Context, c Course, sec *Secrets, sav
 		return err
 	}
 	if !props.HasUser {
-		// the email first into the file: once Metabase has the account,
-		// kingo-pod must know it
-		setApp(sec, "metabase", metabaseEmail, MetabaseEmail)
-		if err := save(); err != nil {
-			return err
+		// the password first into the file: once Metabase has it,
+		// kingo-pod must too
+		if sec.Metabase.Password == "" {
+			sec.Metabase.Password = n8nPassword()
+			if err := save(); err != nil {
+				return err
+			}
 		}
 		// Metabase 0.64 takes these fields only (setup_rest/api.clj)
 		body := map[string]any{"token": props.Token,
-			"user":  map[string]string{"email": MetabaseEmail, "password": sec.Get("metabase", "password"), "first_name": "kingo", "last_name": "student"},
+			"user":  map[string]string{"email": MetabaseEmail, "password": sec.Metabase.Password, "first_name": "kingo", "last_name": "student"},
 			"prefs": map[string]string{"site_name": "kingo-pod " + c.Name, "site_locale": "en"}}
 		if err := rest.do(ctx, "POST", "/api/setup", body, nil); err != nil {
 			return fmt.Errorf("Metabase did not make the account: %w", err)
+		}
+		// the email only now: kp apps shows no login for an account that
+		// is not there
+		sec.Metabase.Email = MetabaseEmail
+		if err := save(); err != nil {
+			return err
 		}
 	}
 	session, err := m.metabaseLogin(ctx, rest, *sec)
@@ -129,7 +131,10 @@ func (m *Manager) metabaseAdmin(ctx context.Context, c Course, sec *Secrets, sav
 		return fmt.Errorf("the login to Metabase failed: %w", err)
 	}
 	admin := m.appAPI(c, "metabase", header("X-Metabase-Session", session))
-	defer admin.do(context.WithoutCancel(ctx), "DELETE", "/api/session", nil, nil) // kingo-pod's session goes, the key stays
+	// kingo-pod's session goes, the key stays: once, not again on a 503
+	logout := admin
+	logout.wait = 5 * time.Second
+	defer logout.once(ctx, "DELETE", "/api/session", nil, nil)
 
 	var groups []struct {
 		ID    int    `json:"id"`
@@ -171,23 +176,20 @@ func (m *Manager) metabaseAdmin(ctx context.Context, c Course, sec *Secrets, sav
 	if made.Key == "" {
 		return errors.New("Metabase did not give the API key")
 	}
-	setApp(sec, "metabase", metabaseKey, made.Key)
+	sec.Metabase.KingoKey = made.Key
 	return save()
 }
 
-// metabaseKeyName is the name of kingo-pod's API key in Metabase.
-const metabaseKeyName = "kingo-pod"
-
 // metabaseLogin logs in as the student's account and returns the session.
 func (m *Manager) metabaseLogin(ctx context.Context, rest api, sec Secrets) (string, error) {
-	email, pw := sec.Get("metabase", metabaseEmail), sec.Get("metabase", "password")
-	if email == "" || pw == "" {
+	if sec.Metabase.Email == "" || sec.Metabase.Password == "" {
 		return "", &APIError{Method: "POST", Path: "/api/session", Status: http.StatusUnauthorized}
 	}
 	var session struct {
 		ID string `json:"id"`
 	}
-	if err := rest.do(ctx, "POST", "/api/session", map[string]string{"username": email, "password": pw}, &session); err != nil {
+	login := map[string]string{"username": sec.Metabase.Email, "password": sec.Metabase.Password}
+	if err := rest.do(ctx, "POST", "/api/session", login, &session); err != nil {
 		return "", err
 	}
 	if session.ID == "" {
@@ -247,31 +249,15 @@ func (m *Manager) resetMetabaseLogin(ctx context.Context, c Course, sec *Secrets
 		return err
 	}
 	creds, _ := json.Marshal(map[string]string{"password_hash": string(hash), "password_salt": salt})
-	// bcrypt's alphabet and hex have no quote; through stdin, so that ps
-	// shows nothing. The first account of a person that may do all.
+	// bcrypt's alphabet and hex have no quote. The first account of a
+	// person that may do all.
 	sql := fmt.Sprintf(`UPDATE auth_identity SET credentials = '%s', expires_at = NULL WHERE provider = 'password' AND user_id = `+
 		`(SELECT id FROM core_user WHERE is_superuser AND is_active AND type = 'personal' ORDER BY id LIMIT 1) `+
 		`RETURNING (SELECT email FROM core_user WHERE id = auth_identity.user_id);`, creds)
-	out, err := m.psql(ctx, c, "metabase", strings.NewReader(sql), "-At")
+	email, err := m.newPassword(ctx, c, "metabase", sql)
 	if err != nil {
-		return fmt.Errorf("kingo-pod could not give Metabase a new password: %w", err)
+		return err
 	}
-	email, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	if email == "" {
-		return errors.New("kingo-pod could not give Metabase a new password, because Metabase has no account")
-	}
-	setApp(sec, "metabase", metabaseEmail, email)
-	setApp(sec, "metabase", "password", pw)
+	sec.Metabase.Email, sec.Metabase.Password = email, pw
 	return save()
-}
-
-// setApp sets the app app's secret called name in s.
-func setApp(s *Secrets, app, name, v string) {
-	if s.App == nil {
-		s.App = map[string]map[string]string{}
-	}
-	if s.App[app] == nil {
-		s.App[app] = map[string]string{}
-	}
-	s.App[app][name] = v
 }

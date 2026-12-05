@@ -547,20 +547,28 @@ func answers(url string) bool {
 	return resp.StatusCode == 200
 }
 
-// dumpDiff says where the dump part of two backups differs: for a row
-// whose first column is in both, the columns that differ; else the rows in
-// one only; and the other lines. It leaves out the tables noisy names, as
-// App.Noise does ("qrtz_*"), and their sequences: what is left is why the
+// saveBackup runs kp backup with args in the project dir of the course c,
+// and returns the backup it saved.
+func (w *world) saveBackup(t *testing.T, dir, c string, args ...string) backup.About {
+	t.Helper()
+	code, out, errOut := w.kingo(dir, append([]string{"backup"}, args...)...)
+	if code != 0 || !strings.Contains(out, "✓ kingo-pod saved the backup in ") || errOut != "" {
+		t.Fatalf("kp backup: %d %s %s", code, out, errOut)
+	}
+	list, err := backup.List(w.places.Backups(c))
+	if err != nil || len(list) == 0 {
+		t.Fatalf("backups: %v", err)
+	}
+	return list[0]
+}
+
+// dumpDiff says where the dump part of two backups differs, in the lines
+// their sums count with noisy (backup.Counted, as App.Noise and App.Logs):
+// for a row whose first column is in both, the columns that differ; else
+// the rows in one only; and the other lines. What is left is why the
 // backups differ.
 func dumpDiff(t *testing.T, a, b backup.About, part string, noisy ...string) string {
 	type row struct{ table, key, line string }
-	quiet := func(table, line string) bool {
-		name := strings.TrimPrefix(table, "public.")
-		if seq, ok := strings.CutPrefix(line, "SELECT pg_catalog.setval('public."); table == "" && ok {
-			name, _, _ = strings.Cut(seq, "'")
-		}
-		return name != "" && slices.ContainsFunc(noisy, func(n string) bool { return strings.HasPrefix(name, strings.TrimSuffix(n, "*")) })
-	}
 	cols := map[string][]string{}
 	read := func(x backup.About) map[string]row {
 		raw, err := os.ReadFile(filepath.Join(x.Dir, filepath.FromSlash(part)))
@@ -572,22 +580,16 @@ func dumpDiff(t *testing.T, a, b backup.About, part string, noisy ...string) str
 			return nil
 		}
 		data, _ := io.ReadAll(zr)
-		out, table := map[string]row{}, ""
-		for _, l := range strings.Split(string(data), "\n") {
-			switch {
-			case strings.HasPrefix(l, "COPY "):
-				table = strings.Fields(l)[1]
-				if i, j := strings.IndexByte(l, '('), strings.LastIndexByte(l, ')'); i > 0 && j > i {
-					cols[table] = strings.Split(l[i+1:j], ", ")
+		out := map[string]row{}
+		for _, l := range backup.Counted(data, noisy...) {
+			table, line := l[0], l[1]
+			if strings.HasPrefix(line, "COPY ") {
+				if i, j := strings.IndexByte(line, '('), strings.LastIndexByte(line, ')'); i > 0 && j > i {
+					cols[strings.Fields(line)[1]] = strings.Split(line[i+1:j], ", ")
 				}
-			case l == `\.`:
-				table = ""
-			case strings.HasPrefix(l, `\restrict`), strings.HasPrefix(l, `\unrestrict`):
-			case quiet(table, l):
-			default:
-				key, _, _ := strings.Cut(l, "\t")
-				out[table+" | "+l] = row{table, key, l}
 			}
+			key, _, _ := strings.Cut(line, "\t")
+			out[table+" | "+line] = row{table, key, line}
 		}
 		return out
 	}
@@ -1252,18 +1254,7 @@ func TestAppsInPodman(t *testing.T) {
 			"CREATE TABLE public.mails (id serial PRIMARY KEY, subject text); INSERT INTO public.mails (subject) VALUES ('Where is my order?')")
 		os.WriteFile(filepath.Join(dir, "notes.md"), []byte("my notes"), 0o644)
 
-		save := func(args ...string) backup.About {
-			t.Helper()
-			code, out, errOut := w.kingo(dir, append([]string{"backup"}, args...)...)
-			if code != 0 || !strings.Contains(out, "✓ kingo-pod saved the backup in ") || errOut != "" {
-				t.Fatalf("kp backup: %d %s %s", code, out, errOut)
-			}
-			list, err := backup.List(w.places.Backups(c))
-			if err != nil || len(list) == 0 {
-				t.Fatalf("backups: %v", err)
-			}
-			return list[0]
-		}
+		save := func(args ...string) backup.About { t.Helper(); return w.saveBackup(t, dir, c, args...) }
 		first := save()
 		for _, part := range []string{backup.Files, backup.Database("classroom"), backup.Database("n8n"), backup.Database("langflow"),
 			"n8n/" + made.ID + ".json", "langflow/" + flow.ID + ".json"} {

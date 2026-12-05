@@ -37,6 +37,11 @@ type Secrets struct {
 	Langflow struct {
 		APIKey string `toml:"api-key"`
 	} `toml:"langflow"`
+	Metabase struct {
+		Email    string `toml:"email"`     // the login in Metabase's page, once the account is there
+		Password string `toml:"password"`  //
+		KingoKey string `toml:"kingo-key"` // kingo's API key, in the group Administrators
+	} `toml:"metabase"`
 	// App are the apps' own secrets (App.Secrets): "n8n-runners" →
 	// "auth-token" → the token.
 	App map[string]map[string]string `toml:"app,omitempty"`
@@ -109,7 +114,8 @@ func (s Secrets) Named() map[string]string {
 		"the key for Langflow": s.Langflow.APIKey, "a password of PostgreSQL": s.Postgres.Student,
 		"the agent's password for PostgreSQL": s.Postgres.Agent, "kingo-pod's password for PostgreSQL": s.Postgres.Kingo,
 		"n8n's password for PostgreSQL": s.Postgres.N8n, "Langflow's password for PostgreSQL": s.Postgres.Langflow,
-		"Metabase's password for PostgreSQL": s.Postgres.Metabase, "kingo-pod's key for Metabase": s.Get("metabase", metabaseKey),
+		"Metabase's password for PostgreSQL": s.Postgres.Metabase, "kingo-pod's key for Metabase": s.Metabase.KingoKey,
+		"your password for Metabase": s.Metabase.Password,
 	}
 	for _, a := range table {
 		for _, x := range a.Secrets {
