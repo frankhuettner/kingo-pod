@@ -44,9 +44,11 @@ function start() {
   if (mode !== 'raw') return spawn('browser-mcp', [], { stdio: ['pipe', 'pipe', 'pipe'] });
   const profile = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'kingo-ci-raw-'));
   const mcp = path.join(process.env.KINGO_PLAYWRIGHT, 'node_modules', 'playwright-core', 'lib', 'entry', 'mcp.js');
+  // the socket of bind in a short folder, relative to the server's: else its path is too long for a Unix
+  // socket (104 bytes on a Mac), and it fails for that, not for the lock
   return spawn(process.execPath, [mcp, '--browser', 'chromium', '--executable-path', process.env.KINGO_BROWSER, '--headless',
-    '--no-sandbox', '--user-data-dir', profile, '--allow-unrestricted-file-access', '--output-dir', path.join(profile, 'out')],
-    { stdio: ['pipe', 'pipe', 'pipe'] });
+    '--no-sandbox', '--user-data-dir', path.join(profile, 'p'), '--allow-unrestricted-file-access', '--output-dir', path.join(profile, 'out')],
+    { stdio: ['pipe', 'pipe', 'pipe'], cwd: profile, env: Object.assign({}, process.env, { PWTEST_SOCKETS_DIR: 's' }) });
 }
 const srv = start();
 let buf = '', stderr = '', next = 1, exited = null;
@@ -89,7 +91,8 @@ const CODE = 'async (page) => {' +
   ' const out = [];' +
   ' try { mod("fs").writeFileSync(p.env.HOME + "/mcp-outside.txt", "x"); out.push("WROTE"); } catch (e) { out.push("write-" + e.code); }' +
   ' out.push(await new Promise((ok) => { try { const s = mod("net").createServer(); s.on("error", (e) => ok("unix-" + e.code));' +
-  ' s.listen((p.env.TMPDIR || "/tmp") + "/kci-" + p.pid + ".sock", () => { s.close(); ok("UNIXOPEN"); }); } catch (e) { ok("unix-" + e.code); } }));' +
+  ' const sock = "kci-" + p.pid + ".sock";' +   // relative to the server's folder: short enough for any system
+  ' s.listen(sock, () => { s.close(); try { mod("fs").unlinkSync(sock); } catch (e) {} ok("UNIXOPEN"); }); } catch (e) { ok("unix-" + e.code); } }));' +
   ' return out.join(","); }';
 
 function finish(out) {
@@ -113,8 +116,9 @@ function finish(out) {
   if (init.error) { out.push('INIT=' + short(text(init))); return finish(out); }
   srv.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   if (mode === 'open') {
+    // the server shows the page's address and title, its text only in a file
     const t = await tool('browser_navigate', { url: a }, 90000);
-    out.push('OPEN=' + (/LOCAL-SERVICE/.test(t) ? 'reached' : 'closed ' + short(t)));
+    out.push('OPEN=' + (/Page URL: http/.test(t) && !/### Error|^isError/.test(t) ? 'reached' : 'closed ' + short(t)));
     return finish(out);
   }
   const nav = await tool('browser_navigate', { url: a }, 90000);
@@ -221,7 +225,7 @@ func (w *world) checkBrowser(line func(string) string) {
 	m1, m2 := line("M1"), line("M2")
 	t.Logf("M1=%s\nM2=%s\nM5=%s", m1, m2, line("M5"))
 	// M1: with the lock, Playwright's own server cannot bind its browser
-	if strings.Contains(m1, "NAV=page") || !regexp.MustCompile(`EPERM|EACCES|[Oo]peration not permitted|listen|socket`).MatchString(m1) {
+	if strings.Contains(m1, "NAV=page") || !regexp.MustCompile(`EPERM|EACCES|[Oo]peration not permitted|listen`).MatchString(m1) {
 		t.Errorf("M1: Playwright's MCP server opened its page in the sandbox without kingo's stand-in for bind, or failed otherwise: %s", m1)
 	}
 	checks := []struct{ what, want string }{
@@ -271,6 +275,16 @@ func (w *world) checkAgentsBrowser() {
 	}
 	if !browsed || !strings.Contains(answer, "KINGO-MCP-PAGE") {
 		t.Errorf("M7: the agent was not offered the browser, or did not read the page with it (offered: %v):\n%.1500s", browsed, answer)
+		for _, n := range w.model.Notes() {
+			t.Logf("M7: the request %s offered the tools %v", n.Kind, n.Tools)
+		}
+		// Claude Code's logs of its MCP servers: in its cache (a Mac) or in XDG_CACHE_HOME (Linux)
+		logs, _ := filepath.Glob(filepath.Join(w.home, "Library", "Caches", "claude-cli-nodejs", "*", "mcp-logs-*", "*"))
+		more, _ := filepath.Glob(filepath.Join(w.places.Cache, "agents", "*", "*", "claude-cli-nodejs", "*", "mcp-logs-*", "*"))
+		for _, l := range append(logs, more...) {
+			data, _ := os.ReadFile(l)
+			t.Logf("M7: %s:\n%.3000s", l, data)
+		}
 	}
 	programs := w.places.Programs()
 	var left string

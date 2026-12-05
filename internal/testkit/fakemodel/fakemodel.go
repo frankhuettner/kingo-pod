@@ -40,6 +40,7 @@ type Note struct {
 	Auth    string // the Authorization header as it arrived
 	Results []string
 	Saw     []string // the words of Look in the request
+	Tools   []string // the names of the tools the request offered
 	body    []byte
 }
 
@@ -229,7 +230,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		blocks = []map[string]any{{"type": "tool_use", "id": "toolu_kingo_ci_1", "name": "Bash",
 			"input": map[string]string{"command": s.Probe, "description": "Run the probe of the CI"}}}
 	}
-	s.note(Note{Path: path, Model: req.Model, Kind: kind, Auth: auth, Results: res, Saw: s.saw(body), body: body})
+	s.note(Note{Path: path, Model: req.Model, Kind: kind, Auth: auth, Results: res, Saw: s.saw(body), Tools: names, body: body})
 	model := req.Model
 	if model == "" {
 		model = "stand-in"
@@ -345,7 +346,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, auth string) {
 		calls = []map[string]any{{"index": 0, "id": "call_kingo_ci_1", "type": "function",
 			"function": map[string]any{"name": "shell", "arguments": string(args)}}}
 	}
-	s.note(Note{Path: r.URL.Path, Model: req.Model, Kind: kind, Auth: auth, Results: res, Saw: s.saw(body), body: body})
+	s.note(Note{Path: r.URL.Path, Model: req.Model, Kind: kind, Auth: auth, Results: res, Saw: s.saw(body), Tools: names, body: body})
 	usage := map[string]int{"prompt_tokens": 10, "completion_tokens": 12, "total_tokens": 22}
 	if !req.Stream {
 		msg := map[string]any{"role": "assistant", "content": text}
