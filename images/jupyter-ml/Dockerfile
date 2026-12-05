@@ -9,11 +9,11 @@ FROM ghcr.io/frankhuettner/kingo-pod-jupyter:2026-12-03-kingo1@sha256:67c605603d
 # The Python packages, each by version and hash, no resolving
 # (requirements.txt, made against the Jupyter image's packages). pip
 # check: no complaint that the image did not have before, but for
-# TensorFlow's h5py <3.15 (overrides.txt).
+# TensorFlow's h5py~=3.15.1 (overrides.txt).
 COPY --chown=1000:100 requirements.txt /tmp/kingo-requirements.txt
 RUN (pip check 2>&1 || true) | sort > /tmp/kingo-before.txt \
  && pip install --no-cache-dir --require-hashes --no-deps -r /tmp/kingo-requirements.txt \
- && (pip check 2>&1 || true) | grep -v 'has requirement h5py<3.15' | sort > /tmp/kingo-after.txt \
+ && (pip check 2>&1 || true) | grep -v 'has requirement h5py~=3.15.1, but you have h5py 3.16.0' | sort > /tmp/kingo-after.txt \
  && echo "pip check, the image alone:" && cat /tmp/kingo-before.txt \
  && echo "pip check, new:" && ! comm -13 /tmp/kingo-before.txt /tmp/kingo-after.txt | grep -v '^No broken requirements found' | grep . \
  && rm /tmp/kingo-* \

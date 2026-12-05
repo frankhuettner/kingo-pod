@@ -7,9 +7,10 @@
 #   uv pip compile --generate-hashes --no-deps --python-version 3.14 \
 #     --python-platform x86_64-manylinux_2_34 (and aarch64-manylinux_2_34) <those lines>
 # tensorflow-cpu on amd64 (294 MB, without CUDA), tensorflow on arm64 (304 MB,
-# for the CPU there anyway). overrides.txt keeps the image's h5py 3.16.0:
-# TensorFlow 2.22 says h5py <3.15, but no h5py before 3.15 has a wheel for
-# Python 3.14; check.py saves and loads a model in .h5 with it.
+# for the CPU there anyway). overrides.txt keeps the image's h5py 3.16.0
+# from conda: TensorFlow 2.22 says h5py~=3.15.1, and a pip h5py over
+# conda's would change the Jupyter image beneath it; check.py saves and
+# loads a model in .h5 with 3.16.0.
 absl-py==2.5.1 \
     --hash=sha256:286e71c82c1a38e75bbcf185f9b37d0305ad7786535107cb49bf4df9ff2e1f95 \
     --hash=sha256:721200f2f0e9960f2ca9dc3a2a706b201f5f75d812c158f059cbbe29eeafbdb8
