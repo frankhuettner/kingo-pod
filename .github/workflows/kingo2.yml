@@ -10,23 +10,19 @@ name: kingo 2.0
 # since a branch's first push would build every image.
 #
 # On a side branch the jobs on macOS are left out: GitHub runs at most 5
-# jobs on macOS at once, and each run had 4, so two side branches waited
-# for each other (Frank, 5 Dec 2026: "können wir ci beschleunigen?").
+# jobs on macOS at once, and each run had 4 (3 since mac-binary's check
+# went into install), so two side branches waited for each other (Frank,
+# 5 Dec 2026: "können wir ci beschleunigen?").
 # feature/kingo-2.0 runs them, so each merge is checked on a Mac before a
-# release. On a side branch, Mac-only code gets them with "[mac]" in the
-# pushed commit's message, or by hand: gh workflow run "kingo 2.0" --ref
-# <branch> -f mac=true (if GitHub takes a run by hand of a workflow that is
-# not on the default branch; 4-0's probes got 404).
+# release. On a side branch, Mac-only code gets them when the subject of the
+# pushed commit (the last one of the push) begins with "[mac]". A run by
+# hand is no way: this file is not on the default branch, so GitHub answers
+# a dispatch with 404. The rule is the matrix list &systems below.
 on:
   push:
     branches: [feature/kingo-2.0, "feature/kingo-2.0-*"]
     paths-ignore: ["images/**"]
   workflow_dispatch:
-    inputs:
-      mac:
-        description: "also the jobs on macOS, on a side branch"
-        type: boolean
-        default: false
 
 concurrency:
   group: kingo2-${{ github.ref }}
@@ -43,7 +39,7 @@ jobs:
       matrix:
         # with macOS unless on a side branch (see the top); the same list
         # for install and sandbox
-        os: &systems ${{ fromJSON((!startsWith(github.ref, 'refs/heads/feature/kingo-2.0-') || inputs.mac || contains(github.event.head_commit.message, '[mac]')) && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+        os: &systems ${{ fromJSON((!startsWith(github.ref, 'refs/heads/feature/kingo-2.0-') || startsWith(github.event.head_commit.message, '[mac]')) && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -79,28 +75,6 @@ jobs:
           name: kingo-dist
           path: dist/
 
-  # The macOS program is built on Linux. On a Mac it must carry Go's ad hoc
-  # signature and start; Apple silicon refuses unsigned programs.
-  mac-binary:
-    needs: build
-    if: ${{ !startsWith(github.ref, 'refs/heads/feature/kingo-2.0-') || inputs.mac || contains(github.event.head_commit.message, '[mac]') }}
-    runs-on: macos-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: kingo-dist
-          path: dist
-      - name: signed ad hoc, and it runs
-        run: |
-          chmod +x dist/kp-darwin-arm64
-          codesign -dv dist/kp-darwin-arm64 2>&1 | tee signature.txt
-          grep -q "Signature=adhoc" signature.txt
-          got=$(dist/kp-darwin-arm64 --version)
-          want="kingo-pod $(cat dist/VERSION)"
-          echo "$got"
-          [ "$got" = "$want" ]
-
   # The line a student pastes, with this build, in a fresh home folder:
   # install, a new terminal, right-click, status and doctor, a damaged
   # download, update to a newer build, uninstall (test/install/run.sh).
@@ -123,6 +97,18 @@ jobs:
         with:
           name: kingo-dist
           path: dist
+      # The macOS program is built on Linux. On a Mac it must carry Go's ad
+      # hoc signature and start; Apple silicon refuses unsigned programs.
+      - name: signed ad hoc, and it runs
+        if: runner.os == 'macOS'
+        run: |
+          chmod +x dist/kp-darwin-arm64
+          codesign -dv dist/kp-darwin-arm64 2>&1 | tee signature.txt
+          grep -q "Signature=adhoc" signature.txt
+          got=$(dist/kp-darwin-arm64 --version)
+          want="kingo-pod $(cat dist/VERSION)"
+          echo "$got"
+          [ "$got" = "$want" ]
       - run: test/install/run.sh
 
   # The real nono and the real Claude Code, started by kingo, with a
@@ -144,45 +130,28 @@ jobs:
 
   # A course's apps in a real Podman, started by kingo (test/apps): Ubuntu
   # 24.04's Podman 4.9.3, as WSL's Ubuntu has. No Mac: GitHub's Mac runners
-  # cannot run Podman's machine (no nested virtualization).
+  # cannot run Podman's machine (no nested virtualization). One test per
+  # job, at the same time: every app with its data (apps), stopped,
+  # started, made anew and found again (apps-lifecycle), and a variant of
+  # an app (apps-variants, Jupyter's ml).
   apps:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: apps, test: TestAppsInPodman, timeout: 30}
+          - {name: apps-lifecycle, test: TestAppsLifecycleInPodman, timeout: 30}
+          - {name: apps-variants, test: TestJupyterVariantInPodman, timeout: 20}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: test/apps/podman-setup.sh
-      - run: go test -tags apps -v -timeout 25m -run '^TestAppsInPodman$' ./test/apps
-
-  # The apps stopped, started, made anew and found again
-  # (TestAppsLifecycleInPodman): beside the job apps, with a course of its
-  # own, so that the two run at once.
-  apps-lifecycle:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: test/apps/podman-setup.sh
-      - run: go test -tags apps -v -timeout 25m -run '^TestAppsLifecycleInPodman$' ./test/apps
-
-  # A variant of an app (test/apps/jupytervariant_test.go): beside the job
-  # apps, not after it, which is the longest job (/simplify of 6h-6o: 78 s
-  # of every run, most of it the download of Jupyter's ml).
-  apps-variants:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: test/apps/podman-setup.sh
-      - run: go test -tags apps -v -timeout 15m -run '^TestJupyterVariantInPodman$' ./test/apps
+      - run: go test -tags apps -v -timeout $((${{ matrix.timeout }} - 5))m -run "^${{ matrix.test }}$" ./test/apps
 
   # The apps the last release started stay as they are when this kingo-pod
   # starts them (test/apps/upgrade_test.go; plan of step 6, part 6-0).
@@ -218,4 +187,4 @@ jobs:
         with:
           go-version-file: go.mod
       - run: test/apps/podman-setup.sh
-      - run: go test -tags 'sandbox apps' -run TestAgentsReachTheApps -v -timeout 35m ./test/sandbox
+      - run: go test -tags 'sandbox apps' -run '^TestAgentsReachTheApps$' -v -timeout 35m ./test/sandbox
