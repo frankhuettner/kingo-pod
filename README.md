@@ -477,6 +477,26 @@ repository kingo-pod does not commit.
 Each project has its key for the model; with one key there is nothing to
 choose, with more `kp projects` or `--key` picks it.
 
+## Your Claude login
+
+`kpcl` and `kpcyl` start Claude Code with your own Claude subscription.
+At the first start Claude Code asks you to log in, in the browser. nono
+keeps the real tokens outside the sandbox, in
+`~/.local/state/nono/oauth-capture/providers.json` (plain text, readable
+by you only, for 90 days); Claude Code gets stand-ins only, in
+`agents/claude-login/`. One session with the login runs at a time: two
+would break each other's login (nono issue 2087, not fixed in nono 0.83).
+
+`kp login` says whether this laptop has your login, and in a terminal asks
+whether to log out. `kp login logout` logs out: kingo-pod deletes the
+stand-ins and the login's tokens in nono's file, and leaves other logins
+there alone. It waits until no session with the login runs, because nono
+would write the tokens back. Your Claude account stays as it is.
+
+OpenCode with a ChatGPT login (`kpol`) comes after v2.0.0. At the login
+OpenCode checks the signature of OpenAI's ID token, and nono replaces that
+token or refuses the answer, in every version so far.
+
 ## The sandbox
 
 What an agent started with `kpc` or `kpo` can and cannot reach, and what stays

@@ -209,8 +209,7 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) *looked 
 	if a.GOOS == "darwin" {
 		lk.entries, _ = rightclick.Mine(a.Places.Home)
 	}
-	_, err = os.Stat(filepath.Join(agent.LoginDir(a.Places), ".credentials.json"))
-	lk.login = err == nil
+	lk.login = a.claudeLogin()
 	return lk
 }
 
@@ -585,7 +584,7 @@ func (a *App) writeAll(w io.Writer, lk *looked) {
 		keyLines = append(keyLines, text)
 	}
 	rows("Keys", keyLines)
-	row("Login", map[bool]string{true: "a Claude login for kpcl", false: "no Claude login"}[lk.login])
+	row("Login", map[bool]string{true: "a Claude login for kpcl · log out: kp login logout", false: "no Claude login"}[lk.login])
 	row("Places", strings.Join([]string{a.short(a.Places.Config), a.short(a.Places.Share), a.short(a.Places.State), a.short(a.Places.Cache)}, " · "))
 	if t, cmd, msg := lastError(a.Places.LogFile()); cmd != "" {
 		row("Last error", when(t, now)+" · "+cmd+" · "+msg)

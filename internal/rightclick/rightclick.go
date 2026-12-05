@@ -28,7 +28,7 @@ import (
 type Entry struct{ Name, Title string }
 
 // Entries are the entries of step 2, in the order of the menu (Skizze,
-// Runde 29); the two for OpenCode with login come with `kol`.
+// Runde 29); the two for OpenCode with login come with `kpol`, after v2.0.0.
 var Entries = []Entry{
 	{"kpc", "kingo-pod: Claude Code"},
 	{"kpcy", "kingo-pod: Claude Code, no questions"},

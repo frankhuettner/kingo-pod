@@ -182,7 +182,7 @@ func Profile(s Spec) map[string]any {
 	case Login:
 		p["network"] = map[string]any{"block": false}
 		p["credential_providers"] = map[string]any{
-			"claude_code": map[string]any{
+			ClaudeProvider: map[string]any{
 				"type": "oauth_capture",
 				"token_endpoints": []any{map[string]any{
 					"host": "https://platform.claude.com",
@@ -200,7 +200,7 @@ func Profile(s Spec) map[string]any {
 				"api_hosts": []string{"https://api.anthropic.com", "https://platform.claude.com"},
 			},
 		}
-		p["credential_routes"] = []any{map[string]string{"name": "claude_code_oauth", "provider": "claude_code"}}
+		p["credential_routes"] = []any{map[string]string{"name": ClaudeRoute, "provider": ClaudeProvider}}
 	}
 	// No route to this laptop, not for the apps either (a test's fake model
 	// aside): nono then takes the laptop out of NO_PROXY and refuses to

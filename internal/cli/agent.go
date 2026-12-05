@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -488,22 +487,4 @@ func ownAddress(v string) bool {
 		}
 	}
 	return false
-}
-
-// loginLock allows one session with the login at a time: two break each
-// other's login (nono issues 2087 and 2299; kingo 1.4).
-func (a *App) loginLock() (func(), error) {
-	path := filepath.Join(a.Places.State, "claude-login.lock")
-	if data, err := os.ReadFile(path); err == nil {
-		if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 0 && syscall.Kill(pid, 0) == nil && pid != os.Getpid() {
-			return nil, errors.New("a session with your login is open already. Close it first, because two sessions with the same login break each other's login")
-		}
-	}
-	if err := os.MkdirAll(a.Places.State, 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
-		return nil, err
-	}
-	return func() { os.Remove(path) }, nil
 }

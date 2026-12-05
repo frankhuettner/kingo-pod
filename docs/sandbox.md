@@ -277,7 +277,10 @@ errors it cannot explain to the student.
   and the staging folder of its updater (updates are off).
 - The login of `kpcl`: one file for all projects
   (`agents/claude-login/shared/.credentials.json`). It holds only nono's
-  stand-in; the real tokens stay with nono.
+  stand-in; the real tokens stay with nono. nono keeps them as plain text in
+  `~/.local/state/nono/oauth-capture/providers.json`, outside the sandbox,
+  for 90 days, and has no command to forget them: `kp login logout`
+  deletes the login's tokens there and the stand-ins.
 - On a Mac, Claude Code's cache folder (`~/Library/Caches/claude-cli-nodejs`)
   holds one folder per project with the logs of its MCP servers. The agent
   may write only its own project's.

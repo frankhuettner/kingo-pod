@@ -37,3 +37,15 @@ func TestEveryProgramOnEveryPlatform(t *testing.T) {
 		t.Error("unknown program accepted")
 	}
 }
+
+// kp login logout edits nono's file of logins (internal/sandbox/loginstore.go),
+// as nono 0.82.0 writes it (crates/nono-proxy/src/oauth_capture/persist.rs)
+// and names who may use a token (crates/nono-cli/src/proxy_runtime.rs:
+// "oauth.<provider>", "proxy.<route>_<n>"). Before a new nono: read both
+// files of the new version, fix loginstore.go if they changed, then move
+// this line. The login lock waits for nono issue 2087 (cli/login.go).
+func TestNonoOfTheLoginStore(t *testing.T) {
+	if v := Version("nono"); v != "0.82.0" {
+		t.Errorf("nono %s: check internal/sandbox/loginstore.go against its persist.rs and proxy_runtime.rs first", v)
+	}
+}

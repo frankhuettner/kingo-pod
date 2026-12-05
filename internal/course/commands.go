@@ -32,7 +32,7 @@ type Command struct {
 // come first (a test of the command line keeps the list complete).
 var KingoCommands = []string{
 	"apps", "backup", "completion", "course", "doctor", "down", "help", "install",
-	"kpc", "kpcl", "kpcy", "kpcyl", "keys", "kpo", "kol", "kpoy", "listen-check", "login", "logs", "mail",
+	"kpc", "kpcl", "kpcy", "kpcyl", "keys", "kpo", "kpol", "kpoy", "kpoyl", "listen-check", "login", "logs", "mail",
 	"projects", "right-click", "sandbox-exec", "setup", "status", "undo", "uninstall",
 	"up", "update", "version",
 }
