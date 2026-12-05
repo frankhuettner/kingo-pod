@@ -211,8 +211,9 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
   named by their kind (`openrouter`): in n8n as credentials, each only for
   its provider's address, and in Langflow as global variables. n8n also
   gets `classroom`, the course's database, and the ways to Qdrant
-  (credential `qdrant`) and to the mail tables (credential `mail`);
-  Langflow gets `qdrant_url` and `qdrant`. A key goes to the apps the
+  (credential `qdrant`), to the mail tables (credential `mail`) and to
+  Jupyter (credential `jupyter`, see below); Langflow gets `qdrant_url`
+  and `qdrant`. A key goes to the apps the
   course names in `for`; a kind the course does not name goes to all. No
   key for models goes into n8n's code runner or into Jupyter, where the
   agent could run code.
@@ -221,6 +222,17 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
   it uses through jupyter-mcp (Claude Code and OpenCode are told of it by
   the name of the variable, never the token). Jupyter reads PostgreSQL as
   the agent's role. `notebooks/` in the project is Jupyter's folder.
+- With Jupyter beside n8n, a workflow runs code in Jupyter's kernel: an
+  MCP Client node, or the MCP Client Tool of an AI Agent, with the
+  endpoint `http://kingo-pod-<course>-jupyter:8888/mcp` and the
+  credential `jupyter` (Bearer Auth, with Jupyter's token, only for that
+  address). `<course>` is the course's name, with `-preview` after it in
+  `kp course preview`; the agent finds the address in
+  `$N8N_JUPYTER_MCP_URL`. n8n gets no more of PostgreSQL this way: code in
+  Jupyter runs as the agent's role, which reads `public` and builds in
+  `project`, while n8n's own role reads and writes both. What is new is
+  that a workflow can run any code in Jupyter's kernel, as the agent can
+  through jupyter-mcp.
 - n8n and Langflow keep the keys that lock their data in their own data,
   so nothing is lost if kingo-pod's file with the passwords goes.
 - On a Mac the apps run in Podman's machine. kingo-pod makes it when there is
