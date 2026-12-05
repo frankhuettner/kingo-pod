@@ -42,7 +42,7 @@ func TestJupyterVariantInPodman(t *testing.T) {
 	w := newWorld(t)
 	dir := w.courseApps("ml-2027", "on = [\"jupyter\"]\nfrom = \"2.0.0\"\nvariants = { jupyter = \"ml\" }\n") // ports +2040
 	c := "ml-2027-preview"
-	box := "kingo-pod-" + c + "-jupyter"
+	box := box(c, "jupyter")
 	code, _, errOut := w.kingo(dir, "up")
 	if code != 0 {
 		t.Fatalf("up: %d %s", code, errOut)
