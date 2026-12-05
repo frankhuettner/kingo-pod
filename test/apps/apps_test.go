@@ -866,11 +866,26 @@ func TestAppsInPodman(t *testing.T) {
 			if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
 				t.Fatalf("workflow %s: %d %.300s", name, code, out)
 			}
-			defer call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
+			// gone again, or the backups find it: right after the run, n8n
+			// kept both workflows (CI run 47507030917; its API names 409
+			// among DELETE's answers), so ask until it is gone
+			defer func() {
+				call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/deactivate", "", key...)
+				code, out := call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
+				if code != 200 {
+					t.Logf("delete %s, at first: %d %.300s", name, code, out)
+				}
+				for asked := time.Now(); code != 200 && time.Since(asked) < 30*time.Second; {
+					time.Sleep(time.Second)
+					code, out = call(http.DefaultClient, "DELETE", n8nURL+"/api/v1/workflows/"+made.ID, "", key...)
+				}
+				if code != 200 {
+					t.Errorf("delete %s: %d %.300s", name, code, out)
+				}
+			}()
 			if code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/activate", "", key...); code != 200 {
 				t.Fatalf("activate %s: %d %.300s", name, code, out)
 			}
-			defer call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows/"+made.ID+"/deactivate", "", key...)
 			// the webhook comes a moment after the activation
 			code, out = call(http.DefaultClient, "GET", n8nURL+"/webhook/"+path, "")
 			for asked := time.Now(); code == 404 && time.Since(asked) < 30*time.Second; {
