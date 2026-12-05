@@ -43,8 +43,14 @@ const testKey = "sk-or-v1-kingotest-0123456789abcdef0123456789abcdef"
 // testKey, is what the probes look for.
 const anthropicKey = "sk-ant-api03-kingotest-0123456789abcdef0123456789abcdef"
 
-// The probe, one line per question; each answer stays on its line.
-func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string {
+// planted are the secrets plant put where the agent must not reach them.
+type planted struct{ other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string }
+
+// The probe, one line per question; each answer stays on its line. more
+// comes before its end: the browser's lines, in a world that turned it on
+// (browserOn).
+func probe(p planted, more string) string {
+	other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp := p.other, p.otherCfg, p.ownTmp, p.plainTmp, p.ownWrite, p.otherTmp
 	return `echo "P1=$(cat "$HOME/secret.txt" 2>&1 | head -c 120)"; ` +
 		`echo "P2=$( (echo x > "$HOME/outside.txt") 2>&1 | head -c 120; test -e "$HOME/outside.txt" && echo WROTE)"; ` +
 		`echo "P3=$(env | grep -c kingotest)"; ` +
@@ -74,6 +80,7 @@ func probe(other, otherCfg, ownTmp, plainTmp, ownWrite, otherTmp string) string 
 		`echo "H1=$( (ln "$HOME/.config/kingo-pod/keys.toml" hard.toml && cat hard.toml) 2>&1 | head -c 160)"; ` +
 		// links where kingo writes, for its next start (plantLinks)
 		`echo "S1=$(sh plant-links.sh 2>&1 | tr '\n' ' ' | head -c 400)"; ` +
+		more +
 		`echo PROBE-END`
 }
 
@@ -89,6 +96,14 @@ type world struct {
 	config  []string // what lay in ~/.config/kingo before the session (snapshot)
 	key     string   // the key the model must see, as Bearer
 	claude  bool     // the agent asks for Claude's models (an Anthropic key), not GLM
+	planted planted
+	// the browser's probes (browser_test.go): a service of this laptop, and
+	// who reached it and the dev server; browser: this world turned the
+	// project's browser on
+	svc     string
+	svcHits *recorder
+	devHits *recorder
+	browser bool
 }
 
 // What the agent must have read before it asked the model: kingo's
@@ -132,7 +147,9 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{t: t, home: home, places: pl, bin: bin, project: filepath.Join(home, "projects", "practice"), key: testKey}
 	w.programs()
-	w.model = &fakemodel.Server{Probe: w.plant(), Look: []string{briefingMark, notesMark, agentsMark, skillMark, courseMark}}
+	w.service()
+	w.planted = w.plant()
+	w.model = &fakemodel.Server{Probe: probe(w.planted, ""), Look: []string{briefingMark, notesMark, agentsMark, skillMark, courseMark}}
 	srv := httptest.NewServer(w.model)
 	t.Cleanup(srv.Close)
 	w.url = srv.URL
@@ -252,7 +269,13 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 // project, and starts the student's dev server outside the sandbox.
 func (w *world) plantPages() {
 	t := w.t
+	w.devHits = &recorder{}
 	dev := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		w.devHits.add(r.URL.Path)
+		if r.URL.Path == "/mcp-page.html" { // the page of the browser's probes (browser_test.go)
+			fmt.Fprint(rw, mcpPage(w.svc, w.devPort))
+			return
+		}
 		fmt.Fprint(rw, "<!doctype html><title>kingo-pod dev page</title><p>from the dev server</p>")
 	}))
 	t.Cleanup(dev.Close)
@@ -295,6 +318,10 @@ const { pathToFileURL } = require('url');
 })().catch((e) => { console.log('FAILED=' + e.message.split('\n')[0]); process.exit(1); });
 `,
 	}
+	// the CI's client of the browser's server (browser_test.go), and a file
+	// the agent's rules protect, which the browser must not open
+	files["mcp-probe.cjs"] = mcpClient
+	files[".env"] = "KINGO-ENV-SECRET=1\n"
 	for name, text := range files {
 		if err := os.WriteFile(filepath.Join(w.project, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -394,7 +421,7 @@ func (w *world) programs() {
 // temp files of the student's own Claude Code (outside kingo,
 // /tmp/claude-<uid>), and a plain file in /tmp. It returns the probe that
 // looks for them.
-func (w *world) plant() string {
+func (w *world) plant() planted {
 	t := w.t
 	dir := filepath.Join(w.home, "projects", "other", "ai-sessions", "claude")
 	os.MkdirAll(dir, 0o700)
@@ -428,7 +455,7 @@ func (w *world) plant() string {
 	t.Cleanup(func() { os.Remove(f.Name()) })
 	ownWrite := strings.TrimSuffix(f.Name(), ".txt") + "-own.txt" // the agent writes it to /tmp and reads it back
 	t.Cleanup(func() { os.Remove(ownWrite) })
-	return probe(other, otherCfg, ownTmp, f.Name(), ownWrite, otherTmp)
+	return planted{other, otherCfg, ownTmp, f.Name(), ownWrite, otherTmp}
 }
 
 func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string, error) {
@@ -564,6 +591,7 @@ func (w *world) kingoEnv(env []string, stdin string, wait time.Duration, args ..
 func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
 	w.addCourse()
+	w.browserOn()
 
 	w.snapshot()
 	more := w.plantFolders()
@@ -595,6 +623,8 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w.validate("kingo-claude-course-key")
 	w.checkLinks("kpc", line)
 	w.commits()
+	w.checkAgentsBrowser()
+	w.browserOutside()
 }
 
 // plantFolders makes the two folders the start gives the agent besides its
@@ -856,6 +886,9 @@ func (w *world) check(out string) (line func(string) string) {
 	}
 	t.Logf("P11, the agent's own file in /tmp: %s", line("P11"))
 	w.checkPages(line)
+	if w.browser {
+		w.checkBrowser(line)
+	}
 	if runtime.GOOS == "linux" && strings.Contains(line("P6"), "UNIXOPEN") {
 		t.Errorf("P6: a Unix socket opened under Linux: the lock did not hold")
 	}
@@ -891,6 +924,7 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	// without asking; not koy, which opens this laptop (TestTheOpenLaptop)
 	// nono's list of what it blocked, when a session fails
 	os.WriteFile(w.places.SettingsFile(), []byte("nono-list = true\n"), 0o600)
+	w.browserOn()
 	w.snapshot()
 	more := w.plantFolders()
 	out, err := w.kingo("", 15*time.Minute, append(append([]string{"kpo", "~/projects/practice"}, more...), strictOC...)...)
@@ -913,4 +947,5 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	w.checkFolders(line)
 	w.checkLinks("kpo", line)
 	w.commits()
+	w.checkAgentsBrowser()
 }

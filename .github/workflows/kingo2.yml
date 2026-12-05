@@ -116,12 +116,17 @@ jobs:
 
   # The real nono and the real Claude Code, started by kingo, with a
   # stand-in for OpenRouter (test/sandbox). It downloads the fixed copies.
+  # Also on Linux for arm64: kingo's lock of Unix sockets names the system
+  # calls by number, per processor type (internal/sandbox/unixlock_linux.go),
+  # and the browser's MCP server is what tries one (part 7c).
   sandbox:
     name: sandbox (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: *systems
+        include:
+          - os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
