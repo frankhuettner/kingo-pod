@@ -188,12 +188,16 @@ func (w *world) up(t *testing.T, dir string) (out, errOut string) {
 
 // down stops the apps of the course in dir, and logs how long it took and
 // each container's exit code. It fails for a container Podman had to kill
-// (137): every app must end on SIGTERM within its time (part 6q).
+// (137): every app must end on SIGTERM within its time (part 6q). Its own
+// look at the exit codes stays beside what kp down says of them (6r).
 func (w *world) down(t *testing.T, dir string) (code int, out string) {
 	t.Helper()
 	running, _ := w.podman("", "ps", "--filter", "name=^kingo-pod-", "--format", "{{.Names}}")
 	began := time.Now()
-	code, out, _ = w.kingo(dir, "down")
+	code, out, errOut := w.kingo(dir, "down")
+	if strings.Contains(errOut, "Podman ended it") {
+		t.Errorf("down: %s", errOut)
+	}
 	took := time.Since(began).Round(100 * time.Millisecond)
 	codes, _ := w.podman("", "ps", "-a", "--filter", "name=^kingo-pod-", "--format", "{{.Names}} {{.ExitCode}}")
 	t.Logf("down took %s; the containers' exit codes:\n%s", took, codes)
@@ -1776,6 +1780,23 @@ func TestAppsLifecycleInPodman(t *testing.T) {
 		}
 		if !answers("http://127.0.0.1:7706/healthz/readiness") {
 			t.Error("n8n does not answer")
+		}
+	})
+
+	// an app that does not end on SIGTERM: kp down names it (part 6r).
+	// sleep as a container's first process ignores SIGTERM, so Podman ends
+	// it after n8n's 10 s; it stands in for an n8n of another course.
+	t.Run("an app that does not stop within its time: kp down names it", func(t *testing.T) {
+		img, err := apps.Course{Name: c, From: "2.0.0"}.Image("postgres")
+		if err != nil {
+			t.Fatal(err)
+		}
+		stubborn := "kingo-pod-stubborn-2027-n8n"
+		w.podmanOut(t, "run", "-d", "--name", stubborn, "--label", "io.kp.course=stubborn-2027", "--entrypoint", "sleep", img.Ref(), "600")
+		t.Cleanup(func() { w.podmanOut(t, "rm", "-f", stubborn) })
+		code, _, errOut := w.kingo(dir, "down")
+		if code != 0 || !strings.Contains(errOut, "! n8n of stubborn-2027 did not stop within 10 s. Podman ended it.") || strings.Count(errOut, "Podman ended it") != 1 {
+			t.Errorf("down: %d %s", code, errOut)
 		}
 	})
 }

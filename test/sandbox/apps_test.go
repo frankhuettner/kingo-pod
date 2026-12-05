@@ -101,7 +101,11 @@ func TestAgentsReachTheApps(t *testing.T) {
 	if out, err := w.kingoEnv(run, "", 20*time.Minute, "up", dir); err != nil {
 		t.Fatalf("up: %v\n%s", err, out)
 	}
-	t.Cleanup(func() { w.kingoEnv(run, "", 5*time.Minute, "down") })
+	t.Cleanup(func() { // every app ends on SIGTERM within its time (parts 6q, 6r)
+		if out, err := w.kingoEnv(run, "", 5*time.Minute, "down"); err != nil || strings.Contains(out, "Podman ended it") {
+			t.Errorf("down: %v %s", err, out)
+		}
+	})
 	pg := "kingo-pod-" + c + "-postgres"
 	podman := exec.Command("podman", "exec", "-i", pg, "psql", "-U", "kingo", "-d", "classroom", "-q")
 	podman.Env = append(os.Environ(), "HOME="+w.home)

@@ -113,12 +113,13 @@ func lastWords(s string) string {
 
 // container is a container kingo made, as podman ps shows it.
 type container struct {
-	Name   string
-	State  string // running, exited, created …
-	Course string
-	Config string // the label with the sum of how kingo made it
-	Image  string // as podman run named it: "docker.io/n8nio/n8n@sha256:…"
-	Port   int    // the first port it publishes on the laptop; 0: none
+	Name     string
+	State    string // running, exited, created …
+	ExitCode int    // how it ended last: 137 when Podman killed it
+	Course   string
+	Config   string // the label with the sum of how kingo made it
+	Image    string // as podman run named it: "docker.io/n8nio/n8n@sha256:…"
+	Port     int    // the first port it publishes on the laptop; 0: none
 }
 
 // Labels kingo puts on what it makes, to find its own things.
@@ -130,11 +131,12 @@ const (
 
 // psRow is a container as podman ps --format json shows it.
 type psRow struct {
-	Names  []string          `json:"Names"`
-	State  string            `json:"State"`
-	Image  string            `json:"Image"`
-	Labels map[string]string `json:"Labels"`
-	Ports  []struct {
+	Names    []string          `json:"Names"`
+	State    string            `json:"State"`
+	ExitCode int               `json:"ExitCode"`
+	Image    string            `json:"Image"`
+	Labels   map[string]string `json:"Labels"`
+	Ports    []struct {
 		HostPort int `json:"host_port"`
 		Range    int `json:"range"`
 	} `json:"Ports"`
@@ -163,7 +165,7 @@ func containers(ctx context.Context, r Runner) ([]container, error) {
 	}
 	var list []container
 	for _, c := range rows {
-		k := container{Name: c.Names[0], State: c.State, Course: c.Labels[labelCourse], Config: c.Labels[labelConfig], Image: c.Image}
+		k := container{Name: c.Names[0], State: c.State, ExitCode: c.ExitCode, Course: c.Labels[labelCourse], Config: c.Labels[labelConfig], Image: c.Image}
 		if len(c.Ports) > 0 {
 			k.Port = c.Ports[0].HostPort
 		}

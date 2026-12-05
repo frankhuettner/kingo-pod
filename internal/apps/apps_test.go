@@ -180,6 +180,7 @@ type fake struct {
 	stdin    []string
 	envFiles []string // what each --env-file held when podman run read it
 	ps       string   // what ps answers
+	psLater  string   // what ps answers once a stop ran; "": ps
 	missing  map[string]bool
 	failOn   string // the first argument of a call that fails
 	notReady int    // PostgreSQL answers pg_isready only after so many tries
@@ -370,6 +371,8 @@ func (f *fake) Run(ctx context.Context, in io.Reader, out, errOut io.Writer, arg
 		return exitErr(125)
 	case args[0] == "pull":
 		delete(f.missing, "image "+args[len(args)-1])
+	case args[0] == "ps" && f.psLater != "" && len(f.called("stop")) > 0:
+		io.WriteString(out, f.psLater)
 	case args[0] == "ps" && f.live:
 		io.WriteString(out, f.livePS())
 	case args[0] == "ps":

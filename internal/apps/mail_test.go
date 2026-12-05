@@ -181,3 +181,26 @@ func TestStopEach(t *testing.T) {
 		t.Errorf("after a failure: %v %v", err, f.calls)
 	}
 }
+
+// kp down names an app that Podman had to end because it did not stop
+// within its time (part 6r), as ps shows it after the stop; not one that
+// stopped by itself, nor one that was not running before (a 137 of
+// earlier is not this stop's doing).
+func TestStopAllSaysWhatPodmanEnded(t *testing.T) {
+	row := func(app, state string, code int) string {
+		return fmt.Sprintf(`{"Names":["kingo-pod-om-2027-%s"],"State":%q,"ExitCode":%d,"Labels":{"io.kp.course":"om-2027"}}`, app, state, code)
+	}
+	f := &fake{ps: "[" + row("n8n", "running", 0) + "," + row("postgres", "running", 0) + "," + row("mail", "exited", 137) + "]",
+		psLater: "[" + row("n8n", "exited", 137) + "," + row("postgres", "exited", 0) + "," + row("mail", "exited", 137) + "]"}
+	m := newManager(t, f)
+	var said []string
+	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	if err := m.StopAll(context.Background()); err != nil || !slices.Equal(said, []string{"! n8n of om-2027 did not stop within 10 s. Podman ended it."}) {
+		t.Errorf("%v %q", err, said)
+	}
+	// nothing ran: no second look
+	f = &fake{ps: "[" + row("n8n", "exited", 137) + "]"}
+	if err := newManager(t, f).StopAll(context.Background()); err != nil || len(f.called("ps")) != 1 {
+		t.Errorf("nothing running: %v %v", err, f.calls)
+	}
+}
