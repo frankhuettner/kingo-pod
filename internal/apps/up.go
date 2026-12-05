@@ -125,17 +125,30 @@ func (m *Manager) StopAll(ctx context.Context) error {
 
 // stopEach runs "podman <verb> -t <seconds>" for the containers names,
 // each with its app's time to stop (App.Stop): the slower first, so that
-// Mail can note what it sent while PostgreSQL still runs.
+// Mail can note what it sent while PostgreSQL still runs, and PostgreSQL
+// after every app that uses it. Stopped beside it, n8n and Langflow did
+// not end within their 10 s and Podman killed them: every kp down took
+// 10 s (CI run 47519749333, exit code 137; part 6q).
 func stopEach(ctx context.Context, r Runner, verb, names []string) error {
 	by := map[int][]string{}
+	var last []string
 	for _, name := range names {
 		a, _ := appOf(name)
+		if a.Name == "postgres" {
+			last = append(last, name)
+			continue
+		}
 		by[a.stopSeconds()] = append(by[a.stopSeconds()], name)
 	}
 	for _, s := range slices.Backward(slices.Sorted(maps.Keys(by))) {
 		if _, err := output(ctx, r, nil, slices.Concat(verb, []string{"-t", strconv.Itoa(s)}, by[s])...); err != nil {
 			return err
 		}
+	}
+	if len(last) > 0 {
+		pg, _ := Lookup("postgres")
+		_, err := output(ctx, r, nil, slices.Concat(verb, []string{"-t", pg.wait()}, last)...)
+		return err
 	}
 	return nil
 }

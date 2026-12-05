@@ -191,6 +191,14 @@ func (w *world) down(t *testing.T, dir string) (code int, out string) {
 	code, out, _ = w.kingo(dir, "down")
 	codes, _ := w.podman("", "ps", "-a", "--format", "{{.Names}} {{.ExitCode}}")
 	t.Logf("down took %s; the containers' exit codes:\n%s", time.Since(began).Round(100*time.Millisecond), codes)
+	// 137: Podman killed it after its time to stop; every app must end on
+	// SIGTERM (part 6q: n8n and Langflow did not while PostgreSQL stopped
+	// beside them, and each kp down took 10 s)
+	for _, line := range strings.Split(strings.TrimSpace(codes), "\n") {
+		if name, exit, _ := strings.Cut(line, " "); exit == "137" {
+			t.Errorf("%s did not stop in its time: Podman killed it", name)
+		}
+	}
 	return code, out
 }
 
