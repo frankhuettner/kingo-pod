@@ -39,7 +39,7 @@ type Secrets struct {
 	// App are the apps' own secrets (App.Secrets): "n8n-runners" →
 	// "auth-token" → the token.
 	App map[string]map[string]string `toml:"app,omitempty"`
-	// Sums of what kingo put into the apps last: "n8n openrouter" → the
+	// Sums of what kingo put into the apps last: "n8n OpenRouter (your key)" → the
 	// sum of the credential. kingo puts it again only when it changed.
 	Sums map[string]string `toml:"sums,omitempty"`
 }
@@ -120,7 +120,7 @@ func (s Secrets) Named() map[string]string {
 // Get is the app app's own secret called name; "" when there is none yet.
 func (s Secrets) Get(app, name string) string { return s.App[app][name] }
 
-// slot names one thing kingo keeps in the app app: "n8n openrouter".
+// slot names one thing kingo keeps in the app app: "n8n OpenRouter (your key)".
 func slot(app, name string) string { return app + " " + name }
 
 // forget forgets what kingo put into the app app: it puts it all in again.

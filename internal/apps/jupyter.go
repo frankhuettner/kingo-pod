@@ -9,7 +9,7 @@ package apps
 // classroom, build only in the schema project). No key for models.
 //
 // n8n gets the way in too (part 6o; Frank, 5 Dec: "Über jupyter-mcp"): the
-// credential jupyter, for the MCP Client node and the MCP Client Tool of an
+// credential Jupyter (run code), for the MCP Client node and the MCP Client Tool of an
 // AI Agent, so that a workflow runs code in Jupyter's kernel. It gives n8n
 // no more of PostgreSQL than its own role student has, which reads and
 // writes public and project; agent reads public and builds in project.
@@ -45,7 +45,7 @@ func init() {
 		// address ("Allowed Domains", the MCP nodes check it as the HTTP
 		// Request node does).
 		credentials: func(c Course, sec Secrets) []n8nCredential {
-			return []n8nCredential{{Name: credJupyter, Type: "httpBearerAuth", Data: map[string]any{
+			return []n8nCredential{{Name: CredJupyter, Type: "httpBearerAuth", Data: map[string]any{
 				"token":                     sec.Get("jupyter", "token"),
 				"allowedHttpRequestDomains": "domains", "allowedDomains": c.Container("jupyter"),
 			}}}

@@ -496,18 +496,18 @@ func appsSection(names []string) string {
 	}
 	b.WriteString(". Reach them only this way; the sandbox opens nothing else.\n\n")
 	if slices.Contains(names, "n8n") {
-		b.WriteString("- n8n: its API at `$N8N_BASE_URL/api/v1/`, with the header `X-N8N-API-KEY: $N8N_API_KEY`. Your key makes, reads, changes and activates workflows and reads their executions; it does not delete workflows or make credentials. Use the credentials n8n has, by their names: `PostgreSQL (classroom)` for the database, and one per key, such as `OpenRouter (your key)`.\n")
+		b.WriteString("- n8n: its API at `$N8N_BASE_URL/api/v1/`, with the header `X-N8N-API-KEY: $N8N_API_KEY`. Your key makes, reads, changes and activates workflows and reads their executions; it does not delete workflows or make credentials. Use the credentials n8n has, by their names: `" + apps.CredClassroom + "` for the database, and one per key, such as `" + apps.CredOpenRouter + "`.\n")
 	}
 	if slices.Contains(names, "jupyter") {
 		b.WriteString("- Jupyter: your MCP server `jupyter` (jupyter-mcp) works in the student's notebooks, which are `notebooks/` of the project. Code you run there runs outside your sandbox, as the role `agent` in PostgreSQL.\n")
 		if slices.Contains(names, "n8n") {
-			b.WriteString("- n8n runs code in Jupyter too: an MCP Client node, or the MCP Client Tool of an AI Agent, with the endpoint `$N8N_JUPYTER_MCP_URL` and the credential `Jupyter (run code)` (Bearer Auth). The skill /use-the-apps has a node to copy.\n")
+			b.WriteString("- n8n runs code in Jupyter too: an MCP Client node, or the MCP Client Tool of an AI Agent, with the endpoint `$N8N_JUPYTER_MCP_URL` and the credential `" + apps.CredJupyter + "` (Bearer Auth). The skill /use-the-apps has a node to copy.\n")
 		}
 	}
 	if slices.Contains(names, "qdrant") {
 		b.WriteString("- Qdrant: its API at `$QDRANT_URL`, with the header `api-key: $QDRANT_API_KEY`.")
 		if slices.Contains(names, "n8n") {
-			b.WriteString(" In n8n it is the credential `Qdrant (vector search)`.")
+			b.WriteString(" In n8n it is the credential `" + apps.CredQdrant + "`.")
 		}
 		if slices.Contains(names, "langflow") {
 			b.WriteString(" In Langflow it is the global variables `qdrant_url` and `qdrant`.")
@@ -554,21 +554,21 @@ curl -s -H "$H" "$N8N_BASE_URL/api/v1/executions?workflowId=<id>&includeData=tru
 curl -s -H "$H" "$N8N_BASE_URL/api/v1/credentials"                  # their names and kinds, never their secrets
 ` + "```" + `
 
-- A workflow's node uses a credential by its ID and name: list the credentials and take the one named ` + "`PostgreSQL (classroom)`" + ` for the database, or the key's, such as ` + "`OpenRouter (your key)`" + `. kingo-pod's credentials name the app, and in brackets what they are for. You cannot make credentials; if one is missing, ask the student.
+- A workflow's node uses a credential by its ID and name: list the credentials and take the one named ` + "`" + apps.CredClassroom + "`" + ` for the database, or the key's, such as ` + "`" + apps.CredOpenRouter + "`" + `. kingo-pod's credentials name the app, and in brackets what they are for. You cannot make credentials; if one is missing, ask the student.
 - A webhook of an active workflow answers at ` + "`$N8N_BASE_URL/webhook/<path>`" + `.
 - You cannot delete a workflow. To start over, change it, or make a new one and ask the student to delete the old one.
 - Keep a copy of each workflow you make in the project, as JSON, so that the student's git has it.
 
 ### Code in Jupyter, from a workflow
 
-If the course has Jupyter, n8n has the credential ` + "`Jupyter (run code)`" + ` (Bearer Auth), and a workflow runs code in Jupyter's kernel through jupyter-mcp. Its address in n8n is in ` + "`$N8N_JUPYTER_MCP_URL`" + `, such as ` + "`http://kingo-pod-<course>-jupyter:8888/mcp`" + `: the name of Jupyter's container, which n8n reaches; ` + "`$JUPYTER_URL`" + ` is this laptop's address, which n8n does not reach. The node, with the credential's ID from the list:
+If the course has Jupyter, n8n has the credential ` + "`" + apps.CredJupyter + "`" + ` (Bearer Auth), and a workflow runs code in Jupyter's kernel through jupyter-mcp. Its address in n8n is in ` + "`$N8N_JUPYTER_MCP_URL`" + `, such as ` + "`http://kingo-pod-<course>-jupyter:8888/mcp`" + `: the name of Jupyter's container, which n8n reaches; ` + "`$JUPYTER_URL`" + ` is this laptop's address, which n8n does not reach. The node, with the credential's ID from the list:
 
 ` + "```" + `json
 {"name": "Jupyter", "type": "@n8n/n8n-nodes-langchain.mcpClient", "typeVersion": 1.1, "position": [400, 0],
  "parameters": {"serverTransport": "httpStreamable", "endpointUrl": "<the value of $N8N_JUPYTER_MCP_URL>",
    "authentication": "bearerAuth", "tool": {"__rl": true, "mode": "id", "value": "execute_code"},
    "inputMode": "json", "jsonInput": "{\"code\": \"print(6 * 7)\"}", "options": {}},
- "credentials": {"httpBearerAuth": {"id": "<its ID>", "name": "Jupyter (run code)"}}}
+ "credentials": {"httpBearerAuth": {"id": "<its ID>", "name": "` + apps.CredJupyter + `"}}}
 ` + "```" + `
 
 - ` + "`execute_code`" + ` saves nothing in a notebook. It runs in the kernel of the notebook last chosen with ` + "`use_notebook`" + `, by a workflow or by you, else in a kernel of its own; workflows and you share that kernel and its variables. ` + "`use_notebook`" + ` and ` + "`execute_cell`" + ` work in a notebook. Your own MCP server ` + "`jupyter`" + ` has the same tools: try one there first.

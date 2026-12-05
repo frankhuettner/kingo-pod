@@ -52,13 +52,8 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 			t.Errorf("no credential %s: %v", name, credsAfter)
 		}
 	}
-	if len(credsAfter) != len(credsBefore) {
+	if !slices.Equal(slices.Sorted(maps.Values(credsAfter)), slices.Sorted(maps.Values(credsBefore))) {
 		t.Errorf("credentials now: %v, with the last release %v", credsAfter, credsBefore)
-	}
-	for _, id := range credsBefore {
-		if !slices.Contains(slices.Collect(maps.Values(credsAfter)), id) {
-			t.Errorf("credential %s is gone: %v, with the last release %v", id, credsAfter, credsBefore)
-		}
 	}
 	// made anew or added on purpose since the last release (rc.12): none.
 	// A part that means to change a container names it here until the

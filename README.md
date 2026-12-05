@@ -340,7 +340,7 @@ load; `kp undo` brings it back), then the files come in (a file of yours
 that differs goes to `kingo-saved/<date-time>/`; files the packed file
 lacks stay), and the workflows and flows with their IDs, in place of the
 ones there or anew. A workflow's credentials are found by their name, so
-`openrouter` is your own on every laptop.
+`OpenRouter (your key)` is your own on every laptop.
 
 ## The course's commands
 
