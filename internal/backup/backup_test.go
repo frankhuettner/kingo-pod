@@ -333,11 +333,17 @@ Triage	2027-03-20 10:00:00+09	{"nodes": []}	f2	u1
 COPY public.execution_entity (id) FROM stdin;
 \.
 
+COPY public.setting (key, value) FROM stdin;
+startup-time-millis	1200
+settings-last-updated	2027-03-20
+theme	dark
+\.
+
 SELECT pg_catalog.setval('public.execution_entity_id_seq', 41, true);
 SELECT pg_catalog.setval('public.user_id_seq', 3, true);
 \unrestrict abc123
 `
-	noisy := []string{"user", "execution*", "flow.updated_at", `flow.user_id=\N`}
+	noisy := []string{"user", "execution*", "flow.updated_at", `flow.user_id=\N`, "setting.key=startup-time-millis", "setting.key=settings-last-updated"}
 	base := sum(dump, 1<<20, noisy...)
 	for _, c := range []struct {
 		name, dump string
@@ -356,6 +362,10 @@ SELECT pg_catalog.setval('public.user_id_seq', 3, true);
 		{"another column of its row", strings.Replace(dump, "{\"nodes\": []}\tf2", "{\"nodes\": [1]}\tf2", 1), false},
 		{"a row with a noisy value, made anew", strings.Replace(dump, "[]}\tf1\t", "[2]}\tf9\t", 1), true},
 		{"a row with a noisy value goes", strings.Replace(dump, "Basic Prompting\t2027-03-20 10:00:00+09\t{\"nodes\": []}\tf1\t\\N\n", "", 1), true},
+		// two noisy values of one column (Metabase's settings, part 7b)
+		{"the first of two noisy values", strings.Replace(dump, "millis\t1200", "millis\t1500", 1), true},
+		{"the second of two noisy values", strings.Replace(dump, "updated\t2027-03-20", "updated\t2027-03-21", 1), true},
+		{"a row of the same column without a noisy value", strings.Replace(dump, "theme\tdark", "theme\tlight", 1), false},
 	} {
 		got := sum(c.dump, 7, noisy...)
 		if (got == base) != c.same {
@@ -368,6 +378,23 @@ SELECT pg_catalog.setval('public.user_id_seq', 3, true);
 	// without noisy, the noisy rows count
 	if sum(dump, 64) == sum(strings.Replace(dump, "u1\t2027-03-20", "u1\t2027-03-21", 1), 64) {
 		t.Error("user counted without noisy")
+	}
+	// the lines it counts, as it counts them: no noisy rows or sequences,
+	// noisy columns blank
+	var lines []string
+	for _, l := range Counted([]byte(dump), noisy...) {
+		lines = append(lines, l[0]+" | "+l[1])
+	}
+	for _, want := range []string{"public.workflow_entity | w2\tReply", "public.flow | Triage\t\t{\"nodes\": []}\tf2\tu1",
+		"public.setting | theme\tdark", " | COPY public.setting (key, value) FROM stdin;"} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("no %q in %q", want, lines)
+		}
+	}
+	for _, l := range lines {
+		if strings.Contains(l, "u1\t2027") || strings.Contains(l, "Basic Prompting") || strings.Contains(l, "startup") || strings.Contains(l, "user_id_seq") || strings.Contains(l, "restrict") {
+			t.Errorf("counted: %q", l)
+		}
 	}
 }
 

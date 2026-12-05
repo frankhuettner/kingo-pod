@@ -74,10 +74,12 @@ type snapshots struct {
 }
 
 // reset is how kp apps gives an app a new login: the question, the line
-// under it, and what it does.
+// under it, and what it does; postgres: the new password goes straight
+// into the app's database, so PostgreSQL must run (n8n, Metabase).
 type reset struct {
 	ask, say string
 	do       func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error
+	postgres bool
 }
 
 // ResetQuestion is what kp apps asks before it gives the app called name a
@@ -105,6 +107,11 @@ func (m *Manager) ResetLogin(ctx context.Context, c Course, name string) ([][2]s
 	r := appHooks[name].reset
 	if r == nil {
 		return nil, fmt.Errorf("kingo-pod cannot give %s a new login", name)
+	}
+	if r.postgres {
+		if err := m.postgresRuns(ctx, c); err != nil {
+			return nil, err
+		}
 	}
 	if err := r.do(ctx, m, c, &sec, func() error { return SaveSecrets(m.Secrets, sec) }); err != nil {
 		return nil, err
