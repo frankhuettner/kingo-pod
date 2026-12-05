@@ -104,8 +104,9 @@ func TestRunArgs(t *testing.T) {
 		"run -d --name kingo-pod-abp-fmba-2027-n8n",
 		"--label io.kp.course=abp-fmba-2027 --label io.kp.app=n8n",
 		"--network kingo-pod-abp-fmba-2027 --ip 10.89.3.11",
-		// the others by name in /etc/hosts, not by Podman's DNS
-		"--add-host kingo-pod-abp-fmba-2027-postgres:10.89.3.10 --add-host kingo-pod-abp-fmba-2027-langflow:10.89.3.12",
+		// the others by name in /etc/hosts, not by Podman's DNS: by the
+		// apps' names and their containers', and its own app's (part 7a)
+		"--add-host postgres:10.89.3.10 --add-host kingo-pod-abp-fmba-2027-postgres:10.89.3.10 --add-host n8n:10.89.3.11 --add-host langflow:10.89.3.12 --add-host kingo-pod-abp-fmba-2027-langflow:10.89.3.12",
 		"-p 127.0.0.1:7706:5678",
 		"-v kingo-pod-abp-fmba-2027-n8n:/home/node/.n8n",
 		"-v " + filepath.Join(c.Dir, "files-for-apps") + ":/files-for-apps",
@@ -118,7 +119,7 @@ func TestRunArgs(t *testing.T) {
 	if strings.Contains(line, "n8npassword") || strings.Contains(line, "-e ") {
 		t.Errorf("a secret on the command line: %s", line)
 	}
-	for _, want := range []string{"DB_POSTGRESDB_HOST=kingo-pod-abp-fmba-2027-postgres", "DB_POSTGRESDB_PASSWORD=n8npassword",
+	for _, want := range []string{"DB_POSTGRESDB_HOST=postgres", "DB_POSTGRESDB_PASSWORD=n8npassword",
 		"WEBHOOK_URL=http://localhost:7706/", "TZ=Asia/Seoul", "N8N_RESTRICT_FILE_ACCESS_TO=/files-for-apps"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("no %q in %v", want, env)
@@ -162,7 +163,7 @@ func TestLangflowArgs(t *testing.T) {
 	if line := strings.Join(args, " "); !strings.Contains(line, "-p 127.0.0.1:9888:7860") || !strings.Contains(line, "kingo-pod-abp-fmba-2027-langflow:/app/data") {
 		t.Errorf("langflow: %s", line)
 	}
-	for _, want := range []string{"LANGFLOW_DATABASE_URL=postgresql://langflow:lfpw@kingo-pod-abp-fmba-2027-postgres:5432/langflow",
+	for _, want := range []string{"LANGFLOW_DATABASE_URL=postgresql://langflow:lfpw@postgres:5432/langflow",
 		"LANGFLOW_AUTO_LOGIN=true"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("no %q in %v", want, env)

@@ -1,5 +1,7 @@
 package apps
 
+import "strings"
+
 // Jupyter, for the course's optimization (plan of step 6, part 6f):
 // notebooks in Python and Julia, in the project's notebooks/, with a token
 // of its own. jupyter-mcp runs inside it (images/jupyter): the agent works
@@ -16,7 +18,7 @@ package apps
 func init() {
 	appHooks["jupyter"] = hooks{
 		env: func(r runCtx) map[string]string {
-			env := classroomEnv(r.c, "agent", r.sec.Postgres.Agent)
+			env := classroomEnv("agent", r.sec.Postgres.Agent)
 			// Jupyter Server takes its token from JUPYTER_TOKEN
 			env["JUPYTER_TOKEN"] = r.sec.Get("jupyter", "token")
 			return env
@@ -30,7 +32,7 @@ func init() {
 			// the address a workflow the agent builds gives the MCP Client
 			// node: n8n's, in the course's network, not this laptop's
 			if c.Runs("n8n") {
-				env["N8N_JUPYTER_MCP_URL"] = c.NetworkURL(a) + appHooks["jupyter"].mcp.path
+				env["N8N_JUPYTER_MCP_URL"] = NetworkURL(a) + appHooks["jupyter"].mcp.path
 			}
 			return env
 		},
@@ -47,7 +49,7 @@ func init() {
 		credentials: func(c Course, sec Secrets) []n8nCredential {
 			return []n8nCredential{{Name: CredJupyter, Type: "httpBearerAuth", Data: map[string]any{
 				"token":                     sec.Get("jupyter", "token"),
-				"allowedHttpRequestDomains": "domains", "allowedDomains": c.Container("jupyter"),
+				"allowedHttpRequestDomains": "domains", "allowedDomains": strings.Join(c.networkNames("jupyter"), ","),
 			}}}
 		},
 		login: func(sec Secrets) [][2]string {
