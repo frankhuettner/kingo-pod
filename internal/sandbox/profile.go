@@ -124,7 +124,7 @@ func Profile(s Spec) map[string]any {
 		// listen too (Seatbelt cannot limit that to a port). Linux: open_port
 		// 0 is refused there; Landlock knows ports, not addresses, so every
 		// port opens to every address, the internet's too, past nono's proxy,
-		// which holds the keys (nono 0.82: sandbox/macos.rs, sandbox/linux.rs).
+		// which holds the keys (nono 0.83: sandbox/macos.rs, sandbox/linux.rs).
 		// WSL: the network is open anyway.
 		overrides["macos"] = map[string]any{"network": map[string]any{"open_port": []int{0}}}
 		linux["open_port_range"] = [][2]int{{1, 65535}}
@@ -167,7 +167,7 @@ func Profile(s Spec) map[string]any {
 		// injects the key. With a route nono runs its proxy, and on a Mac it
 		// then writes (deny network*), which keeps the agent from Unix
 		// sockets too (Docker, Podman): connect(2) to one is network-outbound
-		// there (nono 0.82, sandbox/macos.rs). Without a route or a proxy
+		// there (nono 0.83, sandbox/macos.rs). Without a route or a proxy
 		// nono allows all network on a Mac, those sockets too. Both ways
 		// have one (Login: claude_code_oauth); probe 5 of step 4 found the
 		// sockets closed with kc and kcl, and O6 and O7 show it in every
@@ -196,7 +196,12 @@ func Profile(s Spec) map[string]any {
 					"request_nonce_fields": []string{"access_token", "refresh_token"},
 				}},
 				// platform.claude.com too: without it every other address on
-				// that host gets 502 from nono (found on 14 Nov 2026).
+				// that host gets 502 from nono (found on 14 Nov 2026; Claude
+				// Code first asks /v1/oauth/hello there, nono issue 2394). nono
+				// 0.83 can let listed paths pass alone instead
+				// (passthrough_paths), without stand-ins turning real on that
+				// host. Which paths Claude Code needs there shows only a real
+				// login on a laptop, so this waits for one.
 				"api_hosts": []string{"https://api.anthropic.com", "https://platform.claude.com"},
 			},
 		}

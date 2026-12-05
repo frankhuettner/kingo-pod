@@ -24,7 +24,7 @@ func TestLoginStore(t *testing.T) {
 	}
 }
 
-// nono 0.82's file (persist.rs): version, and each stand-in with its real
+// nono 0.83's file (persist.rs, as in 0.82): version, and each stand-in with its real
 // token, who may use it and when nono captured it.
 const store = `{
   "version": 1,

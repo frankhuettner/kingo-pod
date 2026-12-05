@@ -1,7 +1,8 @@
 # The fixed copies kingo starts, with the SHA-256 of each download.
 # Raised only after a green CI and a short real run with GLM (Skizze,
-# Runde 34). Sources, checked on 30 Nov 2026:
-#   nono:        github.com/nolabs-ai/nono/releases/tag/v0.82.0 (SHA256SUMS.txt)
+# Runde 34). Sources, checked on 30 Nov 2026 (nono on 5 Dec 2026):
+#   nono:        github.com/nolabs-ai/nono/releases/tag/v0.83.0 (SHA256SUMS.txt;
+#                Frank, 5 Dec: "Jetzt auf 0.83.0")
 #   Claude Code: downloads.claude.ai/claude-code-releases/2.1.326/manifest.json,
 #                GPG signature checked (key 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE);
 #                2.1.326 is the "stable" pointer of that day
@@ -16,22 +17,22 @@
 #                registry's sha512 on 30 Nov
 
 [nono]
-version = "0.82.0"
+version = "0.83.0"
 [nono.darwin-arm64]
-url = "https://github.com/nolabs-ai/nono/releases/download/v0.82.0/nono-v0.82.0-aarch64-apple-darwin.tar.gz"
-sha256 = "a11760b1d5e947152d1fdc6497b2aba2e4185061a56390b2f1137c83cef3b5a4"
+url = "https://github.com/nolabs-ai/nono/releases/download/v0.83.0/nono-v0.83.0-aarch64-apple-darwin.tar.gz"
+sha256 = "7a9f09e9384fa8cbb3cf557d3d085791f97e6e83271fc71f92361b16bf50075a"
 member = "nono"
 [nono.darwin-amd64]
-url = "https://github.com/nolabs-ai/nono/releases/download/v0.82.0/nono-v0.82.0-x86_64-apple-darwin.tar.gz"
-sha256 = "e3bfed8b5eb7e6332ffc9fc5e88ef72338ea7a9bc8a7f0700479aab395bcf635"
+url = "https://github.com/nolabs-ai/nono/releases/download/v0.83.0/nono-v0.83.0-x86_64-apple-darwin.tar.gz"
+sha256 = "3d3978442b11b2d027e7cd59c602aa65fe3f525236eaad5c2ea858bb4b856bde"
 member = "nono"
 [nono.linux-arm64]
-url = "https://github.com/nolabs-ai/nono/releases/download/v0.82.0/nono-v0.82.0-aarch64-unknown-linux-gnu.tar.gz"
-sha256 = "de16b663f1941b4ff8500f75f34d10a497ef1d1934281573888fb9e808dab53e"
+url = "https://github.com/nolabs-ai/nono/releases/download/v0.83.0/nono-v0.83.0-aarch64-unknown-linux-gnu.tar.gz"
+sha256 = "32916356a4c3a4d73a0ebe49586fddab0e8bd9d09652add359785ea02da5bed2"
 member = "nono"
 [nono.linux-amd64]
-url = "https://github.com/nolabs-ai/nono/releases/download/v0.82.0/nono-v0.82.0-x86_64-unknown-linux-gnu.tar.gz"
-sha256 = "81d7a5616622dcf68ca0ed2b7e6b3af08c1216fb0c42dc6d7ecfbd2bbf2d3f50"
+url = "https://github.com/nolabs-ai/nono/releases/download/v0.83.0/nono-v0.83.0-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "e3e659589a8cfc7676d228c7e0657288f86c8cee83dce3947c7debeccce45aab"
 member = "nono"
 
 [claude]

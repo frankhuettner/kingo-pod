@@ -73,7 +73,7 @@ see "The open laptop").
     hold.
 - What nono's proxy leaves open: it forwards to every address on this
   laptop (nono's docs, networking, "Always-Denied Destinations": "Private
-  network addresses … are allowed"; no setting of nono 0.82 changes that
+  network addresses … are allowed"; no setting of nono 0.83 changes that
   without closing the internet too). `NO_PROXY` holds this laptop, so
   ordinary programs go there directly, where the sandbox refuses them but
   the open ports (A14); one that sends its request to the proxy on purpose
@@ -95,7 +95,7 @@ see "The open laptop").
 | writing anywhere outside its project and its own folders | P2 |
 | writing in a folder it was given to read (it reads there: P14; it writes in one to read and write: P16) | P15 |
 | your key, OpenRouter's or Anthropic's: not in its environment, not through `kp keys get`, not in `keys.toml` | P3, P4, P7 |
-| Unix sockets (Docker, Podman, systemd), in every mode, y too: on a Mac nono's `(deny network*)` (connect to a socket is network-outbound there; nono 0.82, sandbox/macos.rs), under Linux and WSL kingo-pod's own lock (seccomp), as Landlock does not cover sockets | P6, O6, O7 |
+| Unix sockets (Docker, Podman, systemd), in every mode, y too: on a Mac nono's `(deny network*)` (connect to a socket is network-outbound there; nono 0.83, sandbox/macos.rs), under Linux and WSL kingo-pod's own lock (seccomp), as Landlock does not cover sockets | P6, O6, O7 |
 | another project's conversations (in that project) and config (in kingo-pod's folder) | P8 |
 | another project's temp files | P12 |
 | the temp files of Claude Code outside kingo-pod (`/tmp/claude-<uid>`) | P9 |

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// nono's file of logins (nono 0.82): the Claude login's stand-ins and one
+// nono's file of logins (nono 0.83): the Claude login's stand-ins and one
 // of another login, which kp login logout leaves alone.
 const nonoStore = `{"version": 1, "tokens": {
   "sk-ant-oat01-aaa": {"real": "real-access", "admitted_consumers": ["oauth.claude_code", "proxy.claude_code_oauth_0", "proxy.claude_code_oauth_1"], "created_at_secs": 1},

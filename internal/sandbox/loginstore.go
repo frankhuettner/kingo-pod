@@ -16,7 +16,7 @@ import (
 // nono's store, where they mark the tokens of this login: nono lets a token
 // be used by "oauth.<provider>" at the token endpoint and by
 // "proxy.<route>" (with "_<n>" when the provider has more than one api_host)
-// on the way to the model (nono 0.82: proxy_runtime.rs).
+// on the way to the model (nono 0.83: proxy_runtime.rs, as in 0.82).
 const (
 	ClaudeProvider = "claude_code"
 	ClaudeRoute    = "claude_code_oauth"
@@ -25,7 +25,7 @@ const (
 // LoginStore is the file where nono keeps the real tokens of every login it
 // captured, as plain text, readable by the owner only, for 90 days:
 // $XDG_STATE_HOME/nono/oauth-capture/providers.json, else under
-// ~/.local/state, on a Mac too (nono 0.82: state_paths.rs, proxy_runtime.rs).
+// ~/.local/state, on a Mac too (nono 0.83: state_paths.rs, proxy_runtime.rs).
 // nono itself has no command to forget them. kingo starts nono with the
 // student's XDG_STATE_HOME (agent.environment keeps it).
 func LoginStore(getenv func(string) string, home string) string {
@@ -39,7 +39,7 @@ func LoginStore(getenv func(string) string, home string) string {
 // ForgetLogin deletes from nono's store at path every token that provider or
 // route may use, and reports how many it deleted. The tokens of other logins
 // stay as they are, also the fields kingo does not know. No file: nothing to
-// do. A store of another format than nono 0.82's (version 1) is an error,
+// do. A store of another format than nono 0.83's (version 1) is an error,
 // and ForgetLogin changes nothing then.
 //
 // nono reads the file when a sandbox starts and writes all it holds when it
