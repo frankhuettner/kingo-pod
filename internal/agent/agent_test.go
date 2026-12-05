@@ -98,3 +98,81 @@ func TestMCPOfTheApps(t *testing.T) {
 		t.Errorf("without MCP: %v %v", err, p.Argv)
 	}
 }
+
+// A project with a browser: both agents start browser-mcp themselves, as a
+// server of their own inside the sandbox; its tools go without asking, the
+// one that runs code asks; without the tools written, or without the
+// project's browser, nothing of it (part 7c).
+func TestTheProjectsBrowser(t *testing.T) {
+	h := t.TempDir()
+	tools := filepath.Join(h, "programs", "tools", "abc")
+	e := Env{ServerPort: 4096, Tools: tools, Places: places.Places{Home: h, Share: filepath.Join(h, "share"), Cache: filepath.Join(h, "cache"), State: filepath.Join(h, "state")}}
+	server := filepath.Join(tools, "bin", "browser-mcp")
+	files := func(agent string, browser bool, e Env) (mcp, settings string, p Plan) {
+		t.Helper()
+		p, err := Build(Request{Agent: agent, KeyID: "openrouter", KeyKind: "openrouter", ID: "abcdefghij", Dir: filepath.Join(h, "practice"), Browser: browser}, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for path, data := range p.Files {
+			switch {
+			case strings.HasSuffix(path, "kingo-mcp.json"), strings.HasSuffix(path, "opencode.json"):
+				mcp = string(data)
+			}
+			if strings.HasSuffix(path, "kingo-settings.json") || strings.HasSuffix(path, "opencode.json") {
+				settings = string(data)
+			}
+		}
+		return mcp, settings, p
+	}
+
+	mcp, settings, p := files("claude", true, e)
+	if !strings.Contains(mcp, `"type": "stdio"`) || !strings.Contains(mcp, `"command": "`+server+`"`) || !slices.Contains(p.Argv, "--mcp-config") {
+		t.Errorf("claude, the server: %s %v", mcp, p.Argv)
+	}
+	if !strings.Contains(settings, `"mcp__browser"`) || !strings.Contains(settings, `"mcp__browser__browser_run_code_unsafe"`) {
+		t.Errorf("claude, the rules: %s", settings)
+	}
+	note := strings.Join(p.Argv, " ")
+	if !strings.Contains(note, "This project gives you a browser") || strings.Contains(note, "With the open laptop") {
+		t.Errorf("claude, the start note: %v", p.Argv)
+	}
+
+	mcp, _, p = files("opencode", true, e)
+	if !strings.Contains(mcp, `"type": "local"`) || !strings.Contains(mcp, server) || !strings.Contains(mcp, `"codemode": false`) ||
+		!strings.Contains(mcp, `"action": "browser_browser_run_code_unsafe"`) {
+		t.Errorf("opencode: %s", mcp)
+	}
+	var note2 bool
+	for _, data := range p.Files {
+		note2 = note2 || strings.Contains(string(data), "This project gives you a browser")
+	}
+	if !note2 {
+		t.Error("opencode: no start note of the browser")
+	}
+
+	// with y: the note says that this laptop's pages open
+	pl, err := Build(Request{Agent: "claude", KeyID: "openrouter", KeyKind: "openrouter", ID: "abcdefghij", Dir: filepath.Join(h, "practice"), Browser: true, Yolo: true}, e)
+	if err != nil || !strings.Contains(strings.Join(pl.Argv, " "), "With the open laptop, its pages of this laptop open too") {
+		t.Errorf("claude y: %v %v", err, pl.Argv)
+	}
+
+	// no browser in the project, or no tools this start: none of it
+	for _, c := range []struct {
+		browser bool
+		tools   string
+	}{{false, tools}, {true, ""}} {
+		e2 := e
+		e2.Tools = c.tools
+		for _, agent := range []string{"claude", "opencode"} {
+			mcp, settings, p := files(agent, c.browser, e2)
+			if strings.Contains(mcp+settings, "browser-mcp") || strings.Contains(settings, "mcp__browser") || strings.Contains(mcp, "browser_browser") ||
+				strings.Contains(strings.Join(p.Argv, " "), "gives you a browser") {
+				t.Errorf("%s, browser %v, tools %q: %s %s", agent, c.browser, c.tools, mcp, settings)
+			}
+			if agent == "claude" && slices.Contains(p.Argv, "--mcp-config") {
+				t.Errorf("claude without servers: %v", p.Argv)
+			}
+		}
+	}
+}

@@ -1,10 +1,12 @@
 // Package tools writes look and clickthrough, the two commands with which an
 // agent sees and tries the pages it writes (kingo 1.4: setup/claude/bin,
-// clickthrough-setup.js). look makes pictures of an HTML page; clickthrough
-// runs a script that clicks through one. Both run inside the sandbox, with
-// kingo's browser, Node.js and playwright-core, and with the locks of
-// setup.js: no page reaches a service on this laptop over http or a
-// WebSocket.
+// clickthrough-setup.js), and browser-mcp, Playwright's MCP server for a
+// project whose agents have a browser (part 7c). look makes pictures of an
+// HTML page; clickthrough runs a script that clicks through one;
+// browser-mcp lets the agent do it step by step. All three run inside the
+// sandbox, with kingo's browser, Node.js and playwright-core, and with the
+// locks of setup.js: no page reaches a service on this laptop over http or
+// a WebSocket.
 //
 // kingo writes them before each session, with the paths of the fixed
 // copies, into a folder named after its content: a session that runs keeps
@@ -48,6 +50,7 @@ var files = []struct {
 }{
 	{"bin/look", "assets/look.sh", 0o755},
 	{"bin/clickthrough", "assets/clickthrough.sh", 0o755},
+	{"bin/browser-mcp", "assets/browser-mcp.sh", 0o755},
 	{"setup.js", "assets/setup.js", 0o644},
 	{"look.cjs", "assets/look.cjs", 0o644},
 }
@@ -111,4 +114,19 @@ When ` + "`$KINGO_OPEN_LAPTOP`" + ` is 1, the student started you without questi
 Start every server on 127.0.0.1, never on all network cards (0.0.0.0), where everyone in the same Wi-Fi reaches it: ` + "`python3 -m http.server --bind 127.0.0.1`" + `, ` + "`vite --host 127.0.0.1`" + `, ` + "`uvicorn --host 127.0.0.1`" + `.
 
 When look or clickthrough says the browser is missing or cannot start, do not try to install anything: tell the student the command it names.
+
+A browser you drive step by step (open a page, click, type, read it), with the same locks, comes when the student gives this project a browser: ` + "`kp projects`" + `, then the project, then "Give its agents a browser" (or ` + "`kp projects browser on`" + ` in the project's folder), and a new start. Then you have the tools of the server ` + "`browser`" + `.
 `
+
+// MCPServer is the name of browser-mcp among the agent's MCP servers: its
+// tools are browser_navigate and the like, which Claude Code calls
+// mcp__browser__browser_navigate and OpenCode browser_browser_navigate.
+const MCPServer = "browser"
+
+// RunCode is the tool of browser-mcp that runs code the agent writes in the
+// server: it asks first, as a command does (part 7c).
+const RunCode = "browser_run_code_unsafe"
+
+// BrowserNote is what the agent learns at a start in a project with a
+// browser (kp projects browser on).
+const BrowserNote = "This project gives you a browser: the tools of the MCP server browser (browser_navigate, browser_snapshot, browser_click, browser_type, browser_take_screenshot and more). It is the browser of look and clickthrough, with their locks: it opens https pages and files (file:// addresses of your project), and this project's dev server on port $KINGO_DEV_PORT; http addresses and WebSockets of other services on this laptop are closed, so that no page reaches them. Pictures go to look/browser/. Use it to check the pages you write, step by step, as a person would."

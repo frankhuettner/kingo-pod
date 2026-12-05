@@ -322,3 +322,45 @@ func TestShortThroughALink(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+// kp projects browser on|off: the project's agents get Playwright's MCP
+// server from their next start, or no longer (part 7c).
+func TestProjectsBrowser(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	installed(t, l, "nono", "claude")
+	if r := l.run("", "projects", "browser", "maybe", dir); r.code == 0 || !strings.Contains(r.err, "takes on or off") {
+		t.Errorf("maybe: %d %q", r.code, r.err)
+	}
+	if r := l.run("", "projects", "browser", "on", "~/elsewhere"); r.code == 0 || !strings.Contains(r.err, "is not a kingo-pod project") {
+		t.Errorf("not a project: %d %q", r.code, r.err)
+	}
+	r := l.run("", "projects", "browser", "on", "~/projects/practice")
+	if r.code != 0 || !strings.Contains(r.out, "✓ The agents of practice have a browser from their next start") || !projects(t, l).Projects[0].Browser {
+		t.Fatalf("on: %d %q %q", r.code, r.out, r.err)
+	}
+	if r := l.run("", "projects", "browser", "on", "~/projects/practice"); !strings.Contains(r.out, "have a browser already") {
+		t.Errorf("on again: %q", r.out)
+	}
+	if r := l.run("", "projects"); !strings.Contains(r.out, "browser") {
+		t.Errorf("the list does not say so: %q", r.out)
+	}
+	if r := l.run("", "kpc", dir); r.code != 0 {
+		t.Fatalf("kpc: %d %q", r.code, r.err)
+	}
+	mcp, err := os.ReadFile(filepath.Join(agentDir(t, l, "claude"), "kingo-mcp.json"))
+	if err != nil || !strings.Contains(string(mcp), "/bin/browser-mcp") {
+		t.Errorf("kingo-mcp.json: %v %s", err, mcp)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(only(t, filepath.Join(l.places.Programs(), "tools", "*", "bin", "browser-mcp"))), "browser-mcp")); err != nil {
+		t.Error(err)
+	}
+	r = l.run("", "projects", "browser", "off", "~/projects/practice")
+	if r.code != 0 || !strings.Contains(r.out, "✓ The agents of practice have no browser from their next start") || projects(t, l).Projects[0].Browser {
+		t.Fatalf("off: %d %q %q", r.code, r.out, r.err)
+	}
+	l.run("", "kpc", dir)
+	if mcp, err := os.ReadFile(filepath.Join(agentDir(t, l, "claude"), "kingo-mcp.json")); err == nil && strings.Contains(string(mcp), "browser-mcp") {
+		t.Errorf("off, and the agent still gets it: %s", mcp)
+	}
+}

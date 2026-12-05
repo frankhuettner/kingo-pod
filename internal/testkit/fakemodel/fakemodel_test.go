@@ -78,3 +78,38 @@ func TestLook(t *testing.T) {
 		t.Errorf("Around: %q", got)
 	}
 }
+
+// With Browse, the browser's tool opens the page first, then the probe runs,
+// then the last words; without the tool offered, the probe comes first.
+func TestBrowse(t *testing.T) {
+	s := &Server{Probe: "echo hi", Browse: "file:///p/page.html"}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	msgs := func(body string) string { return post(t, srv.URL+"/anthropic/v1/messages", body) }
+	tools := `"tools":[{"name":"Bash"},{"name":"mcp__browser__browser_navigate"}]`
+	first := msgs(`{"stream":false,` + tools + `,"messages":[{"role":"user","content":"go"}]}`)
+	if !strings.Contains(first, `"name":"mcp__browser__browser_navigate"`) || !strings.Contains(first, `"url":"file:///p/page.html"`) {
+		t.Errorf("first:\n%s", first)
+	}
+	one := `{"role":"user","content":[{"type":"tool_result","content":[{"type":"text","text":"PAGE"}]}]}`
+	second := msgs(`{"stream":false,` + tools + `,"messages":[{"role":"user","content":"go"},` + one + `]}`)
+	if !strings.Contains(second, `"name":"Bash"`) || !strings.Contains(second, "echo hi") {
+		t.Errorf("second:\n%s", second)
+	}
+	third := msgs(`{"stream":false,` + tools + `,"messages":[{"role":"user","content":"go"},` + one + `,` + one + `]}`)
+	if !strings.Contains(third, Done) {
+		t.Errorf("third:\n%s", third)
+	}
+	if n := s.Notes(); len(n) != 3 || n[0].Kind != "browse call" || n[1].Kind != "tool call" || n[2].Kind != "last words" {
+		t.Errorf("notes %+v", n)
+	}
+	// OpenCode's names
+	chat := post(t, srv.URL+"/chat/completions", `{"stream":false,"tools":[{"type":"function","function":{"name":"shell"}},{"type":"function","function":{"name":"browser_browser_navigate"}}],"messages":[{"role":"user","content":"go"}]}`)
+	if !strings.Contains(chat, `"name":"browser_browser_navigate"`) || !strings.Contains(chat, `file:///p/page.html`) {
+		t.Errorf("chat:\n%s", chat)
+	}
+	// no browser offered: the probe first
+	if got := msgs(`{"stream":false,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":"go"}]}`); !strings.Contains(got, "echo hi") {
+		t.Errorf("without the tool:\n%s", got)
+	}
+}

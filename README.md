@@ -143,6 +143,13 @@ student's dev server (`KINGO_DEV_PORT`, 5173). Each project's
 `ai-briefing/from-kingo-pod/look-at-pages.md` tells the agent. The details, and
 what the sandbox allows for it: `docs/sandbox.md`.
 
+A project can also give its agents a browser they drive themselves, step by
+step (open a page, click, type, read it): `kp projects browser on` in the
+project's folder, or `kp projects` → the project → "Give its agents a
+browser". It is Playwright's MCP server, with the same browser and locks,
+inside the sandbox; its tools take room in every request to the model, so it
+is off until a project turns it on (`kp projects browser off`).
+
 ## Apps
 
 A course can bring apps, with PostgreSQL always beside them. kingo-pod runs

@@ -16,7 +16,7 @@ func TestWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"bin/look", "bin/clickthrough"} {
+	for _, name := range []string{"bin/look", "bin/clickthrough", "bin/browser-mcp"} {
 		path := filepath.Join(dir, name)
 		fi, err := os.Stat(path)
 		if err != nil || fi.Mode().Perm() != 0o755 {
@@ -42,6 +42,27 @@ func TestWrite(t *testing.T) {
 	out, _ = exec.Command(filepath.Join(dir, "bin", "clickthrough"), "--dev", "05173", "x.cjs").CombinedOutput()
 	if !strings.Contains(string(out), "without leading zeros") {
 		t.Errorf("--dev 05173: %s", out)
+	}
+	// browser-mcp: kingo's settings only, and it says what to do without the copies
+	out, err = exec.Command(filepath.Join(dir, "bin", "browser-mcp"), "--isolated").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "it takes no arguments") {
+		t.Errorf("browser-mcp --isolated: %v %s", err, out)
+	}
+	out, err = exec.Command(filepath.Join(dir, "bin", "browser-mcp")).CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "Node.js is not there yet") {
+		t.Errorf("browser-mcp without Node.js: %v %s", err, out)
+	}
+	mcp, _ := os.ReadFile(filepath.Join(dir, "bin", "browser-mcp"))
+	for _, want := range []string{"--require " + `"$here/setup.js"`, "lib/entry/mcp.js", "--no-webmcp", "--block-service-workers", "--headless",
+		"KINGO_BROWSER_MCP=1", "--executable-path " + `"$browser"`} {
+		if !strings.Contains(string(mcp), want) {
+			t.Errorf("browser-mcp lacks %q", want)
+		}
+	}
+	for _, not := range []string{"--isolated", "--port", "--cdp-endpoint", "--extension", "--endpoint"} {
+		if strings.Contains(strings.SplitN(string(mcp), "exec ", 2)[1], not) {
+			t.Errorf("browser-mcp starts the server with %s", not)
+		}
 	}
 
 	// the same again: the same folder; other paths: another, and the one before stays
@@ -70,7 +91,7 @@ func TestWrite(t *testing.T) {
 }
 
 func TestBriefingNamesBoth(t *testing.T) {
-	for _, want := range []string{"look <file.html>", "clickthrough <script.cjs>", "--dev <port>", "$KINGO_DEV_PORT"} {
+	for _, want := range []string{"look <file.html>", "clickthrough <script.cjs>", "--dev <port>", "$KINGO_DEV_PORT", "kp projects browser on"} {
 		if !strings.Contains(Briefing, want) {
 			t.Errorf("the briefing lacks %q", want)
 		}

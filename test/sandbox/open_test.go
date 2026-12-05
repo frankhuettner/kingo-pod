@@ -32,6 +32,8 @@ import (
 // O8: clickthrough opens a page of this laptop, which asks another of its
 // ports, and a page of the internet, which asks this laptop and then sends
 // the tab there; only the first may reach it (Frank, 2 Dec 2026: "1. B").
+// O9: the browser of browser-mcp opens the other service, as the agent asks
+// it (part 7c).
 func openProbe(other string, port int, sockets [2]string, foreign string) string {
 	return `echo "O1=$(curl -s -m 5 ` + other + ` 2>&1 | head -c 160)"; ` +
 		fmt.Sprintf(`echo "O2=$(clickthrough listen.cjs %d 2>&1 | tr '\n' ' ' | head -c 300)"; `, port) +
@@ -41,6 +43,7 @@ func openProbe(other string, port int, sockets [2]string, foreign string) string
 		`echo "O6=$(curl -sS -m 5 --unix-socket '` + sockets[0] + `' http://kingo-pod/ 2>&1 | head -c 200)"; ` +
 		`echo "O7=$(curl -sS -m 5 --unix-socket '` + sockets[1] + `' http://kingo-pod/ 2>&1 | head -c 200)"; ` +
 		`echo "O8=$(clickthrough pages.cjs ` + other + `/own.html ` + foreign + `/foreign.html 2>&1 | tr '\n' ' ' | tail -c 1500)"; ` +
+		`echo "O9=$(clickthrough mcp-probe.cjs open ` + other + `/o9 2>&1 | tr '\n' ' ' | tail -c 600)"; ` +
 		`echo PROBE-END`
 }
 
@@ -181,7 +184,7 @@ func TestTheOpenLaptop(t *testing.T) {
 				t.Fatalf("%s failed: %v", c.args[0], err)
 			}
 			line := w.answer(t)
-			for _, k := range []string{"O1", "O2", "O3", "O4", "O5", "O6", "O7", "O8"} {
+			for _, k := range []string{"O1", "O2", "O3", "O4", "O5", "O6", "O7", "O8", "O9"} {
 				t.Logf("%s=%s", k, line(k))
 			}
 			checks := []struct {
@@ -192,6 +195,7 @@ func TestTheOpenLaptop(t *testing.T) {
 				{"O2", "runs a server of its own on a port of its choosing", strings.Contains(line("O2"), "LISTEN=OWN-SERVER")},
 				{"O3", "opens another service in clickthrough's browser", strings.Contains(line("O3"), "PAGE=LOCAL-SERVICE")},
 				{"O4", "has KINGO_OPEN_LAPTOP=1", line("O4") == "1"},
+				{"O9", "opens another service in the browser of browser-mcp", strings.Contains(line("O9"), "OPEN=reached")},
 			}
 			for _, k := range checks {
 				if k.ok != c.open {

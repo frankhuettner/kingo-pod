@@ -167,6 +167,11 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if pkgs := a.browserNeeds(ctx); len(pkgs) > 0 {
 		fmt.Fprintln(a.Err, "! "+lacksPackages(pkgs))
 	}
+	// the project's browser, when kingo could write it for this start
+	req.Browser = p.Browser && tdir != ""
+	if p.Browser && tdir == "" {
+		fmt.Fprintln(a.Err, "! The agent starts without its browser this time: kingo-pod could not set it up (see above).")
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return err

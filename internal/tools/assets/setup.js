@@ -1,6 +1,6 @@
-// Loaded by look and clickthrough before their script, with node --require (kingo 2.0: internal/tools; from kingo
-// 1.4, setup/claude/clickthrough-setup.js, with the reviews of 15 Nov 2026). chromium.launch() of playwright-core then
-// starts kingo's browser:
+// Loaded by look and clickthrough before their script, and by browser-mcp before Playwright's MCP server, with node
+// --require (kingo 2.0: internal/tools; from kingo 1.4, setup/claude/clickthrough-setup.js, with the reviews of 15 Nov
+// 2026). chromium.launch() of playwright-core then starts kingo's browser:
 //   - without a window, and without Chrome's own sandbox: nono is the sandbox, as for look
 //   - through nono's proxy, for pages on the internet. A program in the sandbox reaches the internet only through
 //     that proxy. Under Linux Chrome finds it in HTTPS_PROXY by itself; on a Mac Chrome takes the system's settings
@@ -62,6 +62,14 @@
 // What stays open: a page of the internet could open a WebSocket to the dev server (lock 2 cannot see WebSockets);
 // it reaches the student's dev server and nothing else, and Vite answers only its own page there.
 //
+// Playwright's MCP server (browser-mcp, KINGO_BROWSER_MCP=1; Frank, 6 Dec 2026, part 7c). The server is a script of
+// playwright-core like any other: it starts the browser with launchPersistentContext, and every lock above holds for
+// it. One thing differs: right after the start it calls browser.bind(), which makes the browser reachable for other
+// programs on a Unix socket (playwright-core 1.65.1, tools/mcp/browserFactory.ts), and which the sandbox refuses
+// (14 Nov 2026). Here bind answers itself and opens nothing; the server uses its answer only for a browser shared
+// between clients (--isolated, --shared-browser-context), which connect() would need and which stays closed. The
+// profile of the session (KINGO_BROWSER_PROFILE) goes when the server ends.
+//
 // The open laptop (KINGO_OPEN_LAPTOP=1: kpcy, kpcyl, kpoy; Frank, 2 Dec 2026: "1. a", and for the pages "1. B"). The
 // student started the agent without questions, and the sandbox opens every port on this laptop to it. Lock 1 then
 // sends every scheme to nono's proxy, and this laptop's addresses directly. Lock 2 stays, with the rule of the dev
@@ -81,14 +89,18 @@ const { pathToFileURL, fileURLToPath } = require('url');
 if (!process.env.KINGO_PLAYWRIGHT) throw new Error('setup.js is for look and clickthrough: run the script with  clickthrough <script.cjs>');
 const PW_HOME = fs.realpathSync(process.env.KINGO_PLAYWRIGHT);   // the shims name the folder of kingo's copy
 const PW_CORE = path.join(PW_HOME, 'node_modules', 'playwright-core');
+const MCP = process.env.KINGO_BROWSER_MCP === '1';
+const PROFILE = MCP ? process.env.KINGO_BROWSER_PROFILE || '' : '';   // read once: the server's code cannot move it
+const WHO = MCP ? 'browser-mcp' : 'clickthrough';
 
 const MISSING_LIBRARY = 'the browser cannot start: a library of the system is missing. You cannot install it from inside ' +
   'the sandbox, so do not try. Ask the student to run this in their own terminal, and to say yes to the question:  kp setup';
 const OPEN_CLOSED = 'In the open laptop, your script and the pages of this laptop reach every port on it; a page of the ' +
   'internet gets https only, so that it cannot reach the services on this laptop. To open a page of this laptop, send the ' +
   'tab there with page.goto in your script.';
-const CLOSED = 'clickthrough opens https pages and files; http addresses and WebSockets are closed, so that no page can ' +
-  'reach the services on this laptop. For a dev server on this laptop: clickthrough --dev <port>.';
+const CLOSED = WHO + ' opens https pages and files; http addresses and WebSockets are closed, so that no page can ' +
+  'reach the services on this laptop. For a dev server on this laptop: ' +
+  (MCP ? 'run it on port ' + (process.env.KINGO_DEV_PORT || 5173) + ', the one port the sandbox opens for it.' : 'clickthrough --dev <port>.');
 const ONE_COPY = 'clickthrough gives every script kingo\'s playwright-core, whose browser keeps the pages away from the ' +
   'services on this laptop. Use  require(\'playwright-core\')  and  chromium.launch().';
 const NOWHERE = '127.0.0.1:9';   // the discard port: nothing listens there, so what is sent there goes nowhere
@@ -248,7 +260,7 @@ function tell(url, why) {
   try { where = new URL(where).origin; } catch (e) { /* keep it as it is */ }
   if (told.has(where + why)) return;
   told.add(where + why);
-  process.stderr.write('clickthrough: closed ' + where + ' (' + why + '). ' + (OPEN ? OPEN_CLOSED : CLOSED) + '\n');
+  process.stderr.write(WHO + ': closed ' + where + ' (' + why + '). ' + (OPEN ? OPEN_CLOSED : CLOSED) + '\n');
 }
 
 const done = new WeakSet();   // the prototypes that are wrapped already
@@ -375,7 +387,13 @@ function lockBrowser(browser) {
     return lock(await newContext.call(this, o), o);
   };
   proto.newBrowserCDPSession = closedWay('browser.newBrowserCDPSession()');
-  proto.bind = closedWay('browser.bind()');
+  if (MCP) {
+    // Playwright's MCP server binds every browser it starts: an answer, and nothing listens (see the top)
+    proto.bind = async function () { return { endpoint: '' }; };
+    proto.unbind = async function () {};
+  } else {
+    proto.bind = closedWay('browser.bind()');
+  }
   return browser;
 }
 
@@ -404,5 +422,9 @@ types.launchPersistentContext = async function (dir, options) {
   return lock(context, options);
 };
 types.launchServer = closedWay('chromium.launchServer()');
+if (PROFILE) {
+  // The server closes its browser before it ends (on SIGTERM and SIGINT, and when its input closes), then exits.
+  process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch (e) { /* gone */ } });
+}
 types.connect = closedWay('chromium.connect()');
 types.connectOverCDP = closedWay('chromium.connectOverCDP()');

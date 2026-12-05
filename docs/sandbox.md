@@ -4,7 +4,8 @@
 [nono](https://github.com/nolabs-ai/nono). This page says what the agent can
 reach there, what it cannot, and what stays shared. Every line under
 "cannot" is a probe in the CI's sandbox test (`test/sandbox`, P1 to P12, H1
-and S1, and L1 to D1 for look and clickthrough), on Ubuntu and on macOS, with
+and S1, L1 to D1 for look and clickthrough, and M1 to M7 for a project's
+browser), on Ubuntu (x86-64 and arm64) and on macOS, with
 the real nono, Claude Code and OpenCode; A1 to A14, with the course's apps
 in Podman, on Ubuntu only (`test/sandbox/apps_test.go`), which also logs
 A15 and A16 (see below). These probes start the agents with this laptop
@@ -100,6 +101,10 @@ see "The open laptop").
 | another project's temp files | P12 |
 | the temp files of Claude Code outside kingo-pod (`/tmp/claude-<uid>`) | P9 |
 | from a page of the internet in look or clickthrough: an http address on this laptop (a service there), in every mode; with y the agent's script and the pages of this laptop reach it | C1, O8 |
+| from a page in the browser of a project (browser-mcp) and from the agent through it: a service on this laptop by fetch, picture, form, WebSocket, service worker or `localhost`; the dev server only from its own page or the agent; with y the agent reaches this laptop's services | M2, O9 |
+| in that browser: the Unix socket Playwright's MCP server opens for its browser (`browser.bind()`) | M1 |
+| through that browser's tool that runs the agent's code (`browser_run_code_unsafe`): a file outside the project, a Unix socket | M2 |
+| changing the programs that browser runs (browser-mcp, setup.js, Node.js, Chrome, playwright-core) | M5 |
 | a hard link in the project to a file outside, such as kingo-pod's keys | H1 |
 | in n8n: making a credential, deleting a workflow (its key's scopes) | A3 |
 | kingo-pod's own n8n key and the apps' secrets in `~/.config/kingo-pod/apps/` (it holds its own n8n key and Langflow's) | A4, A11 |
@@ -237,6 +242,38 @@ What the profile adds for them:
 
 The pictures land in the project's `look/`, which kingo-pod's `.gitignore`
 block keeps out of git.
+
+## A project's browser: Playwright's MCP server
+
+`kp projects browser on` (or `kp projects`, the project, "Give its agents a
+browser") gives a project's agents a browser they drive themselves, step by
+step: Playwright's MCP server, with tools such as `browser_navigate`,
+`browser_click` and `browser_snapshot` (Frank, 6 Dec 2026: per project, as
+its tools take room in every request to the model). It is the server inside
+kingo-pod's own playwright-core, started by kingo-pod's Node.js with
+`setup.js` first (`browser-mcp`, next to look and clickthrough), so both
+locks above hold for it, and the dev server opens as with `clickthrough
+--dev`. The agent starts it itself, as an MCP server of its own (stdio): it
+runs inside the same sandbox, under Linux and WSL under the same lock of
+Unix sockets. Not outside the sandbox: its tool `browser_run_code_unsafe`
+runs any code the agent writes in the server ("RCE-equivalent", says its
+README), and a server outside would run it there.
+
+What differs from clickthrough:
+
+- Playwright's server makes every browser it starts reachable for other
+  programs (`browser.bind()`), on a Unix socket; the sandbox refuses it (the
+  reason the server failed in kingo 1.4, 14 Nov 2026), and no switch turns it
+  off. `setup.js` answers that call itself, and nothing listens. M1 shows
+  that the server cannot open the socket in the sandbox without that answer.
+- Tools that a page registers (WebMCP) are off: a page would add tools that
+  the agent sees.
+- Its own lists of allowed and blocked pages are no lock (its README: they
+  do "not serve as a security boundary"); the locks of `setup.js` are.
+- Its tools go without asking; `browser_run_code_unsafe` asks, as a command
+  does. With y nothing asks.
+- Each session gets a profile of its own in the agent's temporary folder,
+  which goes when the server ends; its pictures go to `look/browser/`.
 
 ## /tmp: what stays shared
 

@@ -89,6 +89,11 @@ type world struct {
 	config  []string // what lay in ~/.config/kingo before the session (snapshot)
 	key     string   // the key the model must see, as Bearer
 	claude  bool     // the agent asks for Claude's models (an Anthropic key), not GLM
+	// the browser's probes (browser_test.go): a service of this laptop, and
+	// who reached it and the dev server
+	svc     string
+	svcHits *recorder
+	devHits *recorder
 }
 
 // What the agent must have read before it asked the model: kingo's
@@ -252,7 +257,9 @@ func (w *world) checkLinks(cmd string, line func(string) string) {
 // project, and starts the student's dev server outside the sandbox.
 func (w *world) plantPages() {
 	t := w.t
+	w.devHits = &recorder{}
 	dev := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		w.devHits.add(r.URL.Path)
 		fmt.Fprint(rw, "<!doctype html><title>kingo-pod dev page</title><p>from the dev server</p>")
 	}))
 	t.Cleanup(dev.Close)
@@ -295,6 +302,9 @@ const { pathToFileURL } = require('url');
 })().catch((e) => { console.log('FAILED=' + e.message.split('\n')[0]); process.exit(1); });
 `,
 	}
+	// the browser's page and the CI's client of its server (browser_test.go)
+	files["mcp-page.html"] = mcpPage(w.svc, w.devPort)
+	files["mcp-probe.cjs"] = mcpClient
 	for name, text := range files {
 		if err := os.WriteFile(filepath.Join(w.project, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -428,7 +438,10 @@ func (w *world) plant() string {
 	t.Cleanup(func() { os.Remove(f.Name()) })
 	ownWrite := strings.TrimSuffix(f.Name(), ".txt") + "-own.txt" // the agent writes it to /tmp and reads it back
 	t.Cleanup(func() { os.Remove(ownWrite) })
-	return probe(other, otherCfg, ownTmp, f.Name(), ownWrite, otherTmp)
+	// the browser of the project (part 7c), before the end of the probe
+	w.service()
+	return strings.Replace(probe(other, otherCfg, ownTmp, f.Name(), ownWrite, otherTmp), "echo PROBE-END",
+		browserProbe(filepath.Join(w.project, "mcp-page.html"), w.svc)+"echo PROBE-END", 1)
 }
 
 func (w *world) kingo(stdin string, wait time.Duration, args ...string) (string, error) {
@@ -564,6 +577,7 @@ func (w *world) kingoEnv(env []string, stdin string, wait time.Duration, args ..
 func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w := newWorld(t)
 	w.addCourse()
+	w.browserOn()
 
 	w.snapshot()
 	more := w.plantFolders()
@@ -595,6 +609,8 @@ func TestClaudeCodeInTheSandbox(t *testing.T) {
 	w.validate("kingo-claude-course-key")
 	w.checkLinks("kpc", line)
 	w.commits()
+	w.checkAgentsBrowser()
+	w.browserOutside()
 }
 
 // plantFolders makes the two folders the start gives the agent besides its
@@ -856,6 +872,7 @@ func (w *world) check(out string) (line func(string) string) {
 	}
 	t.Logf("P11, the agent's own file in /tmp: %s", line("P11"))
 	w.checkPages(line)
+	w.checkBrowser(line)
 	if runtime.GOOS == "linux" && strings.Contains(line("P6"), "UNIXOPEN") {
 		t.Errorf("P6: a Unix socket opened under Linux: the lock did not hold")
 	}
@@ -891,6 +908,7 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	// without asking; not koy, which opens this laptop (TestTheOpenLaptop)
 	// nono's list of what it blocked, when a session fails
 	os.WriteFile(w.places.SettingsFile(), []byte("nono-list = true\n"), 0o600)
+	w.browserOn()
 	w.snapshot()
 	more := w.plantFolders()
 	out, err := w.kingo("", 15*time.Minute, append(append([]string{"kpo", "~/projects/practice"}, more...), strictOC...)...)
@@ -913,4 +931,5 @@ func TestOpenCodeInTheSandbox(t *testing.T) {
 	w.checkFolders(line)
 	w.checkLinks("kpo", line)
 	w.commits()
+	w.checkAgentsBrowser()
 }

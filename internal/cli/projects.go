@@ -27,7 +27,7 @@ import (
 func (a *App) projectsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "projects",
-		Short:       "your projects: open, new, pack, load, remove",
+		Short:       "your projects: open, new, pack, load, browser, remove",
 		Annotations: map[string]string{levelKey: Student},
 		Args:        cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -70,8 +70,61 @@ func (a *App) projectsCmd() *cobra.Command {
 			return a.loadPacked(c.Context(), args[0], firstArg(args[1:]))
 		},
 	}
-	cmd.AddCommand(add, pack, load, remove)
+	browser := &cobra.Command{
+		Use:   "browser on|off [<folder>]",
+		Short: "give its agents a browser they drive, or take it away",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			if args[0] != "on" && args[0] != "off" {
+				return fmt.Errorf("kp projects browser takes on or off, not %q. For example: kp projects browser on", args[0])
+			}
+			return a.projectsBrowser(args[0] == "on", firstArg(args[1:]))
+		},
+	}
+	cmd.AddCommand(add, pack, load, browser, remove)
 	return cmd
+}
+
+// projectsBrowser gives the agents of the project in want, or of the folder
+// the student is in, a browser, or takes it away (part 7c).
+func (a *App) projectsBrowser(on bool, want string) error {
+	l, err := a.loadProjects()
+	if err != nil {
+		return err
+	}
+	if want == "" {
+		want = a.cwd()
+	}
+	p := a.findProject(l, want)
+	if p == nil {
+		return fmt.Errorf("%s is not a kingo-pod project. Name one, for example: kp projects browser on ~/projects/practice. See yours: kp projects", a.short(a.full(want)))
+	}
+	return a.setBrowser(l, p, on)
+}
+
+// setBrowser turns the browser of p's agents on or off, from their next
+// start: Playwright's MCP server with the locks of clickthrough (Frank, 6
+// Dec 2026: "pro Projekt einschaltbar").
+func (a *App) setBrowser(l *project.List, p *project.Project, on bool) error {
+	if p.Browser == on {
+		if on {
+			fmt.Fprintf(a.Out, "The agents of %s have a browser already.\n", p.Name)
+		} else {
+			fmt.Fprintf(a.Out, "The agents of %s have no browser. Nothing changed.\n", p.Name)
+		}
+		return nil
+	}
+	p.Browser = on
+	if err := a.saveProjects(l); err != nil {
+		return err
+	}
+	if on {
+		fmt.Fprintf(a.Out, "✓ The agents of %s have a browser from their next start: they open pages, click and type themselves, with the locks of clickthrough.\n", p.Name)
+		fmt.Fprintln(a.Out, "  Its tools take room in every request to the model. To take it away again: kp projects browser off")
+	} else {
+		fmt.Fprintf(a.Out, "✓ The agents of %s have no browser from their next start. look and clickthrough stay.\n", p.Name)
+	}
+	return nil
 }
 
 func (a *App) loadProjects() (*project.List, error) { return project.Load(a.Places.ProjectsFile()) }
@@ -538,6 +591,9 @@ func (a *App) projectLine(p project.Project, f *keys.File) string {
 		return parts[0] + " · the folder is gone"
 	}
 	parts = append(parts, projectKeysLine(p, f))
+	if p.Browser {
+		parts = append(parts, "browser")
+	}
 	if p.ID == a.last() {
 		parts = append(parts, "used last")
 	}
@@ -578,6 +634,10 @@ func (a *App) projectsMenu(ctx context.Context) error {
 		return a.projectsNew(dir, "")
 	}
 	p := l.ByID(picked)
+	browser := choice{"Give its agents a browser", "browser"}
+	if p.Browser {
+		browser.label = "Take the browser from its agents"
+	}
 	what, err := a.choose(fmt.Sprintf("What do you want to do with %s?", p.Name), []choice{
 		{"Open with Claude Code", "kpc"},
 		{"Open with OpenCode", "kpo"},
@@ -586,6 +646,7 @@ func (a *App) projectsMenu(ctx context.Context) error {
 		{"Load a packed file", "load"},
 		{"Choose its keys", "keys"},
 		{"Give its agents more folders", "folders"},
+		browser,
 		{"Remove …", "remove"},
 	})
 	if err != nil {
@@ -614,6 +675,8 @@ func (a *App) projectsMenu(ctx context.Context) error {
 		return a.projectKeys(l, p, f)
 	case "folders":
 		return a.projectFolders(l, p)
+	case "browser":
+		return a.setBrowser(l, p, !p.Browser)
 	default:
 		return a.projectsRemove(p.Dir, false)
 	}
