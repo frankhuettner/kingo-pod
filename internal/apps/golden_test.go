@@ -10,15 +10,15 @@ import (
 // kingo-pod 2.0.0-rc.11 made them, unless a part means to change them
 // (plan of step 6, part 6-0). Part 6b changed n8n: its Code node runs in
 // the runner's container now; part 6c Langflow: its image has the course's
-// packages.
+// packages; part 6l Langflow again: scikit-network for ragas.
 func TestConfigSumsStay(t *testing.T) {
 	c := Course{Name: "abp-fmba-2027", Offset: 2028, On: []string{"n8n", "langflow"}, From: "2.0.0", Dir: "/home/student/abp-fmba-2027"}
 	m := &Manager{TZ: "Asia/Seoul"}
 	var sec Secrets
 	sec.Postgres.Kingo, sec.Postgres.N8n, sec.Postgres.Langflow = "kingopw", "n8npw", "langflowpw"
 	want := map[bool]map[string]string{
-		true:  {"postgres": "ce273f31d9211548", "n8n": "ec3c8ffb2e03466c", "langflow": "4bea2db3b28715df", "n8n-runners": "6e2db4c59662e787"},
-		false: {"postgres": "ce273f31d9211548", "n8n": "f60bdf773935ffd2", "langflow": "98d9c6043c19db5f", "n8n-runners": "6e2db4c59662e787"},
+		true:  {"postgres": "ce273f31d9211548", "n8n": "ec3c8ffb2e03466c", "langflow": "a35ff549d4737636", "n8n-runners": "6e2db4c59662e787"},
+		false: {"postgres": "ce273f31d9211548", "n8n": "f60bdf773935ffd2", "langflow": "a8c5dfad1fd5f476", "n8n-runners": "6e2db4c59662e787"},
 	}
 	for _, keepID := range []bool{true, false} {
 		for _, a := range c.Apps() {
