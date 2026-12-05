@@ -156,12 +156,25 @@ func TestForgetMail(t *testing.T) {
 }
 
 // kp down gives each app its time to stop, Mail's first: it notes what it
-// sent while PostgreSQL still runs.
+// sent while PostgreSQL still runs; PostgreSQL last, after every app that
+// uses it (part 6q).
 func TestStopEach(t *testing.T) {
 	f := &fake{}
-	err := stopEach(context.Background(), f, []string{"stop"}, []string{"kingo-pod-om-2027-postgres", "kingo-pod-om-2027-mail", "kingo-pod-om-2027-n8n-runners"})
-	if err != nil || len(f.calls) != 2 || strings.Join(f.calls[0], " ") != "stop -t 60 kingo-pod-om-2027-mail" ||
-		strings.Join(f.calls[1], " ") != "stop -t 10 kingo-pod-om-2027-postgres kingo-pod-om-2027-n8n-runners" {
+	err := stopEach(context.Background(), f, []string{"stop"}, []string{"kingo-pod-om-2027-postgres", "kingo-pod-om-2027-mail", "kingo-pod-om-2027-n8n", "kingo-pod-om-2027-n8n-runners"})
+	if err != nil || len(f.calls) != 3 || strings.Join(f.calls[0], " ") != "stop -t 60 kingo-pod-om-2027-mail" ||
+		strings.Join(f.calls[1], " ") != "stop -t 10 kingo-pod-om-2027-n8n kingo-pod-om-2027-n8n-runners" ||
+		strings.Join(f.calls[2], " ") != "stop -t 10 kingo-pod-om-2027-postgres" {
 		t.Errorf("%v %v", err, f.calls)
+	}
+	// PostgreSQL alone; and its turn also when a group before failed
+	f = &fake{}
+	if err := stopEach(context.Background(), f, []string{"rm", "-f"}, []string{"kingo-pod-om-2027-postgres"}); err != nil || len(f.calls) != 1 ||
+		strings.Join(f.calls[0], " ") != "rm -f -t 10 kingo-pod-om-2027-postgres" {
+		t.Errorf("alone: %v %v", err, f.calls)
+	}
+	f = &fake{failOn: "stop"}
+	err = stopEach(context.Background(), f, []string{"stop"}, []string{"kingo-pod-om-2027-postgres", "kingo-pod-om-2027-mail", "kingo-pod-om-2027-n8n"})
+	if err == nil || len(f.calls) != 3 || strings.Join(f.calls[2], " ") != "stop -t 10 kingo-pod-om-2027-postgres" {
+		t.Errorf("after a failure: %v %v", err, f.calls)
 	}
 }
