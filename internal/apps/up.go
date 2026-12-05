@@ -134,11 +134,13 @@ func (m *Manager) StopAll(ctx context.Context) error {
 func stopEach(ctx context.Context, r Runner, verb, names []string) error {
 	by := map[int][]string{}
 	var pg []string
+	pgSeconds := 0
 	for _, name := range names {
-		if a, _ := appOf(name); a.Name == "postgres" {
-			pg = append(pg, name)
+		a, _ := appOf(name)
+		if s := a.stopSeconds(); a.Name == "postgres" {
+			pg, pgSeconds = append(pg, name), s
 		} else {
-			by[a.stopSeconds()] = append(by[a.stopSeconds()], name)
+			by[s] = append(by[s], name)
 		}
 	}
 	stop := func(seconds int, names []string) error {
@@ -152,8 +154,7 @@ func stopEach(ctx context.Context, r Runner, verb, names []string) error {
 	}
 	wg.Wait()
 	if len(pg) > 0 {
-		postgres, _ := Lookup("postgres")
-		errs = append(errs, stop(postgres.stopSeconds(), pg))
+		errs = append(errs, stop(pgSeconds, pg))
 	}
 	return errors.Join(errs...)
 }

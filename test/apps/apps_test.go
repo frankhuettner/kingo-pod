@@ -115,7 +115,7 @@ func (w *world) podmanOut(t *testing.T, args ...string) string {
 // it returns the project's folder.
 func (w *world) course(name string, on ...string) string {
 	w.t.Helper()
-	list, _ := json.Marshal(on) // a TOML list too
+	list, _ := json.Marshal(append([]string{}, on...)) // a TOML list too, also when empty
 	return w.courseApps(name, "on = "+string(list)+"\nfrom = \"2.0.0\"\n")
 }
 
@@ -519,6 +519,9 @@ func (w *world) ids(course string) map[string]string {
 	}
 	return ids
 }
+
+// idOf is the ID in what ids holds for a container: "ID state".
+func idOf(s string) string { id, _, _ := strings.Cut(s, " "); return id }
 
 // statUID is who owns a file.
 func statUID(fi os.FileInfo) (uint32, bool) {
@@ -1660,7 +1663,7 @@ func TestAppsLifecycleInPodman(t *testing.T) {
 		for name, s := range first {
 			if now, ok := again[name]; !ok {
 				t.Errorf("%s is gone", name)
-			} else if strings.Fields(now)[0] != strings.Fields(s)[0] {
+			} else if idOf(now) != idOf(s) {
 				t.Errorf("%s made anew", name)
 			}
 		}

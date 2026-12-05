@@ -64,10 +64,14 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 	// the next release.
 	anew := map[string]bool{}
 	var added []string
-	id := func(s string) string { id, _, _ := strings.Cut(s, " "); return id } // w.ids: "ID state"
-	for name, was := range before {
-		if id(after[name]) != id(was) && !anew[name] {
-			t.Errorf("%s was made anew: %s, now %s", name, was, after[name])
+	for name, then := range before {
+		if idOf(after[name]) != idOf(then) && !anew[name] {
+			t.Errorf("%s was made anew: %s, now %s", name, then, after[name])
+		}
+	}
+	for name, now := range after {
+		if !strings.HasSuffix(now, " running") {
+			t.Errorf("%s does not run after up: %s", name, now)
 		}
 	}
 	for _, name := range added {
