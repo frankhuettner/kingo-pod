@@ -68,7 +68,9 @@ lines = []
 # [apps]
 # on = ["n8n", "langflow"]
 # from = "SET"
-
+# Some apps come in variants, with other packages. To choose one, add a
+# line to [apps], for example: variants = { jupyter = "ml" }
+VARIANTLIST
 # [reset] says what kp undo offers to start anew, at "the beginning": the
 # apps, and course-data, which means the tables of course-data/. Without
 # [reset], kp undo offers all the parts that the course has. "everything" is
@@ -149,13 +151,26 @@ func appList() string {
 	return strings.Join(quoted, ", ")
 }
 
+// variantList are the variants of the apps of the latest set, one comment
+// line each: "#   jupyter = "ml": with TensorFlow, …".
+func variantList() string {
+	var out strings.Builder
+	for _, name := range apps.Choosable(apps.Latest()) {
+		a, _ := apps.Lookup(name)
+		for _, v := range apps.VariantsOf(apps.Latest(), name) {
+			fmt.Fprintf(&out, "#   %s = %q: %s\n", name, v, a.Variants[v].About)
+		}
+	}
+	return out.String()
+}
+
 // Starter is what kingo course new writes for the course name in the
 // year: file → text.
 func Starter(name string, year int) map[string]string {
 	offset := apps.OffsetFor(name, year)
 	langflow, _ := apps.Lookup("langflow")
 	fill := strings.NewReplacer("NAME", name, "LANGFLOWPORT", strconv.Itoa(langflow.Port+offset),
-		"OFFSET", strconv.Itoa(offset), "SET", apps.Latest(), "APPLIST", appList())
+		"OFFSET", strconv.Itoa(offset), "SET", apps.Latest(), "APPLIST", appList(), "VARIANTLIST", variantList())
 	out := make(map[string]string, len(starter))
 	for file, text := range starter {
 		out[file] = fill.Replace(text)

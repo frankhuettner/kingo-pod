@@ -156,6 +156,7 @@ without Podman's socket. The apps:
 | `qdrant` | a database of vectors, with a key of its own | 0.2 GB |
 | `cloudbeaver` | an SQL workbench in the browser, with the connection `classroom` | 0.7 GB |
 | `jupyter` | notebooks in Python and Julia (JuMP, HiGHS, Ipopt); the agent works in them through jupyter-mcp | 6.1 GB |
+| `jupyter`, variant `ml` | notebooks in Python with TensorFlow, Keras and the MNIST data, for a first neural network; no Julia, no Ipopt | 3 GB |
 | `mail` | the mailbox of the mail assistant: a course's, or your own (`kp mailbox`) | 0.1 GB |
 
 PostgreSQL takes 0.5 GB. A course should name only the apps it needs. In
@@ -168,6 +169,10 @@ port-offset = 2028   # the apps' ports: standard + offset (Langflow 9888)
 on = ["n8n", "langflow"]
 from = "2.0.0"       # the app versions as kingo-pod 2.0.0 runs them
 ```
+
+Some apps come in variants: the same app, its port, password and place for
+the agent, with other packages. A course chooses one in `[apps]`, for
+example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
 
 - `kpc` and `kpo` start the apps of the project's course, beside their
   checks of key and course, and the agent starts once they run; it starts

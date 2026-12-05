@@ -4,7 +4,8 @@
 # of its index, which covers every platform; probe 1 of step 4 read them
 # (CI run 46548790574, 1 Dec 2026). Only add sets; never change one. Until
 # v2.0.0 is out, the set 2.0.0 still takes what step 6 brings: only release
-# candidates know it (plan of step 6).
+# candidates know it (plan of step 6). "app:variant" is the image of an
+# app's variant, which a course chooses in [apps] variants (part 6m).
 
 ["2.0.0".postgres]
 repo = "docker.io/pgvector/pgvector"
@@ -40,6 +41,11 @@ digest = "sha256:a5a7db2e9c0b7c657a148d97af1db8391f741124759278d8602f8ba4f4b636a
 repo = "ghcr.io/frankhuettner/kingo-pod-jupyter"
 tag = "2026-12-03-kingo1"
 digest = "sha256:67c605603dfbd0e398065fc3fbc04161e92226a56894f36d2be2ea362114a150"
+
+["2.0.0"."jupyter:ml"]
+repo = "ghcr.io/frankhuettner/kingo-pod-jupyter-ml"
+tag = "2026-12-05-tf2.22.0-kingo2"
+digest = "sha256:2df970d470dea4ef7b21d7f9d1a9817164572a24b31f34cd19762608495e129b"
 
 ["2.0.0".mail]
 repo = "ghcr.io/frankhuettner/kingo-pod-mail"

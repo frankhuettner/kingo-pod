@@ -115,6 +115,13 @@ func (w *world) podmanOut(t *testing.T, args ...string) string {
 // it returns the project's folder.
 func (w *world) course(name string, on string) string {
 	w.t.Helper()
+	return w.courseApps(name, "on = "+on+"\nfrom = \"2.0.0\"\n")
+}
+
+// courseApps is course with the lines of [apps] given whole, as for a
+// variant (part 6m).
+func (w *world) courseApps(name, lines string) string {
+	w.t.Helper()
 	src := filepath.Join(w.home, "courses", name)
 	if code, _, e := w.kingo(w.home, "course", "new", src); code != 0 {
 		w.t.Fatal(e)
@@ -122,7 +129,7 @@ func (w *world) course(name string, on string) string {
 	spec := filepath.Join(src, course.SpecFile)
 	data, _ := os.ReadFile(spec)
 	text := strings.Replace(string(data), "# port-offset = ", "port-offset = ", 1)
-	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\non = "+on+"\nfrom = \"2.0.0\"\n", 1)
+	text = strings.Replace(text, "# [apps]\n# on = [\"n8n\", \"langflow\"]\n# from = \"2.0.0\"\n", "[apps]\n"+lines, 1)
 	text = strings.Replace(text, `openrouter = { for = ["agents"] }`, `openrouter = { for = ["agents", "n8n", "langflow"] }`, 1)
 	// a command of the course (part 4i), which reaches the apps
 	text += "\n[commands]\ncheck-apps = { run = \"commands/check-apps.sh\", about = \"ask the apps\" }\n"

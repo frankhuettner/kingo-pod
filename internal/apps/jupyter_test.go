@@ -45,6 +45,45 @@ func TestJupyterHooks(t *testing.T) {
 	}
 }
 
+// The variant ml of Jupyter (part 6m) is the same app with another image:
+// its port, token, MCP server and hooks stay; its image, memory and disk
+// are the variant's.
+func TestJupyterVariant(t *testing.T) {
+	c := Course{Name: "ml-2027", Offset: 2040, On: []string{"jupyter"}, From: "2.0.0", Dir: t.TempDir(),
+		Variants: map[string]string{"jupyter": "ml"}}
+	if got := VariantsOf("2.0.0", "jupyter"); !slices.Equal(got, []string{"ml"}) {
+		t.Errorf("variants of jupyter: %v", got)
+	}
+	if got := VariantsOf("2.0.0", "n8n"); got != nil {
+		t.Errorf("variants of n8n: %v", got)
+	}
+	img, _ := c.Image("jupyter")
+	plain, _ := Course{From: "2.0.0"}.Image("jupyter")
+	if img.Repo != "ghcr.io/frankhuettner/kingo-pod-jupyter-ml" || plain.Repo != "ghcr.io/frankhuettner/kingo-pod-jupyter" {
+		t.Errorf("images: %+v, without the variant %+v", img, plain)
+	}
+	base, _ := Lookup("jupyter")
+	ml := base.Variants["ml"]
+	a := c.Apps()[1]
+	if a.Name != "jupyter" || a.Memory != ml.Memory || a.Disk != ml.Disk || a.Port != base.Port {
+		t.Errorf("the app: %+v", a)
+	}
+	if got := c.DiskNeed([]string{"jupyter"}); got != int64(ml.Disk)<<20 {
+		t.Errorf("disk: %d", got)
+	}
+	var sec Secrets
+	sec.Postgres.Agent = "agentpw"
+	sec.App = map[string]map[string]string{"jupyter": {"token": "mt"}}
+	_, env := (&Manager{TZ: "Asia/Seoul"}).runArgs(c, a, sec, true, map[string]string{"jupyter": "10.89.3.16"})
+	if !slices.Contains(env, "JUPYTER_TOKEN=mt") || !slices.Contains(env, "PGUSER=agent") {
+		t.Errorf("env: %v", env)
+	}
+	access := AgentAccess(c, sec)
+	if access.Env["JUPYTER_URL"] != "http://127.0.0.1:10928" || access.MCP["jupyter"] != (MCP{URL: "http://127.0.0.1:10928/mcp", TokenVar: "JUPYTER_TOKEN"}) {
+		t.Errorf("the agent: %+v", access)
+	}
+}
+
 // notebooks/ is a real folder before each start, as files-for-apps/ is: a
 // link the agent put there does not hand Jupyter what it points to.
 func TestNotebooksFolder(t *testing.T) {

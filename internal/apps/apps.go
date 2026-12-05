@@ -76,6 +76,19 @@ type App struct {
 	// Secrets are the app's own passwords and keys, which kingo makes on
 	// this laptop (see Secrets.App).
 	Secrets []Secret
+	// Variants are the app with other packages, by name, each an image of
+	// its own (plan of step 6, part 6m; Frank, 5 Dec: "Varianten einer
+	// App"). A course chooses one in [apps] variants; a set holds its image
+	// as "app:variant". The app stays the same app: its name, port, secrets
+	// and hooks.
+	Variants map[string]Variant
+}
+
+// Variant is what a variant of an app changes: what it brings, its memory
+// and its disk (see App).
+type Variant struct {
+	About        string // as a teacher reads it: "Python with TensorFlow …"
+	Memory, Disk int
 }
 
 // Secret is one of an app's own passwords or keys.
@@ -141,7 +154,11 @@ var table = []App{
 	// without the token
 	{Name: "jupyter", Label: "Jupyter", Port: 8888, Health: "/api", Page: "/lab", Folder: "notebooks:/home/jovyan/work",
 		KeepID: "1000:100", Memory: 1536, Disk: 6090,
-		Secrets: []Secret{{Name: "token", Named: "the token for Jupyter"}}},
+		Secrets: []Secret{{Name: "token", Named: "the token for Jupyter"}},
+		// ml: Python with TensorFlow and the MNIST data, for a first neural
+		// network, without Julia and Ipopt (part 6m; images/jupyter-ml)
+		Variants: map[string]Variant{"ml": {About: "Python with TensorFlow and MNIST, without Julia and Ipopt",
+			Memory: 2048, Disk: 3000}}},
 	// the mailbox of the mail assistant (part 6g; mail.go): no port, no web
 	// page, kp mailbox; its volume holds the account, which no backup takes:
 	// the mailbox at the provider is the source. Its roles in PostgreSQL
@@ -226,7 +243,8 @@ func init() {
 			panic(fmt.Sprintf("apps.toml: set %s has no postgres", v))
 		}
 		for name := range set {
-			if _, ok := Lookup(name); !ok {
+			app, variant, _ := strings.Cut(name, ":")
+			if a, ok := Lookup(app); !ok || variant != "" && a.Variants[variant].About == "" {
 				panic(fmt.Sprintf("apps.toml: set %s has %s, which kingo-pod cannot run", v, name))
 			}
 		}
@@ -272,14 +290,29 @@ func KeyApps(from string) []string {
 // HasSet reports whether this kingo knows the set from.
 func HasSet(from string) bool { _, ok := sets[from]; return ok }
 
+// VariantsOf are the variants of the app that the set from has, sorted.
+func VariantsOf(from, app string) []string {
+	var out []string
+	for name := range sets[from] {
+		if a, v, ok := strings.Cut(name, ":"); ok && a == app {
+			out = append(out, v)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Course is what kingo needs of a course to run its apps.
 type Course struct {
 	Name   string   // as kingo keeps it: "abp-fmba-2027", or "abp-fmba-2027-preview"
 	Offset int      // port-offset
 	On     []string // the chosen apps, without PostgreSQL
 	From   string   // the set of versions
-	Dir    string   // the course's project: files-for-apps/ is in it
-	Keys   []Key    // the project's keys for the apps
+	// Variants are the variants the course chose, by app: "jupyter": "ml"
+	// (App.Variants).
+	Variants map[string]string
+	Dir      string // the course's project: files-for-apps/ is in it
+	Keys     []Key  // the project's keys for the apps
 	// Data is the course's course-data/, as kingo keeps the course: its
 	// tables for classroom. "" for none.
 	Data string
@@ -313,6 +346,9 @@ func (c Course) Apps() []App {
 		default:
 			continue
 		}
+		if v, ok := a.Variants[c.Variants[a.Name]]; ok {
+			a.Memory, a.Disk = v.Memory, v.Disk
+		}
 		out = append(out, a)
 	}
 	return out
@@ -329,11 +365,15 @@ func (c Course) LocalURL(a App) string {
 	return fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a))
 }
 
-// Image is the image of app in the course's set.
+// Image is the image of app in the course's set: of its variant, if the
+// course chose one.
 func (c Course) Image(app string) (Image, error) {
 	set, ok := sets[c.From]
 	if !ok {
 		return Image{}, fmt.Errorf("the course %s needs the app versions of kingo-pod %s, and this kingo-pod does not know them. Get a newer kingo-pod with: kp update", c.Name, c.From)
+	}
+	if v := c.Variants[app]; v != "" {
+		app += ":" + v
 	}
 	return set[app], nil
 }
@@ -384,12 +424,12 @@ func CourseFolders() []string {
 	return out
 }
 
-// DiskNeed is what the images of the apps names take on the disk, in
-// bytes.
-func DiskNeed(names []string) int64 {
+// DiskNeed is what the images of the course's apps names take on the
+// disk, in bytes, with the variants the course chose.
+func (c Course) DiskNeed(names []string) int64 {
 	var mb int64
-	for _, n := range names {
-		if a, ok := Lookup(n); ok {
+	for _, a := range c.Apps() {
+		if slices.Contains(names, a.Name) {
 			mb += int64(a.Disk)
 		}
 	}

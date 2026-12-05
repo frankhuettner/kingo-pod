@@ -223,7 +223,7 @@ func (a *App) appsFindings(ctx context.Context, lk *looked) []finding {
 		_, missing, err := m.Images(ctx, c)
 		// what the missing images take, as measured (apps.App.Disk); the
 		// download needs a margin beside it
-		need := apps.DiskNeed(missing)
+		need := c.DiskNeed(missing)
 		switch {
 		case err != nil || len(missing) == 0:
 		case lk.laptop.DiskTotal > 0 && float64(lk.laptop.DiskFree) < float64(need)*1.2:

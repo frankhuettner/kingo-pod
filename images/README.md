@@ -13,6 +13,7 @@ pinned by version and hash.
 | `n8n-runners` | n8n's task runners (`n8nio/runners`), for the Code node in its own container, with HiGHS, Pyomo, PuLP, numpy, pandas and scipy |
 | `langflow` | Langflow (`langflowai/langflow`) with ragas, statsmodels, NeMo Guardrails and the component Qdrant (`lfx-bundles[qdrant]`); scikit-network, which ragas needs for test sets, built from its source for Python 3.14 |
 | `jupyter` | Jupyter (`quay.io/jupyter/scipy-notebook`) with Pyomo, HiGHS, PuLP, Ipopt and cyipopt for Python, Julia with JuMP, HiGHS.jl and Ipopt.jl, and jupyter-mcp as an extension of Jupyter |
+| `jupyter-ml` | the variant `ml` of the app `jupyter` (a course: `variants = { jupyter = "ml" }`): Jupyter on Python's official image (`python:3.14-slim-trixie`), its packages by uv (`uv.lock`): TensorFlow (`tensorflow-cpu` on amd64) with Keras and the MNIST data, which `mnist.load_data()` then finds without the internet, numpy, pandas, matplotlib, seaborn, scikit-learn, HiGHS, PuLP, Pyomo and jupyter-mcp; no Julia, no Ipopt |
 | `mail` | the mail service (Alpine with mbsync, notmuch, goimapnotify and Python), from kingo 1.x; a course's mailbox or a person's own |
 
 ## Licences
@@ -47,6 +48,22 @@ gives them on free of charge, for teaching.
   <https://github.com/psycopg/psycopg>); OpenTelemetry and
   python-multipart (Apache-2.0); HiGHS, PuLP, mcp, FastAPI, Faker, rich,
   typer, pycrdt, orloge and the rest (MIT or ISC).
+- `jupyter-ml`: Python is under the PSF License
+  (<https://docs.python.org/3/license.html>), its official image under the
+  MIT License, Debian's packages under their own free licences (tini: MIT;
+  pandoc: GPL-2.0-or-later; TeX Live: LPPL and other free licences; their
+  sources are at <https://sources.debian.org/>). Jupyter, numpy, pandas,
+  scipy, scikit-learn, seaborn, Pyomo, jupyter-mcp-server and
+  jupyter-collaboration: BSD 3-Clause; matplotlib: its PSF-based licence;
+  TensorFlow, Keras, absl-py, flatbuffers, google-pasta, grpcio, ml-dtypes,
+  namex, optree, pyarrow and OpenTelemetry (Apache-2.0); libclang
+  (Apache-2.0 with LLVM exceptions); gast and astunparse (BSD); psycopg
+  (LGPL-3.0: its source is at <https://github.com/psycopg/psycopg>);
+  HiGHS, PuLP, mcp, FastAPI, opt-einsum, termcolor and the rest (MIT, ISC
+  or BSD). The MNIST data:
+  Yann LeCun and Corinna Cortes, under CC BY-SA 3.0
+  (<https://creativecommons.org/licenses/by-sa/3.0/>), from TensorFlow's
+  copy that Keras loads.
 - `mail`: see `mail/README.md`: GPL-3.0-or-later programs (isync, notmuch,
   goimapnotify), whose sources are Alpine's recipes at
   <https://gitlab.alpinelinux.org/alpine/aports>.

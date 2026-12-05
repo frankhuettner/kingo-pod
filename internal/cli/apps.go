@@ -428,7 +428,7 @@ func (a *App) projectApps(p *project.Project) (apps.Course, error) {
 // specApps are the apps of the course name, as its spec has them: where
 // they run, without a project.
 func specApps(name string, spec *course.Spec) apps.Course {
-	return apps.Course{Name: name, Offset: spec.PortOffset, On: spec.Apps.On, From: spec.Apps.From}
+	return apps.Course{Name: name, Offset: spec.PortOffset, On: spec.Apps.On, From: spec.Apps.From, Variants: spec.Apps.Variants}
 }
 
 // appKeys are the project's keys for the apps, by kind. A key goes to

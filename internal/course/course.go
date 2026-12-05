@@ -108,6 +108,9 @@ func (s Spec) AnewParts(hasData bool) []string {
 type Apps struct {
 	On   []string `toml:"on"`   // start with the course
 	From string   `toml:"from"` // the app versions kingo <From> runs
+	// Variants chooses an app's variant, by app: jupyter = "ml" (part 6m;
+	// apps.App.Variants).
+	Variants map[string]string `toml:"variants"`
 }
 
 // HasApps reports whether the course has apps.
@@ -314,6 +317,18 @@ func checkApps(s Spec, lines lineMap) error {
 			return fail(fmt.Sprintf("on in [apps] names the app %q, but the app versions of kingo-pod %s have no such app. They have %s", a, s.Apps.From, strings.Join(quoted(choosable), ", ")), "apps", "on")
 		case slices.Contains(s.Apps.On[:i], a):
 			return fail(fmt.Sprintf("on in [apps] names %q twice", a), "apps", "on")
+		}
+	}
+	// a variant of an app the course has, which the set has (part 6m)
+	for _, a := range slices.Sorted(maps.Keys(s.Apps.Variants)) {
+		v, have := s.Apps.Variants[a], apps.VariantsOf(s.Apps.From, a)
+		switch {
+		case !slices.Contains(s.Apps.On, a):
+			return fail(fmt.Sprintf("variants in [apps] chooses a variant of %q, but on does not name that app", a), "apps", "variants")
+		case len(have) == 0:
+			return fail(fmt.Sprintf("variants in [apps] chooses the variant %q of %q, but the app versions of kingo-pod %s have no variants of that app", v, a, s.Apps.From), "apps", "variants")
+		case !slices.Contains(have, v):
+			return fail(fmt.Sprintf("variants in [apps] chooses the variant %q of %q, but the app versions of kingo-pod %s have only %s", v, a, s.Apps.From, strings.Join(quoted(have), ", ")), "apps", "variants")
 		}
 	}
 	if s.PortOffset <= 0 || s.PortOffset > apps.MaxOffset {
