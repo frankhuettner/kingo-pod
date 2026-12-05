@@ -17,8 +17,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"filippo.io/age"
@@ -124,38 +128,32 @@ func parse(s string) (*identity, error) {
 	return newIdentity(data)
 }
 
-// Enclave is a keys.Enclave that counts how often it opened a key. Err,
-// when set, is what Open answers (a cancelled Touch ID).
+// Enclave is a keys.Enclave that counts how often it opened something.
+// Err, when set, is what Open answers (a cancelled Touch ID).
 type Enclave struct {
 	mu    sync.Mutex
 	Opens int
 	Err   error
-	Host  string
 }
 
 var _ keys.Enclave = (*Enclave)(nil)
 
-func (e *Enclave) Make(context.Context) (keys.Seal, error) {
+func (e *Enclave) Make(context.Context) (string, string, error) {
 	text, err := Make()
 	if err != nil {
-		return keys.Seal{}, err
+		return "", "", err
 	}
-	s, err := keys.ParseIdentityFile(text)
-	s.Host = e.Host
-	return s, err
+	return keys.ParseIdentityFile(text)
 }
 
-func (e *Enclave) Open(_ context.Context, s keys.Seal, sealed string) (string, error) {
+func (e *Enclave) Open(_ context.Context, identity, sealed string) (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.Opens++
 	if e.Err != nil {
 		return "", e.Err
 	}
-	if s.Host != "" && e.Host != "" && s.Host != e.Host {
-		return "", keys.ErrOtherMac
-	}
-	i, err := parse(s.Identity)
+	i, err := parse(identity)
 	if err != nil {
 		return "", err
 	}
@@ -167,12 +165,34 @@ func (e *Enclave) Open(_ context.Context, s keys.Seal, sealed string) (string, e
 	return string(v), err
 }
 
+// Count is Opens, read under the lock.
+func (e *Enclave) Count() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.Opens
+}
+
+// Build builds the stand-in program into dir and returns its path
+// (dir/age-plugin-se), for a test.
+func Build(t testing.TB, dir string) string {
+	t.Helper()
+	_, file, _, _ := runtime.Caller(0)
+	path := filepath.Join(dir, "age-plugin-se")
+	out, err := exec.Command("go", "build", "-o", path, filepath.Join(filepath.Dir(file), "age-plugin-se")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("build the stand-in for age-plugin-se: %v\n%s", err, out)
+	}
+	return path
+}
+
 // The stand-in program reads these: where it notes each opening, and
 // what it answers.
 const (
 	LogVar       = "FAKE_AGE_PLUGIN_LOG"        // a file: one line per opened key
 	NoEnclaveVar = "FAKE_AGE_PLUGIN_NO_ENCLAVE" // keygen fails as on a Mac without one
 	CancelVar    = "FAKE_AGE_PLUGIN_CANCEL"     // opening fails as when Touch ID is cancelled
+	GoneVar      = "FAKE_AGE_PLUGIN_GONE"       // the identity is not in this Secure Enclave
+	FailVar      = "FAKE_AGE_PLUGIN_FAIL"       // opening fails with this text, as macOS's
 )
 
 // Main is the stand-in for the program age-plugin-se: keygen, --version,
@@ -208,18 +228,23 @@ func Main() int {
 				f.Close()
 			}
 		}
-		if os.Getenv(CancelVar) != "" {
-			return cancelled{}, nil
+		switch {
+		case os.Getenv(GoneVar) != "":
+			return nil, errors.New("The operation couldn’t be completed. (CryptoKit.CryptoKitError error 3.)")
+		case os.Getenv(CancelVar) != "":
+			return failing{"Canceled by user."}, nil
+		case os.Getenv(FailVar) != "":
+			return failing{os.Getenv(FailVar)}, nil
 		}
 		return newIdentity(data)
 	})
 	return p.Main()
 }
 
-// cancelled answers as age-plugin-se does when the student cancels Touch
-// ID (LAError.userCancel).
-type cancelled struct{}
+// failing answers as age-plugin-se does when Touch ID fails: macOS's
+// words in a message, and no file key (Plugin.swift, runIdentityV1).
+type failing struct{ said string }
 
-func (cancelled) Unwrap([]*age.Stanza) ([]byte, error) {
-	return nil, errors.New("Canceled by user.")
+func (f failing) Unwrap([]*age.Stanza) ([]byte, error) {
+	return nil, errors.New(f.said)
 }

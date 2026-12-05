@@ -23,8 +23,8 @@ func withApps(t *testing.T) (c Course, f *fake, n8n *fakeapps.N8n, lf *fakeapps.
 	c = postgresOnly(t)
 	c.On = []string{"n8n", "langflow"}
 	c.Keys = []Key{
-		{Kind: "openrouter", Value: "sk-or-v1-first", Apps: []string{"n8n", "langflow"}},
-		{Kind: "anthropic", Value: "sk-ant-api03-first", Apps: []string{"n8n"}},
+		testKey("openrouter", "sk-or-v1-first", "n8n", "langflow"),
+		testKey("anthropic", "sk-ant-api03-first", "n8n"),
 	}
 	n8n, lf = &fakeapps.N8n{}, &fakeapps.Langflow{}
 	n, _ := Lookup("n8n")
@@ -119,7 +119,7 @@ func TestSetUpAgain(t *testing.T) {
 	}
 
 	// a new key in the project: changed in place, where workflows find it
-	c.Keys[0].Value = "sk-or-v1-second"
+	c.Keys[0] = testKey("openrouter", "sk-or-v1-second", "n8n", "langflow")
 	// a credential the student deleted: made anew
 	n8n.DeleteCred(CredAnthropic)
 	if err := m.Up(ctx, c); err != nil {
@@ -138,15 +138,23 @@ func TestSetUpAgain(t *testing.T) {
 	}
 }
 
-// A key that Touch ID guards (part 7d): the apps get it opened, once;
-// a second up opens nothing, since its fingerprint stands in for it in
-// kingo's sums; a new key opens once more.
-func TestSetUpSealedKey(t *testing.T) {
+// testKey is a key as kp gives it to the apps: its stamp, and the key
+// itself only when an app gets it.
+func testKey(kind, value string, apps ...string) Key {
+	return Key{Kind: kind, Sum: "stamp-of-" + value, Apps: apps, Open: func(context.Context) (string, error) { return value, nil }}
+}
+
+// The key goes into an app only inside the request (part 7d): a second
+// up opens nothing, since its stamp stands in for it in kingo's sums; a
+// new key opens once more; one that does not open (Touch ID cancelled)
+// is skipped with a word, and the rest goes on.
+func TestSetUpOpensKeysOnlyToSend(t *testing.T) {
 	c, f, n8n, lf := withApps(t)
 	opens := 0
 	sealed := func(value string) Key {
-		return Key{Kind: "openrouter", Sum: "sum-of-" + value, Apps: []string{"n8n", "langflow"},
-			Open: func() (string, error) { opens++; return value, nil }}
+		k := testKey("openrouter", value, "n8n", "langflow")
+		k.Open = func(context.Context) (string, error) { opens++; return value, nil }
+		return k
 	}
 	c.Keys = []Key{sealed("sk-or-v1-first")}
 	m := newManager(t, f)
@@ -171,10 +179,24 @@ func TestSetUpSealedKey(t *testing.T) {
 	if creds[i].Data["apiKey"] != "sk-or-v1-second" || lf.Vars()[0].Value != "sk-or-v1-second" {
 		t.Errorf("n8n %+v; Langflow %+v", creds, lf.Vars())
 	}
-	c.Keys[0].Open = func() (string, error) { return "", errors.New("Touch ID was cancelled") }
-	n8n.DeleteCred(CredOpenRouter)
-	if err := m.Up(ctx, c); err == nil || !strings.Contains(err.Error(), "Touch ID was cancelled") {
-		t.Errorf("cancelled: %v", err)
+	c.Keys = []Key{sealed("sk-or-v1-third"), testKey("anthropic", "sk-ant-api03-first", "n8n")}
+	c.Keys[0].Open = func(context.Context) (string, error) { return "", errors.New("Touch ID was cancelled") }
+	n8n.DeleteCred(CredAnthropic)
+	var said []string
+	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatalf("cancelled: %v", err)
+	}
+	if !slices.Contains(said, "! n8n did not get your openrouter key, because Touch ID was cancelled. kp up asks again.") ||
+		!slices.Contains(said, "! Langflow did not get your openrouter key, because Touch ID was cancelled. kp up asks again.") {
+		t.Errorf("said %q", said)
+	}
+	if !slices.ContainsFunc(n8n.Creds(), func(cr fakeapps.Cred) bool { return cr.Name == CredAnthropic }) {
+		t.Error("the key after the one that did not open was not made")
+	}
+	c.Keys[0] = sealed("sk-or-v1-third") // the next up asks again
+	if err := m.Up(ctx, c); err != nil || opens != 6 {
+		t.Errorf("again: %v, %d opens", err, opens)
 	}
 }
 
@@ -218,8 +240,8 @@ func TestSetUpLostSecrets(t *testing.T) {
 
 func TestWantedCredentials(t *testing.T) {
 	c := Course{Name: "om-2027", Keys: []Key{
-		{Kind: "openrouter", Value: "sk-or-v1-x", Apps: []string{"langflow"}}, // not for n8n
-		{Kind: "groq", Value: "gsk_x", Apps: []string{"n8n"}},                 // a kind n8n has no type for here
+		testKey("openrouter", "sk-or-v1-x", "langflow"), // not for n8n
+		testKey("groq", "gsk_x", "n8n"),                 // a kind n8n has no type for here
 	}}
 	got := wantedCredentials(c, Secrets{})
 	if len(got) != 1 || got[0].Name != CredClassroom {

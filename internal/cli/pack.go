@@ -67,13 +67,18 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	}
 	// kingo packs nothing that holds a key it knows (Skizze: "packt nicht,
 	// wenn ein Key darin steht, den kingo kennt")
-	secrets, sealed := a.knownSecrets(p)
+	secrets, kf := a.knownSecrets(p)
+	unchecked := map[string]bool{} // keys that show too little to be looked for
 	holds := func(data []byte) string {
 		if name := packed.Holds(data, secrets); name != "" {
 			return name
 		}
-		for _, k := range sealed { // Touch ID guards it: by its fingerprint, without Touch ID
-			if k.FoundIn(data) {
+		for _, k := range kf.Keys { // a key Touch ID guards: by its mask and slow sum, unopened
+			found, checked := kf.FoundIn(k, data)
+			if !checked {
+				unchecked[k.Name] = true
+			}
+			if found {
 				return fmt.Sprintf("your key %q", k.Name)
 			}
 		}
@@ -127,6 +132,10 @@ func (a *App) packProject(ctx context.Context, want string) error {
 		return err
 	}
 	fmt.Fprintf(a.Out, "✓ kingo-pod packed %s into %s. The file holds %s.\n", p.Name, a.short(dest), packedWords(nFiles, len(items["n8n"]), len(items["langflow"])))
+	if len(unchecked) > 0 {
+		fmt.Fprintf(a.Err, "! kingo-pod could not check whether the file holds your key %s: Touch ID guards it, and it is too short to look for without opening it. Look yourself before you give the file to anyone.\n",
+			quotedList(slices.Sorted(maps.Keys(unchecked))))
+	}
 	for _, f := range snap.LeftOut {
 		fmt.Fprintf(a.Err, "! %s is not in the packed file, because it has over %d MB. kingo-pod leaves such big files out of git too.\n", f, project.MaxFile>>20)
 	}
@@ -162,29 +171,22 @@ func (a *App) packPlace(p *project.Project) string {
 	return fsx.FreeName(dir, strings.TrimSuffix(packed.Name(p.Name, a.Now()), ".zip"), ".zip")
 }
 
-// knownSecrets are the keys and passwords kingo knows, by what they are:
-// the student's keys, and the apps' of p's course (the agent's keys among
-// them, plan of 4c: "Pack into one file muss auch auf diese Keys prüfen").
-// Keys that Touch ID guards come apart, unopened: Key.FoundIn finds them.
-func (a *App) knownSecrets(p *project.Project) (map[string]string, []keys.Key) {
+// knownSecrets are the keys and passwords kingo knows: the apps' of p's
+// course by what they are (the agent's keys among them, plan of 4c: "Pack
+// into one file muss auch auf diese Keys prüfen"), and the student's keys,
+// which keys.File.FoundIn finds, also those Touch ID guards.
+func (a *App) knownSecrets(p *project.Project) (map[string]string, *keys.File) {
 	out := map[string]string{}
-	var sealed []keys.Key
-	if f, _, err := a.loadKeys(); err == nil {
-		for _, k := range f.Keys {
-			if k.IsSealed() {
-				sealed = append(sealed, k)
-			} else {
-				out[fmt.Sprintf("your key %q", k.Name)] = k.Value
-			}
+	f, _, err := a.loadKeys()
+	if err != nil {
+		f = &keys.File{}
+	}
+	if p.Course != "" {
+		if sec, err := apps.LoadSecrets(a.Places.AppsSecrets(p.Course)); err == nil {
+			maps.Copy(out, sec.Named())
 		}
 	}
-	if p.Course == "" {
-		return out, sealed
-	}
-	if sec, err := apps.LoadSecrets(a.Places.AppsSecrets(p.Course)); err == nil {
-		maps.Copy(out, sec.Named())
-	}
-	return out, sealed
+	return out, f
 }
 
 // packedWords say what a packed file holds: "12 files, 2 workflows and 1

@@ -10,7 +10,7 @@ import (
 
 func TestJupyterHooks(t *testing.T) {
 	c := Course{Name: "om-2027", Offset: 2028, On: []string{"jupyter"}, From: "2.0.0", Dir: t.TempDir(),
-		Keys: []Key{{Kind: "openrouter", Value: "sk-model", Apps: []string{"n8n", "langflow"}}}}
+		Keys: []Key{testKey("openrouter", "sk-model", "n8n", "langflow")}}
 	var sec Secrets
 	sec.Postgres.Agent = "agentpw"
 	sec.App = map[string]map[string]string{"jupyter": {"token": "jt"}}

@@ -452,12 +452,9 @@ func (a *App) appKeys(p *project.Project, spec *course.Spec) ([]apps.Key, error)
 		if use, ok := spec.Keys[kind]; ok {
 			to = slices.DeleteFunc(to, func(app string) bool { return !slices.Contains(use.For, app) })
 		}
-		if len(to) > 0 {
-			ak := apps.Key{Kind: kind, Value: k.Value, Sum: k.Print(), Apps: to}
-			if k.IsSealed() { // opened only when an app must get it (part 7d)
-				ak.Open = func() (string, error) { return a.keyValue(context.Background(), f, k) }
-			}
-			out = append(out, ak)
+		if len(to) > 0 { // the key itself only inside the request that sends it (part 7d)
+			out = append(out, apps.Key{Kind: kind, Sum: k.Stamp(), Apps: to,
+				Open: func(ctx context.Context) (string, error) { return a.keyValue(ctx, f, k) }})
 		}
 	}
 	return out, nil

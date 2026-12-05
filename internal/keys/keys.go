@@ -14,6 +14,7 @@ package keys
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -105,13 +106,17 @@ type Key struct {
 	Kind  string `toml:"kind"`
 	Value string `toml:"value,omitempty"` // "" when Touch ID guards the key
 	// Sealed is the key locked with Touch ID (File.Seal): age, armored.
-	// Shown, Sum and Size tell what the key is without opening it: its
-	// mask, the SHA-256 of the key, and its length.
-	Sealed string    `toml:"sealed,omitempty"`
-	Shown  string    `toml:"shown,omitempty"`
-	Sum    string    `toml:"sum,omitempty"`
-	Size   int       `toml:"size,omitempty"`
-	Added  time.Time `toml:"added"`
+	// Shown is what it shows (sealedMask). Sum and Size, only for a key
+	// long enough to show its end, let kp projects pack find it in a file
+	// without opening it (a slow, salted sum: slowSum).
+	Sealed string `toml:"sealed,omitempty"`
+	Shown  string `toml:"shown,omitempty"`
+	Sum    string `toml:"sum,omitempty"`
+	Size   int    `toml:"size,omitempty"`
+	// Ver changes whenever the key changes: it stands for the key in
+	// kingo-pod's sums of the apps (Stamp), open or sealed alike.
+	Ver   string    `toml:"ver,omitempty"`
+	Added time.Time `toml:"added"`
 }
 
 // Masked shows the key without its middle: "sk-or-v1-…3f9a". It never
@@ -127,47 +132,46 @@ func (k Key) Masked() string {
 // to use it.
 func (k Key) IsSealed() bool { return k.Value == "" && k.Sealed != "" }
 
-// Fingerprint is what tells a key from another without the key: the
-// SHA-256 of it, as Key.Sum holds it.
-func Fingerprint(value string) string {
-	h := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(h[:])
+// Stamp stands for the key in kingo-pod's sums of the apps: its Ver, or
+// for a key from before Ver, its kind, name and time. It holds nothing of
+// the key, and stays when Touch ID turns on or off, so kp up then
+// changes nothing and asks for no finger.
+func (k Key) Stamp() string {
+	if k.Ver != "" {
+		return k.Ver
+	}
+	h := sha256.Sum256([]byte(k.Kind + "\x00" + k.Name + "\x00" + k.Added.UTC().Format(time.RFC3339Nano)))
+	return hex.EncodeToString(h[:8])
 }
 
-// Print is the fingerprint of k, sealed or not.
-func (k Key) Print() string {
-	if k.Value != "" {
-		return Fingerprint(k.Value)
+// FoundIn reports whether data holds the key; checked is false for a
+// sealed key that shows too little to look for it without opening it.
+// A key under MinSecret characters counts as not found: it would match
+// by chance. A sealed key is found by its mask and length first, and
+// only then by its slow sum.
+func (f *File) FoundIn(k Key, data []byte) (found, checked bool) {
+	if !k.IsSealed() {
+		return len(k.Value) >= MinSecret && bytes.Contains(data, []byte(k.Value)), true
 	}
-	return k.Sum
-}
-
-// FoundIn reports whether data holds the key: the key itself, or, for a
-// sealed key, a piece of data with its mask, its length and its sum.
-// Keys under 12 characters count as not found: they would match by
-// chance (packed.Holds).
-func (k Key) FoundIn(data []byte) bool {
-	if k.Value != "" {
-		return len(k.Value) >= 12 && bytes.Contains(data, []byte(k.Value))
-	}
-	if k.Size < 12 || k.Sum == "" {
-		return false
+	if k.Sum == "" || f.Seal == nil {
+		return false, false
 	}
 	head, tail, _ := strings.Cut(k.Shown, "…")
 	for i := 0; i+k.Size <= len(data); i++ {
 		if head != "" {
 			j := bytes.Index(data[i:], []byte(head))
 			if j < 0 || i+j+k.Size > len(data) {
-				return false
+				return false, true
 			}
 			i += j
 		}
 		piece := data[i : i+k.Size]
-		if bytes.HasSuffix(piece, []byte(tail)) && Fingerprint(string(piece)) == k.Sum {
-			return true
+		if bytes.HasSuffix(piece, []byte(tail)) && !bytes.ContainsFunc(piece, func(r rune) bool { return r <= ' ' || r > '~' }) &&
+			slowSum(f.Seal.Salt, string(piece)) == k.Sum {
+			return true, true
 		}
 	}
-	return false
+	return false, true
 }
 
 // ID is the key's name as kingo uses it in commands and profiles:
@@ -245,8 +249,12 @@ func Load(path string) (*File, error) {
 
 // Save writes keys.toml in one step, readable by the user only. With a
 // Seal, it locks each key that is not locked yet: that needs no Touch ID,
-// only opening does.
+// only opening does. It refuses a Seal of another Mac: a key locked to it
+// could not be opened here (DropForeign first).
 func (f *File) Save(path string) error {
+	if f.Seal != nil && f.Seal.Host != "" && ThisHost() != "" && f.Seal.Host != ThisHost() {
+		return ErrOtherMac
+	}
 	if f.Seal != nil {
 		for i := range f.Keys {
 			if err := f.Seal.lock(&f.Keys[i]); err != nil {
@@ -321,6 +329,7 @@ func (f *File) Put(k Key) error {
 	k.Name = strings.TrimSpace(k.Name)
 	k.Value = strings.TrimSpace(k.Value)
 	k.Sealed, k.Shown, k.Sum, k.Size = "", "", "", 0 // Save locks it anew
+	k.Ver = rand.Text()[:16]                         // the apps get it anew (Stamp)
 	for i := range f.Keys {
 		if f.Keys[i].ID() == k.ID() {
 			f.Keys[i] = k
@@ -329,6 +338,49 @@ func (f *File) Put(k Key) error {
 	}
 	f.Keys = append(f.Keys, k)
 	return nil
+}
+
+// Unseal makes f plain again: open gives each sealed key, which keeps
+// every other field. On an error f is as it was.
+func (f *File) Unseal(open func(Key) (string, error)) error {
+	keys := slices.Clone(f.Keys)
+	for i, k := range keys {
+		if !k.IsSealed() {
+			continue
+		}
+		v, err := open(k)
+		if err != nil {
+			return err
+		}
+		k.Value, k.Sealed, k.Shown, k.Sum, k.Size = v, "", "", "", 0
+		keys[i] = k
+	}
+	f.Keys, f.Seal = keys, nil
+	return nil
+}
+
+// DropSealed takes out the sealed keys and the Seal, and returns their
+// names: what cannot be opened on this Mac (another Mac's, or one whose
+// Secure Enclave lost the key).
+func (f *File) DropSealed() []string {
+	var gone []string
+	f.Keys = slices.DeleteFunc(f.Keys, func(k Key) bool {
+		if k.IsSealed() {
+			gone = append(gone, k.Name)
+		}
+		return k.IsSealed()
+	})
+	f.Seal = nil
+	return gone
+}
+
+// DropForeign is DropSealed when Touch ID locked the keys on another Mac
+// than host; else it changes nothing.
+func (f *File) DropForeign(host string) []string {
+	if f.Seal == nil || f.Seal.Host == "" || host == "" || f.Seal.Host == host {
+		return nil
+	}
+	return f.DropSealed()
 }
 
 // Remove removes the key with this name or id and reports whether it was there.

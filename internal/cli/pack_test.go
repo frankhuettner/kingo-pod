@@ -93,19 +93,15 @@ func TestPackAndLoad(t *testing.T) {
 
 	// the same when Touch ID guards the key: found by its fingerprint,
 	// without Touch ID (part 7d)
-	e := &fakeenclave.Enclave{Host: thisHost()}
-	l.enclave, l.env[testPlugin] = e, "stand-in"
+	e := &fakeenclave.Enclave{}
+	l.enclave = e
 	a, _ := l.app()
-	if err := a.touchID(context.Background(), true); err != nil {
+	if err := a.touchID(context.Background(), "on"); err != nil {
 		t.Fatal(err)
 	}
-	// the first start of the apps after that gives them the key once more:
-	// kingo's sums of the apps hold its fingerprint now, not the key
-	l.run("", "projects", "pack", dir)
-	opens := e.Opens
 	r = l.run("", "projects", "pack", dir)
-	if r.code == 0 || !strings.Contains(r.err, "secret.md holds your key \"course key\".") || opens > 1 || e.Opens != opens {
-		t.Errorf("a key Touch ID guards: %d, then %d opens; %d %s %s", opens, e.Opens, r.code, r.out, r.err)
+	if r.code == 0 || !strings.Contains(r.err, "secret.md holds your key \"course key\".") || e.Count() != 0 {
+		t.Errorf("a key Touch ID guards: %d opens; %d %s %s", e.Count(), r.code, r.out, r.err)
 	}
 }
 

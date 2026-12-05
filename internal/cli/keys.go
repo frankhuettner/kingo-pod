@@ -70,8 +70,8 @@ func (a *App) keysCmd() *cobra.Command {
 		Short:  "print a key, for the sandbox (nono) only",
 		Hidden: true,
 		Args:   cobra.ExactArgs(1),
-		RunE: func(c *cobra.Command, args []string) error {
-			return a.keysGet(c.Context(), args[0])
+		RunE: func(_ *cobra.Command, args []string) error {
+			return a.keysGet(args[0])
 		},
 	}
 	cmd.AddCommand(add, check, remove, get)
@@ -136,7 +136,7 @@ func (a *App) keysAdd(ctx context.Context, name, kind string, replace bool) erro
 	if err != nil {
 		return err
 	}
-	a.dropForeign(f)
+	a.dropForeign(f) // before Find: a key of another Mac is no key here
 	old, existed := f.Find(name)
 	if existed && !replace {
 		if !a.interactive() {
@@ -199,6 +199,7 @@ func (a *App) keyKind(name, value, given string) (string, error) {
 // saveKey checks a key with its provider, where kingo can, and keeps it; a
 // key the provider does not accept is not kept.
 func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k keys.Key, existed bool) error {
+	a.dropForeign(f) // every save of a key goes through here, or keysRemove, or touchID
 	if err := f.Accepts(k); err != nil {
 		return err
 	}
@@ -354,6 +355,7 @@ func (a *App) keysRemove(name string, yes bool) error {
 		}
 	}
 	f.Remove(k.Name)
+	a.dropForeign(f)
 	if err := f.Save(a.Places.KeysFile()); err != nil {
 		return err
 	}
@@ -365,9 +367,11 @@ func (a *App) keysRemove(name string, yes bool) error {
 
 // keysGet prints one key and nothing else. nono runs it outside the
 // sandbox (cmd://) and puts the key into the agent's requests. When Touch
-// ID guards the key, the kp that started the agent opened it and holds it
-// (keys.Session); nono's environment names that session.
-func (a *App) keysGet(ctx context.Context, name string) error {
+// ID guards the key, the kp that started the agent holds the opened file
+// key (keys.Session), and nono's environment names that session. Without
+// one, kp keys get opens no sealed key: Touch ID would ask in the middle
+// of a session, from nono's command, which nono ends after 5 seconds.
+func (a *App) keysGet(name string) error {
 	value, err := keys.Fetch(a.Getenv, keys.ID(name))
 	if errors.Is(err, keys.ErrNoSession) {
 		f, ferr := keys.Load(a.Places.KeysFile())
@@ -375,47 +379,19 @@ func (a *App) keysGet(ctx context.Context, name string) error {
 			return ferr
 		}
 		k, ok := f.Find(name)
-		if !ok {
+		switch {
+		case !ok:
 			return fmt.Errorf("there is no key named %q", name)
+		case k.IsSealed():
+			return fmt.Errorf("Touch ID guards your key %q, and kp gives it to an agent only while it runs one. Start the agent again", k.Name)
 		}
-		value, err = a.keyValue(ctx, f, k)
+		value, err = k.Value, nil
 	}
 	if err != nil {
 		return err
 	}
 	_, err = io.WriteString(a.Out, value)
 	return err
-}
-
-// keyValue is the key itself: as keys.toml holds it, or opened with Touch
-// ID, once per kp: the apps and the check of the key at a start ask for
-// it side by side, and Touch ID should ask once.
-func (a *App) keyValue(ctx context.Context, f *keys.File, k keys.Key) (string, error) {
-	if !k.IsSealed() {
-		return k.Value, nil
-	}
-	if f.Seal == nil {
-		return "", fmt.Errorf("keys.toml holds your key %q locked, but not how to open it. Paste it again: kp keys add %q --replace", k.Name, k.Name)
-	}
-	a.keyMu.Lock()
-	defer a.keyMu.Unlock()
-	if v, ok := a.opened[k.Sum]; ok {
-		return v, nil
-	}
-	v, err := a.enclave().Open(ctx, *f.Seal, k.Sealed)
-	switch {
-	case errors.Is(err, keys.ErrOtherMac):
-		return "", fmt.Errorf("%w. Paste your key again: kp keys add %q --replace", err, k.Name)
-	case err != nil:
-		return "", err
-	case keys.Fingerprint(v) != k.Sum:
-		return "", fmt.Errorf("kingo-pod opened your key %q, but it is not the key keys.toml names. Paste it again: kp keys add %q --replace", k.Name, k.Name)
-	}
-	if a.opened == nil {
-		a.opened = map[string]string{}
-	}
-	a.opened[k.Sum] = v
-	return v, nil
 }
 
 func (a *App) noKey(f *keys.File, name string) error {

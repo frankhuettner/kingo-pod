@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"slices"
@@ -279,9 +280,8 @@ func (m *Manager) resetN8nLogin(ctx context.Context, c Course, sec *Secrets, sav
 	return save()
 }
 
-// n8nCredential is a credential kingo keeps in n8n. With key, its
-// apiKey is a key that Touch ID guards: Data holds its stand-in
-// (Key.shown) until fill puts in the key, right before n8n gets it.
+// n8nCredential is a credential kingo keeps in n8n. With key, its apiKey
+// is the key's stand-in (Key.shown), and send puts in the key itself.
 type n8nCredential struct {
 	Name string         `json:"name"`
 	Type string         `json:"type"`
@@ -289,17 +289,17 @@ type n8nCredential struct {
 	key  *Key
 }
 
-// fill puts the key itself into want's data.
-func (want n8nCredential) fill() error {
-	if want.key == nil {
-		return nil
+// send sends want to n8n, with the key itself in place of its stand-in.
+func (want n8nCredential) send(ctx context.Context, key api, method, path string) error {
+	if want.key != nil {
+		v, err := want.key.open(ctx)
+		if err != nil {
+			return err
+		}
+		want.Data = maps.Clone(want.Data)
+		want.Data["apiKey"] = v
 	}
-	v, err := want.key.open()
-	if err != nil {
-		return err
-	}
-	want.Data["apiKey"] = v
-	return nil
+	return key.do(ctx, method, path, want, nil)
 }
 
 // wantedCredentials are the credentials n8n gets: PostgreSQL (classroom),
@@ -364,19 +364,12 @@ func (m *Manager) n8nCredentials(ctx context.Context, key api, have []n8nListed,
 			}
 		}
 		err := sec.put(slot("n8n", want.Name), sumOf(want), i >= 0,
-			func() error {
-				if err := want.fill(); err != nil {
-					return err
-				}
-				return key.do(ctx, "POST", "/api/v1/credentials", want, nil)
-			},
-			func() error {
-				if err := want.fill(); err != nil {
-					return err
-				}
-				return key.do(ctx, "PATCH", "/api/v1/credentials/"+have[i].ID, want, nil)
-			},
+			func() error { return want.send(ctx, key, "POST", "/api/v1/credentials") },
+			func() error { return want.send(ctx, key, "PATCH", "/api/v1/credentials/"+have[i].ID) },
 			save)
+		if m.skipKey("n8n", err) {
+			continue
+		}
 		if err == nil && was != "" { // the note goes with the name
 			delete(sec.Sums, slot("n8n", was))
 			err = save()

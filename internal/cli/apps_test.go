@@ -401,8 +401,12 @@ func TestAppKeys(t *testing.T) {
 	}
 	// a kind the course does not name: every app
 	spec, _ := course.Parse([]byte("title = \"x\"\nversion = \"1.0.0\"\nchanges = \"New.\"\nport-offset = 2028\n[apps]\non = [\"n8n\"]\nfrom = \"2.0.0\"\n"))
-	if ks, _ := a.appKeys(p, &spec); len(ks) != 1 || !slices.Equal(ks[0].Apps, []string{"n8n", "langflow"}) || ks[0].Value != goodKey {
-		t.Errorf("not named: %+v", ks)
+	ks, _ := a.appKeys(p, &spec)
+	if len(ks) != 1 || !slices.Equal(ks[0].Apps, []string{"n8n", "langflow"}) || ks[0].Sum == "" || strings.Contains(ks[0].Sum, goodKey[9:20]) {
+		t.Fatalf("not named: %+v", ks)
+	}
+	if v, err := ks[0].Open(context.Background()); err != nil || v != goodKey {
+		t.Errorf("the key itself: %q %v", v, err)
 	}
 }
 

@@ -4,217 +4,357 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"filippo.io/age"
 	"filippo.io/age/armor"
-	"filippo.io/age/plugin"
 	"filippo.io/age/tag"
+	"golang.org/x/crypto/argon2"
 )
 
-// Seal is how keys.toml locks its keys with Touch ID (part 7d; Frank, 6
-// Dec 2026: "Jetzt, erst aus"). Each key is encrypted with age to
-// Recipient, a tagged P-256 key that age encrypts to by itself, without
-// the plugin (age >= 1.3.0). Only Identity opens it: a key that
-// age-plugin-se keeps in this Mac's Secure Enclave, made with the access
-// control any-biometry-or-passcode, so Touch ID or the Mac's password
-// opens it, and a new finger breaks nothing. The Identity is useless on
-// any other Mac (kSecAttrAccessibleWhenUnlockedThisDeviceOnly).
+// Touch ID for the keys (part 7d; Frank, 6 Dec 2026: "Jetzt, erst aus").
+//
+// The file has an age key of its own (X25519), made at random; each key
+// is locked to it, so adding a key asks no one. That file key is locked
+// to a key in this Mac's Secure Enclave, made by age-plugin-se with the
+// access control any-biometry-or-passcode: Touch ID or the Mac's
+// password, once per kp, opens the file key, and with it every key. The
+// key in the Secure Enclave is useless on any other Mac
+// (kSecAttrAccessibleWhenUnlockedThisDeviceOnly).
+
+// Seal is keys.toml's [seal].
 type Seal struct {
-	Identity  string    `toml:"identity"`  // AGE-PLUGIN-SE-1…
-	Recipient string    `toml:"recipient"` // age1tag1…
-	Host      string    `toml:"host"`      // the Mac that made it (HostID)
-	Made      time.Time `toml:"made"`
+	Identity string `toml:"identity"` // AGE-PLUGIN-SE-1…: the key in the Secure Enclave
+	Locked   string `toml:"locked"`   // the file key, locked to Identity (age, armored)
+	To       string `toml:"to"`       // the file key's recipient (age1…): each key is locked to it
+	Salt     string `toml:"salt"`     // for the keys' sums (Key.Sum)
+	Host     string `toml:"host"`     // the Mac that made it (HostID)
 }
 
-// lock seals k's value to the recipient and keeps what tells k without
+// MinSecret: a key shorter than this counts as not found in a file: it
+// would match by chance (packed.Holds, Key.FoundIn).
+const MinSecret = 12
+
+// knownHeads are the beginnings that tell a provider's key, which a
+// sealed key may show: nothing secret in them.
+var knownHeads = []string{"sk-or-v1-", "sk-or-", "sk-ant-api03-", "sk-ant-api", "sk-ant-"}
+
+// minHidden is how many characters of a sealed key stay hidden at least,
+// for kingo-pod to show its end and keep its sum: 32 of the letters and
+// digits a provider uses are 128 bits and more.
+const minHidden = 32
+
+// sealedMask is what a sealed key shows: a provider's known beginning and
+// its last 4 characters, and only when at least minHidden characters stay
+// hidden; else "…" alone.
+func sealedMask(value string) string {
+	head := ""
+	for _, h := range knownHeads {
+		if strings.HasPrefix(value, h) {
+			head = h
+			break
+		}
+	}
+	if len(value)-len(head)-4 < minHidden {
+		return "…"
+	}
+	return head + "…" + value[len(value)-4:]
+}
+
+// slowSum is the sum of a sealed key that a copy of keys.toml shows:
+// argon2id with the file's salt, 64 MiB, about 50 ms on an M3 (6 Dec
+// 2026), so that guessing the hidden part stays out of reach (with
+// minHidden characters it is anyway), and kp projects pack, which sums
+// only what has the key's mask and length, stays quick.
+func slowSum(salt, value string) string {
+	s, _ := hex.DecodeString(salt)
+	return hex.EncodeToString(argon2.IDKey([]byte(value), s, 3, 64*1024, 2, 32))
+}
+
+// lock locks k's value to the file key and keeps what tells k without
 // it. A key that is locked already stays as it is.
 func (s *Seal) lock(k *Key) error {
 	if k.Value == "" {
 		return nil
 	}
-	r, err := tag.ParseRecipient(s.Recipient)
+	r, err := age.ParseX25519Recipient(s.To)
 	if err != nil {
 		return fmt.Errorf("keys.toml names a recipient that kingo-pod cannot use: %w", err)
 	}
-	var out bytes.Buffer
-	aw := armor.NewWriter(&out)
-	w, err := age.Encrypt(aw, r)
+	sealed, err := encrypt(r, k.Value)
 	if err != nil {
 		return err
 	}
-	if _, err := io.WriteString(w, k.Value); err != nil {
-		return err
+	k.Sealed, k.Shown, k.Sum, k.Size = sealed, sealedMask(k.Value), "", 0
+	if strings.Contains(k.Shown, "…") && k.Shown != "…" { // a key long enough to show its end
+		k.Sum, k.Size = slowSum(s.Salt, k.Value), len(k.Value)
 	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	if err := aw.Close(); err != nil {
-		return err
-	}
-	k.Sealed, k.Shown, k.Sum, k.Size = out.String(), Mask(k.Value), Fingerprint(k.Value), len(k.Value)
 	k.Value = ""
 	return nil
 }
 
-// Enclave makes the identity of a Seal and opens what a Seal locked.
-// SecureEnclave is the real one; the tests have stand-ins.
-type Enclave interface {
-	// Make makes a new identity in this Mac's Secure Enclave. It needs no
-	// Touch ID.
-	Make(ctx context.Context) (Seal, error)
-	// Open opens one locked key: Touch ID or the Mac's password, once.
-	Open(ctx context.Context, s Seal, sealed string) (string, error)
+func encrypt(r age.Recipient, value string) (string, error) {
+	var out bytes.Buffer
+	aw := armor.NewWriter(&out)
+	w, err := age.Encrypt(aw, r)
+	if err == nil {
+		_, err = io.WriteString(w, value)
+	}
+	if err == nil {
+		err = w.Close()
+	}
+	if err == nil {
+		err = aw.Close()
+	}
+	return out.String(), err
 }
 
-// What can go wrong when kingo-pod opens a key, in the students' words.
+func decrypt(id age.Identity, sealed string) (string, error) {
+	r, err := age.Decrypt(armor.NewReader(strings.NewReader(sealed)), id)
+	if err != nil {
+		return "", err
+	}
+	v, err := io.ReadAll(io.LimitReader(r, 8192))
+	return string(v), err
+}
+
+// Enclave is the crypto of a Secure Enclave: make a key there, and open
+// what was locked to it. SecureEnclave is the real one; the tests have
+// stand-ins. Neither checks the Mac: Opener does.
+type Enclave interface {
+	// Make makes a key in the Secure Enclave; it needs no Touch ID. It
+	// returns the identity and its recipient (age1tag1…).
+	Make(ctx context.Context) (identity, recipient string, err error)
+	// Open opens what was locked to identity: Touch ID, once.
+	Open(ctx context.Context, identity, sealed string) (string, error)
+}
+
+// What can go wrong with Touch ID, in the students' words.
 var (
-	ErrCancelled = errors.New("Touch ID was cancelled, so kingo-pod could not open your key")
+	ErrCancelled = errors.New("Touch ID was cancelled, so kingo-pod could not open your keys")
 	ErrNoEnclave = errors.New("this Mac has no Secure Enclave, which Touch ID needs to guard your keys. It needs Touch ID or Apple silicon, and macOS 14 or newer")
 	ErrOtherMac  = errors.New("Touch ID guarded your keys on another Mac, and this Mac cannot open them")
 	ErrLocked    = errors.New("the Mac is locked or asks no one, so Touch ID could not ask you. Unlock it, then try again in a terminal")
-	// ErrCannotOpen: macOS said something else; most likely the key in
-	// the Secure Enclave is gone (the Mac was erased).
-	ErrCannotOpen = errors.New("Touch ID could not open your key")
+	// ErrNotInEnclave: age-plugin-se could not load the key from this
+	// Mac's Secure Enclave (an error of the kind "identity" in age's
+	// plugin protocol): the Mac was erased, or the key is from another.
+	ErrNotInEnclave = errors.New("this Mac's Secure Enclave does not have the key that locked your keys any more (the Mac was erased, or the keys come from another Mac)")
+	errNoPlugin     = errors.New("kingo-pod could not find its age-plugin-se, which opens your keys. Run kp update, then try again")
 )
 
 // AccessControl is how Touch ID guards the keys: Touch ID or the Mac's
 // password; a finger added or removed later breaks nothing.
 const AccessControl = "any-biometry-or-passcode"
 
-// SecureEnclave is the Enclave of a Mac, through age-plugin-se.
+// SecureEnclave is this Mac's Secure Enclave, through age-plugin-se.
 type SecureEnclave struct {
-	// Plugin is the path of age-plugin-se; it may download it first.
+	// Plugin is the path of kingo-pod's age-plugin-se; it may download it
+	// first.
 	Plugin func(ctx context.Context) (string, error)
-	// Host names this Mac (HostID).
-	Host func(ctx context.Context) string
-	// Say tells the student what is about to ask: "Touch ID asks …".
+	// AccessControl for Make; "": AccessControl. The CI's test takes none.
+	AccessControl string
+	// Say tells the student what is about to ask.
 	Say func(string)
 }
 
-// Make runs age-plugin-se keygen. The identity it prints opens nothing on
-// another Mac.
-func (e SecureEnclave) Make(ctx context.Context) (Seal, error) {
+func (e SecureEnclave) plugin(ctx context.Context) (string, error) {
 	path, err := e.Plugin(ctx)
 	if err != nil {
-		return Seal{}, err
+		return "", err
+	}
+	if fi, err := os.Stat(path); err != nil || fi.IsDir() {
+		return "", errNoPlugin
+	}
+	return path, nil
+}
+
+// Make runs age-plugin-se keygen.
+func (e SecureEnclave) Make(ctx context.Context) (string, string, error) {
+	path, err := e.plugin(ctx)
+	if err != nil {
+		return "", "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "keygen", "--access-control", AccessControl, "--recipient-type", "tag")
+	ac := e.AccessControl
+	if ac == "" {
+		ac = AccessControl
+	}
+	cmd := exec.CommandContext(ctx, path, "keygen", "--access-control", ac, "--recipient-type", "tag")
 	cmd.Dir = os.TempDir()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return Seal{}, pluginError(string(out), err)
+		if strings.Contains(strings.ToLower(string(out)), "secure enclave not supported") {
+			return "", "", ErrNoEnclave
+		}
+		return "", "", fmt.Errorf("age-plugin-se could not make a key in this Mac's Secure Enclave: %s", cause(string(out), err))
 	}
-	s, err := ParseIdentityFile(string(out))
-	if err != nil {
-		return Seal{}, err
-	}
-	s.Host, s.Made = e.Host(ctx), time.Now().UTC().Truncate(time.Second)
-	return s, nil
+	return ParseIdentityFile(string(out))
 }
 
-// ParseIdentityFile reads what age-plugin-se keygen prints: comments,
-// one of them "# public key: age1tag1…", and the identity.
-func ParseIdentityFile(text string) (Seal, error) {
-	var s Seal
+// ParseIdentityFile reads what age-plugin-se keygen prints: comments, one
+// of them "# public key: age1tag1…", and the identity.
+func ParseIdentityFile(text string) (identity, recipient string, err error) {
 	sc := bufio.NewScanner(strings.NewReader(text))
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		switch {
 		case strings.HasPrefix(line, "# public key: "):
-			s.Recipient = strings.TrimPrefix(line, "# public key: ")
+			recipient = strings.TrimPrefix(line, "# public key: ")
 		case strings.HasPrefix(line, "AGE-PLUGIN-SE-1"):
-			s.Identity = line
+			identity = line
 		}
 	}
-	if s.Identity == "" || !strings.HasPrefix(s.Recipient, "age1tag1") {
-		return Seal{}, errors.New("age-plugin-se made no key that kingo-pod can use")
+	if identity == "" || !strings.HasPrefix(recipient, "age1tag1") {
+		return "", "", errors.New("age-plugin-se made no key that kingo-pod can use")
 	}
-	if _, err := tag.ParseRecipient(s.Recipient); err != nil {
-		return Seal{}, fmt.Errorf("age-plugin-se made no key that kingo-pod can use: %w", err)
+	if _, err := tag.ParseRecipient(recipient); err != nil {
+		return "", "", fmt.Errorf("age-plugin-se made no key that kingo-pod can use: %w", err)
 	}
-	return s, nil
+	return identity, recipient, nil
 }
 
-// pathMu: age finds a plugin on PATH only; kingo-pod puts its own
-// age-plugin-se there for the moment it opens a key.
-var pathMu sync.Mutex
-
-// Open opens one locked key; Touch ID asks once.
-func (e SecureEnclave) Open(ctx context.Context, s Seal, sealed string) (string, error) {
-	if here := e.Host(ctx); s.Host != "" && here != "" && s.Host != here {
-		return "", ErrOtherMac
-	}
-	path, err := e.Plugin(ctx)
+// Open opens one thing locked to identity, through age-plugin-se.
+func (e SecureEnclave) Open(ctx context.Context, identity, sealed string) (string, error) {
+	path, err := e.plugin(ctx)
 	if err != nil {
 		return "", err
 	}
-	// kingo-pod's own copy, never one that PATH finds elsewhere
-	if fi, err := os.Stat(path); err != nil || fi.IsDir() {
-		return "", errors.New("kingo-pod could not find its age-plugin-se, which opens your keys. Run kp update, then try again")
-	}
-	var said []string
-	id, err := plugin.NewIdentity(s.Identity, &plugin.ClientUI{
-		DisplayMessage: func(_, message string) error { said = append(said, message); return nil },
-		RequestValue: func(_, prompt string, _ bool) (string, error) {
-			return "", fmt.Errorf("age-plugin-se asked %q, and kingo-pod cannot answer", prompt)
-		},
-		Confirm: func(_, prompt, _, _ string) (bool, error) {
-			return false, fmt.Errorf("age-plugin-se asked %q, and kingo-pod cannot answer", prompt)
-		},
-	})
-	if err != nil {
-		return "", fmt.Errorf("keys.toml names an identity that kingo-pod cannot use: %w", err)
-	}
 	if e.Say != nil {
-		e.Say("Touch ID asks for your finger or your Mac's password, so that kingo-pod can open your key.")
+		e.Say("Touch ID asks for your finger or your Mac's password, so that kingo-pod can open your keys.")
 	}
-	pathMu.Lock()
-	defer pathMu.Unlock()
-	old := os.Getenv("PATH")
-	os.Setenv("PATH", filepath.Dir(path)+string(os.PathListSeparator)+old)
-	defer os.Setenv("PATH", old)
-	r, err := age.Decrypt(armor.NewReader(strings.NewReader(sealed)), id)
+	id := &pluginIdentity{ctx: ctx, path: path, identity: identity}
+	v, err := decrypt(id, sealed)
 	if err != nil {
-		return "", pluginError(strings.Join(said, "\n"), err)
+		return "", openError(id, err)
 	}
-	value, err := io.ReadAll(io.LimitReader(r, 8192))
-	if err != nil {
-		return "", pluginError(strings.Join(said, "\n"), err)
-	}
-	return string(value), nil
+	return v, nil
 }
 
-// pluginError says in the students' words what age-plugin-se said. Its
+// openError says in the students' words what age-plugin-se said. Its
 // texts come from macOS (LocalAuthentication, CryptoKit); kingo-pod knows
-// some of them, and passes on the others.
-func pluginError(said string, err error) error {
+// some, and passes on the others with the real cause.
+func openError(id *pluginIdentity, err error) error {
+	said := strings.Join(id.said, "; ")
 	all := strings.ToLower(said + " " + err.Error())
 	switch {
-	case strings.Contains(all, "secure enclave not supported"):
-		return ErrNoEnclave
+	case errors.Is(err, errNoPlugin):
+		return err
 	case strings.Contains(all, "cancel"):
 		return ErrCancelled
 	case strings.Contains(all, "interaction is not allowed"), strings.Contains(all, "not interactive"), strings.Contains(all, "notinteractive"):
 		return ErrLocked
+	case id.notInEnclave != "":
+		return fmt.Errorf("%w. age-plugin-se said: %s", ErrNotInEnclave, id.notInEnclave)
 	}
-	var nf *plugin.NotFoundError
-	if errors.As(err, &nf) {
-		return errors.New("kingo-pod could not find its age-plugin-se, which opens your keys. Run kp update, then try again")
-	}
-	msg := strings.TrimSpace(said)
-	if msg == "" {
-		msg = err.Error()
-	}
-	return fmt.Errorf("%w: %s. If this Mac was erased since you turned Touch ID on, the key in its Secure Enclave is gone. Then run kp setup --touch-id off, and paste your keys again", ErrCannotOpen, msg)
+	return fmt.Errorf("Touch ID could not open your keys: %s", cause(said, err))
 }
+
+// cause is what a program said, or else the error.
+func cause(said string, err error) string {
+	if s := strings.TrimSpace(said); s != "" {
+		return s
+	}
+	return err.Error()
+}
+
+// Opener opens the keys of a file: the file key once per kp (one Touch
+// ID), then each key with it. Host names this Mac: a seal made on
+// another is refused before anything asks.
+type Opener struct {
+	Enclave Enclave
+	Host    string
+
+	mu     sync.Mutex
+	locked string              // the file key it opened, locked
+	id     *age.X25519Identity // and opened
+}
+
+// Seal makes a seal: a key in the Secure Enclave, a file key locked to
+// it, and a salt. It needs no Touch ID.
+func (o *Opener) Seal(ctx context.Context) (*Seal, error) {
+	identity, recipient, err := o.Enclave.Make(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r, err := tag.ParseRecipient(recipient)
+	if err != nil {
+		return nil, err
+	}
+	fileKey, err := age.GenerateX25519Identity()
+	if err != nil {
+		return nil, err
+	}
+	locked, err := encrypt(r, fileKey.String())
+	if err != nil {
+		return nil, err
+	}
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	return &Seal{Identity: identity, Locked: locked, To: fileKey.Recipient().String(), Salt: hex.EncodeToString(salt), Host: o.Host}, nil
+}
+
+// Identity is the file key of s, opened: Touch ID once per Opener.
+func (o *Opener) Identity(ctx context.Context, s *Seal) (*age.X25519Identity, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.id != nil && o.locked == s.Locked {
+		return o.id, nil
+	}
+	if s.Host != "" && o.Host != "" && s.Host != o.Host {
+		return nil, ErrOtherMac
+	}
+	v, err := o.Enclave.Open(ctx, s.Identity, s.Locked)
+	if err != nil {
+		return nil, err
+	}
+	id, err := age.ParseX25519Identity(strings.TrimSpace(v))
+	if err != nil {
+		return nil, errors.New("keys.toml holds a file key that kingo-pod cannot read")
+	}
+	o.locked, o.id = s.Locked, id
+	return id, nil
+}
+
+// Value is k itself: as f holds it, or opened.
+func (o *Opener) Value(ctx context.Context, f *File, k Key) (string, error) {
+	if !k.IsSealed() {
+		return k.Value, nil
+	}
+	if f.Seal == nil {
+		return "", fmt.Errorf("keys.toml holds your key %q locked, but not how to open it. Paste it again: kp keys add %q --replace", k.Name, k.Name)
+	}
+	id, err := o.Identity(ctx, f.Seal)
+	if err != nil {
+		return "", err
+	}
+	return OpenWith(id, k)
+}
+
+// OpenWith opens a sealed key with the file key.
+func OpenWith(id *age.X25519Identity, k Key) (string, error) {
+	v, err := decrypt(id, k.Sealed)
+	if err != nil {
+		return "", fmt.Errorf("kingo-pod could not open your key %q with the key of keys.toml: %w. Paste it again: kp keys add %q --replace", k.Name, err, k.Name)
+	}
+	return v, nil
+}
+
+// thisHost is HostID, asked once per kp.
+var thisHost = sync.OnceValue(func() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return HostID(ctx)
+})
+
+// ThisHost names this Mac (HostID), once per kp; "" when it cannot tell.
+func ThisHost() string { return thisHost() }

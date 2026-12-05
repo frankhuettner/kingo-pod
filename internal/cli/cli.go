@@ -78,9 +78,13 @@ type App struct {
 	// Enclave locks and opens the keys with Touch ID (part 7d); nil: this
 	// Mac's Secure Enclave, through age-plugin-se (App.enclave).
 	Enclave keys.Enclave
+	// KeyPeer says which process may ask the session of a start for the
+	// key; nil: kp itself, started by the nono this kp started
+	// (keys.NonoChild). The tests ask from their own process.
+	KeyPeer func(pid int) error
 
-	keyMu  sync.Mutex
-	opened map[string]string // keys opened with Touch ID, by their sum
+	openerOnce sync.Once
+	keyOpener  *keys.Opener // opens the keys, one Touch ID per kp
 }
 
 // Main runs kingo with the real streams and returns the exit code.

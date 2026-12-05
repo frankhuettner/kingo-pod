@@ -62,8 +62,9 @@ jobs:
         env:
           KINGO_TEST_AUTOMATOR: "1"
       # Touch ID for the keys (part 7d): the real age-plugin-se, downloaded
-      # as for a student, runs on a Mac; keygen says whether this Mac has
-      # a Secure Enclave (GitHub's very likely not), in kingo-pod's words.
+      # as for a student, runs on a Mac. GitHub's Macs have a Secure
+      # Enclave (run 47539981027): a key made there without Touch ID locks
+      # and opens a key through kingo-pod's own client of the plugin.
       - name: age-plugin-se on a Mac
         if: runner.os == 'macOS'
         run: go test -v -count=1 -run TestRealAgePluginSE ./internal/keys

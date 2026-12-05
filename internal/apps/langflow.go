@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -98,29 +99,15 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 	for _, v := range wantedVariables(c, *sec) {
 		want := map[string]any{"name": v.Name, "value": v.Value, "type": v.Type, "default_fields": []string{}}
 		i := slices.IndexFunc(have, func(h langflowVar) bool { return h.Name == v.Name })
-		value := func() (string, error) { // the key itself, if Touch ID guards it
-			if v.key == nil {
-				return v.Value, nil
-			}
-			return v.key.open()
-		}
 		err := sec.put(slot("langflow", v.Name), sumOf(want), i >= 0,
+			func() error { return v.send(ctx, key, "POST", "/api/v1/variables/", want) },
 			func() error {
-				val, err := value()
-				if err != nil {
-					return err
-				}
-				want["value"] = val
-				return key.do(ctx, "POST", "/api/v1/variables/", want, nil)
-			},
-			func() error {
-				val, err := value()
-				if err != nil {
-					return err
-				}
-				return key.do(ctx, "PATCH", "/api/v1/variables/"+have[i].ID, map[string]any{"id": have[i].ID, "name": v.Name, "value": val}, nil)
+				return v.send(ctx, key, "PATCH", "/api/v1/variables/"+have[i].ID, map[string]any{"id": have[i].ID, "name": v.Name, "value": v.Value})
 			},
 			save)
+		if m.skipKey("Langflow", err) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("the variable %s did not go into Langflow: %w", v.Name, err)
 		}
@@ -130,11 +117,25 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 
 // langflowVariable is a global variable kingo-pod puts into Langflow: of
 // the type Credential, which Langflow's API does not show, or Generic.
-// With key, Value is the stand-in of a key that Touch ID guards
-// (Key.shown), until Langflow gets the key itself.
+// With key, Value is the key's stand-in (Key.shown), and send puts in the
+// key itself.
 type langflowVariable struct {
 	Name, Value, Type string
 	key               *Key
+}
+
+// send sends body, the variable v, to Langflow, with the key itself in
+// place of its stand-in.
+func (v langflowVariable) send(ctx context.Context, key api, method, path string, body map[string]any) error {
+	if v.key != nil {
+		val, err := v.key.open(ctx)
+		if err != nil {
+			return err
+		}
+		body = maps.Clone(body)
+		body["value"] = val
+	}
+	return key.do(ctx, method, path, body, nil)
 }
 
 // wantedVariables are the variables Langflow gets: one for each key of the

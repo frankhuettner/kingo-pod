@@ -170,6 +170,7 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		Podman:       l.podman,
 		FindPodman:   func() (string, error) { return "", apps.ErrNoPodman },
 		Enclave:      l.enclave,
+		KeyPeer:      func(int) error { return nil }, // the test asks from its own process
 	}
 }
 

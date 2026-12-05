@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -11,39 +12,56 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeenclave"
+	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
 
 // touchLaptop is a laptop with the project practice and its key, where
-// Touch ID's stand-in can guard the keys (part 7d).
+// Touch ID's stand-in guards the keys (part 7d).
 func touchLaptop(t *testing.T) (*laptop, *fakeenclave.Enclave, string) {
 	t.Helper()
 	l := newLaptop(t)
-	e := &fakeenclave.Enclave{Host: thisHost()}
-	l.enclave, l.env[testPlugin] = e, "stand-in"
+	e := &fakeenclave.Enclave{}
+	l.enclave = e
 	dir := practice(t, l)
+	installed(t, l, "nono", "claude")
+	if err := l.touchID("on"); err != nil {
+		t.Fatal(err)
+	}
 	return l, e, dir
 }
 
-func keysFileHolds(t *testing.T, l *laptop, s string) bool {
-	t.Helper()
+// touchID runs kp setup's switch; what it says goes to the result.
+func (l *laptop) touchID(want string) error {
+	a, _ := l.app()
+	return a.touchID(context.Background(), want)
+}
+
+func (l *laptop) keysFileHolds(s string) bool {
+	l.t.Helper()
 	data, err := os.ReadFile(l.places.KeysFile())
 	if err != nil {
-		t.Fatal(err)
+		l.t.Fatal(err)
 	}
 	return strings.Contains(string(data), s)
 }
 
-// On and off with kp setup; what lists, shows and checks keys asks for
-// no finger; kp keys check, kp keys get outside a session, and off do.
+// envOf is an environment as a lookup.
+func envOf(list []string) func(string) string {
+	m := map[string]string{}
+	for _, kv := range list {
+		k, v, _ := strings.Cut(kv, "=")
+		m[k] = v
+	}
+	return func(k string) string { return m[k] }
+}
+
+// On and off; what lists, shows and checks keys asks for no finger; kp
+// keys check does, once; kp keys get outside a session refuses; off asks
+// once for every key.
 func TestTouchIDOnAndOff(t *testing.T) {
 	l, e, _ := touchLaptop(t)
-	installed(t, l, "nono", "claude")
-	a, out := l.app()
-	if err := a.touchID(context.Background(), true); err != nil || !strings.Contains(out.String(), "✓ Touch ID guards your keys now.") {
-		t.Fatalf("on: %v %s", err, out)
-	}
-	if keysFileHolds(t, l, goodKey) || !keysFileHolds(t, l, "[seal]") {
-		t.Fatal("keys.toml holds the key")
+	if l.keysFileHolds(goodKey) || !l.keysFileHolds("[seal]") {
+		t.Fatal("keys.toml holds the key, or no seal")
 	}
 	for _, args := range [][]string{{"keys"}, {"status"}, {"projects"}, {"doctor"}, {"kpc", "~/projects/practice"}} {
 		if args[0] == "kpc" { // a dry run opens no key
@@ -51,47 +69,45 @@ func TestTouchIDOnAndOff(t *testing.T) {
 		}
 		r := l.run("", args...)
 		delete(l.env, "KINGO_DRY_RUN")
-		if e.Opens != 0 {
-			t.Fatalf("%v opened a key: %d %s %s", args, r.code, r.out, r.err)
+		if e.Count() != 0 {
+			t.Fatalf("%v opened the keys: %d %s %s", args, r.code, r.out, r.err)
 		}
 		if args[0] == "keys" && !strings.Contains(r.out, "Your keys (Touch ID guards them)\n  course key     openrouter · sk-or-v1-…3f9a") {
 			t.Errorf("kp keys: %s", r.out)
 		}
 	}
-	if r := l.run("", "keys", "check"); r.code != 0 || e.Opens != 1 || !strings.Contains(r.out, "$7.40 of $10 left this week") {
-		t.Errorf("check: %d opens, %s %s", e.Opens, r.out, r.err)
+	if r := l.run("", "keys", "check"); r.code != 0 || e.Count() != 1 || !strings.Contains(r.out, "$7.40 of $10 left this week") {
+		t.Errorf("check: %d opens, %s %s", e.Count(), r.out, r.err)
 	}
-	if r := l.run("", "keys", "get", "course key"); r.code != 0 || r.out != goodKey || e.Opens != 2 {
-		t.Errorf("get: %d opens, %q %s", e.Opens, r.out, r.err)
+	if r := l.run("", "keys", "get", "course key"); r.code == 0 || r.out != "" || e.Count() != 1 || !strings.Contains(r.err, "Start the agent again") {
+		t.Errorf("get without a session: %d opens, %q %s", e.Count(), r.out, r.err)
 	}
-	// a new key is locked when it is saved, without Touch ID
-	if r := l.run("naver-0123456789abcdef\n", "keys", "add", "mine", "--kind", "naver"); r.code != 0 || e.Opens != 2 || keysFileHolds(t, l, "naver-0123456789abcdef") {
-		t.Errorf("add: %d opens, %s %s", e.Opens, r.out, r.err)
+	if r := l.run("naver-0123456789abcdef\n", "keys", "add", "mine", "--kind", "naver"); r.code != 0 || e.Count() != 1 || l.keysFileHolds("naver-0123456789abcdef") {
+		t.Errorf("add: %d opens, %s %s", e.Count(), r.out, r.err)
 	}
-	a, out = l.app()
-	if err := a.touchID(context.Background(), true); err != nil || !strings.Contains(out.String(), "already") {
+	a, out := l.app()
+	if err := a.touchID(context.Background(), "on"); err != nil || !strings.Contains(out.String(), "already") {
 		t.Errorf("on again: %v %s", err, out)
 	}
 	a, out = l.app()
-	if err := a.touchID(context.Background(), false); err != nil || e.Opens != 4 || !strings.Contains(out.String(), "Touch ID asks 2 times") || !strings.Contains(out.String(), "✓ Touch ID no longer guards your keys.") {
-		t.Fatalf("off: %v, %d opens, %s", err, e.Opens, out)
+	if err := a.touchID(context.Background(), "off"); err != nil || e.Count() != 2 || !strings.Contains(out.String(), "✓ Touch ID no longer guards your keys.") {
+		t.Fatalf("off: %v, %d opens, %s", err, e.Count(), out)
 	}
-	if !keysFileHolds(t, l, goodKey) || !keysFileHolds(t, l, "naver-0123456789abcdef") || keysFileHolds(t, l, "[seal]") {
+	if !l.keysFileHolds(goodKey) || !l.keysFileHolds("naver-0123456789abcdef") || l.keysFileHolds("[seal]") {
 		t.Error("off: keys.toml")
 	}
-	if r := l.run("", "keys", "get", "course key"); r.out != goodKey || e.Opens != 4 {
-		t.Errorf("get without Touch ID: %d opens, %q", e.Opens, r.out)
+	if r := l.run("", "keys", "get", "course key"); r.out != goodKey || e.Count() != 2 {
+		t.Errorf("get without Touch ID: %d opens, %q", e.Count(), r.out)
 	}
 }
 
-// Touch ID only where it can be: a Mac with macOS 14 or newer, or the
-// tests' stand-in; the flag takes on and off.
+// Touch ID only where it can be: a Mac with macOS 14 or newer, or a
+// stand-in; the flag takes on and off.
 func TestTouchIDWhere(t *testing.T) {
 	l := newLaptop(t)
 	l.goos = "linux"
 	l.run(goodKey+"\n", "keys", "add", "course key")
-	a, _ := l.app()
-	if err := a.touchID(context.Background(), true); err == nil || !strings.Contains(err.Error(), "macOS 14 or newer") {
+	if err := l.touchID("on"); err == nil || !strings.Contains(err.Error(), "macOS 14 or newer") {
 		t.Errorf("Linux: %v", err)
 	}
 	if r := l.run("", "setup", "--yes", "--touch-id", "maybe"); r.code != 2 || !strings.Contains(r.err, "--touch-id takes on or off") {
@@ -100,72 +116,64 @@ func TestTouchIDWhere(t *testing.T) {
 }
 
 // One finger at a start: the check of the key and the session share it;
-// nono's environment names the session, which gives the key while the
-// agent runs and goes with it; the agent's variables do not name it.
+// nono's environment names the session, which gives the key as keys.toml
+// holds it, also one replaced during the session, and goes with the
+// session; the agent's variables never name it.
 func TestTouchIDAtAStart(t *testing.T) {
 	l, e, dir := touchLaptop(t)
-	installed(t, l, "nono", "claude")
-	a, _ := l.app()
-	if err := a.touchID(context.Background(), true); err != nil {
-		t.Fatal(err)
-	}
-	var during string
-	var duringErr error
+	other := strings.Replace(goodKey, "3f9a", "4e8b", 1)
+	var got []string
 	l.during = func() {
-		env := map[string]string{}
-		for _, kv := range l.execEnv {
-			k, v, _ := strings.Cut(kv, "=")
-			env[k] = v
+		v, err := keys.Fetch(envOf(l.execEnv), "course-key")
+		got = append(got, fmt.Sprint(v, err))
+		// replaced meanwhile (the fake OpenRouter takes only goodKey)
+		f, _ := keys.Load(l.places.KeysFile())
+		f.Put(keys.Key{Name: "course key", Kind: "openrouter", Value: other})
+		if err := f.Save(l.places.KeysFile()); err != nil {
+			t.Error(err)
 		}
-		during, duringErr = keys.Fetch(func(k string) string { return env[k] }, "course-key")
+		v, err = keys.Fetch(envOf(l.execEnv), "course-key")
+		got = append(got, fmt.Sprint(v, err))
 	}
-	r := l.run("", "kpc", dir)
-	if r.code != 0 {
+	if r := l.run("", "kpc", dir); r.code != 0 {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
-	if e.Opens != 1 || during != goodKey || duringErr != nil {
-		t.Errorf("%d opens; the session gave %q %v", e.Opens, during, duringErr)
+	if e.Count() != 1 || len(got) != 2 || got[0] != goodKey+"<nil>" || got[1] != other+"<nil>" {
+		t.Errorf("%d opens; the session gave %q", e.Count(), got)
 	}
 	env := strings.Join(l.execEnv, "\n")
 	if strings.Contains(env, goodKey) || !strings.Contains(env, keys.SessionVar+"=") || !strings.Contains(env, keys.TokenVar+"=") {
 		t.Errorf("nono's environment:\n%s", env)
 	}
-	profile, _ := os.ReadFile(profileFile(t, l, "kingo-claude-course-key"))
-	if strings.Contains(string(profile), "KINGO_KEY") || !strings.Contains(string(profile), "cmd://kingo_key") {
+	if profile, _ := os.ReadFile(profileFile(t, l, "kingo-claude-course-key")); strings.Contains(string(profile), "KINGO_KEY") || !strings.Contains(string(profile), "cmd://kingo_key") {
 		t.Errorf("the profile lets the session's variables reach the agent:\n%s", profile)
 	}
-	envm := map[string]string{}
-	for _, kv := range l.execEnv {
-		k, v, _ := strings.Cut(kv, "=")
-		envm[k] = v
-	}
-	if _, err := keys.Fetch(func(k string) string { return envm[k] }, "course-key"); err == nil {
+	if _, err := keys.Fetch(envOf(l.execEnv), "course-key"); err == nil {
 		t.Error("the session outlived the agent")
 	}
 
 	// Touch ID cancelled: no agent
 	e.Err = keys.ErrCancelled
-	l.exec = nil
-	if r := l.run("", "kpc", dir); r.code == 0 || l.exec != nil || !strings.Contains(r.err, "Touch ID was cancelled, so kingo-pod could not open your key. The agent did not start") {
+	l.exec, l.during = nil, nil
+	if r := l.run("", "kpc", dir); r.code == 0 || l.exec != nil || !strings.Contains(r.err, "Touch ID was cancelled, so kingo-pod could not open your keys. The agent did not start") {
 		t.Errorf("cancelled: %d %s %v", r.code, r.err, l.exec)
 	}
 }
 
-// Keys that Touch ID locked on another Mac: kp keys add takes them out,
-// names them, and keeps the new key without Touch ID.
+// Keys that Touch ID locked on another Mac: every path that saves takes
+// them out first and names them; the new key is kept without Touch ID.
 func TestTouchIDFromAnotherMac(t *testing.T) {
-	l, e, _ := touchLaptop(t)
-	if thisHost() == "" {
+	l, _, _ := touchLaptop(t)
+	if keys.ThisHost() == "" {
 		t.Skip("this computer has no id")
 	}
-	e.Host = "another-mac"
-	a, _ := l.app()
-	if err := a.touchID(context.Background(), true); err != nil {
-		t.Fatal(err)
+	data, _ := os.ReadFile(l.places.KeysFile())
+	os.WriteFile(l.places.KeysFile(), []byte(strings.Replace(string(data), "host = '"+keys.ThisHost()+"'", "host = 'another-mac'", 1)), 0o600)
+	if !l.keysFileHolds("another-mac") {
+		t.Fatalf("no foreign host in:\n%s", data)
 	}
-	e.Host = thisHost()
 	r := l.run(goodKey+"\n", "keys", "add", "new key")
-	if r.code != 0 || !strings.Contains(r.err, `Touch ID guarded your keys on another Mac, and this Mac cannot open them. kingo-pod took them out of your keys: "course key".`) {
+	if r.code != 0 || !strings.Contains(r.err, `Touch ID guarded your keys on another Mac, and this Mac cannot open them. kingo-pod takes them out of your keys: "course key".`) {
 		t.Fatalf("%d %s %s", r.code, r.out, r.err)
 	}
 	f, err := keys.Load(l.places.KeysFile())
@@ -174,58 +182,64 @@ func TestTouchIDFromAnotherMac(t *testing.T) {
 	}
 }
 
-// The apps get a key that Touch ID guards only when they must: its
-// fingerprint stands in for it in what kingo sums.
-func TestTouchIDAppKeys(t *testing.T) {
-	l, e, dir := touchLaptop(t)
-	a, _ := l.app()
-	if err := a.touchID(context.Background(), true); err != nil {
-		t.Fatal(err)
-	}
-	a, _ = l.app()
-	pl, err := a.loadProjects()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var p *project.Project
-	for i := range pl.Projects {
-		if pl.Projects[i].Dir == dir {
-			p = &pl.Projects[i]
+// Off after a failed Touch ID changes nothing and names the cause; only
+// age-plugin-se's own "not in this Secure Enclave" takes the keys out.
+func TestTouchIDOffWhenItFails(t *testing.T) {
+	l, e, _ := touchLaptop(t)
+	for _, fail := range []error{keys.ErrCancelled, errors.New("Touch ID could not open your keys: Biometry is locked out.")} {
+		e.Err = fail
+		a, out := l.app()
+		if err := a.touchID(context.Background(), "off"); err == nil || !strings.Contains(err.Error(), "Nothing changed") || !strings.Contains(err.Error(), fail.Error()) || !l.keysFileHolds("[seal]") {
+			t.Fatalf("%v: %v %s", fail, err, out)
 		}
 	}
-	if p == nil {
-		t.Fatalf("no project at %s: %+v", dir, pl)
-	}
-	p.Keys = map[string]string{"openrouter": "course key"}
-	ks, err := a.appKeys(p, &course.Spec{Apps: course.Apps{From: "2.0.0"}})
-	if err != nil || len(ks) != 1 || ks[0].Value != "" || ks[0].Sum != keys.Fingerprint(goodKey) || ks[0].Open == nil || e.Opens != 0 {
-		t.Fatalf("%+v %v, %d opens", ks, err, e.Opens)
-	}
-	if v, err := ks[0].Open(); err != nil || v != goodKey || e.Opens != 1 {
-		t.Errorf("open: %q %v %d", v, err, e.Opens)
-	}
-}
-
-// An erased Mac: its Secure Enclave lost the key. Off takes out what
-// cannot be opened and names it; a cancelled Touch ID changes nothing.
-func TestTouchIDOffAfterAnErasedMac(t *testing.T) {
-	l, e, _ := touchLaptop(t)
-	l.run("naver-0123456789abcdef\n", "keys", "add", "mine", "--kind", "naver")
-	a, _ := l.app()
-	if err := a.touchID(context.Background(), true); err != nil {
-		t.Fatal(err)
-	}
-	e.Err = keys.ErrCancelled
-	a, _ = l.app()
-	if err := a.touchID(context.Background(), false); err == nil || !strings.Contains(err.Error(), "Nothing changed") || !keysFileHolds(t, l, "[seal]") {
-		t.Fatalf("cancelled: %v", err)
-	}
-	e.Err = fmt.Errorf("%w: the key is gone", keys.ErrCannotOpen)
+	e.Err = fmt.Errorf("%w. age-plugin-se said: the key is gone", keys.ErrNotInEnclave)
 	a, out := l.app()
-	if err := a.touchID(context.Background(), false); err != nil || !strings.Contains(out.String(), `! Touch ID could not open "course key" and "mine", so kingo-pod took them out.`) {
-		t.Fatalf("erased: %v %s", err, out)
+	if err := a.touchID(context.Background(), "off"); err != nil || !strings.Contains(out.String(), `kingo-pod took out "course key". Paste them again`) {
+		t.Fatalf("not in the Secure Enclave: %v %s", err, out)
 	}
 	if f, _ := keys.Load(l.places.KeysFile()); f.Seal != nil || len(f.Keys) != 0 {
 		t.Errorf("%+v", f)
+	}
+}
+
+// Turning Touch ID on and off changes nothing the apps hold: the stamp
+// of the key stands in for it, and nothing opens it.
+func TestTouchIDKeepsTheAppsAsTheyAre(t *testing.T) {
+	l, e, dir := touchLaptop(t)
+	stamp := func() string {
+		a, _ := l.app()
+		pl, _ := a.loadProjects()
+		var p *project.Project
+		for i := range pl.Projects {
+			if pl.Projects[i].Dir == dir {
+				p = &pl.Projects[i]
+			}
+		}
+		p.Keys = map[string]string{"openrouter": "course key"}
+		ks, err := a.appKeys(p, &course.Spec{Apps: course.Apps{From: "2.0.0"}})
+		if err != nil || len(ks) != 1 {
+			t.Fatalf("%+v %v", ks, err)
+		}
+		return ks[0].Sum
+	}
+	on := stamp()
+	if err := l.touchID("off"); err != nil {
+		t.Fatal(err)
+	}
+	if off := stamp(); off != on || e.Count() != 1 {
+		t.Errorf("stamp %q on, %q off; %d opens (off's one)", on, off, e.Count())
+	}
+}
+
+// kp update gets age-plugin-se on a Mac whose keys Touch ID guards, so a
+// start offline after a new pin opens them.
+func TestTouchIDUpdateGetsThePlugin(t *testing.T) {
+	l, _, _ := touchLaptop(t)
+	installed(t, l, versions.Names...)
+	a, _ := l.app()
+	err := a.updatePrograms(context.Background())
+	if err == nil || !strings.Contains(err.Error(), versions.Label("age-plugin-se")) {
+		t.Errorf("kp update did not try age-plugin-se: %v", err)
 	}
 }

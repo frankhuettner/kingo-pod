@@ -521,20 +521,28 @@ token or refuses the answer, in every version so far.
 On a Mac with Touch ID or Apple silicon and macOS 14 or newer, `kp setup`
 offers to guard your keys with Touch ID (off until you turn it on;
 `kp setup --touch-id on`, and `off` again). Then `keys.toml` holds each key
-locked with [age](https://age-encryption.org) to a key in your Mac's
-Secure Enclave, made by
+locked with [age](https://age-encryption.org) to a key of its own, and
+that one locked to a key in your Mac's Secure Enclave, made by
 [age-plugin-se](https://github.com/remko/age-plugin-se) 0.3.0, which
 kingo-pod downloads with a fixed checksum. Touch ID or your Mac's password
 opens it; a copy of the file is useless on any other Mac.
 
-- Touch ID asks once at each start of an agent. kingo-pod holds the key
-  for the session and gives it to nono through a socket of its own, which
-  the agent cannot reach.
-- `kp keys`, `kp status`, `kp projects` and `kp doctor` never ask; `kp keys
-  check` does, and `kp up` only when the apps must get a key anew (once
-  after you turn Touch ID on).
-- On a new or erased Mac your keys cannot be opened: kingo-pod names them,
-  takes them out, and asks you to paste them again.
+- Touch ID asks once at each start of an agent, for all your keys.
+  kingo-pod holds the opened key of the file for the session and gives
+  your key to nono through a socket of its own, which only kp started by
+  that nono may ask, and which the agent cannot reach. A key you replace
+  during the session goes to the agent at nono's next ask.
+- `kp keys`, `kp status`, `kp projects`, `kp doctor` and `kp up` never
+  ask (turning Touch ID on or off changes nothing in the apps); `kp keys
+  check` does, and `kp up` only when an app must get a key anew.
+- The file shows a provider's beginning and the last 4 characters of a
+  key, and only of a long one. `kp projects pack` finds such a key by a
+  slow, salted sum without Touch ID; a short one it cannot look for, and
+  says so.
+- On another Mac your keys cannot be opened: kingo-pod names them, takes
+  them out, and asks you to paste them again. On an erased Mac,
+  `kp setup --touch-id off` does the same, when age-plugin-se says the key
+  is no longer in the Secure Enclave; any other failure changes nothing.
 - Not guarded: the copies in n8n and Langflow, and the apps' secrets.
   Backups from before you turned it on may hold your keys readable.
 

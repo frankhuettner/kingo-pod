@@ -29,11 +29,10 @@ func (a *App) setupCmds() []*cobra.Command {
 		Short: "set up kingo-pod: shortcuts, right-click, your course",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			on, set, err := touchIDFlag(touch)
-			if err != nil {
-				return err
+			if touch != "" && touch != "on" && touch != "off" {
+				return usageError{fmt.Sprintf("--touch-id takes on or off, not %q", touch)}
 			}
-			return a.setup(c.Context(), yes, courseSrc, setupTouch{on, set})
+			return a.setup(c.Context(), yes, courseSrc, touch)
 		},
 	}
 	setup.Flags().BoolVar(&yes, "yes", false, "no questions: keep the choices as they are")
@@ -60,10 +59,9 @@ func (a *App) setupCmds() []*cobra.Command {
 	return []*cobra.Command{setup, uninstall, rightClick}
 }
 
-// setupTouch is what kp setup does about Touch ID for the keys: set, to on.
-type setupTouch struct{ on, set bool }
-
-func (a *App) setup(ctx context.Context, yes bool, courseSrc string, touch setupTouch) error {
+// setup runs kp setup; touch is "on" or "off" for Touch ID on the keys
+// (--touch-id), or "" to keep it.
+func (a *App) setup(ctx context.Context, yes bool, courseSrc, touch string) error {
 	if a.Root() {
 		// with sudo, the files in the home folder would belong to root, and
 		// kingo would fail for the student later
@@ -125,7 +123,7 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string, touch setup
 			{"kingo-pod keeps your files in git: a commit before and after each session", "commits"},
 			{"After a session, the sandbox lists what it blocked", "nono-list"},
 		}
-		if a.enclaveHere() && !touch.set {
+		if a.enclaveHere() && touch == "" {
 			also = append(also, choice{"Touch ID guards your keys: kingo-pod asks for your finger at each start of an agent", "touch-id"})
 		}
 		var on []string
@@ -139,8 +137,8 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string, touch setup
 			return err
 		}
 		s.TabCompletion, s.Commits, s.NonoList = slices.Contains(picked, "tab"), slices.Contains(picked, "commits"), slices.Contains(picked, "nono-list")
-		if a.enclaveHere() && !touch.set {
-			touch = setupTouch{on: slices.Contains(picked, "touch-id"), set: (f.Seal != nil) != slices.Contains(picked, "touch-id")}
+		if on := slices.Contains(picked, "touch-id"); a.enclaveHere() && touch == "" && on != (f.Seal != nil) {
+			touch = map[bool]string{true: "on", false: "off"}[on]
 		}
 		if !hasKey && courseSrc == "" { // a course asks for the keys it needs
 			if key, err = a.askSecret("Paste your course key from OpenRouter. The key stays hidden on the screen. Press Enter to skip this."); err != nil {
@@ -152,8 +150,8 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string, touch setup
 	if err := settings.Save(a.Places.SettingsFile(), s); err != nil {
 		return err
 	}
-	if touch.set {
-		if err := a.touchID(ctx, touch.on); err != nil {
+	if touch != "" {
+		if err := a.touchID(ctx, touch); err != nil {
 			fmt.Fprintf(a.Err, "! %v\n", err)
 		}
 		if f, checks, err = a.loadKeys(); err != nil {

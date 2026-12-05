@@ -5,7 +5,9 @@
 package apps
 
 import (
+	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -334,31 +336,48 @@ type Course struct {
 // Langflow a global variable, each named by its kind (Skizze, "Keys für
 // Langflow und n8n").
 type Key struct {
-	Kind  string // "openrouter", "anthropic"
-	Value string // "" when Touch ID guards it: Open gives it, Sum tells it
-	Sum   string // the key's fingerprint (keys.Fingerprint)
-	// Open opens a key that Touch ID guards; kingo-pod calls it only when
-	// an app must get the key: anew, or changed (part 7d).
-	Open func() (string, error)
+	Kind string // "openrouter", "anthropic"
+	// Sum stands for the key in kingo-pod's sums of the apps (keys.Key.
+	// Stamp): it changes with the key, and not when Touch ID turns on or
+	// off. Open gives the key itself, only inside the request that puts
+	// it into an app: with Touch ID, it may ask (part 7d).
+	Sum  string
+	Open func(ctx context.Context) (string, error)
 	Apps []string // which apps get it: "n8n", "langflow"
 }
 
-// shown is what stands for k in what kingo-pod sums of an app: the key,
-// or for a key that Touch ID guards, its fingerprint, so that kp up asks
-// for no finger while the apps hold the key already.
-func (k Key) shown() string {
-	if k.Value != "" || k.Open == nil {
-		return k.Value
-	}
-	return "sealed:" + k.Sum
+// shown is what stands for the key where an app gets it, until the
+// request: "key:<Sum>".
+func (k Key) shown() string { return "key:" + k.Sum }
+
+// keyError: the key did not open (Touch ID cancelled). That app goes
+// without it this time, and kp up asks again.
+type keyError struct {
+	kind string
+	err  error
 }
 
-// open is the key itself, opened if Touch ID guards it.
-func (k Key) open() (string, error) {
-	if k.Value != "" || k.Open == nil {
-		return k.Value, nil
+func (e *keyError) Error() string { return e.err.Error() }
+func (e *keyError) Unwrap() error { return e.err }
+
+// open is the key itself.
+func (k Key) open(ctx context.Context) (string, error) {
+	v, err := k.Open(ctx)
+	if err != nil {
+		return "", &keyError{k.Kind, err}
 	}
-	return k.Open()
+	return v, nil
+}
+
+// skipKey says a key that did not open, and reports whether err was one:
+// the loop of the app goes on with its other things.
+func (m *Manager) skipKey(app string, err error) bool {
+	var ke *keyError
+	if !errors.As(err, &ke) {
+		return false
+	}
+	m.say("! %s did not get your %s key, because %v. kp up asks again.", app, ke.kind, ke.err)
+	return true
 }
 
 // Apps are PostgreSQL, the chosen apps and the sidecars that come along

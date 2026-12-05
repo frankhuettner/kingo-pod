@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -12,72 +11,71 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
+
+	"filippo.io/age"
 )
 
 // The variables that bring a session's key to `kp keys get`. kp puts them
 // into nono's environment only: nono runs `kp keys get` outside the
-// sandbox with its own environment (proxy_runtime.rs of nono 0.83:
+// sandbox with its own environment (nono 0.83, proxy_runtime.rs:
 // run_capture_command clears nothing), and the agent gets only the
 // variables the profile allows (allow_vars), never these.
 const (
 	SessionVar = "KINGO_KEY_SESSION" // the socket
-	TokenVar   = "KINGO_KEY_TOKEN"   // what proves the asker came from nono
+	TokenVar   = "KINGO_KEY_TOKEN"   // what the asker must know
 )
 
-// Session holds one opened key while an agent runs: Touch ID asks once
-// per start, however often nono asks for the key (its cache lasts 15
-// minutes). It answers on a Unix socket in a folder of its own (0700),
-// and only to a request with its token. The agent cannot reach the
-// socket: the sandbox refuses Unix sockets (under Linux the lock of
-// sandbox-exec, on a Mac nono's network rules), and the token never
-// reaches it.
+// Session holds the opened file key while an agent runs: Touch ID asks
+// once per start, however often nono asks for the key (its cache lasts
+// 15 minutes). On each ask it opens the key as keys.toml holds it then,
+// so a key replaced meanwhile goes to the agent. It answers on a Unix
+// socket in a folder of its own (0700), only to a request with its token,
+// and only to a process that Peer accepts: kp itself, started by nono
+// (NonoChild). The agent cannot reach the socket at all: the sandbox
+// refuses Unix sockets (under Linux the lock of sandbox-exec, on a Mac
+// nono's network rules).
 type Session struct {
+	File string              // keys.toml
+	ID   string              // the key nono may ask for
+	Key  *age.X25519Identity // the file key, opened
+	// Peer says whether the process pid may ask; nil: everyone (tests).
+	Peer func(pid int) error
+
 	ln     net.Listener
 	dir    string
 	token  string
-	id     string
-	value  string
-	done   chan struct{}
+	wg     sync.WaitGroup
 	served atomic.Int64
 }
 
-// Served is how often the session gave the key: once per ask of nono,
-// which asks again when its cache ran out.
-func (s *Session) Served() int { return int(s.served.Load()) }
-
-// Serve starts the session for the key id with its value; the socket's
-// folder is made under base (kp's state folder), or in the temporary
-// folder where base is too deep for a socket's path.
-func Serve(base, id, value string) (*Session, error) {
-	tok := make([]byte, 32)
-	if _, err := rand.Read(tok); err != nil {
-		return nil, err
-	}
+// Serve starts s: its socket's folder goes under base (kp's state
+// folder), or into the temporary folder where base is too deep for a
+// socket's path (104 bytes on a Mac).
+func (s *Session) Serve(base string) error {
+	s.token = rand.Text()
 	if err := os.MkdirAll(base, 0o700); err != nil {
-		return nil, err
+		return err
 	}
-	dir, err := os.MkdirTemp(base, "key-")
-	if err == nil && len(filepath.Join(dir, "s")) > 100 { // sun_path: 104 bytes on a Mac
+	dir, err := os.MkdirTemp(base, "key-") // 0700
+	if err == nil && len(filepath.Join(dir, "s")) > 100 {
 		os.Remove(dir)
 		dir, err = os.MkdirTemp("", "kp-key-")
 	}
 	if err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		os.RemoveAll(dir)
-		return nil, err
+		return err
 	}
 	ln, err := net.Listen("unix", filepath.Join(dir, "s"))
 	if err != nil {
 		os.RemoveAll(dir)
-		return nil, err
+		return err
 	}
-	s := &Session{ln: ln, dir: dir, token: hex.EncodeToString(tok), id: id, value: value, done: make(chan struct{})}
+	s.ln, s.dir = ln, dir
+	s.wg.Add(1)
 	go s.serve()
-	return s, nil
+	return nil
 }
 
 // Env is what nono's environment gets, for `kp keys get`.
@@ -85,21 +83,29 @@ func (s *Session) Env() []string {
 	return []string{SessionVar + "=" + filepath.Join(s.dir, "s"), TokenVar + "=" + s.token}
 }
 
+// Served is how often the session gave the key: once per ask of nono,
+// which asks again when its cache ran out.
+func (s *Session) Served() int { return int(s.served.Load()) }
+
 // Close ends the session and removes its folder.
 func (s *Session) Close() {
 	s.ln.Close()
-	<-s.done
+	s.wg.Wait()
 	os.RemoveAll(s.dir)
 }
 
 func (s *Session) serve() {
-	defer close(s.done)
+	defer s.wg.Done()
 	for {
 		c, err := s.ln.Accept()
 		if err != nil {
 			return
 		}
-		s.answer(c)
+		s.wg.Add(1)
+		go func() { // one at a time would let an idle asker hold up nono's
+			defer s.wg.Done()
+			s.answer(c)
+		}()
 	}
 }
 
@@ -107,18 +113,49 @@ func (s *Session) serve() {
 func (s *Session) answer(c net.Conn) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(5 * time.Second))
+	if s.Peer != nil {
+		pid, err := peerPID(c)
+		if err == nil {
+			err = s.Peer(pid)
+		}
+		if err != nil {
+			io.WriteString(c, "no\n")
+			return
+		}
+	}
 	line, err := bufio.NewReader(io.LimitReader(c, 512)).ReadString('\n')
 	if err != nil {
 		return
 	}
 	tok, id, _ := strings.Cut(strings.TrimSpace(line), " ")
-	if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 || id != s.id {
+	if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 || id != s.ID {
 		io.WriteString(c, "no\n")
 		return
 	}
-	if _, err := io.WriteString(c, "ok "+s.value+"\n"); err == nil {
+	value, err := s.current()
+	if err != nil {
+		io.WriteString(c, "no "+strings.ReplaceAll(err.Error(), "\n", " ")+"\n")
+		return
+	}
+	if _, err := io.WriteString(c, "ok "+value+"\n"); err == nil {
 		s.served.Add(1)
 	}
+}
+
+// current is the key as keys.toml holds it now.
+func (s *Session) current() (string, error) {
+	f, err := Load(s.File)
+	if err != nil {
+		return "", err
+	}
+	k, ok := f.Find(s.ID)
+	switch {
+	case !ok:
+		return "", fmt.Errorf("there is no key named %q any more", s.ID)
+	case !k.IsSealed():
+		return k.Value, nil
+	}
+	return OpenWith(s.Key, k)
 }
 
 // ErrNoSession: kp keys get runs outside a session (getenv names none).
@@ -145,7 +182,52 @@ func Fetch(getenv func(string) string, id string) (string, error) {
 	}
 	value, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "ok ")
 	if !ok {
-		return "", fmt.Errorf("the session of kp holds no key %q for this request", id)
+		why := strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(line, "\n"), "no"))
+		if why == "" {
+			why = "it refused the request"
+		}
+		return "", fmt.Errorf("the session of kp gave no key %q: %s", id, why)
 	}
 	return value, nil
+}
+
+// NonoChild accepts a process that runs kp (self) and whose parent runs
+// nono and is a child of this kp: the `kp keys get` that nono starts. The
+// agent is nono's child too, but runs Claude Code or OpenCode; what the
+// agent starts is nono's grandchild.
+func NonoChild(nono, self string) func(pid int) error {
+	return func(pid int) error {
+		if !sameFile(exePath(pid), self) {
+			return errors.New("not kp")
+		}
+		parent, err := parentPID(pid)
+		if err != nil {
+			return err
+		}
+		if !sameFile(exePath(parent), nono) {
+			return errors.New("not started by nono")
+		}
+		if gp, err := parentPID(parent); err != nil || gp != os.Getpid() {
+			return errors.New("not this kp's nono")
+		}
+		return nil
+	}
+}
+
+// exePath is the program pid runs, or "".
+func exePath(pid int) string {
+	p, err := exeOf(pid)
+	if err != nil {
+		return ""
+	}
+	return p
+}
+
+func sameFile(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	fa, err1 := os.Stat(a)
+	fb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
 }

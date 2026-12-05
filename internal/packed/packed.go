@@ -24,6 +24,7 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
 
@@ -205,10 +206,11 @@ func readAll(f *zip.File, limit int64) ([]byte, error) {
 }
 
 // Holds says which of secrets (name → value) data holds; "" for none.
-// Values under 12 characters count as none: they would match by chance.
+// Values under keys.MinSecret characters count as none: they would match
+// by chance.
 func Holds(data []byte, secrets map[string]string) string {
 	for _, name := range slices.Sorted(maps.Keys(secrets)) {
-		if v := secrets[name]; len(v) >= 12 && bytes.Contains(data, []byte(v)) {
+		if v := secrets[name]; len(v) >= keys.MinSecret && bytes.Contains(data, []byte(v)) {
 			return name
 		}
 	}
