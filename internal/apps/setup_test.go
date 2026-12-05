@@ -80,9 +80,13 @@ func TestSetUp(t *testing.T) {
 			t.Errorf("%s: %+v", name, cr)
 		}
 	}
-	// a key of Langflow's of its own, only for Langflow's name (part 7a)
+	// a key of Langflow's of its own, only for Langflow's names (part 7a);
+	// both keys with one token of Langflow's
+	if got := lf.Called("GET /api/v1/auto_login"); got != 1 {
+		t.Errorf("auto_login: %d times", got)
+	}
 	if cr := creds[CredLangflow]; cr.Type != "httpHeaderAuth" || cr.Data["name"] != "x-api-key" || cr.Data["value"] != sec.Langflow.N8nKey ||
-		sec.Langflow.N8nKey == sec.Langflow.APIKey || !lf.HasKey(sec.Langflow.N8nKey) || cr.Data["allowedDomains"] != "langflow" {
+		sec.Langflow.N8nKey == sec.Langflow.APIKey || !lf.HasKey(sec.Langflow.N8nKey) || cr.Data["allowedDomains"] != "langflow,kingo-pod-om-2027-langflow" {
 		t.Errorf("%s: %+v", CredLangflow, cr)
 	}
 	if len(creds) != 4 {
@@ -142,6 +146,22 @@ func TestSetUpAgain(t *testing.T) {
 	}
 	if vars := lf.Vars(); vars[0].Value != "sk-or-v1-second" || lf.Called("PATCH /api/v1/variables/"+vars[0].ID) != 1 {
 		t.Errorf("Langflow's variable: %+v", vars)
+	}
+}
+
+// A variable of a key's name that the student made by hand as Generic
+// (kingo 1.x's workbook: OPEN_ROUTER_API_KEY), whose value Langflow shows:
+// kingo-pod makes it anew as a Credential (part 7a).
+func TestLangflowVariableOfAnotherType(t *testing.T) {
+	c, f, _, lf := withApps(t)
+	lf.AddVar(OpenRouterVariable, "Generic", "sk-or-v1-by-hand")
+	if err := newManager(t, f).Up(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	vars := lf.Vars()
+	i := slices.IndexFunc(vars, func(v fakeapps.Var) bool { return v.Name == OpenRouterVariable })
+	if i < 0 || vars[i].Type != "Credential" || vars[i].Value != "sk-or-v1-first" || lf.Called("DELETE /api/v1/variables/var1") != 1 {
+		t.Errorf("variables: %+v", vars)
 	}
 }
 

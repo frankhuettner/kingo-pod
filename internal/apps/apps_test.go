@@ -104,9 +104,9 @@ func TestRunArgs(t *testing.T) {
 		"run -d --name kingo-pod-abp-fmba-2027-n8n",
 		"--label io.kp.course=abp-fmba-2027 --label io.kp.app=n8n",
 		"--network kingo-pod-abp-fmba-2027 --ip 10.89.3.11",
-		// the others by name in /etc/hosts, not by Podman's DNS: by their
-		// containers' names and by the apps' (part 7a)
-		"--add-host kingo-pod-abp-fmba-2027-postgres:10.89.3.10 --add-host postgres:10.89.3.10 --add-host kingo-pod-abp-fmba-2027-langflow:10.89.3.12 --add-host langflow:10.89.3.12",
+		// the others by name in /etc/hosts, not by Podman's DNS: by the
+		// apps' names and their containers', and its own app's (part 7a)
+		"--add-host postgres:10.89.3.10 --add-host kingo-pod-abp-fmba-2027-postgres:10.89.3.10 --add-host n8n:10.89.3.11 --add-host langflow:10.89.3.12 --add-host kingo-pod-abp-fmba-2027-langflow:10.89.3.12",
 		"-p 127.0.0.1:7706:5678",
 		"-v kingo-pod-abp-fmba-2027-n8n:/home/node/.n8n",
 		"-v " + filepath.Join(c.Dir, "files-for-apps") + ":/files-for-apps",

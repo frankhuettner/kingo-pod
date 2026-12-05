@@ -204,11 +204,11 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
 - Only one course's apps run at a time.
 - `files-for-apps/` in the project is `/files-for-apps` in n8n and
   Langflow; what they write there belongs to you.
-- Inside the apps, each reaches the others by the app's name:
-  `postgres:5432`, `http://n8n:5678`, `http://langflow:7860`,
+- Inside the apps, each reaches the others, and itself, by the app's
+  name: `postgres:5432`, `http://n8n:5678`, `http://langflow:7860`,
   `http://qdrant:6333`, `http://jupyter:8888`. The names are the same in
   a course and in its preview, so a course's workflows and flows work in
-  both.
+  both; the containers' names (`kingo-pod-<course>-…`) work too.
 - kingo-pod makes a password for each app on this laptop. The agent's own role
   in PostgreSQL reads the course's data in `classroom` and builds only in
   the schema `project`.
@@ -221,7 +221,7 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
   (`Qdrant (vector search)`), to the mail tables (`Mailbox (mail tables)`),
   to Jupyter (`Jupyter (run code)`, see below) and to Langflow
   (`Langflow (run flows)`, a key of Langflow's of its own, sent as
-  `x-api-key` only to `langflow`, for an HTTP Request node to
+  `x-api-key` only to Langflow, for an HTTP Request node to
   `http://langflow:7860/api/v1/run/<flow id>`): each credential names its
   app, and in brackets what it is for. Langflow gets `qdrant_url` and
   `qdrant`. A
@@ -237,8 +237,10 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
 - With Jupyter beside n8n, a workflow runs code in Jupyter's kernel: an
   MCP Client node, or the MCP Client Tool of an AI Agent, with the
   endpoint `http://jupyter:8888/mcp` and the credential
-  `Jupyter (run code)` (Bearer Auth, with Jupyter's token, only for that
-  address); the agent finds the address in `$N8N_JUPYTER_MCP_URL`. n8n gets no more of PostgreSQL this way: code in
+  `Jupyter (run code)` (Bearer Auth, with Jupyter's token, only for
+  Jupyter: by this name, or by its container's,
+  `kingo-pod-<course>-jupyter`, which workflows of before used); the agent
+  finds the address in `$N8N_JUPYTER_MCP_URL`. n8n gets no more of PostgreSQL this way: code in
   Jupyter runs as the agent's role, which reads `public` and builds in
   `project`, while n8n's own role reads and writes both. What is new is
   that a workflow can run any code in Jupyter's kernel, as the agent can

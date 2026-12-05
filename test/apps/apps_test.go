@@ -339,16 +339,21 @@ func n8nOwner(t *testing.T, sec apps.Secrets) *http.Client {
 
 // hookRun makes a workflow, a webhook at path → node, activates it, calls
 // the webhook once and deletes the workflow; it returns the webhook's
-// answer, every item node gave, and n8n's error of the run. path ends in
-// two digits, which make the nodes' IDs.
+// answer, every item node gave, and n8n's error of the run. The nodes' IDs
+// come from path, so that no two workflows share one.
 func hookRun(t *testing.T, sec apps.Secrets, name, path string, node map[string]any) (int, string, string) {
 	t.Helper()
 	key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
-	hook := map[string]any{"id": "6f0c1d2e-0000-4000-8000-0000000000" + path[len(path)-2:], "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
-		"position": []int{0, 0}, "webhookId": "6f0c1d2e-0000-4000-8000-0000000001" + path[len(path)-2:],
+	id := func(what string) string { // a UUID's form
+		sum := md5.Sum([]byte(path + " " + what))
+		h := hex.EncodeToString(sum[:])
+		return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+	}
+	hook := map[string]any{"id": id("webhook"), "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
+		"position": []int{0, 0}, "webhookId": id("webhookId"),
 		"parameters": map[string]any{"httpMethod": "GET", "path": path, "responseMode": "lastNode", "responseData": "allEntries", "options": map[string]any{}}}
 	node = maps.Clone(node)
-	node["id"], node["position"] = "6f0c1d2e-0000-4000-8000-0000000002"+path[len(path)-2:], []int{400, 0}
+	node["id"], node["position"] = id("node"), []int{400, 0}
 	wf, _ := json.Marshal(map[string]any{"name": name, "settings": map[string]any{}, "nodes": []any{hook, node},
 		"connections": map[string]any{"Webhook": map[string]any{"main": [][]map[string]any{{{"node": node["name"], "type": "main", "index": 0}}}}}})
 	code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", string(wf), key...)
@@ -977,7 +982,7 @@ func TestAppsInPodman(t *testing.T) {
 			t.Fatal("no credential jupyter")
 		}
 		code, out := call(n8nOwner(t, sec), "GET", n8nURL+"/rest/credentials/"+id+"?includeData=true", "", "browser-id", "test")
-		if code != 200 || !strings.Contains(out, `"allowedHttpRequestDomains":"domains"`) || !strings.Contains(out, `"allowedDomains":"jupyter"`) {
+		if code != 200 || !strings.Contains(out, `"allowedHttpRequestDomains":"domains"`) || !strings.Contains(out, `"allowedDomains":"jupyter,`+jup+`"`) {
 			t.Errorf("jupyter: %d %.500s", code, strings.ReplaceAll(out, token, "<token>"))
 		}
 		// run makes a workflow, webhook → MCP Client with execute_code at
@@ -998,6 +1003,10 @@ func TestAppsInPodman(t *testing.T) {
 			jupyterLog, _ := w.podman("", "logs", "--tail", "40", jup)
 			t.Errorf("the workflow: %d %.1500s\nits error: %.1500s\nn8n's log:\n%s\nJupyter's log:\n%s", code, out, why,
 				strings.ReplaceAll(n8nLog, token, "<token>"), strings.ReplaceAll(jupyterLog, token, "<token>"))
+		}
+		// a workflow from before part 7a, by the name of Jupyter's container
+		if code, out, why := run("Jupyter from n8n, by its container's name", "kingo-jupyter-03", "http://"+jup+":8888/mcp"); code != 200 || !strings.Contains(out, "kingo 42") {
+			t.Errorf("by the container's name: %d %.500s\nits error: %.1000s", code, out, why)
 		}
 		// the credential only for Jupyter: n8n refuses it for another
 		// address, before it sends the token there

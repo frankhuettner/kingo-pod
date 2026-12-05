@@ -92,12 +92,13 @@ var errCloudBeaverLogin = errors.New("CloudBeaver does not take the password kin
 // keeps then (DBeaver reads user and password of a connection's
 // configuration; kingo 1.x: cloudbeaver/data-sources.json, without them).
 func cloudBeaverSources(sec Secrets) string {
+	pg := NetworkHost("postgres")
 	data, _ := json.MarshalIndent(map[string]any{
 		"folders": map[string]any{},
 		"connections": map[string]any{"classroom": map[string]any{
 			"provider": "postgresql", "driver": "postgres-jdbc", "name": "classroom", "save-password": true,
 			"configuration": map[string]any{
-				"host": "postgres", "port": "5432", "database": "classroom", "url": "jdbc:postgresql://postgres:5432/classroom",
+				"host": pg, "port": "5432", "database": "classroom", "url": "jdbc:postgresql://" + pg + ":5432/classroom",
 				"configurationType": "MANUAL", "type": "dev", "auth-model": "native",
 				"user": "student", "password": sec.Postgres.Student,
 			},

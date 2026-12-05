@@ -58,7 +58,7 @@ func init() {
 		// the workflows of the mail assistant write to the outbox as this role
 		credentials: func(c Course, sec Secrets) []n8nCredential {
 			return []n8nCredential{{Name: CredMail, Type: "postgres", Data: map[string]any{
-				"host": "postgres", "port": 5432, "database": "classroom",
+				"host": NetworkHost("postgres"), "port": 5432, "database": "classroom",
 				"user": "n8n_workshop_mail_n8n", "password": sec.Get("mail", "n8n"),
 				"ssl": "disable", "allowUnauthorizedCerts": false, "sshTunnel": false,
 			}}}
@@ -96,7 +96,7 @@ func (m *Manager) mailTablesThere(ctx context.Context, c Course) bool {
 // classroomEnv are libpq's variables for classroom as the role user.
 func classroomEnv(user, password string) map[string]string {
 	return map[string]string{
-		"PGHOST": "postgres", "PGPORT": "5432", "PGDATABASE": "classroom",
+		"PGHOST": NetworkHost("postgres"), "PGPORT": "5432", "PGDATABASE": "classroom",
 		"PGUSER": user, "PGPASSWORD": password,
 	}
 }

@@ -497,10 +497,11 @@ func appsSection(names []string) string {
 	b.WriteString(". Reach them only this way; the sandbox opens nothing else.\n\n")
 	if slices.Contains(names, "n8n") || slices.Contains(names, "langflow") {
 		// the names in the course's network, the same in its preview (part 7a)
-		b.WriteString("- Inside n8n and Langflow, a workflow or a flow reaches the other apps by their names: `postgres:5432`")
+		pg, _ := apps.Lookup("postgres")
+		b.WriteString(fmt.Sprintf("- Inside n8n and Langflow, a workflow or a flow reaches the other apps by their names: `%s:%d`", apps.NetworkHost(pg.Name), pg.Port))
 		for _, a := range names {
 			if app, ok := apps.Lookup(a); ok && app.Port > 0 {
-				b.WriteString(fmt.Sprintf(", `http://%s:%d`", a, app.Port))
+				b.WriteString(", `" + apps.NetworkURL(app) + "`")
 			}
 		}
 		b.WriteString(". You reach them by the addresses below, on this laptop.\n")
@@ -544,7 +545,13 @@ func appsSection(names []string) string {
 	return b.String()
 }
 
-const appsSkill = `---
+// networkURL is where the app called name answers in the course's network.
+func networkURL(name string) string {
+	a, _ := apps.Lookup(name)
+	return apps.NetworkURL(a)
+}
+
+var appsSkill = `---
 name: use-the-apps
 description: Recipes for the course's apps on this laptop: n8n's API (workflows, executions, webhooks, a node that runs code in Jupyter), Langflow's API (flows, running a flow), and PostgreSQL with psql. Use it when the student asks you to look into, build or change something in n8n, Langflow or the database.
 ---
@@ -575,7 +582,7 @@ curl -s -H "$H" "$N8N_BASE_URL/api/v1/credentials"                  # their name
 
 ### Code in Jupyter, from a workflow
 
-If the course has Jupyter, n8n has the credential ` + "`" + apps.CredJupyter + "`" + ` (Bearer Auth), and a workflow runs code in Jupyter's kernel through jupyter-mcp. Its address in n8n is in ` + "`$N8N_JUPYTER_MCP_URL`" + `, ` + "`http://jupyter:8888/mcp`" + `: Jupyter's name in the course's network, which n8n reaches; ` + "`$JUPYTER_URL`" + ` is this laptop's address, which n8n does not reach. The node, with the credential's ID from the list:
+If the course has Jupyter, n8n has the credential ` + "`" + apps.CredJupyter + "`" + ` (Bearer Auth), and a workflow runs code in Jupyter's kernel through jupyter-mcp. Its address in n8n is in ` + "`$N8N_JUPYTER_MCP_URL`" + `, ` + "`" + networkURL("jupyter") + "/mcp`" + `: Jupyter's name in the course's network, which n8n reaches; ` + "`$JUPYTER_URL`" + ` is this laptop's address, which n8n does not reach. The node, with the credential's ID from the list:
 
 ` + "```" + `json
 {"name": "Jupyter", "type": "@n8n/n8n-nodes-langchain.mcpClient", "typeVersion": 1.1, "position": [400, 0],
@@ -595,7 +602,7 @@ If the course has Langflow, n8n has the credential ` + "`" + apps.CredLangflow +
 
 ` + "```" + `json
 {"name": "Run flow", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [400, 0],
- "parameters": {"method": "POST", "url": "http://langflow:7860/api/v1/run/<flow id>",
+ "parameters": {"method": "POST", "url": "` + networkURL("langflow") + `/api/v1/run/<flow id>",
    "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth",
    "sendBody": true, "specifyBody": "json", "jsonBody": "{\"input_value\": \"Hello\", \"input_type\": \"chat\", \"output_type\": \"chat\"}", "options": {}},
  "credentials": {"httpHeaderAuth": {"id": "<its ID>", "name": "` + apps.CredLangflow + `"}}}

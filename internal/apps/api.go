@@ -199,6 +199,13 @@ func status(err error) int {
 	return 0
 }
 
+// keyGone reports whether an app refused a key with err: 401 or 403. Any
+// other error says nothing of the key, which then stays.
+func keyGone(err error) bool {
+	s := status(err)
+	return s == http.StatusUnauthorized || s == http.StatusForbidden
+}
+
 // sumOf is the sum of what kingo puts into an app, to see whether it
 // changed since.
 func sumOf(v ...any) string {

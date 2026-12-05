@@ -316,14 +316,11 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 // setUp makes what the apps need to work for the student: n8n's account,
 // the API keys, the credentials and Langflow's variables. What it makes
 // it notes in the secrets file at once, so that a failure halfway costs
-// nothing the next time. n8n comes last: its credentials hold what the
-// others made, such as Langflow's key for n8n (part 7a).
+// nothing the next time. One token of Langflow's serves the whole setUp
+// (langflowToken).
 func (m *Manager) setUp(ctx context.Context, c Course, sec Secrets) error {
-	list := c.Apps()
-	if i := slices.IndexFunc(list, func(a App) bool { return a.Name == "n8n" }); i >= 0 {
-		list = append(slices.Delete(slices.Clone(list), i, i+1), list[i])
-	}
-	for _, a := range list {
+	ctx = context.WithValue(ctx, langflowTokenKey{}, new(string))
+	for _, a := range c.Apps() {
 		if err := m.setUpApp(ctx, c, a, &sec); err != nil {
 			return err
 		}
@@ -491,12 +488,12 @@ func (m *Manager) network(ctx context.Context, c Course) (map[string]string, err
 // runArgs is the podman run command line of a's container, without the
 // image, its environment and the label with its sum. env is the
 // environment, one KEY=value each. ips are the apps' addresses in the
-// course's network (network): a's own, and the others' in its /etc/hosts,
-// each by its container's name and by the app's name, the same in a course
-// and in its preview, so that a course's templates reach postgres and
-// http://langflow:7860 in both (part 7a). Ports only on 127.0.0.1; no
-// restart policy, because without systemd nothing would restart it: kc
-// starts the apps.
+// course's network (network): a's own, and in its /etc/hosts the others'
+// by both their names (networkNames), and a's by its app's name, which is
+// the same in a course and in its preview, so that a course's templates
+// reach postgres and http://langflow:7860 in both (part 7a). Ports only on
+// 127.0.0.1; no restart policy, because without systemd nothing would
+// restart it: kc starts the apps.
 func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[string]string) (args, env []string) {
 	args = []string{"run", "-d", "--name", c.Container(a.Name),
 		"--label", labelCourse + "=" + c.Name, "--label", labelApp + "=" + a.Name,
@@ -510,8 +507,14 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 	}
 	// not the sidecars: a container stays as it is when one comes along
 	for _, other := range c.Apps() {
-		if other.Name != a.Name && other.With == "" {
-			args = append(args, "--add-host", c.Container(other.Name)+":"+ips[other.Name], "--add-host", other.Name+":"+ips[other.Name])
+		switch {
+		case other.With != "":
+		case other.Name == a.Name: // its container's name Podman writes itself
+			args = append(args, "--add-host", NetworkHost(a.Name)+":"+ips[a.Name])
+		default:
+			for _, name := range c.networkNames(other.Name) {
+				args = append(args, "--add-host", name+":"+ips[other.Name])
+			}
 		}
 	}
 	if name, inside, ok := strings.Cut(a.Folder, ":"); ok {

@@ -370,11 +370,21 @@ func (c Course) LocalURL(a App) string {
 	return fmt.Sprintf("http://127.0.0.1:%d", c.HostPort(a))
 }
 
+// NetworkHost is the app's name in the course's network: "langflow", the
+// same in a course and in its preview. Each container's /etc/hosts holds
+// it for every app beside the container's name (runArgs, part 7a).
+func NetworkHost(app string) string { return app }
+
 // NetworkURL is where the app a answers in the course's network, for the
-// other apps: "http://qdrant:6333", by the app's name, which each
-// container's /etc/hosts holds (runArgs).
-func (Course) NetworkURL(a App) string {
-	return fmt.Sprintf("http://%s:%d", a.Name, a.Port)
+// apps: "http://qdrant:6333".
+func NetworkURL(a App) string {
+	return fmt.Sprintf("http://%s:%d", NetworkHost(a.Name), a.Port)
+}
+
+// networkNames are both names of app in the course's network: its own and
+// its container's, which workflows made before part 7a use.
+func (c Course) networkNames(app string) []string {
+	return []string{NetworkHost(app), c.Container(app)}
 }
 
 // Image is the image of app in the course's set: of its variant, if the
@@ -401,8 +411,8 @@ func (c Course) Container(app string) string { return "kingo-pod-" + c.Name + "-
 // Volume is the name of app's data: the same as its container's.
 func (c Course) Volume(app string) string { return c.Container(app) }
 
-// Network is the course's own network, in which the apps find PostgreSQL
-// by the name of its container.
+// Network is the course's own network, in which the apps find one another
+// by their names (NetworkHost) and their containers'.
 func (c Course) Network() string { return "kingo-pod-" + c.Name }
 
 // HostPort is where app answers on the laptop: its standard port plus the

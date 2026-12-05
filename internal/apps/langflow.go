@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 )
@@ -32,7 +31,7 @@ func init() {
 			}
 			return []n8nCredential{{Name: CredLangflow, Type: "httpHeaderAuth", Data: map[string]any{
 				"name": "x-api-key", "value": sec.Langflow.N8nKey,
-				"allowedHttpRequestDomains": "domains", "allowedDomains": "langflow",
+				"allowedHttpRequestDomains": "domains", "allowedDomains": strings.Join(c.networkNames("langflow"), ","),
 			}}}
 		},
 	}
@@ -41,7 +40,7 @@ func init() {
 // langflowEnv is Langflow's environment.
 func langflowEnv(r runCtx) map[string]string {
 	return map[string]string{
-		"LANGFLOW_DATABASE_URL": fmt.Sprintf("postgresql://langflow:%s@postgres:5432/langflow", r.sec.Postgres.Langflow),
+		"LANGFLOW_DATABASE_URL": fmt.Sprintf("postgresql://langflow:%s@%s:5432/langflow", r.sec.Postgres.Langflow, NetworkHost("postgres")),
 		// no LANGFLOW_SECRET_KEY: Langflow makes one and keeps it in
 		// its config folder, the volume
 		"LANGFLOW_AUTO_LOGIN": "true",
@@ -53,17 +52,16 @@ func langflowEnv(r runCtx) map[string]string {
 	}
 }
 
-// ssrfHosts are the hosts Langflow's components may call: PostgreSQL, n8n
-// and the laptop; and each app of the course that gives Langflow a way to
-// it (hooks.variables) and answers on a port, as Qdrant, whose component
-// checks the address (validate_connector_url_for_ssrf). Only the course's,
-// so that Langflow's container stays as it is in a course without them
-// (plan of step 6).
+// ssrfHosts are the hosts Langflow's components may call, as Qdrant's
+// checks the address (validate_connector_url_for_ssrf): the laptop, and
+// each app of the course that answers on a port, by both its names in the
+// course's network. Only the course's, so that Langflow's container stays
+// as it is in a course without them (plan of step 6).
 func ssrfHosts(c Course) []string {
-	hosts := []string{"postgres", "n8n", "localhost", "127.0.0.1", "host.containers.internal"}
+	hosts := []string{"localhost", "127.0.0.1", "host.containers.internal"}
 	for _, a := range c.Apps() {
-		if appHooks[a.Name].variables != nil && a.Port > 0 {
-			hosts = append(hosts, a.Name)
+		if a.Port > 0 {
+			hosts = append(hosts, c.networkNames(a.Name)...)
 		}
 	}
 	return hosts
@@ -72,40 +70,39 @@ func ssrfHosts(c Course) []string {
 // OpenRouterVariable is the second name of the OpenRouter key in Langflow.
 const OpenRouterVariable = "OPEN_ROUTER_API_KEY"
 
+// langflowKinds are the second names of a kind of key in Langflow: the
+// OpenRouter key also by the name Workshop I's flows take (kingo 1.x;
+// part 7a).
+var langflowKinds = map[string][]string{"openrouter": {OpenRouterVariable}}
+
 // langflowVar is a global variable as Langflow lists it.
 type langflowVar struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	Type string `json:"type"`
 }
 
 // setUpLangflow makes Langflow's API key, unless kingo's still works, and
-// n8n's, and puts the project's keys in as global variables of the kind
-// Credential, which Langflow's API does not show (probe 3 of step 4).
+// puts the project's keys in as global variables of the kind Credential,
+// which Langflow's API does not show (probe 3 of step 4).
 func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, save func() error) error {
-	key := m.kingoAPI(c, "langflow", *sec)
 	var have []langflowVar
-	if sec.Langflow.APIKey == "" || key.do(ctx, "GET", "/api/v1/variables/", nil, &have) != nil {
-		made, err := m.langflowKey(ctx, c, "kingo-pod")
-		if err != nil {
-			return err
-		}
-		sec.Langflow.APIKey = made
-		if err := save(); err != nil {
-			return err
-		}
-		key.header.Set("X-Api-Key", sec.Langflow.APIKey)
-		if err := key.do(ctx, "GET", "/api/v1/variables/", nil, &have); err != nil {
-			return err
-		}
+	if err := m.ensureLangflowKey(ctx, c, "kingo-pod", &sec.Langflow.APIKey, save, &have); err != nil {
+		return err
 	}
-	if c.Runs("n8n") {
-		if err := m.langflowN8nKey(ctx, c, sec, save); err != nil {
-			return err
-		}
-	}
+	key := m.kingoAPI(c, "langflow", *sec)
 	for _, v := range wantedVariables(c, *sec) {
 		want := map[string]any{"name": v.Name, "value": v.Value, "type": v.Type, "default_fields": []string{}}
 		i := slices.IndexFunc(have, func(h langflowVar) bool { return h.Name == v.Name })
+		// one of another type, such as a Generic one made by hand by the
+		// name of a key (kingo 1.x's workbook: OPEN_ROUTER_API_KEY), whose
+		// value Langflow shows: made anew as a Credential
+		if i >= 0 && have[i].Type != v.Type {
+			if err := key.do(ctx, "DELETE", "/api/v1/variables/"+have[i].ID, nil, nil); err != nil {
+				return fmt.Errorf("the variable %s did not go into Langflow: %w", v.Name, err)
+			}
+			i = -1
+		}
 		err := sec.put(slot("langflow", v.Name), sumOf(want), i >= 0,
 			func() error { return key.do(ctx, "POST", "/api/v1/variables/", want, nil) },
 			func() error {
@@ -119,45 +116,71 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 	return nil
 }
 
-// langflowKey makes an API key in Langflow called name. Without a login
-// (LANGFLOW_AUTO_LOGIN), Langflow gives a token to make it with.
-func (m *Manager) langflowKey(ctx context.Context, c Course, name string) (string, error) {
+// ensureLangflowKey makes Langflow's API key called name at *key, unless
+// the one there still works: kingo's own, and n8n's for its credential
+// Langflow (run flows) (part 7a). A Langflow made anew, or from a backup,
+// may not know it. Only a refused key goes (keyGone): one that Langflow
+// did not answer for stays. vars, if not nil, gets Langflow's variables,
+// which the check reads.
+func (m *Manager) ensureLangflowKey(ctx context.Context, c Course, name string, key *string, save func() error, vars *[]langflowVar) error {
+	check := func() error {
+		var out any // a nil *[]langflowVar in an any is no nil
+		if vars != nil {
+			out = vars
+		}
+		return m.appAPI(c, "langflow", header("X-Api-Key", *key)).do(ctx, "GET", "/api/v1/variables/", nil, out)
+	}
+	if *key != "" {
+		if err := check(); !keyGone(err) {
+			return err // nil: it works
+		}
+	}
+	token, err := m.langflowToken(ctx, c)
+	if err != nil {
+		return err
+	}
+	var made struct {
+		APIKey string `json:"api_key"`
+	}
+	bearer := m.appAPI(c, "langflow", header("Authorization", "Bearer "+token))
+	if err := bearer.do(ctx, "POST", "/api/v1/api_key/", map[string]string{"name": name}, &made); err != nil {
+		return fmt.Errorf("Langflow did not give an API key: %w", err)
+	}
+	if made.APIKey == "" {
+		return errors.New("Langflow did not give an API key")
+	}
+	*key = made.APIKey
+	if err := save(); err != nil {
+		return err
+	}
+	if vars == nil {
+		return nil
+	}
+	return check()
+}
+
+// langflowTokenKey holds, in the context of one setUp, the token Langflow
+// gave: a Langflow made anew gives both keys with one auto_login.
+type langflowTokenKey struct{}
+
+// langflowToken is a token of Langflow's to make API keys with: without a
+// login (LANGFLOW_AUTO_LOGIN), Langflow gives one. Within one setUp, the
+// first one again.
+func (m *Manager) langflowToken(ctx context.Context, c Course) (string, error) {
+	memo, _ := ctx.Value(langflowTokenKey{}).(*string)
+	if memo != nil && *memo != "" {
+		return *memo, nil
+	}
 	var token struct {
 		AccessToken string `json:"access_token"`
 	}
 	if err := m.appAPI(c, "langflow", nil).do(ctx, "GET", "/api/v1/auto_login", nil, &token); err != nil {
 		return "", err
 	}
-	var made struct {
-		APIKey string `json:"api_key"`
+	if memo != nil {
+		*memo = token.AccessToken
 	}
-	bearer := m.appAPI(c, "langflow", header("Authorization", "Bearer "+token.AccessToken))
-	if err := bearer.do(ctx, "POST", "/api/v1/api_key/", map[string]string{"name": name}, &made); err != nil {
-		return "", fmt.Errorf("Langflow did not give an API key: %w", err)
-	}
-	if made.APIKey == "" {
-		return "", errors.New("Langflow did not give an API key")
-	}
-	return made.APIKey, nil
-}
-
-// langflowN8nKey makes Langflow's API key for n8n's credential Langflow
-// (run flows), unless the one kingo has still works: a key of its own, not
-// the agent's (part 7a). A Langflow made anew, or from a backup, may not
-// know it.
-func (m *Manager) langflowN8nKey(ctx context.Context, c Course, sec *Secrets, save func() error) error {
-	if sec.Langflow.N8nKey != "" {
-		err := m.appAPI(c, "langflow", header("X-Api-Key", sec.Langflow.N8nKey)).do(ctx, "GET", "/api/v1/variables/", nil, nil)
-		if s := status(err); s != http.StatusUnauthorized && s != http.StatusForbidden {
-			return err // nil: it works
-		}
-	}
-	made, err := m.langflowKey(ctx, c, "n8n (kingo-pod)")
-	if err != nil {
-		return err
-	}
-	sec.Langflow.N8nKey = made
-	return save()
+	return token.AccessToken, nil
 }
 
 // langflowVariable is a global variable kingo-pod puts into Langflow: of
@@ -165,16 +188,14 @@ func (m *Manager) langflowN8nKey(ctx context.Context, c Course, sec *Secrets, sa
 type langflowVariable struct{ Name, Value, Type string }
 
 // wantedVariables are the variables Langflow gets: one for each key of the
-// project, named by its kind, and what the course's other apps give
-// (hooks.variables). The OpenRouter key has a second name, the one the
-// flows of Workshop I take (kingo 1.x; part 7a).
+// project, named by its kind and its second names (langflowKinds), and
+// what the course's other apps give (hooks.variables).
 func wantedVariables(c Course, sec Secrets) []langflowVariable {
 	var out []langflowVariable
 	for _, k := range c.Keys {
 		if slices.Contains(k.Apps, "langflow") {
-			out = append(out, langflowVariable{Name: k.Kind, Value: k.Value, Type: "Credential"})
-			if k.Kind == "openrouter" {
-				out = append(out, langflowVariable{Name: OpenRouterVariable, Value: k.Value, Type: "Credential"})
+			for _, name := range append([]string{k.Kind}, langflowKinds[k.Kind]...) {
+				out = append(out, langflowVariable{Name: name, Value: k.Value, Type: "Credential"})
 			}
 		}
 	}

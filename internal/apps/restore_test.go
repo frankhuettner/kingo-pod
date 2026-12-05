@@ -342,6 +342,22 @@ func TestRestoreLangflowAnew(t *testing.T) {
 	}
 }
 
+// n8n cannot be set up again after Langflow came back: a warning of its
+// own, and Langflow is back all the same (part 7a).
+func TestRestoreLangflowN8nFails(t *testing.T) {
+	c, _, m, n8n, _ := upWithApps(t)
+	n8n.SetState(fakeapps.N8nState{}) // its keys gone, and it makes none
+	n8n.NoKeys = true
+	var said []string
+	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	if err := m.Restore(context.Background(), c, "langflow"); err != nil {
+		t.Fatal(err)
+	}
+	if len(said) != 1 || !strings.HasPrefix(said[0], "! kingo-pod could not set up n8n: ") || !strings.HasSuffix(said[0], ". Langflow is back all the same; the next kp up tries again.") {
+		t.Errorf("said %q", said)
+	}
+}
+
 // classroom anew: with the course's data.
 func TestRestoreClassroomAnew(t *testing.T) {
 	c := postgresOnly(t)

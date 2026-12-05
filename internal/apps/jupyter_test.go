@@ -59,7 +59,7 @@ func TestJupyterForN8n(t *testing.T) {
 	creds := wantedCredentials(c, sec)
 	i := slices.IndexFunc(creds, func(x n8nCredential) bool { return x.Name == CredJupyter })
 	if i < 0 || creds[i].Type != "httpBearerAuth" || creds[i].Data["token"] != "jt" ||
-		creds[i].Data["allowedHttpRequestDomains"] != "domains" || creds[i].Data["allowedDomains"] != "jupyter" {
+		creds[i].Data["allowedHttpRequestDomains"] != "domains" || creds[i].Data["allowedDomains"] != "jupyter,kingo-pod-om-2027-jupyter" {
 		t.Errorf("n8n's credentials: %+v", creds)
 	}
 	if got := AgentAccess(c, sec).Env["N8N_JUPYTER_MCP_URL"]; got != "http://jupyter:8888/mcp" {

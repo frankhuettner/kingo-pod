@@ -127,11 +127,14 @@ func (m *Manager) Restore(ctx context.Context, c Course, db string, parts ...io.
 	if err := m.setUpApp(ctx, c, app, &sec); err != nil {
 		return err
 	}
-	// n8n's credential Langflow (run flows) holds Langflow's key for n8n,
-	// which a Langflow from a backup may not know: then Langflow just made
-	// a new one (part 7a)
-	if n8n, _ := Lookup("n8n"); app.Name == "langflow" && c.Runs("n8n") {
-		return m.setUpApp(ctx, c, n8n, &sec)
+	// what the app gives n8n's credentials may have gone with its data
+	// (Langflow's key for n8n, part 7a): n8n gets it now, not at the next
+	// start. A failure there is n8n's: the app is back all the same.
+	if appHooks[app.Name].credentials != nil && c.Runs("n8n") {
+		n8n, _ := Lookup("n8n")
+		if err := m.setUpApp(ctx, c, n8n, &sec); err != nil {
+			m.say("! %v. %s is back all the same; the next kp up tries again.", err, app.Label)
+		}
 	}
 	return nil
 }
