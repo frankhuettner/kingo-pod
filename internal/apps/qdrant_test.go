@@ -197,7 +197,7 @@ func TestQdrantHooks(t *testing.T) {
 	if access.Env["QDRANT_URL"] != "http://127.0.0.1:8361" || access.Env["QDRANT_API_KEY"] != "qk" || !slices.Contains(access.Ports, 8361) {
 		t.Errorf("the agent: %+v", access)
 	}
-	url := "http://kingo-pod-om-2027-qdrant:6333"
+	url := "http://qdrant:6333"
 	creds := wantedCredentials(c, sec)
 	if !slices.ContainsFunc(creds, func(x n8nCredential) bool {
 		return x.Name == CredQdrant && x.Type == "qdrantApi" && x.Data["qdrantUrl"] == url && x.Data["apiKey"] == "qk"
@@ -208,7 +208,7 @@ func TestQdrantHooks(t *testing.T) {
 	if !slices.Contains(vars, langflowVariable{Name: "qdrant_url", Value: url, Type: "Generic"}) || !slices.Contains(vars, langflowVariable{Name: "qdrant", Value: "qk", Type: "Credential"}) {
 		t.Errorf("Langflow's variables: %+v", vars)
 	}
-	if !slices.Contains(ssrfHosts(c), "kingo-pod-om-2027-qdrant") {
+	if !slices.Contains(ssrfHosts(c), "qdrant") {
 		t.Errorf("Langflow may not call Qdrant: %v", ssrfHosts(c))
 	}
 	if login, has := Login("qdrant", sec); !has || len(login) != 1 || login[0] != [2]string{"API key", "qk"} {

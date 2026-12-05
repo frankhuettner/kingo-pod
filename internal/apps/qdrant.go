@@ -66,7 +66,7 @@ func init() {
 // Langflow.
 func qdrantURL(c Course) string {
 	a, _ := Lookup("qdrant")
-	return c.NetworkURL(a)
+	return NetworkURL(a)
 }
 
 // qdrantAPI is Qdrant's API on this laptop, with its key.

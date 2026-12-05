@@ -317,8 +317,44 @@ func TestRestoreAnew(t *testing.T) {
 		t.Errorf("something went into the new database: %q", f.sql)
 	}
 	sec, _ := LoadSecrets(m.Secrets)
-	if sec.N8n.Password == before.N8n.Password || !n8n.LogsIn(N8nEmail, sec.N8n.Password) || len(n8n.Creds()) != 3 {
+	if sec.N8n.Password == before.N8n.Password || !n8n.LogsIn(N8nEmail, sec.N8n.Password) || len(n8n.Creds()) != 4 {
 		t.Errorf("not set up: %v %d", n8n.LogsIn(N8nEmail, sec.N8n.Password), len(n8n.Creds()))
+	}
+}
+
+// Langflow anew: it does not know n8n's key, makes a new one, and n8n's
+// credential Langflow (run flows) gets it at once, not at the next start
+// (part 7a).
+func TestRestoreLangflowAnew(t *testing.T) {
+	c, f, m, n8n, lf := upWithApps(t)
+	f.onSQL = func(db, sql string) {
+		if strings.Contains(sql, `RENAME TO "langflow"`) {
+			lf.ForgetKeys()
+		}
+	}
+	if err := m.Restore(context.Background(), c, "langflow"); err != nil {
+		t.Fatal(err)
+	}
+	sec, _ := LoadSecrets(m.Secrets)
+	creds := n8n.Creds()
+	if i := slices.IndexFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == CredLangflow }); i < 0 || creds[i].Data["value"] != sec.Langflow.N8nKey || !lf.HasKey(sec.Langflow.N8nKey) {
+		t.Errorf("n8n's credential: %+v, key %q", creds, sec.Langflow.N8nKey)
+	}
+}
+
+// n8n cannot be set up again after Langflow came back: a warning of its
+// own, and Langflow is back all the same (part 7a).
+func TestRestoreLangflowN8nFails(t *testing.T) {
+	c, _, m, n8n, _ := upWithApps(t)
+	n8n.SetState(fakeapps.N8nState{}) // its keys gone, and it makes none
+	n8n.NoKeys = true
+	var said []string
+	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	if err := m.Restore(context.Background(), c, "langflow"); err != nil {
+		t.Fatal(err)
+	}
+	if len(said) != 1 || !strings.HasPrefix(said[0], "! kingo-pod could not set up n8n: ") || !strings.HasSuffix(said[0], ". Langflow is back all the same; the next kp up tries again.") {
+		t.Errorf("said %q", said)
 	}
 }
 

@@ -36,6 +36,7 @@ const (
 	CredQdrant     = "Qdrant (vector search)"
 	CredMail       = "Mailbox (mail tables)"
 	CredJupyter    = "Jupyter (run code)"
+	CredLangflow   = "Langflow (run flows)"
 )
 
 // credentialWas: the short name each had until rc.12, and its name now. An
@@ -95,7 +96,7 @@ func init() {
 // course's network reaches.
 func n8nEnv(r runCtx) map[string]string {
 	return map[string]string{
-		"DB_TYPE": "postgresdb", "DB_POSTGRESDB_HOST": r.c.Container("postgres"), "DB_POSTGRESDB_PORT": "5432",
+		"DB_TYPE": "postgresdb", "DB_POSTGRESDB_HOST": NetworkHost("postgres"), "DB_POSTGRESDB_PORT": "5432",
 		"DB_POSTGRESDB_DATABASE": "n8n", "DB_POSTGRESDB_USER": "n8n", "DB_POSTGRESDB_PASSWORD": r.sec.Postgres.N8n,
 		// no N8N_ENCRYPTION_KEY: n8n makes one and keeps it in its
 		// volume (n8n Docs, "Set a custom encryption key")
@@ -116,7 +117,7 @@ func n8nEnv(r runCtx) map[string]string {
 func runnersEnv(r runCtx) map[string]string {
 	return map[string]string{
 		"N8N_RUNNERS_AUTH_TOKEN":      r.sec.Get("n8n-runners", "auth-token"),
-		"N8N_RUNNERS_TASK_BROKER_URI": "http://" + r.c.Container(r.a.With) + ":5679",
+		"N8N_RUNNERS_TASK_BROKER_URI": "http://" + NetworkHost(r.a.With) + ":5679",
 		// as N8N_RUNNERS_MAX_OLD_SPACE_SIZE did in n8n: without it, V8
 		// takes half the memory it sees, and a runaway Code node ends with
 		// the machine's kernel killing Langflow (kingo 1.x, compose.yml)
@@ -130,7 +131,9 @@ func runnersEnv(r runCtx) map[string]string {
 func n8nPassword() string { return "Kingo2-" + password()[:16] }
 
 // setUpN8n makes n8n's account and the API keys, unless kingo's key still
-// works, and then the credentials.
+// works, and then the credentials: with Langflow, first Langflow's key for
+// n8n (part 7a). Without that key the other credentials go in all the
+// same, and the next kp up tries again.
 func (m *Manager) setUpN8n(ctx context.Context, c Course, sec *Secrets, save func() error) error {
 	key := m.kingoAPI(c, "n8n", *sec)
 	var have []n8nListed
@@ -138,15 +141,12 @@ func (m *Manager) setUpN8n(ctx context.Context, c Course, sec *Secrets, save fun
 	if sec.N8n.KingoKey != "" {
 		var err error
 		have, err = n8nCredentialList(ctx, key) // and whether kingo's key still works
-		switch status(err) {
-		case http.StatusUnauthorized, http.StatusForbidden: // the key is gone
-		case 0:
-			works = err == nil
-			if !works {
-				return err // n8n did not answer: the keys stay, the agent's too
-			}
+		switch {
+		case keyGone(err):
+		case err != nil:
+			return err // n8n did not answer: the keys stay, the agent's too
 		default:
-			return err
+			works = true
 		}
 	}
 	if !works {
@@ -159,7 +159,13 @@ func (m *Manager) setUpN8n(ctx context.Context, c Course, sec *Secrets, save fun
 			return err
 		}
 	}
-	return m.n8nCredentials(ctx, key, have, c, sec, save)
+	var lf error
+	if c.Runs("langflow") {
+		if lf = m.ensureLangflowKey(ctx, c, "n8n (kingo-pod)", &sec.Langflow.N8nKey, save, nil); lf != nil {
+			lf = fmt.Errorf("n8n has no key for Langflow yet: %w", lf)
+		}
+	}
+	return errors.Join(m.n8nCredentials(ctx, key, have, c, sec, save), lf)
 }
 
 // n8nKeys logs in to n8n, making the account first if there is none, and
@@ -308,7 +314,7 @@ func (want n8nCredential) send(ctx context.Context, key api, method, path string
 // (hooks.credentials).
 func wantedCredentials(c Course, sec Secrets) []n8nCredential {
 	out := []n8nCredential{{Name: CredClassroom, Type: "postgres", Data: map[string]any{
-		"host": c.Container("postgres"), "port": 5432, "database": "classroom",
+		"host": NetworkHost("postgres"), "port": 5432, "database": "classroom",
 		"user": "student", "password": sec.Postgres.Student,
 		"ssl": "disable", "allowUnauthorizedCerts": false, "sshTunnel": false,
 	}}}

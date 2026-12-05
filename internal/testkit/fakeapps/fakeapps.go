@@ -491,6 +491,14 @@ func (l *Langflow) AddFlow(id, name string, example bool) {
 // Var is a global variable.
 type Var struct{ ID, Name, Type, Value string }
 
+// AddVar makes a global variable, as the student does in Langflow.
+func (l *Langflow) AddVar(name, typ, value string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.n++
+	l.vars = append(l.vars, Var{ID: fmt.Sprintf("var%d", l.n), Name: name, Type: typ, Value: value})
+}
+
 // Vars are the global variables now.
 func (l *Langflow) Vars() []Var {
 	l.mu.Lock()
@@ -503,6 +511,14 @@ func (l *Langflow) Called(call string) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(slices.DeleteFunc(slices.Clone(l.calls), func(c string) bool { return c != call }))
+}
+
+// ForgetKeys forgets every API key, as a Langflow made anew or from an
+// older backup.
+func (l *Langflow) ForgetKeys() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.keys = nil
 }
 
 // HasKey reports whether Langflow takes the API key.
@@ -604,6 +620,14 @@ func (l *Langflow) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			l.vars[i].Value = str("value")
 			reply(w, 200, map[string]any{"id": id})
+		case "DELETE":
+			i := slices.IndexFunc(l.vars, func(v Var) bool { return v.ID == id })
+			if i < 0 {
+				reply(w, 404, map[string]any{"detail": "Variable not found"})
+				return
+			}
+			l.vars = slices.Delete(l.vars, i, i+1)
+			w.WriteHeader(204)
 		}
 	default:
 		reply(w, 404, map[string]any{"detail": "Not Found"})

@@ -204,17 +204,27 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
 - Only one course's apps run at a time.
 - `files-for-apps/` in the project is `/files-for-apps` in n8n and
   Langflow; what they write there belongs to you.
+- Inside the apps, each reaches the others, and itself, by the app's
+  name: `postgres:5432`, `http://n8n:5678`, `http://langflow:7860`,
+  `http://qdrant:6333`, `http://jupyter:8888`. The names are the same in
+  a course and in its preview, so a course's workflows and flows work in
+  both; the containers' names (`kingo-pod-<course>-…`) work too.
 - kingo-pod makes a password for each app on this laptop. The agent's own role
   in PostgreSQL reads the course's data in `classroom` and builds only in
   the schema `project`.
 - kingo-pod sets the apps up: your account in n8n, and the project's keys:
   in n8n as credentials, each only for its provider's address, such as
   `OpenRouter (your key)`, and in Langflow as global variables named by
-  their kind (`openrouter`). n8n also gets `PostgreSQL (classroom)`, the
-  course's database, and the ways to Qdrant (`Qdrant (vector search)`), to
-  the mail tables (`Mailbox (mail tables)`) and to Jupyter
-  (`Jupyter (run code)`, see below): each credential names its app, and
-  in brackets what it is for. Langflow gets `qdrant_url` and `qdrant`. A
+  their kind (`openrouter`; the OpenRouter key also as
+  `OPEN_ROUTER_API_KEY`, the name older flows use). n8n also gets
+  `PostgreSQL (classroom)`, the course's database, and the ways to Qdrant
+  (`Qdrant (vector search)`), to the mail tables (`Mailbox (mail tables)`),
+  to Jupyter (`Jupyter (run code)`, see below) and to Langflow
+  (`Langflow (run flows)`, a key of Langflow's of its own, sent as
+  `x-api-key` only to Langflow, for an HTTP Request node to
+  `http://langflow:7860/api/v1/run/<flow id>`): each credential names its
+  app, and in brackets what it is for. Langflow gets `qdrant_url` and
+  `qdrant`. A
   key goes to the apps the
   course names in `for`; a kind the course does not name goes to all. No
   key for models goes into n8n's code runner or into Jupyter, where the
@@ -226,11 +236,11 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
   the agent's role. `notebooks/` in the project is Jupyter's folder.
 - With Jupyter beside n8n, a workflow runs code in Jupyter's kernel: an
   MCP Client node, or the MCP Client Tool of an AI Agent, with the
-  endpoint `http://kingo-pod-<course>-jupyter:8888/mcp` and the
-  credential `Jupyter (run code)` (Bearer Auth, with Jupyter's token, only for that
-  address). `<course>` is the course's name, with `-preview` after it in
-  `kp course preview`; the agent finds the address in
-  `$N8N_JUPYTER_MCP_URL`. n8n gets no more of PostgreSQL this way: code in
+  endpoint `http://jupyter:8888/mcp` and the credential
+  `Jupyter (run code)` (Bearer Auth, with Jupyter's token, only for
+  Jupyter: by this name, or by its container's,
+  `kingo-pod-<course>-jupyter`, which workflows of before used); the agent
+  finds the address in `$N8N_JUPYTER_MCP_URL`. n8n gets no more of PostgreSQL this way: code in
   Jupyter runs as the agent's role, which reads `public` and builds in
   `project`, while n8n's own role reads and writes both. What is new is
   that a workflow can run any code in Jupyter's kernel, as the agent can
@@ -263,7 +273,9 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
 - `app-templates/n8n/` and `app-templates/langflow/` in the course hold
   workflows and flows, as `.json` files the way the apps' APIs give them
   (`kp projects pack` writes them so). kingo-pod puts them into the apps at
-  their next start, with their IDs and the credentials found by name. A new
+  their next start, with their IDs and the credentials found by name. In
+  them, the apps go by their names (`postgres`, `http://langflow:7860`),
+  which are the same in the course and in its preview. A new
   version of the course replaces a copy the student did not change; next to
   one the student changed it puts the new one, as "… (course v2.0.0)"; one
   the student deleted stays gone. "the beginning" brings them back.
@@ -373,7 +385,10 @@ comes from.
 - Names: a to z, 0 to 9 and `-`, at most 20 characters, at most 20
   commands; none is called like a command of kingo-pod, and no course either.
   `kp course build` checks that each file is in `commands/`, which may
-  hold more files the commands use.
+  hold more files the commands use. A command finds the course's folder
+  as `"$(dirname "$0")/.."`, so it can copy files of the course, such as
+  data from `course-material/`, into `"$KINGO_PROJECT/files-for-apps/"`,
+  where n8n and Langflow see them.
 - `kp install` shows the commands before the student says yes. A new
   version with a new command, or with another file in `commands/`, waits
   for `kp update`, which shows what is new or changed.
