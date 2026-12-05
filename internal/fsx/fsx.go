@@ -185,6 +185,16 @@ func LockShared(file string) (unlock func(), err error) {
 	return lock(file, syscall.LOCK_SH)
 }
 
+// TryLockShared is LockShared without the wait: ErrHeld while one holds it
+// alone.
+func TryLockShared(file string) (unlock func(), err error) {
+	unlock, err = lock(file, syscall.LOCK_SH|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, ErrHeld
+	}
+	return unlock, err
+}
+
 // ErrHeld: another kingo-pod holds the lock (TryLock).
 var ErrHeld = errors.New("another kingo-pod holds the lock")
 

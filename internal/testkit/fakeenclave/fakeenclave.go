@@ -131,14 +131,18 @@ func parse(s string) (*identity, error) {
 // Enclave is a keys.Enclave that counts how often it opened something.
 // Err, when set, is what Open answers (a cancelled Touch ID).
 type Enclave struct {
-	mu    sync.Mutex
-	Opens int
-	Err   error
+	mu      sync.Mutex
+	Opens   int
+	Err     error
+	MakeErr error // what Make answers (no Secure Enclave)
 }
 
 var _ keys.Enclave = (*Enclave)(nil)
 
 func (e *Enclave) Make(context.Context) (string, string, error) {
+	if e.MakeErr != nil {
+		return "", "", e.MakeErr
+	}
 	text, err := Make()
 	if err != nil {
 		return "", "", err

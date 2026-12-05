@@ -216,10 +216,9 @@ const header = "# kingo-pod's keys. Readable by you only. Change them with: kp k
 // Load reads keys.toml. A missing file means no keys. If someone made the
 // file readable for others, kingo makes it private again.
 func Load(path string) (*File, error) {
-	f := &File{}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return f, nil
+		return &File{}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -229,6 +228,12 @@ func Load(path string) (*File, error) {
 			return nil, fmt.Errorf("%s is readable by others and kingo-pod cannot change that: %w", path, err)
 		}
 	}
+	return parse(data, path)
+}
+
+// parse reads the content of keys.toml at path.
+func parse(data []byte, path string) (*File, error) {
+	f := &File{}
 	dec := toml.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(f); err != nil {
@@ -363,7 +368,7 @@ func SetAside(path string, when time.Time) (names []string, aside string, err er
 	if err != nil {
 		return nil, "", err
 	}
-	f, err := Load(path)
+	f, err := parse(data, path) // what goes aside is what is read: once
 	if err != nil {
 		return nil, "", err
 	}

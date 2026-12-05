@@ -320,29 +320,43 @@ func shortDir(t *testing.T) string {
 }
 
 // A folder too deep for a socket's path: no session, and no temporary
-// folder instead (nono opens /tmp to the agent under Linux); a folder a
-// session before left (kp killed) goes, one that answers stays.
+// folder instead (nono opens /tmp to the agent under Linux). Of the
+// folders there, one a session before left (kp killed) goes; one that
+// answers stays, and its session notes no refusal for the look; a young
+// one without a socket stays (another kp between MkdirTemp and Listen).
 func TestSessionFolder(t *testing.T) {
 	deep := filepath.Join(t.TempDir(), strings.Repeat("d", 60), strings.Repeat("e", 60))
 	if err := (&keys.Session{ID: "k"}).Serve(deep); err == nil || !strings.Contains(err.Error(), "too long for a socket") {
 		t.Errorf("deep: %v", err)
 	}
 	base := shortDir(t)
-	os.MkdirAll(filepath.Join(base, "key-left"), 0o700)
-	os.WriteFile(filepath.Join(base, "key-left", "s"), nil, 0o600)
-	live := &keys.Session{ID: "k"}
+	old := time.Now().Add(-time.Minute)
+	left := filepath.Join(base, "key-left")
+	os.MkdirAll(left, 0o700)
+	os.WriteFile(filepath.Join(left, "s"), nil, 0o600)
+	os.Chtimes(left, old, old)
+	young := filepath.Join(base, "key-young")
+	os.MkdirAll(young, 0o700)
+	var noted atomic.Int32
+	live := &keys.Session{ID: "k", Peer: func(int) error { return errors.New("no") }, Log: func(string, ...any) { noted.Add(1) }}
 	if err := live.Serve(base); err != nil {
 		t.Fatal(err)
 	}
 	defer live.Close()
+	liveDir := filepath.Dir(strings.TrimPrefix(live.Env()[0], keys.SessionVar+"="))
+	os.Chtimes(liveDir, old, old)
 	s := &keys.Session{ID: "k"}
 	if err := s.Serve(base); err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 	dirs, _ := filepath.Glob(filepath.Join(base, "key-*"))
-	if len(dirs) != 2 || slices.Contains(dirs, filepath.Join(base, "key-left")) {
+	if len(dirs) != 3 || slices.Contains(dirs, left) || !slices.Contains(dirs, young) || !slices.Contains(dirs, liveDir) {
 		t.Errorf("folders: %v", dirs)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if noted.Load() != 0 {
+		t.Errorf("the look noted %d refusals", noted.Load())
 	}
 }
 

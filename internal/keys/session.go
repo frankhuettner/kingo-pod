@@ -64,11 +64,14 @@ func (s *Session) Serve(base string) error {
 	}
 	old, _ := filepath.Glob(filepath.Join(base, "key-*"))
 	for _, d := range old {
+		if fi, err := os.Stat(d); err != nil || time.Since(fi.ModTime()) < staleAfter {
+			continue // another kp may be making its socket right now
+		}
 		if c, err := net.DialTimeout("unix", filepath.Join(d, "s"), time.Second); err == nil {
 			c.Close() // a session of another start that runs
-		} else {
-			os.RemoveAll(d)
+			continue
 		}
+		os.RemoveAll(d) // no socket, or one that no one answers: kp was killed
 	}
 	dir, err := os.MkdirTemp(base, "key-") // 0700
 	if err != nil {
@@ -120,10 +123,16 @@ func (s *Session) serve() {
 	}
 }
 
-// answer reads "<token> <id>" and gives the key, or "no".
+// answer reads "<token> <id>" and gives the key, or "no". The asker is
+// checked once it asked: another kp that only looks whether the session
+// lives (Serve) asks nothing, and is not a refusal to note.
 func (s *Session) answer(c net.Conn) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(5 * time.Second))
+	line, err := bufio.NewReader(io.LimitReader(c, 512)).ReadString('\n')
+	if err != nil {
+		return
+	}
 	if s.Peer != nil {
 		pid, err := peerPID(c)
 		if err == nil {
@@ -136,10 +145,6 @@ func (s *Session) answer(c net.Conn) {
 			io.WriteString(c, "no\n")
 			return
 		}
-	}
-	line, err := bufio.NewReader(io.LimitReader(c, 512)).ReadString('\n')
-	if err != nil {
-		return
 	}
 	tok, id, _ := strings.Cut(strings.TrimSpace(line), " ")
 	if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 || id != s.ID {
@@ -171,6 +176,10 @@ func (s *Session) current() (string, error) {
 	}
 	return OpenWith(s.Key, k)
 }
+
+// staleAfter: a folder of a session younger than this is left alone, even
+// without a socket: another kp may be between MkdirTemp and Listen.
+const staleAfter = 10 * time.Second
 
 // ErrNoSession: kp keys get runs outside a session (getenv names none).
 var ErrNoSession = errors.New("no session")

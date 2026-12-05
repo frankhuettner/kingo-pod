@@ -446,6 +446,8 @@ func (a *App) uninstall(yes, all bool) error {
 		// the courses too (their passwords), but never a teacher's signing
 		// keys in course-keys/: without them, no new version of a course
 		// reaches its students (plan of step 3, "uninstall")
+		aside, _ := filepath.Glob(a.Places.KeysFile() + ".locked-*") // keys set aside (Touch ID)
+		gone = append(gone, aside...)
 		gone = append(gone, a.Places.KeysFile(), a.Places.SettingsFile(),
 			a.Places.ProjectsFile(), filepath.Join(a.Places.Share, "agents"), a.Places.State,
 			a.Places.CoursesFile(), a.Places.Courses(), a.Places.WrittenLists())

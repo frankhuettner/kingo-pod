@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
@@ -192,6 +194,23 @@ func TestTouchIDFromAnotherMac(t *testing.T) {
 	if r.code == 0 || !strings.Contains(r.err, "Touch ID guarded your keys on another Mac, and this Mac cannot open them. Nothing changed. To set them aside and paste them again, run in a terminal: kp setup --touch-id off") {
 		t.Fatalf("add: %d %s %s", r.code, r.out, r.err)
 	}
+	if r := l.run("", "kpc", "~/projects/practice"); r.code == 0 || !strings.Contains(r.err, "this Mac cannot open them. "+startOver+". The agent did not start") {
+		t.Errorf("kpc: %d %s", r.code, r.err)
+	}
+	// on: the new key in the Secure Enclave first; if that fails, nothing
+	// is set aside
+	e := l.enclave.(*fakeenclave.Enclave)
+	e.MakeErr = keys.ErrNoEnclave
+	asked := false
+	defaultAsk := askSetAside
+	askSetAside = func(*App, error) (bool, error) { asked = true; return true, nil }
+	if err := l.touchID("on"); err == nil || !strings.Contains(err.Error(), "Nothing changed") || asked || !l.keysFileHolds("another-mac") {
+		t.Errorf("on without a Secure Enclave: %v, asked %t", err, asked)
+	}
+	if aside, _ := filepath.Glob(l.places.KeysFile() + ".locked-*"); len(aside) != 0 {
+		t.Errorf("set aside although nothing changed: %v", aside)
+	}
+	askSetAside, e.MakeErr = defaultAsk, nil
 	if err := l.touchID("off"); err == nil || !strings.Contains(err.Error(), "In a terminal, kp setup --touch-id off offers to set your locked keys aside") {
 		t.Errorf("off without a terminal: %v", err)
 	}
@@ -231,7 +250,9 @@ func TestTouchIDOffWhenItFails(t *testing.T) {
 	}
 }
 
-// Not while an agent runs: its way to its key was set at its start.
+// Not while an agent runs: its way to its key was set at its start. What
+// changes nothing waits for no agent; an agent that starts while kp setup
+// changes the keys says so and waits.
 func TestTouchIDWaitsForTheAgents(t *testing.T) {
 	l, _, _ := touchLaptop(t)
 	a, _ := l.app()
@@ -239,9 +260,33 @@ func TestTouchIDWaitsForTheAgents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer unlock()
 	if err := l.touchID("off"); err == nil || !strings.Contains(err.Error(), "Close your agents first") {
 		t.Errorf("%v", err)
+	}
+	if err := l.touchID("on"); err != nil {
+		t.Errorf("already on, beside an agent: %v", err)
+	}
+	unlock()
+	hold, err := fsx.TryLock(a.agentsLock()) // kp setup at work
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, out := l.app()
+	done := make(chan func())
+	go func() {
+		u, _ := a.holdAgents()
+		done <- u
+	}()
+	time.Sleep(200 * time.Millisecond)
+	select {
+	case <-done:
+		t.Fatal("the agent did not wait")
+	default:
+	}
+	hold()
+	(<-done)()
+	if !strings.Contains(out.String(), "kp setup changes how your keys are kept now. The agent starts when it is done") {
+		t.Errorf("said %q", out)
 	}
 	for in, want := range map[string]string{" ON ": "on", "Off": "off", "": ""} {
 		if got, err := touchIDValue(in); err != nil || got != want {
@@ -288,5 +333,31 @@ func TestTouchIDUpdateGetsThePlugin(t *testing.T) {
 	err := a.updatePrograms(context.Background())
 	if err == nil || !strings.Contains(err.Error(), versions.Label("age-plugin-se")) {
 		t.Errorf("kp update did not try age-plugin-se: %v", err)
+	}
+}
+
+// The key first, Touch ID after: a project without a usable key gets no
+// Touch ID.
+func TestTouchIDOnlyForAUsableKey(t *testing.T) {
+	l, e, _ := touchLaptop(t)
+	l.run("", "keys", "remove", "course key", "--yes")
+	if r := l.run(anthropicKey+"\n", "keys", "add", "claude"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	installed(t, l, "opencode")
+	if r := l.run("", "kpo", "~/projects/practice"); r.code == 0 || e.Count() != 0 {
+		t.Errorf("OpenCode with an Anthropic key only: %d opens, %d %s", e.Count(), r.code, r.err)
+	}
+}
+
+// kp uninstall --keys-and-data takes the keys set aside too.
+func TestUninstallTakesTheKeysSetAside(t *testing.T) {
+	l, _, _ := touchLaptop(t)
+	os.WriteFile(l.places.KeysFile()+".locked-2027-03-02-1140", []byte("x"), 0o600)
+	if r := l.run("", "uninstall", "--yes", "--keys-and-data"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	if aside, _ := filepath.Glob(l.places.KeysFile() + "*"); len(aside) != 0 {
+		t.Errorf("left: %v", aside)
 	}
 }

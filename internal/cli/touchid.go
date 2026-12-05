@@ -36,10 +36,26 @@ func (a *App) opener() *keys.Opener {
 // keyValue is the key itself: as keys.toml holds it, or opened.
 func (a *App) keyValue(ctx context.Context, f *keys.File, k keys.Key) (string, error) {
 	v, err := a.opener().Value(ctx, f, k)
-	if errors.Is(err, keys.ErrOtherMac) {
-		return "", fmt.Errorf("%w. %s", err, startOver)
+	return v, keysHint(err)
+}
+
+// keysHint adds the way out to keys of another Mac.
+func keysHint(err error) error {
+	if errors.Is(err, keys.ErrOtherMac) && !strings.Contains(err.Error(), startOver) {
+		return fmt.Errorf("%w. %s", err, startOver)
 	}
-	return v, err
+	return err
+}
+
+// holdAgents holds the agents' lock, shared, for an agent's session.
+// While kp setup --touch-id changes the keys, it says so and waits.
+func (a *App) holdAgents() (unlock func(), err error) {
+	unlock, err = fsx.TryLockShared(a.agentsLock())
+	if !errors.Is(err, fsx.ErrHeld) {
+		return unlock, err
+	}
+	fmt.Fprintln(a.Err, "kp setup changes how your keys are kept now. The agent starts when it is done …")
+	return fsx.LockShared(a.agentsLock())
 }
 
 // startOver is the way out of keys that cannot be opened.
@@ -106,21 +122,12 @@ var askSetAside = func(a *App, why error) (bool, error) {
 // opened (another Mac, an erased one, whatever age-plugin-se says) are set
 // aside after a yes in a terminal, never deleted.
 func (a *App) touchID(ctx context.Context, want string) error {
-	unlock, err := fsx.TryLock(a.agentsLock())
-	if errors.Is(err, fsx.ErrHeld) {
-		return errors.New("an agent runs now, and its way to your key was set at its start. Close your agents first, then run kp setup again")
-	}
-	if err != nil {
-		return err
-	}
-	defer unlock()
+	// what changes nothing, before the lock: it waits for no agent
 	f, _, err := a.loadKeys()
 	if err != nil {
 		return err
 	}
-	path := a.Places.KeysFile()
-	foreign := f.Seal.Foreign(keys.ThisHost)
-	switch {
+	switch foreign := f.Seal.Foreign(keys.ThisHost); {
 	case want == "on" && f.Seal != nil && !foreign:
 		fmt.Fprintln(a.Out, "✓ Touch ID guards your keys already.")
 		fmt.Fprintln(a.Out, "  If kingo-pod cannot open them any more, start over: kp setup --touch-id off, then kp setup --touch-id on.")
@@ -131,9 +138,29 @@ func (a *App) touchID(ctx context.Context, want string) error {
 		fmt.Fprintln(a.Out, "Touch ID does not guard your keys. Nothing changed.")
 		return nil
 	}
+	unlock, err := fsx.TryLock(a.agentsLock())
+	if errors.Is(err, fsx.ErrHeld) {
+		return errors.New("an agent runs now, and its way to your key was set at its start. Close your agents first, then run kp setup again")
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if f, _, err = a.loadKeys(); err != nil { // as it is under the lock
+		return err
+	}
+	path := a.Places.KeysFile()
+	var seal *keys.Seal
+	if want == "on" {
+		// the key in the Secure Enclave first: if that fails, nothing changed
+		fmt.Fprintln(a.Err, "kingo-pod makes a key in this Mac's Secure Enclave …")
+		if seal, err = a.opener().Seal(ctx); err != nil {
+			return fmt.Errorf("%w. Nothing changed", err)
+		}
+	}
 	if f.Seal != nil { // off; or on, with keys of another Mac
 		var why error = keys.ErrOtherMac
-		if !foreign {
+		if !f.Seal.Foreign(keys.ThisHost) {
 			why = f.Unseal(func(k keys.Key) (string, error) { return a.keyValue(ctx, f, k) })
 		}
 		switch {
@@ -163,17 +190,12 @@ func (a *App) touchID(ctx context.Context, want string) error {
 			return nil
 		}
 		if f, _, err = a.loadKeys(); err != nil {
-			return err
+			return fmt.Errorf("Touch ID is not on: %w", err)
 		}
-	}
-	fmt.Fprintln(a.Err, "kingo-pod makes a key in this Mac's Secure Enclave …")
-	seal, err := a.opener().Seal(ctx)
-	if err != nil {
-		return fmt.Errorf("%w. Nothing changed", err)
 	}
 	f.Seal = seal
 	if err := f.Save(path); err != nil {
-		return err
+		return fmt.Errorf("Touch ID is not on: %w", err)
 	}
 	fmt.Fprintln(a.Out, "✓ Touch ID guards your keys now. kingo-pod asks for your finger, or your Mac's password, once at each start of an agent.")
 	fmt.Fprintln(a.Out, "  A copy of your keys file is useless on another Mac. Backups from before, such as Time Machine, may still hold your keys readable.")
