@@ -1020,8 +1020,9 @@ func TestAppsInPodman(t *testing.T) {
 				"parameters":  map[string]any{"url": url, "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth", "options": map[string]any{}},
 				"credentials": map[string]any{"httpHeaderAuth": map[string]any{"id": id, "name": "Langflow (run flows)"}}})
 		}
-		// the variables' names, the OpenRouter key's second one among them
-		if code, out, why := ask("Langflow from n8n", "kingo-langflow-01", "http://langflow:7860/api/v1/variables/"); code != 200 || !strings.Contains(out, apps.OpenRouterVariable) {
+		// the course's flow (one object: of a list, the webhook answers
+		// with the first item only)
+		if code, out, why := ask("Langflow from n8n", "kingo-langflow-01", "http://langflow:7860/api/v1/flows/7d1b6a0e-5c3f-4e2a-9b8d-0a1b2c3d4e5f"); code != 200 || !strings.Contains(out, `"name":"Welcome flow"`) {
 			t.Errorf("Langflow from n8n: %d %.500s\nits error: %.1000s", code, out, why)
 		}
 		if code, out, why := ask("Langflow's key elsewhere", "kingo-langflow-02", "http://jupyter:8888/api/status"); code == 200 || !strings.Contains(why, "Domain not allowed") {
