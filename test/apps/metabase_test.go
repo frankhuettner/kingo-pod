@@ -187,7 +187,8 @@ func TestMetabaseInPodman(t *testing.T) {
 		if second.Same != first.Same {
 			for _, part := range []string{backup.Database("metabase"), backup.Database("classroom")} {
 				if first.Parts[part] != second.Parts[part] {
-					t.Errorf("%s changed though nothing did:\n%s", part, dumpDiff(t, first, second, part))
+					a, _ := apps.Lookup("metabase")
+					t.Errorf("%s changed though nothing did:\n%s", part, dumpDiff(t, first, second, part, append(a.Noise, a.Logs...)...))
 				}
 			}
 		}

@@ -549,9 +549,18 @@ func answers(url string) bool {
 
 // dumpDiff says where the dump part of two backups differs: for a row
 // whose first column is in both, the columns that differ; else the rows in
-// one only; and the other lines.
-func dumpDiff(t *testing.T, a, b backup.About, part string) string {
+// one only; and the other lines. It leaves out the tables noisy names, as
+// App.Noise does ("qrtz_*"), and their sequences: what is left is why the
+// backups differ.
+func dumpDiff(t *testing.T, a, b backup.About, part string, noisy ...string) string {
 	type row struct{ table, key, line string }
+	quiet := func(table, line string) bool {
+		name := strings.TrimPrefix(table, "public.")
+		if seq, ok := strings.CutPrefix(line, "SELECT pg_catalog.setval('public."); table == "" && ok {
+			name, _, _ = strings.Cut(seq, "'")
+		}
+		return name != "" && slices.ContainsFunc(noisy, func(n string) bool { return strings.HasPrefix(name, strings.TrimSuffix(n, "*")) })
+	}
 	cols := map[string][]string{}
 	read := func(x backup.About) map[string]row {
 		raw, err := os.ReadFile(filepath.Join(x.Dir, filepath.FromSlash(part)))
@@ -574,6 +583,7 @@ func dumpDiff(t *testing.T, a, b backup.About, part string) string {
 			case l == `\.`:
 				table = ""
 			case strings.HasPrefix(l, `\restrict`), strings.HasPrefix(l, `\unrestrict`):
+			case quiet(table, l):
 			default:
 				key, _, _ := strings.Cut(l, "\t")
 				out[table+" | "+l] = row{table, key, l}
