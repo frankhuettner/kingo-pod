@@ -156,7 +156,7 @@ without Podman's socket. The apps:
 | `qdrant` | a database of vectors, with a key of its own | 0.2 GB |
 | `cloudbeaver` | an SQL workbench in the browser, with the connection `classroom` | 0.7 GB |
 | `jupyter` | notebooks in Python and Julia (JuMP, HiGHS, Ipopt); the agent works in them through jupyter-mcp | 6.1 GB |
-| `jupyter`, variant `ml` | notebooks in Python with TensorFlow, Keras and the MNIST data, for a first neural network; no Julia, no Ipopt | 3 GB |
+| `jupyter`, variant `ml` | notebooks in Python with TensorFlow, Keras and the MNIST data, for a first neural network; no Julia, no Ipopt | 3.4 GB |
 | `mail` | the mailbox of the mail assistant: a course's, or your own (`kp mailbox`) | 0.1 GB |
 
 PostgreSQL takes 0.5 GB. A course should name only the apps it needs. In

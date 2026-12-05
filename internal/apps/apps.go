@@ -156,9 +156,12 @@ var table = []App{
 		KeepID: "1000:100", Memory: 1536, Disk: 6090,
 		Secrets: []Secret{{Name: "token", Named: "the token for Jupyter"}},
 		// ml: Python with TensorFlow and the MNIST data, for a first neural
-		// network, without Julia and Ipopt (part 6m; images/jupyter-ml)
+		// network, without Julia and Ipopt (part 6m; images/jupyter-ml).
+		// CI run 47497641160: 3.4 GB on the disk; at most 1.22 GB in memory
+		// while MNIST trained three epochs, so 2 GB leave room for a second
+		// notebook
 		Variants: map[string]Variant{"ml": {About: "Python with TensorFlow and MNIST, without Julia and Ipopt",
-			Memory: 2048, Disk: 3000}}},
+			Memory: 2048, Disk: 3400}}},
 	// the mailbox of the mail assistant (part 6g; mail.go): no port, no web
 	// page, kp mailbox; its volume holds the account, which no backup takes:
 	// the mailbox at the provider is the source. Its roles in PostgreSQL
