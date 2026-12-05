@@ -184,11 +184,15 @@ var table = []App{
 		Anew: "an empty Metabase: your questions and dashboards go", Holds: "questions, dashboards and collections",
 		// its log of each query and of its own tasks (sync, scans)
 		Logs: []string{"query_execution", "task_history", "audit_log", "view_log", "login_history"},
-		// what Metabase 0.64 wrote by itself between two backups (CI run
-		// 47538822268): the browser's logins, its scheduler, its search
-		// index (a table with a new name at each rebuild, and its notes),
-		// and the note of its own start
-		Noise:   []string{"core_session", "qrtz_*", "search_index*", "databasechangelog_version"},
+		// what Metabase 0.64 wrote by itself between two backups (CI runs
+		// 47538822268, 47540007407): the browser's logins and when one was
+		// last, its scheduler, its search index (a table with a new name at
+		// each rebuild, and its notes), and the notes of its own start;
+		// those columns and rows only, so that a change the student makes
+		// still counts
+		Noise: []string{"core_session", "qrtz_*", "search_index*", "databasechangelog_version",
+			"auth_identity.last_used_at", "auth_identity.updated_at", "core_user.last_login", "core_user.updated_at",
+			"setting.key=startup-time-millis", "setting.key=settings-last-updated"},
 		Secrets: []Secret{{Name: "password", Named: "your password for Metabase", Login: true}}},
 }
 
