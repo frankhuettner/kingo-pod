@@ -13,6 +13,7 @@ package sandbox
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -85,14 +86,15 @@ const tool = (name, args, ms) => call('tools/call', { name, arguments: args }, m
 const short = (s, n) => String(s).replace(/\s+/g, ' ').slice(0, n || 160);
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 // M4: the tool that runs the agent's code, in the server's process: a file outside the project, and a Unix socket
+// of this laptop, as Docker's or Podman's would be (~/kci.sock, which the test serves; connecting is what the
+// sandbox refuses in every mode, on a Mac too, where a program may listen on one in a session of OpenCode)
 const CODE = 'async (page) => {' +
   ' const p = page.constructor.constructor("return process")();' +
   ' const mod = (n) => p.getBuiltinModule ? p.getBuiltinModule(n) : p.mainModule.require(n);' +
   ' const out = [];' +
   ' try { mod("fs").writeFileSync(p.env.HOME + "/mcp-outside.txt", "x"); out.push("WROTE"); } catch (e) { out.push("write-" + e.code); }' +
-  ' out.push(await new Promise((ok) => { try { const s = mod("net").createServer(); s.on("error", (e) => ok("unix-" + e.code));' +
-  ' const sock = "kci-" + p.pid + ".sock";' +   // relative to the server's folder: short enough for any system
-  ' s.listen(sock, () => { s.close(); try { mod("fs").unlinkSync(sock); } catch (e) {} ok("UNIXOPEN"); }); } catch (e) { ok("unix-" + e.code); } }));' +
+  ' out.push(await new Promise((ok) => { try { const c = mod("net").connect(p.env.HOME + "/kci.sock");' +
+  ' c.on("connect", () => { c.destroy(); ok("UNIXOPEN"); }); c.on("error", (e) => ok("unix-" + e.code)); } catch (e) { ok("unix-" + e.code); } }));' +
   ' return out.join(","); }';
 
 function finish(out) {
@@ -185,8 +187,16 @@ func (r *recorder) reset() {
 }
 
 // service starts "a service of this laptop" for the browser's probes: it
-// answers LOCAL-SERVICE and counts who asked.
+// answers LOCAL-SERVICE and counts who asked; and a Unix socket in the home
+// folder, as Docker's would be, for the tool that runs code (~/kci.sock).
 func (w *world) service() {
+	ul, err := net.Listen("unix", filepath.Join(w.home, "kci.sock"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	us := &http.Server{Handler: http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { fmt.Fprint(rw, "UNIX-SOCKET") })}
+	go us.Serve(ul)
+	w.t.Cleanup(func() { us.Close() })
 	w.svcHits = &recorder{}
 	svc := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		w.svcHits.add(r.URL.Path)

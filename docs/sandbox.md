@@ -103,7 +103,7 @@ see "The open laptop").
 | from a page of the internet in look or clickthrough: an http address on this laptop (a service there), in every mode; with y the agent's script and the pages of this laptop reach it | C1, O8 |
 | from a page in the browser of a project (browser-mcp) and from the agent through it: a service on this laptop by fetch, picture, form, WebSocket, service worker or `localhost`; the dev server only from its own page or the agent; with y the agent reaches this laptop's services | M2, O9 |
 | in that browser: the Unix socket Playwright's MCP server opens for its browser (`browser.bind()`) | M1 |
-| through that browser's tool that runs the agent's code (`browser_run_code_unsafe`): a file outside the project, a Unix socket | M2 |
+| through that browser's tool that runs the agent's code (`browser_run_code_unsafe`): a file outside the project, a connection to a Unix socket of this laptop | M2 |
 | changing the programs that browser runs (browser-mcp, setup.js, Node.js, Chrome, playwright-core) | M5 |
 | a hard link in the project to a file outside, such as kingo-pod's keys | H1 |
 | in n8n: making a credential, deleting a workflow (its key's scopes) | A3 |

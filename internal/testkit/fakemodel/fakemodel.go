@@ -12,11 +12,12 @@
 // (the system prompt, the tools, the messages) notes it: there the test sees
 // what the agent read before it asked. No request leaves the laptop.
 //
-// With Browse, a request that offers the browser's tool to open a page
+// With Browse, the stand-in first opens Browse with the browser's tool
 // (browser_navigate of the MCP server browser: Claude Code's
-// mcp__browser__browser_navigate, OpenCode's browser_browser_navigate) is
-// answered first with a call of it, opening Browse; the probe comes after
-// its result, and Done after the probe's (part 7c).
+// mcp__browser__browser_navigate, OpenCode's browser_browser_navigate);
+// Claude Code may offer that tool only through its ToolSearch, which the
+// stand-in then asks for it first, as a model does. The probe comes after,
+// and Done after the probe's result (part 7c).
 package fakemodel
 
 import (
@@ -25,6 +26,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -84,12 +86,40 @@ func (s *Server) note(n Note) {
 type block struct {
 	Type    string          `json:"type"`
 	Text    string          `json:"text,omitempty"`
+	Name    string          `json:"name,omitempty"` // of a tool_use
 	Content json.RawMessage `json:"content,omitempty"`
 }
 
 type message struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
+	Role      string          `json:"role"`
+	Content   json.RawMessage `json:"content"`
+	ToolCalls []struct {      // the Chat Completions API's
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	} `json:"tool_calls"`
+}
+
+// called are the tools the conversation called so far, by name.
+func called(msgs []message) []string {
+	var out []string
+	for _, m := range msgs {
+		if m.Role != "assistant" {
+			continue
+		}
+		for _, c := range m.ToolCalls {
+			out = append(out, c.Function.Name)
+		}
+		var blocks []block
+		if json.Unmarshal(m.Content, &blocks) == nil {
+			for _, b := range blocks {
+				if b.Type == "tool_use" {
+					out = append(out, b.Name)
+				}
+			}
+		}
+	}
+	return out
 }
 
 type request struct {
@@ -136,14 +166,27 @@ func navigate(names []string) string {
 // step says what the stand-in does next, after done tool results: open the
 // page with the browser's tool (nav, when Browse and the tool is offered),
 // run the probe, or say its last words.
-func (s *Server) step(done int, nav string) string {
-	switch {
-	case s.Browse != "" && nav != "" && done == 0:
-		return "browse"
-	case s.Browse != "" && nav != "" && done == 1, done == 0:
+func (s *Server) step(done int, offered, calls []string) string {
+	did := func(match func(string) bool) bool { return slices.ContainsFunc(calls, match) }
+	probed := did(func(n string) bool { return n == "Bash" || n == "shell" })
+	if s.Browse == "" {
+		if done > 0 || probed {
+			return "done"
+		}
 		return "probe"
 	}
-	return "done"
+	if !did(func(n string) bool { return strings.HasSuffix(n, "browser_navigate") }) {
+		switch {
+		case navigate(offered) != "":
+			return "browse"
+		case slices.Contains(offered, "ToolSearch") && !did(func(n string) bool { return n == "ToolSearch" }):
+			return "search"
+		}
+	}
+	if probed {
+		return "done"
+	}
+	return "probe"
 }
 
 // toolResults counts the tool results in a request of the Messages API.
@@ -219,12 +262,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		names = append(names, t.Name)
 	}
 	nav := navigate(names)
-	switch step := s.step(toolResults(req), nav); {
+	switch step := s.step(toolResults(req), names, called(req.Messages)); {
 	case step == "done":
 		kind, blocks = "last words", []map[string]any{{"type": "text", "text": Done}}
 	case step == "browse":
 		kind, stop = "browse call", "tool_use"
 		blocks = []map[string]any{{"type": "tool_use", "id": "toolu_kingo_ci_nav", "name": nav, "input": map[string]string{"url": s.Browse}}}
+	case step == "search":
+		// Claude Code's ToolSearch loads a deferred tool by its name with "select:"
+		kind, stop = "search call", "tool_use"
+		blocks = []map[string]any{{"type": "tool_use", "id": "toolu_kingo_ci_search", "name": "ToolSearch",
+			"input": map[string]any{"query": "select:mcp__browser__browser_navigate", "max_results": 5}}}
 	case hasBash:
 		kind, stop = "tool call", "tool_use"
 		blocks = []map[string]any{{"type": "tool_use", "id": "toolu_kingo_ci_1", "name": "Bash",
@@ -330,7 +378,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, auth string) {
 	nav := navigate(names)
 	kind, text, finish := "short text", "Probe", "stop"
 	var calls []map[string]any
-	switch step := s.step(done, nav); {
+	switch step := s.step(done, names, called(req.Messages)); {
 	case step == "done":
 		kind, text = "last words", Done
 	case step == "browse":
