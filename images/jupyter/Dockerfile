@@ -80,6 +80,12 @@ RUN case "$(uname -m)" in \
  && mv /home/jovyan/.local/share/jupyter/kernels/julia* /opt/venv/share/jupyter/kernels/ \
  && rm -rf /home/jovyan/.local
 
+# jupyter-mcp-server 2.2.6 loses the output of code it sends to a kernel it
+# has just started (patch-mcp.py says why). A late layer, so the layers
+# above stay cached and a laptop downloads only this one again.
+COPY --chown=1000:100 patch-mcp.py /tmp/kingo-patch-mcp.py
+RUN python /tmp/kingo-patch-mcp.py && rm -f /tmp/kingo-patch-mcp.py
+
 # The build fails here, not in a student's notebook, when a solver does
 # not solve or jupyter-mcp is not in Jupyter.
 COPY --chown=1000:100 check.py /tmp/kingo-check.py

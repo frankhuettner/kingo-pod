@@ -44,6 +44,12 @@ RUN mkdir -p work .keras/datasets
 ADD --chown=1000:100 --checksum=sha256:731c5ac602752760c8e48fbffcf8c3b850d9dc2a2aedcf2cc48468fc17b673d1 \
     https://storage.googleapis.com/tensorflow/tf-keras-datasets/mnist.npz /home/jovyan/.keras/datasets/mnist.npz
 
+# jupyter-mcp-server 2.2.6 loses the output of code it sends to a kernel it
+# has just started (patch-mcp.py says why). A late layer, so the layers
+# above stay cached and a laptop downloads only this one again.
+COPY --chown=1000:100 patch-mcp.py /tmp/kingo-patch-mcp.py
+RUN python /tmp/kingo-patch-mcp.py && rm -f /tmp/kingo-patch-mcp.py
+
 # The build fails here, not in a student's notebook, when the network does
 # not train as in the notebook or jupyter-mcp is not in Jupyter; it prints
 # the memory the network took.
