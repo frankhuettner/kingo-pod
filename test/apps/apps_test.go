@@ -339,14 +339,14 @@ func n8nOwner(t *testing.T, sec apps.Secrets) *http.Client {
 
 // hookRun makes a workflow, a webhook at path → node, activates it, calls
 // the webhook once and deletes the workflow; it returns the webhook's
-// answer and n8n's error of the run. path ends in two digits, which make
-// the nodes' IDs.
+// answer, every item node gave, and n8n's error of the run. path ends in
+// two digits, which make the nodes' IDs.
 func hookRun(t *testing.T, sec apps.Secrets, name, path string, node map[string]any) (int, string, string) {
 	t.Helper()
 	key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
 	hook := map[string]any{"id": "6f0c1d2e-0000-4000-8000-0000000000" + path[len(path)-2:], "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2,
 		"position": []int{0, 0}, "webhookId": "6f0c1d2e-0000-4000-8000-0000000001" + path[len(path)-2:],
-		"parameters": map[string]any{"httpMethod": "GET", "path": path, "responseMode": "lastNode", "options": map[string]any{}}}
+		"parameters": map[string]any{"httpMethod": "GET", "path": path, "responseMode": "lastNode", "responseData": "allEntries", "options": map[string]any{}}}
 	node = maps.Clone(node)
 	node["id"], node["position"] = "6f0c1d2e-0000-4000-8000-0000000002"+path[len(path)-2:], []int{400, 0}
 	wf, _ := json.Marshal(map[string]any{"name": name, "settings": map[string]any{}, "nodes": []any{hook, node},
@@ -1020,9 +1020,8 @@ func TestAppsInPodman(t *testing.T) {
 				"parameters":  map[string]any{"url": url, "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth", "options": map[string]any{}},
 				"credentials": map[string]any{"httpHeaderAuth": map[string]any{"id": id, "name": "Langflow (run flows)"}}})
 		}
-		// the course's flow (one object: of a list, the webhook answers
-		// with the first item only)
-		if code, out, why := ask("Langflow from n8n", "kingo-langflow-01", "http://langflow:7860/api/v1/flows/7d1b6a0e-5c3f-4e2a-9b8d-0a1b2c3d4e5f"); code != 200 || !strings.Contains(out, `"name":"Welcome flow"`) {
+		// the variables' names, the OpenRouter key's second one among them
+		if code, out, why := ask("Langflow from n8n", "kingo-langflow-01", "http://langflow:7860/api/v1/variables/"); code != 200 || !strings.Contains(out, `"name":"`+apps.OpenRouterVariable+`"`) {
 			t.Errorf("Langflow from n8n: %d %.500s\nits error: %.1000s", code, out, why)
 		}
 		if code, out, why := ask("Langflow's key elsewhere", "kingo-langflow-02", "http://jupyter:8888/api/status"); code == 200 || !strings.Contains(why, "Domain not allowed") {
