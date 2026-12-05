@@ -29,7 +29,7 @@ func init() {
 				// its own database in the course's PostgreSQL, which initSQL
 				// makes: Metabase does not (Metabase Docs, "Configuring the
 				// Metabase application database")
-				"MB_DB_TYPE": "postgres", "MB_DB_HOST": r.c.Container("postgres"), "MB_DB_PORT": "5432",
+				"MB_DB_TYPE": "postgres", "MB_DB_HOST": NetworkHost("postgres"), "MB_DB_PORT": "5432",
 				"MB_DB_DBNAME": "metabase", "MB_DB_USER": "metabase", "MB_DB_PASS": r.sec.Postgres.Metabase,
 				"JAVA_OPTS": "-Xmx1g",
 				// nothing leaves the laptop by itself, and no examples: kingo
@@ -60,9 +60,15 @@ func init() {
 	}
 }
 
-// setUpMetabase makes Metabase's account and kingo-pod's key, unless that
-// key still works, and then the connection classroom.
+// setUpMetabase puts the connection classroom into Metabase with
+// kingo-pod's key: one request at each start while the key works. A key
+// that Metabase refuses, or none yet, gets the account and a new key first.
 func (m *Manager) setUpMetabase(ctx context.Context, c Course, sec *Secrets, save func() error) error {
+	if sec.Metabase.KingoKey != "" {
+		if err := m.metabaseClassroom(ctx, c, sec, save); !keyGone(err) {
+			return err // done, or Metabase did not answer: the key stays
+		}
+	}
 	if err := m.metabaseAdmin(ctx, c, sec, save); err != nil {
 		return err
 	}
@@ -75,18 +81,11 @@ func (m *Manager) metabaseAPI(c Course, sec Secrets) api {
 }
 
 // metabaseAdmin makes Metabase's account at its first start, then
-// kingo-pod's API key, in the group Administrators. A login that fails (a
+// kingo-pod's API key, in the group Administrators (setUpMetabase calls it
+// without a key that works). A login that fails (a
 // lost secrets file, an older database from a backup) gets a new password
 // first, straight in Metabase's database, as n8n's.
 func (m *Manager) metabaseAdmin(ctx context.Context, c Course, sec *Secrets, save func() error) error {
-	if sec.Metabase.KingoKey != "" {
-		err := m.metabaseAPI(c, *sec).do(ctx, "GET", "/api/user/current", nil, nil)
-		switch status(err) {
-		case http.StatusUnauthorized, http.StatusForbidden: // the key is gone
-		default:
-			return err // it works, or Metabase did not answer: the key stays
-		}
-	}
 	rest := m.appAPI(c, "metabase", nil)
 	// the token to make the first account, until there is one (Metabase
 	// 0.64, setup/settings.clj: it is no variable of the environment)
@@ -219,7 +218,7 @@ func (m *Manager) metabaseClassroom(ctx context.Context, c Course, sec *Secrets,
 			id = d.ID
 		}
 	}
-	details := map[string]any{"host": c.Container("postgres"), "port": 5432, "dbname": "classroom",
+	details := map[string]any{"host": NetworkHost("postgres"), "port": 5432, "dbname": "classroom",
 		"user": "student", "password": sec.Postgres.Student, "ssl": false}
 	return sec.put(slot("metabase", "classroom"), sumOf(details), id != 0,
 		func() error {

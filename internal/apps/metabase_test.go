@@ -131,8 +131,6 @@ func (f *fakeMetabase) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case route == "DELETE /api/session":
 		delete(f.sessions, r.Header.Get("X-Metabase-Session"))
 		answer(204, nil)
-	case route == "GET /api/user/current":
-		answer(200, map[string]any{"id": 1})
 	case route == "GET /api/permissions/group":
 		answer(200, []map[string]any{{"id": 1, "magic_group_type": "all-internal-users"}, {"id": 2, "magic_group_type": "admin"}})
 	case route == "GET /api/api-key":
@@ -205,7 +203,7 @@ func TestMetabaseSetUp(t *testing.T) {
 		t.Errorf("key %q, keys %v, sessions left %v", key, f.keys, f.sessions)
 	}
 	details, _ := f.dbs[0]["details"].(map[string]any)
-	if len(f.dbs) != 1 || f.dbs[0]["name"] != "classroom" || f.dbs[0]["engine"] != "postgres" || details["host"] != "kingo-pod-om-2027-postgres" ||
+	if len(f.dbs) != 1 || f.dbs[0]["name"] != "classroom" || f.dbs[0]["engine"] != "postgres" || details["host"] != "postgres" ||
 		details["user"] != "student" || details["password"] != sec.Postgres.Student || details["dbname"] != "classroom" {
 		t.Errorf("databases: %v", f.dbs)
 	}
@@ -289,7 +287,7 @@ func TestMetabaseHooks(t *testing.T) {
 	sec.Postgres.Metabase = "metabasepw"
 	a, _ := Lookup("metabase")
 	_, env := (&Manager{TZ: "Asia/Seoul"}).runArgs(c, a, sec, true, map[string]string{"metabase": "10.89.3.17"})
-	for _, want := range []string{"MB_DB_TYPE=postgres", "MB_DB_HOST=kingo-pod-om-2027-postgres", "MB_DB_DBNAME=metabase", "MB_DB_USER=metabase",
+	for _, want := range []string{"MB_DB_TYPE=postgres", "MB_DB_HOST=postgres", "MB_DB_DBNAME=metabase", "MB_DB_USER=metabase",
 		"MB_DB_PASS=metabasepw", "JAVA_OPTS=-Xmx1g", "MB_ANON_TRACKING_ENABLED=false", "MB_CHECK_FOR_UPDATES=false",
 		"MB_LOAD_SAMPLE_CONTENT=false", "MB_AI_FEATURES_ENABLED=false", "MB_SITE_URL=http://localhost:5028"} {
 		if !slices.Contains(env, want) {
