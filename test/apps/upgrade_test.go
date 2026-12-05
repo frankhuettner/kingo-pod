@@ -3,10 +3,8 @@
 package apps_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
+	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 )
 
 // TestUpAfterTheLastRelease: the apps the last release started stay as
@@ -40,14 +39,14 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 	if len(before) < 3 { // PostgreSQL, n8n and Langflow at least
 		t.Fatalf("containers of the last release: %v", before)
 	}
-	credsBefore := upgradeCredentials(t, w, dir, c)
+	credsBefore := upgradeCredentials(t, w, "upgrade-2027", c)
 	if code, _, e := w.kingo(dir, "up"); code != 0 {
 		t.Fatalf("up: %s", e)
 	}
 	after := w.ids(c)
 	// n8n's credentials keep their IDs, under their names of now: rc.12
 	// named them short, and kp up renames them in place (part 6p)
-	credsAfter := upgradeCredentials(t, w, dir, c)
+	credsAfter := upgradeCredentials(t, w, "upgrade-2027", c)
 	for _, name := range []string{"PostgreSQL (classroom) postgres", "OpenRouter (your key) openRouterApi"} {
 		if credsAfter[name] == "" {
 			t.Errorf("no credential %s: %v", name, credsAfter)
@@ -82,11 +81,11 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 	}
 }
 
-// upgradeCredentials are the credentials in n8n of the course c, whose
-// folder is dir: "name type" and their IDs.
-func upgradeCredentials(t *testing.T, w *world, dir, c string) map[string]string {
+// upgradeCredentials are the credentials in n8n of the course name, in
+// its preview c: "name type" and their IDs.
+func upgradeCredentials(t *testing.T, w *world, name, c string) map[string]string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, "kingo-pod-course.toml"))
+	data, err := os.ReadFile(filepath.Join(w.home, "courses", name, course.SpecFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,17 +98,5 @@ func upgradeCredentials(t *testing.T, w *world, dir, c string) map[string]string
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, out := call(http.DefaultClient, "GET", fmt.Sprintf("http://127.0.0.1:%d/api/v1/credentials", 5678+offset), "", "X-N8N-API-KEY", sec.N8n.KingoKey)
-	if code != 200 {
-		t.Fatalf("credentials: %d %.300s", code, out)
-	}
-	var list struct {
-		Data []struct{ ID, Name, Type string } `json:"data"`
-	}
-	json.Unmarshal([]byte(out), &list)
-	ids := map[string]string{}
-	for _, cr := range list.Data {
-		ids[cr.Name+" "+cr.Type] = cr.ID
-	}
-	return ids
+	return credentialsAt(t, fmt.Sprintf("http://127.0.0.1:%d", 5678+offset), sec)
 }

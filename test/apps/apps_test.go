@@ -229,9 +229,15 @@ func n8nOwner(t *testing.T, sec apps.Secrets) *http.Client {
 	return c
 }
 
-// credentials are n8n's credentials by name: their IDs.
+// credentials are n8n's credentials by "name type": their IDs.
 func credentials(t *testing.T, sec apps.Secrets) map[string]string {
-	code, out := call(http.DefaultClient, "GET", n8nURL+"/api/v1/credentials", "", "X-N8N-API-KEY", sec.N8n.KingoKey)
+	return credentialsAt(t, n8nURL, sec)
+}
+
+// credentialsAt is credentials of the n8n at url.
+func credentialsAt(t *testing.T, url string, sec apps.Secrets) map[string]string {
+	t.Helper()
+	code, out := call(http.DefaultClient, "GET", url+"/api/v1/credentials", "", "X-N8N-API-KEY", sec.N8n.KingoKey)
 	if code != 200 {
 		t.Fatalf("credentials: %d %.300s", code, out)
 	}
