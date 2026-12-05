@@ -203,9 +203,12 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		return nil
 	}
 	if login {
-		unlock, err := a.loginLock()
+		unlock, ok, err := a.loginLock()
 		if err != nil {
 			return err
+		}
+		if !ok {
+			return errors.New("a session with your login is open already. Close it first, because two sessions with the same login break each other's login")
 		}
 		defer unlock()
 	}

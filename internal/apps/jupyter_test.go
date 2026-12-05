@@ -59,6 +59,11 @@ func TestJupyterVariant(t *testing.T) {
 	}
 	img, _ := c.Image("jupyter")
 	plain, _ := Course{From: "2.0.0"}.Image("jupyter")
+	// a variant this kingo-pod does not know: no empty image for podman pull
+	if _, err := (Course{Name: "ml-2027", From: "2.0.0", Variants: map[string]string{"jupyter": "gpu"}}).Image("jupyter"); err == nil ||
+		err.Error() != "the course ml-2027 chooses the variant gpu of jupyter, and this kingo-pod does not know it. Get a newer kingo-pod with: kp update" {
+		t.Errorf("an unknown variant: %v", err)
+	}
 	if img.Repo != "ghcr.io/frankhuettner/kingo-pod-jupyter-ml" || plain.Repo != "ghcr.io/frankhuettner/kingo-pod-jupyter" {
 		t.Errorf("images: %+v, without the variant %+v", img, plain)
 	}

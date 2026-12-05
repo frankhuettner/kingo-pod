@@ -130,7 +130,7 @@ func TestStatusReady(t *testing.T) {
 	// elsewhere: the project used last
 	l.cwd = l.places.Home
 	os.MkdirAll(filepath.Join(l.places.Share, "agents", "claude-login", "shared"), 0o700)
-	os.WriteFile(filepath.Join(l.places.Share, "agents", "claude-login", "shared", ".credentials.json"), []byte("{}"), 0o600)
+	os.WriteFile(filepath.Join(l.places.Share, "agents", "claude-login", "shared", ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"sk-ant-oat01-aaa"}}`), 0o600)
 	r = l.run("", "status")
 	contains(t, "status elsewhere", r.out,
 		"  kpc opens  hw3, because it is the project you used last\n",

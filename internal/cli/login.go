@@ -1,18 +1,17 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
-	"syscall"
 
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
 )
 
@@ -74,12 +73,12 @@ func (a *App) login(args []string) error {
 // 90 days and has no command to forget them (sandbox.LoginStore).
 func (a *App) logout() error {
 	// a session with the login would write the tokens back into nono's file
-	if a.loginBusy() {
-		return errors.New("a session with your Claude login is open. Close it first, then log out")
-	}
-	unlock, err := a.loginLock()
+	unlock, ok, err := a.loginLock()
 	if err != nil {
 		return err
+	}
+	if !ok {
+		return errors.New("a session with your Claude login is open. Close it first, then log out")
 	}
 	defer unlock()
 	gone, err := sandbox.ForgetLogin(sandbox.LoginStore(a.Getenv, a.Places.Home), sandbox.ClaudeProvider, sandbox.ClaudeRoute)
@@ -121,43 +120,48 @@ func (a *App) claudeLoginFiles() []string {
 	return out
 }
 
-// claudeLogin reports whether one of those files holds a login.
+// claudeLogin reports whether one of those files holds a login: Claude
+// Code's claudeAiOauth with a token. A file without one, such as {} or
+// what Claude Code's own /logout leaves, is no login (code review of 6h).
+// A file kingo-pod cannot read as JSON counts, so that kp login offers to
+// log out of it.
 func (a *App) claudeLogin() bool {
 	for _, f := range a.claudeLoginFiles() {
-		if fi, err := os.Stat(f); err == nil && fi.Mode().IsRegular() {
+		if fi, err := os.Stat(f); err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return true
+		}
+		var v struct {
+			ClaudeAiOauth *struct{ AccessToken, RefreshToken string } `json:"claudeAiOauth"`
+		}
+		if json.Unmarshal(data, &v) != nil {
+			return true
+		}
+		if o := v.ClaudeAiOauth; o != nil && (o.AccessToken != "" || o.RefreshToken != "") {
 			return true
 		}
 	}
 	return false
 }
 
-// loginFile is where a session with the login writes kingo's process
-// number: one session with it at a time (loginLock).
+// loginFile is the lock of a session with the login: kingo-pod holds it
+// while the session runs, and the system lets go of it when kingo-pod
+// ends, also when it is killed. A process number in the file, as before,
+// outlived a killed session and could later name another program (code
+// review of 6h).
 func (a *App) loginFile() string { return filepath.Join(a.Places.State, "claude-login.lock") }
-
-// loginBusy reports whether a session with the login runs now.
-func (a *App) loginBusy() bool {
-	data, err := os.ReadFile(a.loginFile())
-	if err != nil {
-		return false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	return err == nil && pid > 0 && pid != os.Getpid() && syscall.Kill(pid, 0) == nil
-}
 
 // loginLock allows one session with the login at a time: two break each
 // other's login (nono issues 2087 and 2299; kingo 1.4). nono 0.83 has no
 // fix yet: each sandbox writes all the tokens it holds over nono's file.
-func (a *App) loginLock() (func(), error) {
-	if a.loginBusy() {
-		return nil, errors.New("a session with your login is open already. Close it first, because two sessions with the same login break each other's login")
-	}
+// ok is false while a session holds it; logout takes it too.
+func (a *App) loginLock() (unlock func(), ok bool, err error) {
 	if err := os.MkdirAll(a.Places.State, 0o700); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	path := a.loginFile()
-	if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
-		return nil, err
-	}
-	return func() { os.Remove(path) }, nil
+	unlock, ok = fsx.TryLock(a.loginFile())
+	return unlock, ok, nil
 }

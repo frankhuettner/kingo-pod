@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
 
 // nono's file of logins (nono 0.83): the Claude login's stand-ins and one
@@ -82,8 +84,10 @@ func TestLogout(t *testing.T) {
 	if r := l.run("", "status", "--all"); !strings.Contains(r.out, "Login        no Claude login") {
 		t.Errorf("status after:\n%s", r.out)
 	}
-	if _, err := os.Stat(filepath.Join(l.places.State, "claude-login.lock")); err == nil {
+	if unlock, ok := fsx.TryLock(filepath.Join(l.places.State, "claude-login.lock")); !ok {
 		t.Error("the lock stays")
+	} else {
+		unlock()
 	}
 	// kpcl starts again, with a new link
 	dir := filepath.Join(l.places.Home, "projects", "practice")
@@ -115,8 +119,11 @@ func TestLogoutXDGState(t *testing.T) {
 func TestLogoutDuringASession(t *testing.T) {
 	l := newLaptop(t)
 	store := loggedIn(t, l)
-	os.MkdirAll(l.places.State, 0o700)
-	os.WriteFile(filepath.Join(l.places.State, "claude-login.lock"), []byte(strconv.Itoa(os.Getppid())+"\n"), 0o600)
+	unlock, err := fsx.Lock(filepath.Join(l.places.State, "claude-login.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
 	r := l.run("", "login", "logout")
 	if r.code != 1 || !strings.Contains(r.err, "a session with your Claude login is open. Close it first, then log out") {
 		t.Fatalf("logout: %d %q", r.code, r.err)
@@ -140,5 +147,42 @@ func TestLogoutUnknownStore(t *testing.T) {
 	}
 	if !strings.Contains(l.run("", "login").out, "has your Claude login") {
 		t.Error("the login is gone")
+	}
+}
+
+// A session that was killed left its process number in the lock (rc.11),
+// and that number now belongs to another program: logout goes on (code
+// review of 6h).
+func TestLogoutAfterAKilledSession(t *testing.T) {
+	l := newLaptop(t)
+	loggedIn(t, l)
+	os.MkdirAll(l.places.State, 0o700)
+	os.WriteFile(filepath.Join(l.places.State, "claude-login.lock"), []byte(strconv.Itoa(os.Getppid())+"\n"), 0o600)
+	if r := l.run("", "login", "logout"); r.code != 0 || !strings.Contains(r.out, "logged you out") {
+		t.Fatalf("logout: %d %q %q", r.code, r.out, r.err)
+	}
+}
+
+// Only a file with Claude Code's token is a login: {} and what Claude
+// Code's own /logout leaves are none (code review of 6h).
+func TestLoginOnlyWithAToken(t *testing.T) {
+	l := newLaptop(t)
+	shared := filepath.Join(l.places.Share, "agents", "claude-login", "shared")
+	os.MkdirAll(shared, 0o700)
+	for _, c := range []struct {
+		file string
+		want string
+	}{
+		{`{}`, "has no Claude login"},
+		{`{"claudeAiOauth": null}`, "has no Claude login"},
+		{`{"claudeAiOauth": {"accessToken": ""}}`, "has no Claude login"},
+		{`{"claudeAiOauth": {"accessToken": "sk-ant-oat01-aaa"}}`, "has your Claude login"},
+		{`{"claudeAiOauth": {"refreshToken": "nono_bbb"}}`, "has your Claude login"},
+		{`not json`, "has your Claude login"},
+	} {
+		os.WriteFile(filepath.Join(shared, ".credentials.json"), []byte(c.file), 0o600)
+		if r := l.run("", "login"); !strings.Contains(r.out, c.want) {
+			t.Errorf("%s: %q", c.file, r.out)
+		}
 	}
 }

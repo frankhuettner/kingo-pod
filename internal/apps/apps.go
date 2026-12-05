@@ -377,7 +377,11 @@ func (c Course) Image(app string) (Image, error) {
 		return Image{}, fmt.Errorf("the course %s needs the app versions of kingo-pod %s, and this kingo-pod does not know them. Get a newer kingo-pod with: kp update", c.Name, c.From)
 	}
 	if v := c.Variants[app]; v != "" {
-		app += ":" + v
+		img, ok := set[app+":"+v]
+		if !ok { // the course was checked by another kingo-pod (code review of 6m)
+			return Image{}, fmt.Errorf("the course %s chooses the variant %s of %s, and this kingo-pod does not know it. Get a newer kingo-pod with: kp update", c.Name, v, app)
+		}
+		return img, nil
 	}
 	return set[app], nil
 }

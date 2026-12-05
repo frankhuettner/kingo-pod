@@ -345,6 +345,18 @@ func appsChange(old, new course.Spec) errApps {
 	case new.PortOffset != old.PortOffset:
 		return "it moves the apps to other ports"
 	}
+	// another variant is another image, as big as the app (code review of
+	// 6m: Jupyter's ml is 3.4 GB)
+	var other []string
+	for _, name := range new.Apps.On {
+		if new.Apps.Variants[name] != old.Apps.Variants[name] {
+			app, _ := apps.Lookup(name)
+			other = append(other, cmp.Or(app.Label, name))
+		}
+	}
+	if len(other) > 0 {
+		return errApps("it brings " + strings.Join(other, " and ") + " with other packages")
+	}
 	return ""
 }
 
