@@ -292,11 +292,11 @@ func TestAppsUp(t *testing.T) {
 	var names []string
 	for _, c := range n8n.Creds() {
 		names = append(names, c.Name)
-		if c.Name == "openrouter" && c.Data["apiKey"] != goodKey {
+		if c.Name == "OpenRouter (your key)" && c.Data["apiKey"] != goodKey {
 			t.Errorf("openrouter: %+v", c)
 		}
 	}
-	if !slices.Equal(names, []string{"classroom", "openrouter"}) {
+	if !slices.Equal(names, []string{"PostgreSQL (classroom)", "OpenRouter (your key)"}) {
 		t.Errorf("credentials: %v", names)
 	}
 	// keep-id: under rootless Podman on Linux

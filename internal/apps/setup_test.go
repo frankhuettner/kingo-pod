@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,13 +67,13 @@ func TestSetUp(t *testing.T) {
 	for _, cr := range n8n.Creds() {
 		creds[cr.Name] = cr
 	}
-	if pg := creds["classroom"]; pg.Type != "postgres" || pg.Data["host"] != "kingo-pod-om-2027-postgres" || pg.Data["user"] != "student" ||
+	if pg := creds[CredClassroom]; pg.Type != "postgres" || pg.Data["host"] != "kingo-pod-om-2027-postgres" || pg.Data["user"] != "student" ||
 		pg.Data["password"] != sec.Postgres.Student || pg.Data["database"] != "classroom" {
 		t.Errorf("classroom: %+v", pg)
 	}
 	for name, want := range map[string][3]string{
-		"openrouter": {"openRouterApi", "sk-or-v1-first", "openrouter.ai"},
-		"anthropic":  {"anthropicApi", "sk-ant-api03-first", "api.anthropic.com"},
+		CredOpenRouter: {"openRouterApi", "sk-or-v1-first", "openrouter.ai"},
+		CredAnthropic:  {"anthropicApi", "sk-ant-api03-first", "api.anthropic.com"},
 	} {
 		cr := creds[name]
 		if cr.Type != want[0] || cr.Data["apiKey"] != want[1] || cr.Data["allowedHttpRequestDomains"] != "domains" || cr.Data["allowedDomains"] != want[2] {
@@ -119,16 +120,16 @@ func TestSetUpAgain(t *testing.T) {
 	// a new key in the project: changed in place, where workflows find it
 	c.Keys[0].Value = "sk-or-v1-second"
 	// a credential the student deleted: made anew
-	n8n.DeleteCred("anthropic")
+	n8n.DeleteCred(CredAnthropic)
 	if err := m.Up(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	creds := n8n.Creds()
-	i := slices.IndexFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == "openrouter" })
+	i := slices.IndexFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == CredOpenRouter })
 	if i < 0 || creds[i].Data["apiKey"] != "sk-or-v1-second" || n8n.Called("PATCH /api/v1/credentials/"+creds[i].ID) != 1 {
 		t.Errorf("openrouter: %+v", creds)
 	}
-	if !slices.ContainsFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == "anthropic" }) {
+	if !slices.ContainsFunc(creds, func(cr fakeapps.Cred) bool { return cr.Name == CredAnthropic }) {
 		t.Error("anthropic not made anew")
 	}
 	if vars := lf.Vars(); vars[0].Value != "sk-or-v1-second" || lf.Called("PATCH /api/v1/variables/"+vars[0].ID) != 1 {
@@ -180,7 +181,7 @@ func TestWantedCredentials(t *testing.T) {
 		{Kind: "groq", Value: "gsk_x", Apps: []string{"n8n"}},                 // a kind n8n has no type for here
 	}}
 	got := wantedCredentials(c, Secrets{})
-	if len(got) != 1 || got[0].Name != "classroom" {
+	if len(got) != 1 || got[0].Name != CredClassroom {
 		t.Errorf("%+v", got)
 	}
 }
@@ -357,5 +358,72 @@ func TestSetUpWhileTheDatabaseComesBack(t *testing.T) {
 	SaveSecrets(m.Secrets, sec)
 	if err := m.Up(context.Background(), c); err == nil || !strings.Contains(err.Error(), "503") {
 		t.Errorf("up: %v", err)
+	}
+}
+
+// An n8n of rc.12 has kingo's credentials by their short names, with
+// kingo's notes under those names: kp up renames them in place, with
+// their IDs, so that workflows keep them, makes no second one, and moves
+// the notes. A credential of the student's under a short name, without
+// kingo's note, stays as it is (Frank, 5 Dec 2026: "App und Zweck").
+func TestSetUpRenamesTheCredentialsOfBefore(t *testing.T) {
+	c, f, n8n, _ := withApps(t)
+	m := newManager(t, f)
+	ctx := context.Background()
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	ids := func() map[string]string {
+		out := map[string]string{}
+		for _, cr := range n8n.Creds() {
+			out[cr.Name] = cr.ID
+		}
+		return out
+	}
+	before := ids()
+	// as rc.12 left them: short names, and its notes of them by those names
+	sec, err := LoadSecrets(m.Secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range wantedCredentials(c, sec) {
+		for was, now := range credentialWas {
+			if now == want.Name {
+				n8n.RenameCred(now, was)
+				delete(sec.Sums, slot("n8n", now))
+				want.Name = was
+				sec.Sums[slot("n8n", was)] = sumOf(want)
+			}
+		}
+	}
+	if err := SaveSecrets(m.Secrets, sec); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if after := ids(); !maps.Equal(after, before) {
+		t.Errorf("credentials now: %v, before %v", after, before)
+	}
+	if sec, _ := LoadSecrets(m.Secrets); sec.Sums[slot("n8n", "classroom")] != "" || sec.Sums[slot("n8n", CredClassroom)] == "" {
+		t.Errorf("kingo's notes: %v", sec.Sums)
+	}
+	// a third up changes nothing
+	patched := n8n.Called("PATCH /api/v1/credentials/" + before[CredClassroom])
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if n8n.Called("PATCH /api/v1/credentials/"+before[CredClassroom]) != patched {
+		t.Error("renamed again")
+	}
+
+	// the student's own "classroom", which kingo never noted: kingo makes
+	// its own beside it and leaves it alone
+	n8n.RenameCred(CredClassroom, "classroom")
+	if err := m.Up(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if after := ids(); after["classroom"] != before[CredClassroom] || after[CredClassroom] == "" || after[CredClassroom] == before[CredClassroom] {
+		t.Errorf("the student's classroom: %v", after)
 	}
 }

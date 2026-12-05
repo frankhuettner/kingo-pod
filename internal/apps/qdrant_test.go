@@ -200,7 +200,7 @@ func TestQdrantHooks(t *testing.T) {
 	url := "http://kingo-pod-om-2027-qdrant:6333"
 	creds := wantedCredentials(c, sec)
 	if !slices.ContainsFunc(creds, func(x n8nCredential) bool {
-		return x.Name == "qdrant" && x.Type == "qdrantApi" && x.Data["qdrantUrl"] == url && x.Data["apiKey"] == "qk"
+		return x.Name == CredQdrant && x.Type == "qdrantApi" && x.Data["qdrantUrl"] == url && x.Data["apiKey"] == "qk"
 	}) {
 		t.Errorf("n8n's credentials: %+v", creds)
 	}
@@ -216,7 +216,7 @@ func TestQdrantHooks(t *testing.T) {
 	}
 	// a course without Qdrant: none of it
 	c.On = []string{"n8n", "langflow"}
-	if slices.ContainsFunc(wantedCredentials(c, sec), func(x n8nCredential) bool { return x.Name == "qdrant" }) ||
+	if slices.ContainsFunc(wantedCredentials(c, sec), func(x n8nCredential) bool { return x.Name == CredQdrant }) ||
 		slices.ContainsFunc(wantedVariables(c, sec), func(x langflowVariable) bool { return strings.HasPrefix(x.Name, "qdrant") }) ||
 		slices.Contains(ssrfHosts(c), "kingo-pod-om-2027-qdrant") {
 		t.Error("Qdrant's way in a course without it")

@@ -200,7 +200,7 @@ func TestRestore(t *testing.T) {
 	// the credential as the backup had it, with the key of then: kingo
 	// puts it in again, though its note says it put the second already
 	for _, cr := range n8n.Creds() {
-		if cr.Name == "openrouter" && cr.Data["apiKey"] != "sk-or-v1-second" {
+		if cr.Name == CredOpenRouter && cr.Data["apiKey"] != "sk-or-v1-second" {
 			t.Errorf("openrouter: %v", cr.Data)
 		}
 	}
@@ -370,11 +370,12 @@ func TestPutWorkflow(t *testing.T) {
 	if w := n8n.Workflow("wf1"); w["name"] != "Triage" || w["active"] != true {
 		t.Errorf("wf1: %v", w)
 	}
-	// from another laptop: its credential has another ID there
+	// from another laptop: its credential has another ID there, and the
+	// short name of before rc.13, which finds the credential by its name now
 	if err := m.PutItem(ctx, c, "n8n", strings.NewReader(`{"id":"wf3","name":"Other","active":false,"nodes":[{"name":"A","credentials":{"openRouterApi":{"id":"elsewhere","name":"openrouter"}}}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(n8n.Creds(), func(cr fakeapps.Cred) bool { return cr.Name == "openrouter" })
+	i := slices.IndexFunc(n8n.Creds(), func(cr fakeapps.Cred) bool { return cr.Name == CredOpenRouter })
 	if got := fmt.Sprint(n8n.Workflow("wf3")["nodes"]); i < 0 || !strings.Contains(got, "id:"+n8n.Creds()[i].ID+" ") {
 		t.Errorf("wf3's credential: %s", got)
 	}
@@ -412,7 +413,7 @@ func TestPutWorkflows(t *testing.T) {
 	if n8n.Imports != 1 || n8n.Workflow("wa")["active"] != true || n8n.Workflow("wb") == nil || n8n.Workflow("wc")["active"] != false {
 		t.Errorf("%d imports: %v", n8n.Imports, n8n.Workflows())
 	}
-	i := slices.IndexFunc(n8n.Creds(), func(cr fakeapps.Cred) bool { return cr.Name == "openrouter" })
+	i := slices.IndexFunc(n8n.Creds(), func(cr fakeapps.Cred) bool { return cr.Name == CredOpenRouter })
 	if got := fmt.Sprint(n8n.Workflow("wb")["nodes"]); i < 0 || !strings.Contains(got, "id:"+n8n.Creds()[i].ID+" ") {
 		t.Errorf("wb's credential: %s", got)
 	}

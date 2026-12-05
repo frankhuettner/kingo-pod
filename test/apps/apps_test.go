@@ -229,9 +229,15 @@ func n8nOwner(t *testing.T, sec apps.Secrets) *http.Client {
 	return c
 }
 
-// credentials are n8n's credentials by name: their IDs.
+// credentials are n8n's credentials by "name type": their IDs.
 func credentials(t *testing.T, sec apps.Secrets) map[string]string {
-	code, out := call(http.DefaultClient, "GET", n8nURL+"/api/v1/credentials", "", "X-N8N-API-KEY", sec.N8n.KingoKey)
+	return credentialsAt(t, n8nURL, sec)
+}
+
+// credentialsAt is credentials of the n8n at url.
+func credentialsAt(t *testing.T, url string, sec apps.Secrets) map[string]string {
+	t.Helper()
+	code, out := call(http.DefaultClient, "GET", url+"/api/v1/credentials", "", "X-N8N-API-KEY", sec.N8n.KingoKey)
 	if code != 200 {
 		t.Fatalf("credentials: %d %.300s", code, out)
 	}
@@ -251,7 +257,7 @@ func credentials(t *testing.T, sec apps.Secrets) map[string]string {
 func testClassroom(t *testing.T, sec apps.Secrets) {
 	t.Helper()
 	owner := n8nOwner(t, sec)
-	id := credentials(t, sec)["classroom postgres"]
+	id := credentials(t, sec)["PostgreSQL (classroom) postgres"]
 	code, out := call(owner, "GET", n8nURL+"/rest/credentials/"+id+"?includeData=true", "", "browser-id", "test")
 	if code != 200 {
 		t.Fatalf("classroom: %d %.300s", code, out)
@@ -262,7 +268,7 @@ func testClassroom(t *testing.T, sec apps.Secrets) {
 		} `json:"data"`
 	}
 	json.Unmarshal([]byte(out), &cred)
-	body, _ := json.Marshal(map[string]any{"credentials": map[string]any{"id": id, "name": "classroom", "type": "postgres", "data": cred.Data.Data}})
+	body, _ := json.Marshal(map[string]any{"credentials": map[string]any{"id": id, "name": "PostgreSQL (classroom)", "type": "postgres", "data": cred.Data.Data}})
 	if code, out := call(owner, "POST", n8nURL+"/rest/credentials/test", string(body), "browser-id", "test"); code != 200 || !strings.Contains(out, `"status":"OK"`) {
 		t.Errorf("test of classroom: %d %.300s", code, out)
 	}
@@ -674,14 +680,15 @@ func TestAppsInPodman(t *testing.T) {
 		ids := credentials(t, sec)
 		// and the ways to Qdrant (part 6d), to the mail tables (6g) and to
 		// jupyter-mcp (6o)
-		if ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" || ids["qdrant qdrantApi"] == "" || ids["mail postgres"] == "" ||
-			ids["jupyter httpBearerAuth"] == "" || len(ids) != 5 {
+		// (Frank, 5 Dec 2026: the app, and what it is for)
+		if ids["PostgreSQL (classroom) postgres"] == "" || ids["OpenRouter (your key) openRouterApi"] == "" || ids["Qdrant (vector search) qdrantApi"] == "" ||
+			ids["Mailbox (mail tables) postgres"] == "" || ids["Jupyter (run code) httpBearerAuth"] == "" || len(ids) != 5 {
 			t.Errorf("credentials: %v", ids)
 		}
 		testClassroom(t, sec)
 		// OpenRouter's key only for openrouter.ai (probe 2: n8n refuses other hosts then)
 		owner := n8nOwner(t, sec)
-		if code, out := call(owner, "GET", n8nURL+"/rest/credentials/"+ids["openrouter openRouterApi"]+"?includeData=true", "", "browser-id", "test"); code != 200 ||
+		if code, out := call(owner, "GET", n8nURL+"/rest/credentials/"+ids["OpenRouter (your key) openRouterApi"]+"?includeData=true", "", "browser-id", "test"); code != 200 ||
 			!strings.Contains(out, `"allowedHttpRequestDomains":"domains"`) || !strings.Contains(out, `"allowedDomains":"openrouter.ai"`) {
 			t.Errorf("openrouter: %d %.500s", code, out)
 		}
@@ -727,7 +734,7 @@ func TestAppsInPodman(t *testing.T) {
 		if code, _ := call(http.DefaultClient, "GET", qdrantURL+"/readyz", ""); code != 200 {
 			t.Errorf("/readyz without the key: %d", code)
 		}
-		if ids := credentials(t, sec); ids["qdrant qdrantApi"] == "" {
+		if ids := credentials(t, sec); ids["Qdrant (vector search) qdrantApi"] == "" {
 			t.Errorf("n8n's credentials: %v", ids)
 		}
 		code, out := call(http.DefaultClient, "GET", langflowURL+"/api/v1/variables/", "", "x-api-key", sec.Langflow.APIKey)
@@ -858,7 +865,7 @@ func TestAppsInPodman(t *testing.T) {
 		key := []string{"X-N8N-API-KEY", sec.N8n.KingoKey}
 		token := sec.Get("jupyter", "token")
 		box := "kingo-pod-" + c + "-jupyter"
-		id := credentials(t, sec)["jupyter httpBearerAuth"]
+		id := credentials(t, sec)["Jupyter (run code) httpBearerAuth"]
 		if id == "" {
 			t.Fatal("no credential jupyter")
 		}
@@ -878,7 +885,7 @@ func TestAppsInPodman(t *testing.T) {
 				"parameters": map[string]any{"serverTransport": "httpStreamable", "endpointUrl": endpoint, "authentication": "bearerAuth",
 					"tool":      map[string]any{"__rl": true, "mode": "id", "value": "execute_code"},
 					"inputMode": "json", "jsonInput": `{"code": "print('kingo', 6 * 7)"}`, "options": map[string]any{}},
-				"credentials": map[string]any{"httpBearerAuth": map[string]any{"id": id, "name": "jupyter"}}}
+				"credentials": map[string]any{"httpBearerAuth": map[string]any{"id": id, "name": "Jupyter (run code)"}}}
 			wf, _ := json.Marshal(map[string]any{"name": name, "settings": map[string]any{}, "nodes": []any{hook, mcp},
 				"connections": map[string]any{"Webhook": map[string]any{"main": [][]map[string]any{{{"node": "Jupyter", "type": "main", "index": 0}}}}}})
 			code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", string(wf), key...)
@@ -1376,7 +1383,7 @@ func TestAppsInPodman(t *testing.T) {
 			}
 			json.Unmarshal([]byte(out), &list)
 			for _, cr := range list.Data {
-				if cr.Name == "classroom" {
+				if cr.Name == "PostgreSQL (classroom)" {
 					return cr.ID
 				}
 			}
@@ -1481,7 +1488,7 @@ func TestAppsInPodman(t *testing.T) {
 		if json.Unmarshal([]byte(out), &flows); code != 200 || len(flows) != 1 || flows[0].ID != "7d1b6a0e-5c3f-4e2a-9b8d-0a1b2c3d4e5f" || flows[0].Name != "Welcome flow" {
 			t.Errorf("Langflow's flows: %d %.500s", code, out)
 		}
-		if ids := credentials(t, sec); ids["classroom postgres"] == "" || ids["openrouter openRouterApi"] == "" {
+		if ids := credentials(t, sec); ids["PostgreSQL (classroom) postgres"] == "" || ids["OpenRouter (your key) openRouterApi"] == "" {
 			t.Errorf("credentials: %v", ids)
 		}
 		testClassroom(t, sec)

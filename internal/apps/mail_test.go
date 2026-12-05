@@ -33,7 +33,7 @@ func TestMailHooks(t *testing.T) {
 		t.Errorf("args with a case: %v", args)
 	}
 	if !slices.ContainsFunc(wantedCredentials(c, sec), func(x n8nCredential) bool {
-		return x.Name == "mail" && x.Type == "postgres" && x.Data["user"] == "n8n_workshop_mail_n8n" && x.Data["password"] == "npw"
+		return x.Name == CredMail && x.Type == "postgres" && x.Data["user"] == "n8n_workshop_mail_n8n" && x.Data["password"] == "npw"
 	}) {
 		t.Errorf("n8n's credentials: %+v", wantedCredentials(c, sec))
 	}

@@ -207,13 +207,15 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
 - kingo-pod makes a password for each app on this laptop. The agent's own role
   in PostgreSQL reads the course's data in `classroom` and builds only in
   the schema `project`.
-- kingo-pod sets the apps up: your account in n8n, and the project's keys,
-  named by their kind (`openrouter`): in n8n as credentials, each only for
-  its provider's address, and in Langflow as global variables. n8n also
-  gets `classroom`, the course's database, and the ways to Qdrant
-  (credential `qdrant`), to the mail tables (credential `mail`) and to
-  Jupyter (credential `jupyter`, see below); Langflow gets `qdrant_url`
-  and `qdrant`. A key goes to the apps the
+- kingo-pod sets the apps up: your account in n8n, and the project's keys:
+  in n8n as credentials, each only for its provider's address, such as
+  `OpenRouter (your key)`, and in Langflow as global variables named by
+  their kind (`openrouter`). n8n also gets `PostgreSQL (classroom)`, the
+  course's database, and the ways to Qdrant (`Qdrant (vector search)`), to
+  the mail tables (`Mailbox (mail tables)`) and to Jupyter
+  (`Jupyter (run code)`, see below): each credential names its app, and
+  in brackets what it is for. Langflow gets `qdrant_url` and `qdrant`. A
+  key goes to the apps the
   course names in `for`; a kind the course does not name goes to all. No
   key for models goes into n8n's code runner or into Jupyter, where the
   agent could run code.
@@ -225,7 +227,7 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
 - With Jupyter beside n8n, a workflow runs code in Jupyter's kernel: an
   MCP Client node, or the MCP Client Tool of an AI Agent, with the
   endpoint `http://kingo-pod-<course>-jupyter:8888/mcp` and the
-  credential `jupyter` (Bearer Auth, with Jupyter's token, only for that
+  credential `Jupyter (run code)` (Bearer Auth, with Jupyter's token, only for that
   address). `<course>` is the course's name, with `-preview` after it in
   `kp course preview`; the agent finds the address in
   `$N8N_JUPYTER_MCP_URL`. n8n gets no more of PostgreSQL this way: code in
@@ -338,7 +340,7 @@ load; `kp undo` brings it back), then the files come in (a file of yours
 that differs goes to `kingo-saved/<date-time>/`; files the packed file
 lacks stay), and the workflows and flows with their IDs, in place of the
 ones there or anew. A workflow's credentials are found by their name, so
-`openrouter` is your own on every laptop.
+`OpenRouter (your key)` is your own on every laptop.
 
 ## The course's commands
 

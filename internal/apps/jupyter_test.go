@@ -57,7 +57,7 @@ func TestJupyterForN8n(t *testing.T) {
 	var sec Secrets
 	sec.App = map[string]map[string]string{"jupyter": {"token": "jt"}}
 	creds := wantedCredentials(c, sec)
-	i := slices.IndexFunc(creds, func(x n8nCredential) bool { return x.Name == "jupyter" })
+	i := slices.IndexFunc(creds, func(x n8nCredential) bool { return x.Name == CredJupyter })
 	if i < 0 || creds[i].Type != "httpBearerAuth" || creds[i].Data["token"] != "jt" ||
 		creds[i].Data["allowedHttpRequestDomains"] != "domains" || creds[i].Data["allowedDomains"] != "kingo-pod-om-2027-jupyter" {
 		t.Errorf("n8n's credentials: %+v", creds)
@@ -72,7 +72,7 @@ func TestJupyterForN8n(t *testing.T) {
 	}
 	// a course without Jupyter: no credential for it
 	c.On = []string{"n8n"}
-	if slices.ContainsFunc(wantedCredentials(c, sec), func(x n8nCredential) bool { return x.Name == "jupyter" }) {
+	if slices.ContainsFunc(wantedCredentials(c, sec), func(x n8nCredential) bool { return x.Name == CredJupyter }) {
 		t.Error("the credential jupyter in a course without Jupyter")
 	}
 }

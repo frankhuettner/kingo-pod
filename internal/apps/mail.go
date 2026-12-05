@@ -57,7 +57,7 @@ func init() {
 		},
 		// the workflows of the mail assistant write to the outbox as this role
 		credentials: func(c Course, sec Secrets) []n8nCredential {
-			return []n8nCredential{{Name: "mail", Type: "postgres", Data: map[string]any{
+			return []n8nCredential{{Name: CredMail, Type: "postgres", Data: map[string]any{
 				"host": c.Container("postgres"), "port": 5432, "database": "classroom",
 				"user": "n8n_workshop_mail_n8n", "password": sec.Get("mail", "n8n"),
 				"ssl": "disable", "allowUnauthorizedCerts": false, "sshTunnel": false,
