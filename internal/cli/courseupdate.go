@@ -253,8 +253,15 @@ func (a *App) takeCourse(lk *look) {
 	case st.Said(h.SHA256):
 		answered()
 		return
-	case h.Course != in.Name || h.Public != in.Public:
-		refuse(h.SHA256, fmt.Sprintf("it holds the course %s with the key %s. Your course has another name or another key", h.Course, course.FingerprintOf(h.Public)))
+	case h.Course != in.Name:
+		refuse(h.SHA256, fmt.Sprintf("it holds the course %s, not %s", h.Course, in.Name))
+		return
+	case h.Public != in.Public:
+		// the way out, as kp install names it: a teacher who lost the key
+		// signs with a new one (kingo-test, 5 Dec 2026)
+		refuse(h.SHA256, fmt.Sprintf("it is signed with another key than the one kingo-pod knows. The package has the key %s, and kingo-pod knows the key %s",
+			course.FingerprintOf(h.Public), course.FingerprintOf(in.Public)))
+		fmt.Fprintf(a.Err, "  Take the package only if your teacher told you about a new key. Then run: kp install %s --new-key\n", quoteArg(in.Address))
 		return
 	case newer == 0 && h.SHA256 == in.SHA256:
 		answered()

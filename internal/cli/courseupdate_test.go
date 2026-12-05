@@ -143,7 +143,8 @@ func TestKcRefusesAFileOnce(t *testing.T) {
 	os.Remove(filepath.Join(l.places.Home, "courses", "abp-fmba-2027", course.BuiltFile))
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.2.0", "Other key.", "", nil))
 	r = l.run("", "kpc", dir)
-	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod did not take the new package of the course abp-fmba-2027: it holds the course abp-fmba-2027 with the key ") {
+	if r.code != 0 || !strings.Contains(r.err, "! kingo-pod did not take the new package of the course abp-fmba-2027: it is signed with another key than the one kingo-pod knows. The package has the key ") ||
+		!strings.Contains(r.err, "kingo-pod goes on with version 1.1.0.\n  Take the package only if your teacher told you about a new key. Then run: kp install "+l.tls.URL+"/abp-fmba-2027.kp --new-key\n") {
 		t.Errorf("other key: %d %s", r.code, r.err)
 	}
 	if in := installs(t, l).Find("abp-fmba-2027"); in.Version != "1.1.0" {
