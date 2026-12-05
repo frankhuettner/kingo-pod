@@ -1,72 +1,101 @@
-# Jupyter for the course's optimization (plan of step 6, part 6f): the
-# official scipy-notebook, plus solvers for Python (Pyomo, HiGHS, PuLP,
-# Ipopt), Julia with JuMP, HiGHS and Ipopt, and jupyter-mcp inside Jupyter,
-# so that the agent works in the students' notebooks through Jupyter's
-# own token.
-FROM quay.io/jupyter/scipy-notebook:2026-12-03@sha256:335e171343034e5fcd477e03dde03aad5a56d3b1c84f49d457332a605bce29c9
+# Jupyter for the course's optimization (plan of step 6, part 6f; part 6n,
+# Frank, 5 Dec: "Beide Images mit uv"): Python from its official image,
+# the packages of Jupyter's scipy-notebook and the course's by uv.lock,
+# solvers for Python (Pyomo, HiGHS, PuLP, Ipopt), Julia with JuMP, HiGHS
+# and Ipopt, and jupyter-mcp inside Jupyter, so that the agent works in
+# the students' notebooks through Jupyter's own token. No conda.
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
-USER root
+# The packages into /opt/venv, each by version and hash (uv.lock), no
+# resolving. cyipopt has no wheel: it is built from its source, by its
+# hash, against Debian's Ipopt. Then pip check, with nothing excused.
+FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS venv
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON=/usr/local/bin/python3.14 \
+    UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_NO_CACHE=1
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc pkg-config coinor-libipopt-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY pyproject.toml uv.lock /tmp/kingo/
+RUN cd /tmp/kingo && uv sync --locked --no-install-project
+ADD --checksum=sha256:527eab917415af8808df05ab1899df12bde6e95e5c5d32644b59a69e18561471 \
+    https://files.pythonhosted.org/packages/4c/7b/263178f3eb8a893e2697d7e20658c8a475520382a4288d107d49265e1ee2/cyipopt-1.7.0.tar.gz /tmp/kingo/
+RUN uv pip install --python /opt/venv/bin/python --no-build-isolation --no-deps /tmp/kingo/cyipopt-1.7.0.tar.gz \
+ && uv pip check --python /opt/venv/bin/python
+
 # Julia from julialang.org, by its sha256 for each platform (versions.json)
+FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS julia
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \
       amd64) arch=x64 file=x86_64 sum=c57baf178fe140926acb1a25396d482f325af9d7908d9b066d2fbc0d6639985d ;; \
       arm64) arch=aarch64 file=aarch64 sum=a602a2dfee931224fd68e47567dc672743e2fd9e80f39d84cf3c99afc9663ddd ;; \
       *) echo "no Julia for $TARGETARCH" && exit 1 ;; \
     esac \
- && curl -fsSL -o /tmp/julia.tar.gz "https://julialang-s3.julialang.org/bin/linux/$arch/1.12/julia-1.12.4-linux-$file.tar.gz" \
+ && python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], "/tmp/julia.tar.gz")' \
+      "https://julialang-s3.julialang.org/bin/linux/$arch/1.12/julia-1.12.4-linux-$file.tar.gz" \
  && echo "$sum  /tmp/julia.tar.gz" | sha256sum -c - \
- && mkdir -p /opt/julia /opt/julia-depot \
- && tar -xzf /tmp/julia.tar.gz -C /opt/julia --strip-components=1 \
- && rm /tmp/julia.tar.gz \
- && ln -s /opt/julia/bin/julia /usr/local/bin/julia \
- && chown "${NB_UID}:${NB_GID}" /opt/julia-depot
+ && mkdir -p /opt/julia \
+ && tar -xzf /tmp/julia.tar.gz -C /opt/julia --strip-components=1
 
-USER ${NB_UID}
-# Ipopt and cyipopt from conda-forge, by their versions. Then the Python
-# packages, each by version and hash, no resolving (requirements.txt, made
-# against base.txt). pip check: no complaint that the image did not have
-# before.
-# (in /tmp, which everyone writes: a folder COPY or WORKDIR makes is root's)
-COPY --chown=${NB_UID}:${NB_GID} requirements.txt /tmp/kingo-requirements.txt
-RUN (pip check 2>&1 || true) | sort > /tmp/kingo-before.txt \
- && cat /tmp/kingo-before.txt
-# Ipopt's MUMPS wants OpenBLAS built with OpenMP; the image has it built
-# with pthreads (the images workflow's run 47427717717): that one change,
-# not --freeze-installed. mamba lists what it changes; pip check below.
-RUN mamba install --yes -c conda-forge "ipopt=3.14.20" "cyipopt=1.7.0" "libopenblas=*=*openmp*" \
- && mamba clean --all --force-pkgs-dirs --yes
-RUN pip install --no-cache-dir --require-hashes --no-deps -r /tmp/kingo-requirements.txt \
- && (pip check 2>&1 || true) | sort > /tmp/kingo-after.txt \
- && echo "pip check, the image alone:" && cat /tmp/kingo-before.txt \
- && echo "pip check, new:" && ! comm -13 /tmp/kingo-before.txt /tmp/kingo-after.txt | grep -v '^No broken requirements found' | grep . \
- && rm /tmp/kingo-* \
- && fix-permissions "${CONDA_DIR}" "/home/${NB_USER}"
+FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+
+# tini as the first process (Jupyter's kernels are its children), time
+# zones for TZ, Ipopt (the program for Pyomo, the library for cyipopt),
+# git for jupyterlab-git, a few tools for Jupyter's terminal, and what
+# "Save and Export Notebook As PDF" needs, as in Jupyter's official
+# images: pandoc and XeTeX.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tini tzdata coinor-ipopt \
+      git less nano unzip pandoc \
+      texlive-xetex texlive-fonts-recommended texlive-plain-generic \
+ && rm -rf /var/lib/apt/lists/*
+
+# jovyan, 1000:100, as in Jupyter's official images: kingo-pod maps the
+# student to it (App.KeepID), and the notebooks are in /home/jovyan/work.
+# The packages are jovyan's, so that %pip install works.
+RUN useradd --create-home --uid 1000 --gid 100 --shell /bin/bash jovyan \
+ && mkdir -p /opt/julia-depot \
+ && chown 1000:100 /opt/julia-depot
+COPY --from=venv --chown=1000:100 /opt/venv /opt/venv
+COPY --from=julia /opt/julia /opt/julia
+RUN ln -s /opt/julia/bin/julia /usr/local/bin/julia
+ENV PATH=/opt/venv/bin:$PATH VIRTUAL_ENV=/opt/venv SHELL=/bin/bash HOME=/home/jovyan
+USER 1000:100
+WORKDIR /home/jovyan
+RUN mkdir -p work \
+ && MPLBACKEND=Agg python -c 'import matplotlib.pyplot'
 
 # Julia's packages, by the versions of Manifest.toml, in a depot every
 # student shares and can add to, precompiled for the processors students
 # have (as Julia's own images do), so that the first `using JuMP` is fast.
-# The kernel goes where Jupyter looks for everyone's.
-ENV JULIA_DEPOT_PATH=/opt/julia-depot
-COPY --chown=${NB_UID}:${NB_GID} Project.toml Manifest.toml /opt/julia-depot/environments/v1.12/
+# The kernel goes where Jupyter looks for everyone's. JUPYTER names
+# Jupyter for IJulia, which would otherwise fetch one with Conda.jl.
+ENV JULIA_DEPOT_PATH=/opt/julia-depot JUPYTER=/opt/venv/bin/jupyter
+COPY --chown=1000:100 Project.toml Manifest.toml /opt/julia-depot/environments/v1.12/
 RUN case "$(uname -m)" in \
       x86_64) export JULIA_CPU_TARGET="generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)" ;; \
       aarch64) export JULIA_CPU_TARGET="generic;cortex-a57;thunderx2t99;carmel,clone_all;apple-m1,base(3);neoverse-512tvb,base(3)" ;; \
     esac \
  && julia -e 'using Pkg; Pkg.instantiate(); Pkg.precompile(); using IJulia; IJulia.installkernel("Julia")' \
- && mv "/home/${NB_USER}/.local/share/jupyter/kernels/"julia* "${CONDA_DIR}/share/jupyter/kernels/" \
- && rm -rf "/home/${NB_USER}/.local" \
- && fix-permissions /opt/julia-depot "${CONDA_DIR}/share/jupyter"
+ && mv /home/jovyan/.local/share/jupyter/kernels/julia* /opt/venv/share/jupyter/kernels/ \
+ && rm -rf /home/jovyan/.local
 
 # The build fails here, not in a student's notebook, when a solver does
 # not solve or jupyter-mcp is not in Jupyter.
-COPY --chown=${NB_UID}:${NB_GID} check.py /tmp/kingo-check.py
-COPY --chown=${NB_UID}:${NB_GID} check.jl /tmp/kingo-check.jl
+COPY --chown=1000:100 check.py /tmp/kingo-check.py
+COPY --chown=1000:100 check.jl /tmp/kingo-check.jl
 RUN python /tmp/kingo-check.py \
  && julia /tmp/kingo-check.jl \
- && jupyter server extension list 2>&1 | tee /tmp/extensions.txt \
- && grep -q 'jupyter_mcp_server.*enabled' /tmp/extensions.txt \
+ && jupyter server extension list 2>&1 | tee /tmp/kingo-extensions.txt \
+ && grep -q 'jupyter_mcp_server.*enabled' /tmp/kingo-extensions.txt \
  && jupyter kernelspec list \
- && rm /tmp/kingo-check.py /tmp/kingo-check.jl /tmp/extensions.txt
+ && rm -f /tmp/kingo-*
+
+# Jupyter on the app's port (App.Port in internal/apps/apps.go), for
+# everyone in the container's network; the token comes from JUPYTER_TOKEN.
+EXPOSE 8888
+ENTRYPOINT ["tini", "-g", "--"]
+CMD ["jupyter", "lab", "--ServerApp.ip=0.0.0.0", "--ServerApp.port=8888", "--ServerApp.open_browser=False", "--ServerApp.root_dir=/home/jovyan"]
 
 LABEL org.opencontainers.image.source="https://github.com/frankhuettner/kingo-pod" \
       org.opencontainers.image.description="Jupyter with Python and Julia for optimization, and jupyter-mcp, for kingo-pod"

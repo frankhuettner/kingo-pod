@@ -1,0 +1,75 @@
+# The Python packages of Jupyter (plan of step 6, part 6n; Frank, 5 Dec:
+# "Beide Images mit uv"): uv resolves them together, and uv.lock holds each
+# by version and hash, for Linux on amd64 and on arm64. A new version:
+# change this file, then `uv lock` (uv as in the Dockerfile). cyipopt is
+# not here: it has no wheel, and the Dockerfile builds it against Debian's
+# Ipopt.
+[project]
+name = "kingo-pod-jupyter"
+version = "1"
+requires-python = "==3.14.*"
+dependencies = [
+    # Jupyter, and the packages of Jupyter's official scipy-notebook
+    # (2026-12-03), which this image was built on until part 6n, at the
+    # versions it had
+    "jupyterlab==4.6.6",
+    "notebook==7.6.5",
+    "ipykernel==7.4.0",
+    "altair==6.3.0",
+    "beautifulsoup4==4.15.0",
+    "bokeh==3.10.2",
+    "bottleneck==1.6.1",
+    "cloudpickle==3.1.3",
+    "cython==3.3.2",
+    "dask==2026.11.0",
+    # what conda's dask brings beside it, and conda's tqdm
+    "distributed==2026.11.0",
+    "lz4==4.4.5",
+    "cytoolz==1.2.0",
+    "tqdm==4.70.1",
+    "dill==0.4.1",
+    "h5py==3.16.0",
+    "ipympl==0.10.0",
+    "ipywidgets==8.1.9",
+    "jupyterlab-git==0.55.0",
+    "matplotlib==3.11.2",
+    "numba==0.68.1",
+    "numexpr==2.14.2",
+    "openpyxl==3.1.5",
+    "pandas==3.1.2",
+    "patsy==1.0.3",
+    "protobuf==7.35.1",
+    "tables==3.11.1",
+    "scikit-image==0.26.0",
+    "scikit-learn==1.9.1",
+    "scipy==1.18.1",
+    "seaborn==0.13.2",
+    "sqlalchemy==2.1.9",
+    "statsmodels==0.15.0",
+    "sympy==1.14.0",
+    "widgetsnbextension==4.0.16",
+    "xlrd==2.0.2",
+    # the course: solvers, its PostgreSQL, the notebooks shared live, and
+    # jupyter-mcp, through which the agent works in the same notebooks
+    "pyomo==6.11.0",
+    "highspy==1.16.1",
+    "pulp==4.3.1",
+    "psycopg[binary]==3.3.9",
+    "jupyter-collaboration==5.0.4",
+    "jupyter-mcp-server==2.2.6",
+    # %pip install in a notebook, until the container is made anew; and
+    # setuptools, with which the Dockerfile builds cyipopt
+    "pip",
+    "setuptools",
+]
+
+[tool.uv]
+package = false
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
