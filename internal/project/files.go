@@ -482,6 +482,12 @@ func linkSkills(root *os.Root) error {
 	return nil
 }
 
+// appLabels are the apps' names as AGENTS.md writes them; the list of
+// apps names only these (apps.App.Label, which this package does not
+// import).
+var appLabels = map[string]string{"n8n": "n8n", "langflow": "Langflow", "qdrant": "Qdrant",
+	"cloudbeaver": "CloudBeaver", "jupyter": "Jupyter", "mail": "Mail"}
+
 // appsSection tells the agent how it reaches the course's apps (plan of
 // step 4, part 4c): each on its port, nothing else; the skill
 // use-the-apps has the recipes.
@@ -489,11 +495,19 @@ func appsSection(apps []string) string {
 	var b strings.Builder
 	b.WriteString("\n## The apps of this course\n\nThe course brings apps that run on this laptop, each with its own data: PostgreSQL")
 	for _, a := range apps {
-		b.WriteString(", " + map[string]string{"n8n": "n8n", "langflow": "Langflow"}[a])
+		if label := appLabels[a]; label != "" {
+			b.WriteString(", " + label)
+		}
 	}
 	b.WriteString(". Reach them only this way; the sandbox opens nothing else.\n\n")
 	if slices.Contains(apps, "n8n") {
 		b.WriteString("- n8n: its API at `$N8N_BASE_URL/api/v1/`, with the header `X-N8N-API-KEY: $N8N_API_KEY`. Your key makes, reads, changes and activates workflows and reads their executions; it does not delete workflows or make credentials. Use the credentials n8n has, by their names: `classroom` for PostgreSQL, and one per key named like its kind, such as `openrouter`.\n")
+	}
+	if slices.Contains(apps, "jupyter") {
+		b.WriteString("- Jupyter: your MCP server `jupyter` (jupyter-mcp) works in the student's notebooks, which are `notebooks/` of the project. Code you run there runs outside your sandbox, as the role `agent` in PostgreSQL.\n")
+		if slices.Contains(apps, "n8n") {
+			b.WriteString("- n8n runs code in Jupyter too: an MCP Client node, or the MCP Client Tool of an AI Agent, with the endpoint `$N8N_JUPYTER_MCP_URL` and the credential `jupyter` (Bearer Auth). The skill /use-the-apps has a node to copy.\n")
+		}
 	}
 	if slices.Contains(apps, "langflow") {
 		b.WriteString("- Langflow: its API at `$LANGFLOW_BASE_URL/api/v1/`, with the header `x-api-key: $LANGFLOW_API_KEY`. The project's keys are global variables named like their kind, such as `openrouter`.\n")
@@ -507,7 +521,7 @@ func appsSection(apps []string) string {
 
 const appsSkill = `---
 name: use-the-apps
-description: Recipes for the course's apps on this laptop: n8n's API (workflows, executions, webhooks), Langflow's API (flows, running a flow), and PostgreSQL with psql. Use it when the student asks you to look into, build or change something in n8n, Langflow or the database.
+description: Recipes for the course's apps on this laptop: n8n's API (workflows, executions, webhooks, a node that runs code in Jupyter), Langflow's API (flows, running a flow), and PostgreSQL with psql. Use it when the student asks you to look into, build or change something in n8n, Langflow or the database.
 ---
 
 # Use the apps of the course
@@ -533,6 +547,22 @@ curl -s -H "$H" "$N8N_BASE_URL/api/v1/credentials"                  # their name
 - A webhook of an active workflow answers at ` + "`$N8N_BASE_URL/webhook/<path>`" + `.
 - You cannot delete a workflow. To start over, change it, or make a new one and ask the student to delete the old one.
 - Keep a copy of each workflow you make in the project, as JSON, so that the student's git has it.
+
+### Code in Jupyter, from a workflow
+
+If the course has Jupyter, n8n has the credential ` + "`jupyter`" + ` (Bearer Auth), and a workflow runs code in Jupyter's kernel through jupyter-mcp. Its address in n8n is in ` + "`$N8N_JUPYTER_MCP_URL`" + `, such as ` + "`http://kingo-pod-<course>-jupyter:8888/mcp`" + `: the name of Jupyter's container, which n8n reaches; ` + "`$JUPYTER_URL`" + ` is this laptop's address, which n8n does not reach. The node, with the credential's ID from the list:
+
+` + "```" + `json
+{"name": "Jupyter", "type": "@n8n/n8n-nodes-langchain.mcpClient", "typeVersion": 1.1, "position": [400, 0],
+ "parameters": {"serverTransport": "httpStreamable", "endpointUrl": "<the value of $N8N_JUPYTER_MCP_URL>",
+   "authentication": "bearerAuth", "tool": {"__rl": true, "mode": "id", "value": "execute_code"},
+   "inputMode": "json", "jsonInput": "{\"code\": \"print(6 * 7)\"}", "options": {}},
+ "credentials": {"httpBearerAuth": {"id": "<its ID>", "name": "jupyter"}}}
+` + "```" + `
+
+- ` + "`execute_code`" + ` runs code in a kernel of its own and saves nothing in a notebook; ` + "`use_notebook`" + ` and ` + "`execute_cell`" + ` work in a notebook. Your own MCP server ` + "`jupyter`" + ` has the same tools: try one there first.
+- For an AI Agent, the node is the MCP Client Tool (` + "`@n8n/n8n-nodes-langchain.mcpClientTool`" + `) with the same address and credential.
+- Code from n8n runs in Jupyter as the role ` + "`agent`" + ` of PostgreSQL, which has fewer rights than n8n's own.
 
 ## Langflow
 
