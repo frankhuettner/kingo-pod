@@ -55,10 +55,11 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 	if !slices.Equal(slices.Sorted(maps.Values(credsAfter)), slices.Sorted(maps.Values(credsBefore))) {
 		t.Errorf("credentials now: %v, with the last release %v", credsAfter, credsBefore)
 	}
-	// made anew or added on purpose since the last release (rc.12): none.
+	// made anew or added on purpose since the last release (rc.13): none.
 	// A part that means to change a container names it here until the
 	// next release (rc.11 to rc.12: n8n with its runner, parts 6b and 6l;
-	// Langflow from kingo-pod's image, parts 6c and 6l).
+	// Langflow from kingo-pod's image, parts 6c and 6l; rc.12 to rc.13:
+	// none here, Mail's image changed, which this course does not run).
 	anew := map[string]bool{}
 	var added []string
 	for name, id := range before {
