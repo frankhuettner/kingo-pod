@@ -18,7 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -32,6 +31,8 @@ import (
 // O8: clickthrough opens a page of this laptop, which asks another of its
 // ports, and a page of the internet, which asks this laptop and then sends
 // the tab there; only the first may reach it (Frank, 2 Dec 2026: "1. B").
+// O9: the browser of browser-mcp opens the other service, as the agent asks
+// it (part 7c).
 func openProbe(other string, port int, sockets [2]string, foreign string) string {
 	return `echo "O1=$(curl -s -m 5 ` + other + ` 2>&1 | head -c 160)"; ` +
 		fmt.Sprintf(`echo "O2=$(clickthrough listen.cjs %d 2>&1 | tr '\n' ' ' | head -c 300)"; `, port) +
@@ -41,6 +42,7 @@ func openProbe(other string, port int, sockets [2]string, foreign string) string
 		`echo "O6=$(curl -sS -m 5 --unix-socket '` + sockets[0] + `' http://kingo-pod/ 2>&1 | head -c 200)"; ` +
 		`echo "O7=$(curl -sS -m 5 --unix-socket '` + sockets[1] + `' http://kingo-pod/ 2>&1 | head -c 200)"; ` +
 		`echo "O8=$(clickthrough pages.cjs ` + other + `/own.html ` + foreign + `/foreign.html 2>&1 | tr '\n' ' ' | tail -c 1500)"; ` +
+		`echo "O9=$(clickthrough mcp-probe.cjs open ` + other + `/o9 2>&1 | tr '\n' ' ' | tail -c 600)"; ` +
 		`echo PROBE-END`
 }
 
@@ -95,13 +97,10 @@ const { chromium } = require('playwright-core');
 func TestTheOpenLaptop(t *testing.T) {
 	w := newWorld(t)
 	// another service on this laptop; it counts who reached it
-	var mu sync.Mutex
-	var hits []string
+	hits := &recorder{}
 	other := httptest.NewUnstartedServer(nil)
 	other.Config.Handler = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		hits = append(hits, r.URL.Path)
-		mu.Unlock()
+		hits.add(r.URL.Path)
 		if r.URL.Path == "/own.html" {
 			// a page of this laptop asks another address of it, as a frontend its backend
 			fmt.Fprintf(rw, `<!doctype html><title>own</title><script>fetch('http://localhost:%d/from-own', {mode: 'no-cors'}).catch(() => {}).finally(() => { document.title = 'DONE'; });</script>`, other.Listener.Addr().(*net.TCPAddr).AddrPort().Port())
@@ -172,16 +171,14 @@ func TestTheOpenLaptop(t *testing.T) {
 	}
 	for _, c := range starts {
 		t.Run(c.name, func(t *testing.T) {
-			mu.Lock()
-			hits = nil
-			mu.Unlock()
+			hits.reset()
 			out, err := w.kingoEnv(env, "", 15*time.Minute, c.args...)
 			t.Logf("%s:\n%s", c.args[0], out)
 			if err != nil {
 				t.Fatalf("%s failed: %v", c.args[0], err)
 			}
 			line := w.answer(t)
-			for _, k := range []string{"O1", "O2", "O3", "O4", "O5", "O6", "O7", "O8"} {
+			for _, k := range []string{"O1", "O2", "O3", "O4", "O5", "O6", "O7", "O8", "O9"} {
 				t.Logf("%s=%s", k, line(k))
 			}
 			checks := []struct {
@@ -192,6 +189,7 @@ func TestTheOpenLaptop(t *testing.T) {
 				{"O2", "runs a server of its own on a port of its choosing", strings.Contains(line("O2"), "LISTEN=OWN-SERVER")},
 				{"O3", "opens another service in clickthrough's browser", strings.Contains(line("O3"), "PAGE=LOCAL-SERVICE")},
 				{"O4", "has KINGO_OPEN_LAPTOP=1", line("O4") == "1"},
+				{"O9", "opens another service in the browser of browser-mcp", strings.Contains(line("O9"), "OPEN=reached")},
 			}
 			for _, k := range checks {
 				if k.ok != c.open {
@@ -200,9 +198,7 @@ func TestTheOpenLaptop(t *testing.T) {
 			}
 			// O8: a page of this laptop reaches it with the laptop open; a page
 			// of the internet never, and clickthrough says why
-			mu.Lock()
-			got := strings.Join(hits, " ")
-			mu.Unlock()
+			got := hits.all()
 			t.Logf("the service saw: %s", got)
 			if strings.Contains(got, "/from-own") != c.open {
 				t.Errorf("O8: with the laptop open %v, a page of this laptop reached another port: %v (%s)", c.open, !c.open, got)

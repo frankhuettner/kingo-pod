@@ -39,11 +39,13 @@
 # kp setup gets Node.js and playwright-core with the browser (kp update gets them again), and kingo writes this
 # file with where they are before each session (kingo 2.0, internal/tools). Everything runs inside the sandbox. A
 # script always gets kingo's playwright-core, also in a folder with a copy of its own in node_modules (setup.js).
-# Not Playwright's MCP server or its CLI: both open a Unix socket for their browser, which the sandbox refuses
-# (tried on 14 Nov 2026). playwright-core by itself talks to the browser through pipes.
+# For a browser that you drive yourself, step by step, the student turns on the project's browser
+# (kp projects browser on): Playwright's MCP server, browser-mcp, with these locks.
 set -u
+me=clickthrough
+here=__HERE__
+. "$here/launch.sh"
 
-stop() { printf 'clickthrough: %s\n' "$*" >&2; exit 1; }
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit "${1:-0}"; }
 case "${1:-}" in
   -h|--help) usage ;;
@@ -59,14 +61,8 @@ if [ "${1:-}" = --dev ] && [ "${KINGO_OPEN_LAPTOP:-}" = 1 ]; then
   [ -n "${1:-}" ] || usage 2
 elif [ "${1:-}" = --dev ]; then
   dev=${2:-}
-  # A number as kingo writes it, without leading zeros: the ports below are compared as text, and Chrome takes 05678
-  # for 5678.
-  case "$dev" in ''|0*|*[!0-9]*|??????*) stop "--dev takes the port of your dev server, a number without leading zeros, for example: clickthrough --dev 5173 try.cjs" ;; esac
-  [ "$dev" -ge 1 ] && [ "$dev" -le 65535 ] || stop "$dev is not a port"
-  apps=" ${KINGO_APP_PORTS:-} "
-  proxy_port=$(printf '%s' "${HTTPS_PROXY:-${https_proxy:-}}" | sed -n 's|.*:\([0-9][0-9]*\)/*$|\1|p')
-  case "$apps" in *" $dev "*) stop "port $dev is a port of the course's apps. clickthrough never opens those, so that no page can reach them. Use your dev server's port, for example 5173." ;; esac
-  [ "$dev" != "$proxy_port" ] || stop "port $dev is nono's proxy, not a dev server"
+  why=$(dev_port_problem "$dev")
+  [ -z "$why" ] || stop "--dev $dev: $why"
   if [ -n "${KINGO_DEV_PORT:-}" ] && [ "$dev" != "$KINGO_DEV_PORT" ]; then
     stop "the sandbox opens port $KINGO_DEV_PORT for a dev server, not $dev. Run the dev server on $KINGO_DEV_PORT, or ask the student to start you again with:  KINGO_DEV_PORT=$dev kpc"
   fi
@@ -79,15 +75,7 @@ case "$script" in
   *.mjs|*.mts|*.ts) stop "clickthrough runs CommonJS scripts: a .cjs file that uses require(). Write $script as one." ;;
 esac
 
-# kingo writes where they are (internal/tools)
-node=__NODE__
-browser=__BROWSER__
-pw=__PLAYWRIGHT__
-here=__HERE__
-ask="Ask the student to run this in their own terminal:  kp update"
-[ -x "$node" ] || stop "Node.js is not there yet. $ask"
-[ -f "$pw/node_modules/playwright-core/package.json" ] || stop "playwright-core is not there yet. $ask"
-[ -x "$browser" ] || stop "the browser is not there yet. $ask"
+need_copies
 
 # A .js is an ES module when the nearest package.json says "type": "module" (a Vite project does), and then require is
 # missing. Node.js reads the package.json: it is JSON, not a line for grep.
@@ -106,8 +94,5 @@ case "$script" in
     done ;;
 esac
 
-# KINGO_PLAYWRIGHT: the folder of kingo's playwright-core, which clickthrough-setup.js gives every require and import of
-# Playwright. NODE_PATH: the same for require.resolve of a tool that looks there.
-# UNDICI-EHPA: Node.js says at every start that its support for HTTPS_PROXY is new; nono sets that variable.
-export KINGO_BROWSER="$browser" KINGO_PLAYWRIGHT="$pw" NODE_PATH="$pw/node_modules" KINGO_CLICKTHROUGH_DEV="$dev"
-exec "$node" --disable-warning=UNDICI-EHPA --require "$here/setup.js" "$script" "$@"
+export KINGO_CLICKTHROUGH_DEV="$dev"
+run "$script" "$@"

@@ -721,7 +721,8 @@ func (m *Manager) startAsWere(ctx context.Context, c Course) error {
 }
 
 // initSQL makes the roles and databases (plan of step 4, probe 4):
-//   - n8n and langflow own their databases; nobody else connects there.
+//   - n8n, langflow and metabase own their databases; nobody else
+//     connects there.
 //   - student: n8n's workflows read and write the course's data in
 //     classroom with it, and what the agent built; with the sequences, so
 //     that a new row gets its serial id.
@@ -738,16 +739,19 @@ func initSQL(sec Secrets) string {
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'langflow') THEN CREATE ROLE langflow LOGIN; END IF;
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'student') THEN CREATE ROLE student LOGIN; END IF;
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'agent') THEN CREATE ROLE agent LOGIN; END IF;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'metabase') THEN CREATE ROLE metabase LOGIN; END IF;
 END $$;
 ALTER ROLE kingo PASSWORD '%s';
 ALTER ROLE n8n PASSWORD '%s';
 ALTER ROLE langflow PASSWORD '%s';
 ALTER ROLE student PASSWORD '%s';
 ALTER ROLE agent PASSWORD '%s';
+ALTER ROLE metabase PASSWORD '%s';
 SELECT 'CREATE DATABASE n8n OWNER n8n' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'n8n')\gexec
 SELECT 'CREATE DATABASE langflow OWNER langflow' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'langflow')\gexec
+SELECT 'CREATE DATABASE metabase OWNER metabase' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'metabase')\gexec
 SELECT 'CREATE DATABASE classroom' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'classroom')\gexec
-REVOKE CONNECT ON DATABASE n8n, langflow, postgres FROM PUBLIC;
+REVOKE CONNECT ON DATABASE n8n, langflow, metabase, postgres FROM PUBLIC;
 \c classroom
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 CREATE SCHEMA IF NOT EXISTS project AUTHORIZATION agent;
@@ -769,7 +773,7 @@ DO $$ DECLARE s name; BEGIN
     EXECUTE format('GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA %%I TO student', s);
   END LOOP;
 END $$;
-`, p.Kingo, p.N8n, p.Langflow, p.Student, p.Agent)
+`, p.Kingo, p.N8n, p.Langflow, p.Student, p.Agent, p.Metabase)
 }
 
 // stoppedEvery is how often waitFor asks whether an app's container still
@@ -991,9 +995,10 @@ func (m *Manager) Restart(ctx context.Context, c Course, name string) error {
 	return m.waitFor(ctx, c, on, true)
 }
 
-// resetN8n gives n8n's account a new password (Frank, 1 Dec: in n8n's
-// table). PostgreSQL must run.
-func (m *Manager) resetN8n(ctx context.Context, c Course, sec *Secrets, save func() error) error {
+// postgresRuns says, as an error, that the course's PostgreSQL does not
+// run: a new password goes straight into an app's database (n8n's,
+// Metabase's).
+func (m *Manager) postgresRuns(ctx context.Context, c Course) error {
 	list, err := containers(ctx, m.Podman)
 	if err != nil {
 		return err
@@ -1001,5 +1006,22 @@ func (m *Manager) resetN8n(ctx context.Context, c Course, sec *Secrets, save fun
 	if k := find(list, c.Container("postgres")); k == nil || k.State != "running" {
 		return errors.New("the apps are not running. Start them first with: kp up")
 	}
-	return m.resetN8nLogin(ctx, c, sec, save)
+	return nil
+}
+
+// newPassword runs sql in the database of the app called app, as kingo:
+// it gives the app's account a new password and prints the account's
+// email, which newPassword returns (n8n, Metabase). Through stdin, so
+// that ps shows nothing.
+func (m *Manager) newPassword(ctx context.Context, c Course, app, sql string) (string, error) {
+	a, _ := Lookup(app)
+	out, err := m.psql(ctx, c, app, strings.NewReader(sql), "-At")
+	if err != nil {
+		return "", fmt.Errorf("kingo-pod could not give %s a new password: %w", a.Label, err)
+	}
+	email, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	if email == "" {
+		return "", fmt.Errorf("kingo-pod could not give %s a new password, because %s has no account", a.Label, a.Label)
+	}
+	return email, nil
 }

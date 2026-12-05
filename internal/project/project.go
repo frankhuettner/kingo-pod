@@ -49,6 +49,11 @@ type Project struct {
 	// the student takes them away (Frank, 30 Nov: "weitere ordner zu einem
 	// project freigeben (read/write)").
 	Folders []Folder `toml:"folder,omitempty"`
+	// Browser: the agents get a browser they drive themselves, Playwright's
+	// MCP server with the locks of clickthrough (part 7c; Frank, 6 Dec 2026:
+	// "pro Projekt einschaltbar"). Off by default: its tools cost room in
+	// every request to the model.
+	Browser bool `toml:"browser,omitempty"`
 }
 
 // Folder is one more folder of a project: to read, or to read and write.

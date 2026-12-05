@@ -143,6 +143,15 @@ student's dev server (`KINGO_DEV_PORT`, 5173). Each project's
 `ai-briefing/from-kingo-pod/look-at-pages.md` tells the agent. The details, and
 what the sandbox allows for it: `docs/sandbox.md`.
 
+A project can also give its agents a browser they drive themselves, step by
+step (open a page, click, type, read it): `kp projects browser on` in the
+project's folder, or `kp projects` → the project → "Give its agents a
+browser". It is Playwright's MCP server, with the same browser and locks,
+inside the sandbox. It opens https pages and the project's dev server, not
+files, and keeps what it writes in `look/browser/`. Its tools take room in
+every request to the model, so it is off until a project turns it on (`kp
+projects browser off`).
+
 ## Apps
 
 A course can bring apps, with PostgreSQL always beside them. kingo-pod runs
@@ -155,6 +164,7 @@ without Podman's socket. The apps:
 | `langflow` | flows; with ragas, statsmodels, NeMo Guardrails and the component Qdrant | 2.7 GB |
 | `qdrant` | a database of vectors, with a key of its own | 0.2 GB |
 | `cloudbeaver` | an SQL workbench in the browser, with the connection `classroom` | 0.7 GB |
+| `metabase` | charts and dashboards on the course's data, with the connection `classroom`; no AI, and nothing goes out by itself | 1.1 GB |
 | `jupyter` | notebooks in Python and Julia (JuMP, HiGHS, Ipopt); the agent works in them through jupyter-mcp | 4.6 GB |
 | `jupyter`, variant `ml` | notebooks in Python with TensorFlow, Keras and the MNIST data, for a first neural network; no Julia, no Ipopt | 3.4 GB |
 | `mail` | the mailbox of the mail assistant: a course's, or your own (`kp mailbox`) | 0.1 GB |
@@ -188,8 +198,9 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
   shows what they wrote last.
 - `kp apps` lists them with their addresses and states; in a terminal,
   pick one to open it in the browser (Jupyter logged in, Qdrant on its
-  dashboard) or restart it, to see its login (n8n, CloudBeaver, Qdrant's
-  key, Jupyter's token), or for n8n and CloudBeaver to give it a new one.
+  dashboard) or restart it, to see its login (n8n, CloudBeaver, Metabase,
+  Qdrant's key, Jupyter's token), or for n8n, CloudBeaver and Metabase to
+  give it a new one.
 - `kp mailbox` sets up the mail service's account: a mailbox made for the
   course, from which kingo-pod sends what you approved in n8n, and only to
   your own address; or your own mailbox, from which it never sends, and
@@ -249,7 +260,7 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
   so nothing is lost if kingo-pod's file with the passwords goes.
 - On a Mac the apps run in Podman's machine. kingo-pod makes it when there is
   none (`podman-machine-default`, with the memory the course's apps want,
-  from 2 GB for PostgreSQL alone up to 7.5 GB with every app; macOS
+  from 2 GB for PostgreSQL alone up to 9 GB with every app; macOS
   keeps 3 GB),
   starts it when it stopped, and restarts it when it runs but does not
   answer, as after the Mac slept. `kp apps` → "Give the apps more

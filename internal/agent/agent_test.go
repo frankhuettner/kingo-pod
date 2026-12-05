@@ -9,6 +9,7 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
+	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
 )
 
 // The agent can write in its own folder and in the project. A link it put
@@ -96,5 +97,83 @@ func TestMCPOfTheApps(t *testing.T) {
 	p, err := Build(Request{Agent: "claude", KeyID: "openrouter", KeyKind: "openrouter", ID: "abcdefghij", Dir: filepath.Join(h, "practice")}, e)
 	if err != nil || slices.Contains(p.Argv, "--mcp-config") {
 		t.Errorf("without MCP: %v %v", err, p.Argv)
+	}
+}
+
+// A project with a browser: both agents start browser-mcp themselves, as a
+// server of their own inside the sandbox; its tools go without asking, the
+// one that runs code asks; the start note names the dev server's port.
+// Without Env.BrowserMCP nothing of it; an app's MCP server by the
+// browser's name is refused (part 7c).
+func TestTheProjectsBrowser(t *testing.T) {
+	h := t.TempDir()
+	server := tools.MCPCommand(filepath.Join(h, "programs", "tools", "abc"))
+	e := Env{ServerPort: 4096, DevPort: 5173, BrowserMCP: server, Places: places.Places{Home: h, Share: filepath.Join(h, "share"), Cache: filepath.Join(h, "cache"), State: filepath.Join(h, "state")}}
+	build := func(agent string, yolo bool, e Env) (mcp, settings string, p Plan) {
+		t.Helper()
+		p, err := Build(Request{Agent: agent, KeyID: "openrouter", KeyKind: "openrouter", ID: "abcdefghij", Dir: filepath.Join(h, "practice"), Yolo: yolo}, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for path, data := range p.Files {
+			if strings.HasSuffix(path, "kingo-mcp.json") || strings.HasSuffix(path, "opencode.json") {
+				mcp = string(data)
+			}
+			if strings.HasSuffix(path, "kingo-settings.json") || strings.HasSuffix(path, "opencode.json") {
+				settings = string(data)
+			}
+		}
+		return mcp, settings, p
+	}
+	noteOf := func(p Plan) string {
+		all := strings.Join(p.Argv, " ")
+		for _, data := range p.Files {
+			all += string(data)
+		}
+		return all
+	}
+
+	mcp, settings, p := build("claude", false, e)
+	if !strings.Contains(mcp, `"type": "stdio"`) || !strings.Contains(mcp, `"command": "`+server+`"`) || !slices.Contains(p.Argv, "--mcp-config") {
+		t.Errorf("claude, the server: %s %v", mcp, p.Argv)
+	}
+	if !strings.Contains(settings, `"mcp__browser"`) || !strings.Contains(settings, `"mcp__browser__browser_run_code_unsafe"`) {
+		t.Errorf("claude, the rules: %s", settings)
+	}
+	if note := noteOf(p); !strings.Contains(note, "This project gives you a browser") || !strings.Contains(note, "port 5173 (http://localhost:5173/)") ||
+		strings.Contains(note, "$KINGO_DEV_PORT") || strings.Contains(note, "With the open laptop") {
+		t.Errorf("claude, the start note: %v", p.Argv)
+	}
+
+	mcp, _, p = build("opencode", false, e)
+	if !strings.Contains(mcp, `"type": "local"`) || !strings.Contains(mcp, server) || !strings.Contains(mcp, `"codemode": false`) ||
+		!strings.Contains(mcp, `"action": "browser_browser_run_code_unsafe"`) || !strings.Contains(noteOf(p), "This project gives you a browser") {
+		t.Errorf("opencode: %s", mcp)
+	}
+
+	// with y: the note says that this laptop's pages open
+	if _, _, p := build("claude", true, e); !strings.Contains(noteOf(p), "With the open laptop, its pages of this laptop open too") {
+		t.Errorf("claude y: %v", p.Argv)
+	}
+
+	// no browser this start: none of it, and Claude Code's file of servers empty
+	e2 := e
+	e2.BrowserMCP = ""
+	for _, agent := range []string{"claude", "opencode"} {
+		mcp, settings, p := build(agent, false, e2)
+		if strings.Contains(mcp+settings, "browser-mcp") || strings.Contains(settings, "mcp__browser") || strings.Contains(mcp, "browser_browser") ||
+			strings.Contains(noteOf(p), "gives you a browser") {
+			t.Errorf("%s without the browser: %s %s", agent, mcp, settings)
+		}
+		if agent == "claude" && (slices.Contains(p.Argv, "--mcp-config") || !strings.Contains(mcp, `"mcpServers": {}`)) {
+			t.Errorf("claude without servers: %v %s", p.Argv, mcp)
+		}
+	}
+
+	// an app's MCP server named as the browser: refused, not merged
+	e3 := e
+	e3.Apps = &Apps{MCP: map[string]MCP{tools.MCPServer: {URL: "http://127.0.0.1:1/mcp", TokenVar: "T"}}}
+	if _, err := Build(Request{Agent: "claude", KeyID: "openrouter", KeyKind: "openrouter", ID: "abcdefghij", Dir: filepath.Join(h, "practice")}, e3); err == nil {
+		t.Error("an app's MCP server by the browser's name: no error")
 	}
 }

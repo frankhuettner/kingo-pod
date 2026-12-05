@@ -486,7 +486,7 @@ func (a *App) appsUp(ctx context.Context, want string) error {
 }
 
 // loginHint says where the logins of c's apps are: those with one (n8n,
-// CloudBeaver, Qdrant's key, Jupyter's token); where: " in a terminal",
+// CloudBeaver, Metabase, Qdrant's key, Jupyter's token); where: " in a terminal",
 // or "".
 func loginHint(c apps.Course, where string) string {
 	var labels []string

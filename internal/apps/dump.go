@@ -21,6 +21,9 @@ type Database struct {
 	// Noise are the tables the app writes by itself, without the student:
 	// they alone do not make a backup another.
 	Noise []string
+	// Skip are the tables a backup leaves out whole, rows and schema: what
+	// the app makes again by itself (Metabase's search index, part 7b).
+	Skip []string
 }
 
 // database is the database name of the course, as a backup takes it.
@@ -47,7 +50,7 @@ func (c Course) Databases() []Database {
 	}
 	for _, a := range c.Apps() {
 		if a.DB {
-			out = append(out, Database{Name: a.Name, Logs: a.Logs, Noise: a.Noise})
+			out = append(out, Database{Name: a.Name, Logs: a.Logs, Noise: a.Noise, Skip: a.Skip})
 		}
 	}
 	return out

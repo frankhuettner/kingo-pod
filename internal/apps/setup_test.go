@@ -29,7 +29,7 @@ func withApps(t *testing.T) (c Course, f *fake, n8n *fakeapps.N8n, lf *fakeapps.
 	n8n, lf = &fakeapps.N8n{}, &fakeapps.Langflow{}
 	n, _ := Lookup("n8n")
 	l, _ := Lookup("langflow")
-	f = &fake{live: true, n8nSQL: n8n.SQL, apps: map[string]func() func(){
+	f = &fake{live: true, appSQL: map[string]func(string) string{"n8n": n8n.SQL}, apps: map[string]func() func(){
 		c.Container("n8n"):      func() func() { return fakeapps.Serve(t, c.HostPort(n), n8n) },
 		c.Container("langflow"): func() func() { return fakeapps.Serve(t, c.HostPort(l), lf) },
 	}}

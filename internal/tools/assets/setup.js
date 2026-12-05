@@ -1,6 +1,6 @@
-// Loaded by look and clickthrough before their script, with node --require (kingo 2.0: internal/tools; from kingo
-// 1.4, setup/claude/clickthrough-setup.js, with the reviews of 15 Nov 2026). chromium.launch() of playwright-core then
-// starts kingo's browser:
+// Loaded by look and clickthrough before their script, and by browser-mcp before Playwright's MCP server, with node
+// --require (kingo 2.0: internal/tools; from kingo 1.4, setup/claude/clickthrough-setup.js, with the reviews of 15 Nov
+// 2026). chromium.launch() of playwright-core then starts kingo's browser:
 //   - without a window, and without Chrome's own sandbox: nono is the sandbox, as for look
 //   - through nono's proxy, for pages on the internet. A program in the sandbox reaches the internet only through
 //     that proxy. Under Linux Chrome finds it in HTTPS_PROXY by itself; on a Mac Chrome takes the system's settings
@@ -62,6 +62,12 @@
 // What stays open: a page of the internet could open a WebSocket to the dev server (lock 2 cannot see WebSockets);
 // it reaches the student's dev server and nothing else, and Vite answers only its own page there.
 //
+// Playwright's MCP server (browser-mcp, part 7c; why it differs: the top of browser-mcp). The server is a script of
+// playwright-core like any other, and every lock above holds for it. What setup.js does for it, in the server's own
+// process only (KINGO_BROWSER_MCP, which no process it starts inherits): browser.bind() answers itself and opens
+// nothing, the reasons of lock 2 also go to the page's console, which the agent reads in the tool's answer, and the
+// profile of the session (KINGO_BROWSER_PROFILE) goes when the server ends.
+//
 // The open laptop (KINGO_OPEN_LAPTOP=1: kpcy, kpcyl, kpoy; Frank, 2 Dec 2026: "1. a", and for the pages "1. B"). The
 // student started the agent without questions, and the sandbox opens every port on this laptop to it. Lock 1 then
 // sends every scheme to nono's proxy, and this laptop's addresses directly. Lock 2 stays, with the rule of the dev
@@ -81,18 +87,30 @@ const { pathToFileURL, fileURLToPath } = require('url');
 if (!process.env.KINGO_PLAYWRIGHT) throw new Error('setup.js is for look and clickthrough: run the script with  clickthrough <script.cjs>');
 const PW_HOME = fs.realpathSync(process.env.KINGO_PLAYWRIGHT);   // the shims name the folder of kingo's copy
 const PW_CORE = path.join(PW_HOME, 'node_modules', 'playwright-core');
+// Read once and taken out of the environment: a clickthrough that the server's code starts is clickthrough again, and
+// cannot delete the server's profile.
+const MCP = process.env.KINGO_BROWSER_MCP === '1';
+const PROFILE = MCP && /^kingo-browser\.[A-Za-z0-9]+$/.test(path.basename(process.env.KINGO_BROWSER_PROFILE || '')) ?
+  process.env.KINGO_BROWSER_PROFILE : '';
+delete process.env.KINGO_BROWSER_MCP;
+delete process.env.KINGO_BROWSER_PROFILE;
+const WHO = MCP ? 'browser-mcp' : 'clickthrough';
 
 const MISSING_LIBRARY = 'the browser cannot start: a library of the system is missing. You cannot install it from inside ' +
   'the sandbox, so do not try. Ask the student to run this in their own terminal, and to say yes to the question:  kp setup';
 const OPEN_CLOSED = 'In the open laptop, your script and the pages of this laptop reach every port on it; a page of the ' +
   'internet gets https only, so that it cannot reach the services on this laptop. To open a page of this laptop, send the ' +
   'tab there with page.goto in your script.';
-const CLOSED = 'clickthrough opens https pages and files; http addresses and WebSockets are closed, so that no page can ' +
-  'reach the services on this laptop. For a dev server on this laptop: clickthrough --dev <port>.';
-const ONE_COPY = 'clickthrough gives every script kingo\'s playwright-core, whose browser keeps the pages away from the ' +
-  'services on this laptop. Use  require(\'playwright-core\')  and  chromium.launch().';
 const NOWHERE = '127.0.0.1:9';   // the discard port: nothing listens there, so what is sent there goes nowhere
 const DEV = /^[1-9][0-9]{0,4}$/.test(process.env.KINGO_CLICKTHROUGH_DEV || '') ? process.env.KINGO_CLICKTHROUGH_DEV : '';
+const CLOSED = MCP ?
+  'browser-mcp opens https pages' + (DEV ? ' and the dev server on port ' + DEV : '') + '; http addresses and WebSockets ' +
+    'of other services on this laptop are closed, so that no page can reach them.' :
+  'clickthrough opens https pages and files; http addresses and WebSockets are closed, so that no page can reach the ' +
+    'services on this laptop. For a dev server on this laptop: clickthrough --dev <port>.';
+const ONE_COPY = MCP ? 'browser-mcp runs kingo\'s playwright-core only.' :
+  'clickthrough gives every script kingo\'s playwright-core, whose browser keeps the pages away from the services on this ' +
+    'laptop. Use  require(\'playwright-core\')  and  chromium.launch().';
 const OPEN = process.env.KINGO_OPEN_LAPTOP === '1';
 const DEV_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 // Arguments for Chrome that would change where it connects, past lock 1. Chrome takes "-" for "--" too.
@@ -102,8 +120,8 @@ const NOT_THESE_ARGS = /^--?(proxy-|no-proxy-server|host-rules|host-resolver-rul
 const PLAYWRIGHT = /^(playwright-core|playwright)(\/.*)?$/;            // a name, as require and import take it
 const A_COPY = /[\\/]node_modules[\\/](playwright|playwright-core)[\\/]/;  // a file of a copy, by its path
 const ours = (file) => file === PW_CORE || file.startsWith(PW_CORE + path.sep);
-const anotherCopy = (file) => new Error('clickthrough: the script loads a copy of Playwright of its own (' + file + '). ' + ONE_COPY);
-const notInOurs = (name, e) => new Error('clickthrough: ' + name + ' is not in kingo\'s playwright-core (' +
+const anotherCopy = (file) => new Error(WHO + ': the script loads a copy of Playwright of its own (' + file + '). ' + ONE_COPY);
+const notInOurs = (name, e) => new Error(WHO + ': ' + name + ' is not in kingo\'s playwright-core (' +
   String(e && e.message).split('\n')[0] + '). ' + ONE_COPY);
 
 const resolveFilename = Module._resolveFilename;   // require, require.resolve and createRequire
@@ -158,7 +176,7 @@ function proxy() {
 
 function noClientCertificates(o) {
   if (o.clientCertificates && o.clientCertificates.length) {
-    throw new Error('clickthrough: clientCertificates is closed here. For them Playwright puts a proxy of its own in front ' +
+    throw new Error(WHO + ': clientCertificates is closed here. For them Playwright puts a proxy of its own in front ' +
       'of the browser, and that proxy would open http again. ' + CLOSED);
   }
   delete o.clientCertificates;
@@ -169,7 +187,7 @@ function withKingo(options, persistent) {
   if (persistent) noClientCertificates(o);   // launchPersistentContext takes the options of a context too
   const theirs = (o.args || []).filter((a) => NOT_THESE_ARGS.test(String(a)));
   if (theirs.length) {
-    throw new Error('clickthrough: ' + theirs.join(' ') + ' is closed here: clickthrough itself says where the browser ' +
+    throw new Error(WHO + ': ' + theirs.join(' ') + ' is closed here: ' + WHO + ' itself says where the browser ' +
       'connects. ' + CLOSED);
   }
   o.executablePath = process.env.KINGO_BROWSER;
@@ -243,12 +261,16 @@ function fromOwn(request, own) {
   }
 }
 const told = new Set();
-function tell(url, why) {
+// tell says once why lock 2 closed an address. In browser-mcp the agent does not see stderr: the page's console, which
+// the server shows in its tool's answer, says it too (frame: the one that asked, if known).
+function tell(url, why, frame) {
   let where = String(url);
   try { where = new URL(where).origin; } catch (e) { /* keep it as it is */ }
   if (told.has(where + why)) return;
   told.add(where + why);
-  process.stderr.write('clickthrough: closed ' + where + ' (' + why + '). ' + (OPEN ? OPEN_CLOSED : CLOSED) + '\n');
+  const said = WHO + ': closed ' + where + ' (' + why + '). ' + (OPEN ? OPEN_CLOSED : CLOSED);
+  process.stderr.write(said + '\n');
+  if (MCP && frame) frame.evaluate((m) => console.warn(m), said).catch(() => {});
 }
 
 const done = new WeakSet();   // the prototypes that are wrapped already
@@ -272,7 +294,9 @@ function stop(route) {
   const request = route.request();
   const url = request.url();
   if (!closed(url) || (OPEN ? fromOwn(request, ownPage) : isDev(url) && fromOwn(request, isDev))) return null;
-  tell(url, OPEN ? 'a page of the internet asked for it' : isDev(url) ? 'a page that does not come from the dev server asked for it' : 'a page asked for it');
+  let frame = null;
+  try { frame = request.frame(); } catch (e) { /* a service worker's request */ }
+  tell(url, OPEN ? 'a page of the internet asked for it' : isDev(url) ? 'a page that does not come from the dev server asked for it' : 'a page asked for it', frame);
   return route.abort('blockedbyclient').catch(() => {});
 }
 // Every route of the script asks lock 2 first, in whatever order Playwright asks the routes.
@@ -346,7 +370,7 @@ async function lock(context, options) {
       try { u = new URL(frame.url()); } catch (e) { return; }
       if ((u.protocol === 'http:' || u.protocol === 'https:') && !DEV_HOSTS.includes(u.hostname)) foreign.add(page);
     });
-    if (!OPEN) page.on('websocket', (ws) => { if (!isDev(ws.url())) tell(ws.url(), 'a page asked for a WebSocket'); });
+    if (!OPEN) page.on('websocket', (ws) => { if (!isDev(ws.url())) tell(ws.url(), 'a page asked for a WebSocket', page.mainFrame()); });
   };
   context.pages().forEach(watch);
   context.on('page', watch);
@@ -355,12 +379,12 @@ async function lock(context, options) {
 
 // ── the ways to a browser ──────────────────────────────────────────────────────
 const closedWay = (what) => async function () {
-  throw new Error('clickthrough: ' + what + ' is closed here: a client there could make a context with a proxy of its ' +
-    'own, past the locks of clickthrough. Start the browser with  chromium.launch()  and use its pages.');
+  throw new Error(WHO + ': ' + what + ' is closed here: a client there could make a context with a proxy of its ' +
+    'own, past the locks of ' + WHO + '.' + (MCP ? '' : ' Start the browser with  chromium.launch()  and use its pages.'));
 };
 function onlyChromium(type) {
   if (type.name() !== 'chromium') {
-    throw new Error('clickthrough has one browser, Chrome: use chromium, not ' + type.name() + '.');
+    throw new Error(WHO + ' has one browser, Chrome: use chromium, not ' + type.name() + '.');
   }
 }
 function lockBrowser(browser) {
@@ -375,7 +399,13 @@ function lockBrowser(browser) {
     return lock(await newContext.call(this, o), o);
   };
   proto.newBrowserCDPSession = closedWay('browser.newBrowserCDPSession()');
-  proto.bind = closedWay('browser.bind()');
+  if (MCP) {
+    // Playwright's MCP server binds every browser it starts: an answer, and nothing listens (see the top)
+    proto.bind = async function () { return { endpoint: '' }; };
+    proto.unbind = async function () {};
+  } else {
+    proto.bind = closedWay('browser.bind()');
+  }
   return browser;
 }
 
@@ -386,23 +416,30 @@ const launchPersistentContext = types.launchPersistentContext;
 // On a Mac, Chrome registers a Mach service for its helper programs; kingo's profile allows it. Should a Mac refuse it
 // all the same, Chrome stops at its start, and it starts again as one program (kingo 1.4 did this for look only), and
 // says so. KINGO_BROWSER_MODE=multi forbids that: so the CI sees whether the profile's rule works.
-types.launch = async function (options) {
-  onlyChromium(this);
-  try { return lockBrowser(await launch.call(this, withKingo(options))); } catch (e) {
+// Both ways to start Chrome: launch (look, clickthrough) and launchPersistentContext (browser-mcp, and scripts).
+async function started(start) {
+  try { return await start(); } catch (e) {
     const mode = process.env.KINGO_BROWSER_MODE;
     if (process.platform !== 'darwin' || mode === 'single' || mode === 'multi') throw explain(e);
     process.stderr.write('kingo-pod: Chrome did not start as usual here, so it runs as one program now.\n');
     process.env.KINGO_BROWSER_MODE = 'single';
-    try { return lockBrowser(await launch.call(this, withKingo(options))); } catch (e2) { throw explain(e2); }
+    try { return await start(); } catch (e2) { throw explain(e2); }
   }
+}
+types.launch = async function (options) {
+  onlyChromium(this);
+  return lockBrowser(await started(() => launch.call(this, withKingo(options))));
 };
 types.launchPersistentContext = async function (dir, options) {
   onlyChromium(this);
-  let context;
-  try { context = await launchPersistentContext.call(this, dir, withKingo(options, true)); } catch (e) { throw explain(e); }
+  const context = await started(() => launchPersistentContext.call(this, dir, withKingo(options, true)));
   if (context.browser()) lockBrowser(context.browser());
   return lock(context, options);
 };
 types.launchServer = closedWay('chromium.launchServer()');
+if (PROFILE) {
+  // The server closes its browser before it ends (on SIGTERM and SIGINT, and when its input closes), then exits.
+  process.on('exit', () => { try { fs.rmSync(PROFILE, { recursive: true, force: true }); } catch (e) { /* gone */ } });
+}
 types.connect = closedWay('chromium.connect()');
 types.connectOverCDP = closedWay('chromium.connectOverCDP()');

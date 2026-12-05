@@ -532,6 +532,9 @@ func appsSection(names []string) string {
 	if slices.Contains(names, "cloudbeaver") {
 		b.WriteString("- CloudBeaver is the student's page for SQL in the browser. You do not reach it; use `psql`.\n")
 	}
+	if slices.Contains(names, "metabase") {
+		b.WriteString("- Metabase is the student's page for charts and dashboards. You do not reach it; use `psql`.\n")
+	}
 	if slices.Contains(names, "mail") {
 		b.WriteString("- Mail has no page or API for you. Its mails are rows in the schema `n8n_workshop_mail`, which you read with `psql` while it holds the course's mailbox; a mailbox of the student's own you cannot read.\n")
 	}

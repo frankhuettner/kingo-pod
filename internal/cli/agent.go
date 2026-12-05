@@ -165,9 +165,17 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err != nil {
 		return err
 	}
-	tdir, read := a.writeTools(ctx)
+	tdir, read, ready := a.writeTools(ctx)
 	if pkgs := a.browserNeeds(ctx); len(pkgs) > 0 {
 		fmt.Fprintln(a.Err, "! "+lacksPackages(pkgs))
+	}
+	// the project's browser, when its programs are there this start
+	browserMCP := ""
+	switch {
+	case p.Browser && ready:
+		browserMCP = tools.MCPCommand(tdir)
+	case p.Browser:
+		fmt.Fprintln(a.Err, "! The agent starts without its browser this time: kingo-pod could not set it up (see above).")
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -190,7 +198,8 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		Places: a.Places, GOOS: a.GOOS, Kingo: self, Nono: nono, Program: prog,
 		NonoList: s.NonoList, Upstream: up, UpstreamCA: upCA, Parent: a.Environ(), WSL: a.WSL,
 		ServerPort: port, Tools: tdir, ToolsRead: read, DevPort: a.devPort(appPorts), AppPorts: appPorts, Apps: a.agentApps(p),
-		KeyCache: max(cache, 0),
+		KeyCache:   max(cache, 0),
+		BrowserMCP: browserMCP,
 	})
 	if err != nil {
 		return err
@@ -316,9 +325,10 @@ func (a *App) get(ctx context.Context, it fetch.Item) (string, error) {
 }
 
 // writeTools gets what look and clickthrough need and writes them for this
-// session; it returns their folder and the fixed copies the sandbox must
-// read for them. Without them the agent starts all the same.
-func (a *App) writeTools(ctx context.Context) (string, []string) {
+// session; it returns their folder, the fixed copies the sandbox must read
+// for them, and whether all of them are there (ready: also for the
+// project's browser). Without them the agent starts all the same.
+func (a *App) writeTools(ctx context.Context) (string, []string, bool) {
 	share := a.Places.Programs()
 	var p tools.Paths
 	var read []string
@@ -352,9 +362,9 @@ func (a *App) writeTools(ctx context.Context) (string, []string) {
 	dir, err := tools.Write(a.Places.Programs(), p)
 	if err != nil {
 		fmt.Fprintf(a.Err, "! kingo-pod could not write look and clickthrough: %v\n", err)
-		return "", nil
+		return "", nil, false
 	}
-	return dir, read
+	return dir, read, !failed && p.Ready()
 }
 
 // appPorts are the ports no dev server may have, because apps answer

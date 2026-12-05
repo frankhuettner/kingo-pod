@@ -12,6 +12,7 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
 
 func projects(t *testing.T, l *laptop) *project.List {
@@ -320,5 +321,59 @@ func TestShortThroughALink(t *testing.T) {
 	}
 	if got := a.short("/opt/x"); got != "/opt/x" {
 		t.Errorf("%s", got)
+	}
+}
+
+// kp projects browser on|off: the project's agents get Playwright's MCP
+// server from their next start, or no longer; only when its programs are
+// there, else the warning and nothing of it (part 7c).
+func TestProjectsBrowser(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	installed(t, l, "nono", "claude")
+	if r := l.run("", "projects", "browser", "maybe", dir); r.code == 0 || !strings.Contains(r.err, "takes on or off") {
+		t.Errorf("maybe: %d %q", r.code, r.err)
+	}
+	if r := l.run("", "projects", "browser", "on", "~/elsewhere"); r.code == 0 || !strings.Contains(r.err, "is not a kingo-pod project") {
+		t.Errorf("not a project: %d %q", r.code, r.err)
+	}
+	r := l.run("", "projects", "browser", "on", "~/projects/practice")
+	if r.code != 0 || !strings.Contains(r.out, "✓ The agents of practice have a browser from their next start") || !projects(t, l).Projects[0].Browser {
+		t.Fatalf("on: %d %q %q", r.code, r.out, r.err)
+	}
+	if r := l.run("", "projects", "browser", "on", "~/projects/practice"); !strings.Contains(r.out, "have a browser already") {
+		t.Errorf("on again: %q", r.out)
+	}
+	if r := l.run("", "projects"); !strings.Contains(r.out, "browser") {
+		t.Errorf("the list does not say so: %q", r.out)
+	}
+	mcpFile := func() string {
+		data, _ := os.ReadFile(filepath.Join(agentDir(t, l, "claude"), "kingo-mcp.json"))
+		return string(data)
+	}
+
+	// the programs are not there (no download here): no browser, and why
+	r = l.run("", "kpc", dir)
+	if r.code != 0 || !strings.Contains(r.err, "starts without its browser this time") || strings.Contains(mcpFile(), "browser-mcp") {
+		t.Errorf("without the programs: %d %q %s", r.code, r.err, mcpFile())
+	}
+
+	// with them, and playwright-core's MCP server
+	installed(t, l, "browser", "node", "playwright")
+	it, _ := versions.Item("playwright", versions.Platform())
+	server := filepath.Join(it.Dir(l.places.Programs()), "node_modules", "playwright-core", "lib", "entry", "mcp.js")
+	os.MkdirAll(filepath.Dir(server), 0o755)
+	os.WriteFile(server, nil, 0o644)
+	if r := l.run("", "kpc", dir); r.code != 0 || strings.Contains(r.err, "without its browser") || !strings.Contains(mcpFile(), "/bin/browser-mcp") {
+		t.Errorf("with the programs: %d %q %s", r.code, r.err, mcpFile())
+	}
+
+	r = l.run("", "projects", "browser", "off", "~/projects/practice")
+	if r.code != 0 || !strings.Contains(r.out, "✓ The agents of practice have no browser from their next start") || projects(t, l).Projects[0].Browser {
+		t.Fatalf("off: %d %q %q", r.code, r.out, r.err)
+	}
+	l.run("", "kpc", dir)
+	if strings.Contains(mcpFile(), "browser-mcp") {
+		t.Errorf("off, and the agent still gets it: %s", mcpFile())
 	}
 }

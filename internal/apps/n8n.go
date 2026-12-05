@@ -84,10 +84,11 @@ func init() {
 			}
 			return [][2]string{{"Email", sec.N8n.Email}, {"Password", sec.N8n.Password}}
 		},
+		// in n8n's table (Frank, 1 Dec)
 		reset: &reset{ask: "Give n8n a new password?", say: "Your workflows and credentials stay. Use the new password from then on.",
 			do: func(ctx context.Context, m *Manager, c Course, sec *Secrets, save func() error) error {
-				return m.resetN8n(ctx, c, sec, save)
-			}},
+				return m.resetN8nLogin(ctx, c, sec, save)
+			}, postgres: true},
 	}
 }
 
@@ -272,15 +273,11 @@ func (m *Manager) resetN8nLogin(ctx context.Context, c Course, sec *Secrets, sav
 	if err != nil {
 		return err
 	}
-	// bcrypt's alphabet has no quote; through stdin, so that ps shows nothing
+	// bcrypt's alphabet has no quote
 	sql := fmt.Sprintf(`UPDATE "user" SET password = '%s', "mfaEnabled" = false WHERE "roleSlug" = 'global:owner' RETURNING email;`, hash)
-	out, err := m.psql(ctx, c, "n8n", strings.NewReader(sql), "-At")
+	email, err := m.newPassword(ctx, c, "n8n", sql)
 	if err != nil {
-		return fmt.Errorf("kingo-pod could not give n8n a new password: %w", err)
-	}
-	email, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	if email == "" {
-		return errors.New("kingo-pod could not give n8n a new password, because n8n has no account")
+		return err
 	}
 	sec.N8n.Email, sec.N8n.Password = email, pw
 	return save()

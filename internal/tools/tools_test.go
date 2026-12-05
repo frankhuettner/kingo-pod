@@ -16,10 +16,10 @@ func TestWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"bin/look", "bin/clickthrough"} {
+	for _, name := range []string{"bin/look", "bin/clickthrough", "bin/browser-mcp", "launch.sh"} {
 		path := filepath.Join(dir, name)
 		fi, err := os.Stat(path)
-		if err != nil || fi.Mode().Perm() != 0o755 {
+		if err != nil || (fi.Mode().Perm() != 0o755) != (name == "launch.sh") {
 			t.Fatalf("%s: %v %v", name, fi, err)
 		}
 		data, _ := os.ReadFile(path)
@@ -32,7 +32,7 @@ func TestWrite(t *testing.T) {
 	}
 	// the shims say what to do when the copies are not there
 	out, err := exec.Command(filepath.Join(dir, "bin", "look"), "page.html").CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "the browser is not there yet. Ask the student to run this in their own terminal:  kp update") {
+	if err == nil || !strings.Contains(string(out), "look: Node.js is not there yet. Ask the student to run this in their own terminal:  kp update") {
 		t.Errorf("look without a browser: %v %s", err, out)
 	}
 	out, err = exec.Command(filepath.Join(dir, "bin", "clickthrough"), "--help").CombinedOutput()
@@ -42,6 +42,40 @@ func TestWrite(t *testing.T) {
 	out, _ = exec.Command(filepath.Join(dir, "bin", "clickthrough"), "--dev", "05173", "x.cjs").CombinedOutput()
 	if !strings.Contains(string(out), "without leading zeros") {
 		t.Errorf("--dev 05173: %s", out)
+	}
+	// browser-mcp: kingo's settings only, and it says what to do without the copies
+	out, err = exec.Command(filepath.Join(dir, "bin", "browser-mcp"), "--isolated").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "it takes no arguments") {
+		t.Errorf("browser-mcp --isolated: %v %s", err, out)
+	}
+	out, err = exec.Command(filepath.Join(dir, "bin", "browser-mcp")).CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "Node.js is not there yet") {
+		t.Errorf("browser-mcp without Node.js: %v %s", err, out)
+	}
+	mcp, _ := os.ReadFile(filepath.Join(dir, "bin", "browser-mcp"))
+	start := string(mcp)[strings.Index(string(mcp), "\nrun "):]
+	for _, want := range []string{"lib/entry/mcp.js", "--no-webmcp", "--block-service-workers", "--headless", "--ignore-roots",
+		`--output-dir "$out"`, "KINGO_BROWSER_MCP=1", `--executable-path "$browser"`} {
+		if !strings.Contains(string(mcp), want) {
+			t.Errorf("browser-mcp lacks %q", want)
+		}
+	}
+	// what would open more: files, other browsers, a port
+	for _, not := range []string{"--allow-unrestricted-file-access", "--isolated", "--port", "--cdp-endpoint", "--extension", "--endpoint"} {
+		if strings.Contains(start, not) {
+			t.Errorf("browser-mcp starts the server with %s", not)
+		}
+	}
+	// one launcher: each script sources it, and only it starts Node.js
+	launch, _ := os.ReadFile(filepath.Join(dir, "launch.sh"))
+	if !strings.Contains(string(launch), `--require "$here/setup.js"`) || strings.Contains(string(launch), "__") {
+		t.Errorf("launch.sh:\n%s", launch)
+	}
+	for _, name := range []string{"bin/look", "bin/clickthrough", "bin/browser-mcp"} {
+		data, _ := os.ReadFile(filepath.Join(dir, name))
+		if !strings.Contains(string(data), `. "$here/launch.sh"`) || strings.Contains(string(data), `exec "$node"`) {
+			t.Errorf("%s does not start through launch.sh", name)
+		}
 	}
 
 	// the same again: the same folder; other paths: another, and the one before stays
@@ -69,8 +103,52 @@ func TestWrite(t *testing.T) {
 	}
 }
 
+// The dev server's port: one check for clickthrough --dev and browser-mcp
+// (launch.sh): not an app's port, not nono's proxy, a port.
+func TestDevPortProblem(t *testing.T) {
+	dir, err := Write(t.TempDir(), Paths{Node: "/x/node", Browser: "/x/chrome", Playwright: "/x/pw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for port, want := range map[string]string{"5173": "", "05173": "without leading zeros", "70000": "is not a port", "5678": "a port of the course's apps",
+		"8080": "nono's proxy", "": "without leading zeros"} {
+		cmd := exec.Command("bash", "-c", `me=t; here=$1; . "$here/launch.sh"; dev_port_problem "$2"`, "x", dir, port)
+		cmd.Env = []string{"KINGO_APP_PORTS=5678 7860", "HTTPS_PROXY=http://nono:secret@127.0.0.1:8080", "PATH=/usr/bin:/bin"}
+		out, _ := cmd.CombinedOutput()
+		if want == "" && len(out) != 0 || want != "" && !strings.Contains(string(out), want) {
+			t.Errorf("%q: %q, want %q", port, out, want)
+		}
+	}
+}
+
+// Ready: the three copies and the MCP server of playwright-core.
+func TestReady(t *testing.T) {
+	d := t.TempDir()
+	p := Paths{Node: filepath.Join(d, "node"), Browser: filepath.Join(d, "chrome"), Playwright: filepath.Join(d, "pw")}
+	if p.Ready() {
+		t.Error("ready without anything")
+	}
+	os.WriteFile(p.Node, nil, 0o755)
+	os.WriteFile(p.Browser, nil, 0o755)
+	mcp := filepath.Join(p.Playwright, "node_modules", "playwright-core", "lib", "entry", "mcp.js")
+	if p.Ready() {
+		t.Error("ready without the MCP server")
+	}
+	os.MkdirAll(filepath.Dir(mcp), 0o755)
+	os.WriteFile(mcp, nil, 0o644)
+	if !p.Ready() {
+		t.Error("not ready with all")
+	}
+}
+
+func TestBrowserNote(t *testing.T) {
+	if n := BrowserNote(5173); !strings.Contains(n, "port 5173") || strings.Contains(n, "$KINGO") || !strings.Contains(n, "opens no file") {
+		t.Errorf("%s", n)
+	}
+}
+
 func TestBriefingNamesBoth(t *testing.T) {
-	for _, want := range []string{"look <file.html>", "clickthrough <script.cjs>", "--dev <port>", "$KINGO_DEV_PORT"} {
+	for _, want := range []string{"look <file.html>", "clickthrough <script.cjs>", "--dev <port>", "$KINGO_DEV_PORT", "kp projects browser on"} {
 		if !strings.Contains(Briefing, want) {
 			t.Errorf("the briefing lacks %q", want)
 		}
