@@ -32,6 +32,7 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 	w.giveKey(dir)
 	was := *w
 	was.bin = old
+	t.Cleanup(func() { w.down(t, dir) }) // with this kingo-pod, which also checks that every app stopped in time
 	if code, _, e := was.kingo(dir, "up"); code != 0 {
 		t.Fatalf("up with the last release: %s", e)
 	}

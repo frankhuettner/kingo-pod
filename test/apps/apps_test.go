@@ -182,15 +182,15 @@ func (w *world) up(t *testing.T, dir string) (out, errOut string) {
 }
 
 // down stops the apps of the course in dir, and logs how long it took and
-// each container's exit code: 137 is one that let SIGTERM pass and was
-// killed after Podman's 10 s. Only logged for now, to find the app that
-// makes a down take 10 s.
+// each container's exit code. It fails for a container Podman had to kill
+// (137): every app must end on SIGTERM within its time (part 6q).
 func (w *world) down(t *testing.T, dir string) (code int, out string) {
 	t.Helper()
 	began := time.Now()
 	code, out, _ = w.kingo(dir, "down")
-	codes, _ := w.podman("", "ps", "-a", "--format", "{{.Names}} {{.ExitCode}}")
-	t.Logf("down took %s; the containers' exit codes:\n%s", time.Since(began).Round(100*time.Millisecond), codes)
+	took := time.Since(began).Round(100 * time.Millisecond)
+	codes, _ := w.podman("", "ps", "-a", "--filter", "name=^kingo-pod-", "--format", "{{.Names}} {{.ExitCode}}")
+	t.Logf("down took %s; the containers' exit codes:\n%s", took, codes)
 	// 137: Podman killed it after its time to stop; every app must end on
 	// SIGTERM (part 6q: n8n and Langflow did not while PostgreSQL stopped
 	// beside them, and each kp down took 10 s)
@@ -200,6 +200,35 @@ func (w *world) down(t *testing.T, dir string) (code int, out string) {
 		}
 	}
 	return code, out
+}
+
+// allContainers are the containers of the course c with every app
+// (allApps): 8, with n8n's runners (part 6b), Qdrant (6d), CloudBeaver
+// (6e), Jupyter (6f) and Mail (6g) beside PostgreSQL, n8n and Langflow.
+func allContainers(t *testing.T, w *world, c string) map[string]string {
+	t.Helper()
+	ids := w.ids(c)
+	if len(ids) != 8 {
+		t.Fatalf("containers: %v", ids)
+	}
+	return ids
+}
+
+// jupyterAndMail checks, in the course c with every app, that Jupyter
+// answers with the token kingo-pod holds now, and that Mail's container
+// runs: after a lost secrets file or PostgreSQL made anew.
+func jupyterAndMail(t *testing.T, w *world, c string) {
+	t.Helper()
+	sec, err := apps.LoadSecrets(w.places.AppsSecrets(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !answers("http://127.0.0.1:10916/api/status?token=" + sec.Get("jupyter", "token")) {
+		t.Error("Jupyter does not answer with the token kingo-pod holds")
+	}
+	if s := w.ids(c)[box(c, "mail")]; !strings.HasSuffix(s, "running") {
+		t.Errorf("Mail: %q", s)
+	}
 }
 
 // fakeKey looks like an OpenRouter key to kingo (the shape of goodKey in
@@ -589,10 +618,7 @@ func TestAppsInPodman(t *testing.T) {
 	if !answers("http://127.0.0.1:7706/healthz/readiness") || !answers("http://127.0.0.1:9888/health") {
 		t.Error("an app does not answer")
 	}
-	first := w.ids(c)
-	if len(first) != 8 { // with n8n's runners (part 6b), Qdrant (6d), CloudBeaver (6e), Jupyter (6f) and Mail (6g)
-		t.Fatalf("containers: %v", first)
-	}
+	first := allContainers(t, w, c)
 	// what the images take on disk, for what kp status and doctor say
 	t.Logf("the images:\n%s", w.podmanOut(t, "images", "--format", "{{.Repository}}:{{.Tag}} {{.Size}}"))
 	// what each app takes in memory once it runs, for App.Memory (part 6i)
@@ -1580,8 +1606,10 @@ func TestAppsInPodman(t *testing.T) {
 // found again, in a course of its own beside TestAppsInPodman, so that the
 // CI runs both at once (Frank, 5 Dec 2026: "können wir ci beschleunigen?").
 // The course is apps-2027 again, for the same ports, with every app, so
-// that down and up, a lost secrets file and PostgreSQL anew meet Jupyter's
-// token, Mail's roles and Mail's reconnect.
+// that down and up, a lost secrets file and PostgreSQL anew meet Jupyter
+// and Mail too: after each, Jupyter answers with the token kingo-pod holds
+// now, and Mail's container runs (jupyterAndMail). Mail's own connection to
+// PostgreSQL needs a mailbox, which only TestAppsInPodman sets up.
 //
 // What this gives up against the old order, where these subtests ran after
 // every other one on one course: the data the others left. down and up, a
@@ -1593,10 +1621,7 @@ func TestAppsInPodman(t *testing.T) {
 func TestAppsLifecycleInPodman(t *testing.T) {
 	w, dir, c, _, _ := startCourse(t, "apps-2027", allApps) // ports +2028, as in TestAppsInPodman
 	pg, n8n, lf := box(c, "postgres"), box(c, "n8n"), box(c, "langflow")
-	first := w.ids(c)
-	if len(first) != 8 { // as in TestAppsInPodman
-		t.Fatalf("containers: %v", first)
-	}
+	first := allContainers(t, w, c)
 	if !answers("http://127.0.0.1:7706/healthz/readiness") || !answers("http://127.0.0.1:9888/health") {
 		t.Fatal("an app does not answer")
 	}
@@ -1604,10 +1629,12 @@ func TestAppsLifecycleInPodman(t *testing.T) {
 	// down and up, with a port another program holds in between: up fails
 	// at its check of the ports, then starts the same containers
 	t.Run("down, then up: the same containers, after a port another program held", func(t *testing.T) {
-		running := false
-		defer func() { // whatever failed, the later subtests need the apps
-			if !running {
-				w.kingo(dir, "up")
+		upAgain := false
+		defer func() { // a failure before the last up: the later subtests still need the apps
+			if !upAgain {
+				if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+					t.Errorf("up for the later subtests: %d %s", code, errOut)
+				}
 			}
 		}()
 		if code, out := w.down(t, dir); code != 0 || !strings.Contains(out, "✓ The apps are stopped now. Your data in the apps stays.") {
@@ -1627,10 +1654,10 @@ func TestAppsLifecycleInPodman(t *testing.T) {
 		if code != 1 || !strings.Contains(errOut, "port 7706, which n8n needs, is taken by another program") {
 			t.Errorf("up with the port taken: %d %s", code, errOut)
 		}
-		if code, _, _ := w.kingo(dir, "up"); code != 0 {
-			t.Fatal("up after the port is free")
+		upAgain = true // tried once: not again, also when it fails or hangs
+		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+			t.Fatalf("up after the port is free: %d %s", code, errOut)
 		}
-		running = true
 		again := w.ids(c)
 		for name, s := range first {
 			if now, ok := again[name]; !ok {
@@ -1696,6 +1723,7 @@ func TestAppsLifecycleInPodman(t *testing.T) {
 		if strings.Count(out, `"label":"kingo-pod"`) != 1 || strings.Count(out, `"label":"agent (kingo-pod)"`) != 1 {
 			t.Errorf("keys: %.400s", out)
 		}
+		jupyterAndMail(t, w, c)
 	})
 
 	// CI runs 46565020212 and 46581155625: after PostgreSQL was made anew,
@@ -1715,6 +1743,7 @@ func TestAppsLifecycleInPodman(t *testing.T) {
 				t.Errorf("%s's /etc/hosts:\n%s", app, hosts)
 			}
 		}
+		jupyterAndMail(t, w, c)
 	})
 
 	// what an unclean shutdown leaves (kingo 1.x, WSL, 14 Sep 2026): a

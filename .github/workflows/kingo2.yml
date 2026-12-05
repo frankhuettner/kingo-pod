@@ -4,10 +4,10 @@ name: kingo 2.0
 # part each, built at the same time; Frank, 5 Dec: "Ja, parallel"). kingo
 # 1.x keeps its own CI on main (ci.yml there). A push that changes only
 # images/ runs none of this: the image is not in apps.toml yet, so the
-# run would test the old one. The images workflow builds it on
-# feature/kingo-2.0 by itself; on a side branch, start it by hand
-# (gh workflow run "kingo 2.0 images" --ref <branch> -f image=<folder>),
-# since a branch's first push would build every image.
+# run would test the old one. The images workflow builds it, on
+# feature/kingo-2.0 only: an image changes there, in a commit of its own,
+# even when the part that needs it is built on a side branch (a run by
+# hand is no way, see below).
 #
 # On a side branch the jobs on macOS are left out: GitHub runs at most 5
 # jobs on macOS at once, and each run had 4 (3 since mac-binary's check
@@ -15,14 +15,14 @@ name: kingo 2.0
 # 5 Dec 2026: "können wir ci beschleunigen?").
 # feature/kingo-2.0 runs them, so each merge is checked on a Mac before a
 # release. On a side branch, Mac-only code gets them when the subject of the
-# pushed commit (the last one of the push) begins with "[mac]". A run by
-# hand is no way: this file is not on the default branch, so GitHub answers
-# a dispatch with 404. The rule is the matrix list &systems below.
+# pushed commit (the last one of the push) begins with "[mac]", as in
+# "[mac] kingo-pod: …". A run by hand is no way: this file is not on the
+# default branch, so GitHub answers a dispatch with 404. The rule is the
+# matrix list &systems below.
 on:
   push:
     branches: [feature/kingo-2.0, "feature/kingo-2.0-*"]
     paths-ignore: ["images/**"]
-  workflow_dispatch:
 
 concurrency:
   group: kingo2-${{ github.ref }}
@@ -97,10 +97,13 @@ jobs:
         with:
           name: kingo-dist
           path: dist
+      - run: test/install/run.sh
       # The macOS program is built on Linux. On a Mac it must carry Go's ad
       # hoc signature and start; Apple silicon refuses unsigned programs.
+      # After the install's test, and also when that failed, so that each
+      # reports on its own (it was the job mac-binary).
       - name: signed ad hoc, and it runs
-        if: runner.os == 'macOS'
+        if: always() && runner.os == 'macOS'
         run: |
           chmod +x dist/kp-darwin-arm64
           codesign -dv dist/kp-darwin-arm64 2>&1 | tee signature.txt
@@ -109,7 +112,6 @@ jobs:
           want="kingo-pod $(cat dist/VERSION)"
           echo "$got"
           [ "$got" = "$want" ]
-      - run: test/install/run.sh
 
   # The real nono and the real Claude Code, started by kingo, with a
   # stand-in for OpenRouter (test/sandbox). It downloads the fixed copies.
