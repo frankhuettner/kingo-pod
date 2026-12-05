@@ -97,9 +97,11 @@ class Service:
 
     def _load_config(self):
         try:
-            mtime = self.paths.config.stat().st_mtime
+            st = self.paths.config.stat()
         except FileNotFoundError:
             return False
+        # settings writes it through a new file and a rename: a new inode each time, also within one tick
+        mtime = (st.st_ino, st.st_mtime_ns)
         if mtime != self.cfg_mtime:
             self.cfg = settings.load(self.paths)
             self.cfg_mtime = mtime
@@ -114,7 +116,8 @@ class Service:
     def serve(self, conn):
         wall, mono = time.time(), time.monotonic()
         while not self.stopping:
-            self._load_config()
+            if not self._load_config():   # gone (kp mailbox forget): back to waiting for one
+                return
             self._supervise_watcher()
             now = time.monotonic()
             jump = (time.time() - wall) - (now - mono)
@@ -136,8 +139,10 @@ class Service:
             notes += list(conn.notifies(timeout=DEBOUNCE))
             # the config of now, not of before the wait: a switch to an own mailbox in the wait
             # must hold for an approval that came with it ("an own mailbox never sends"; CI run
-            # 47512573230 sent such a row with the course's config of 2 s before)
-            self._load_config()
+            # 47512573230 sent such a row with the course's config of 2 s before). outbox.own_now
+            # asks again before each mail. Approvals wait in Postgres for the next full pass.
+            if not self._load_config():
+                return
             self.handle(conn, notes)
 
     def handle(self, conn, notes):

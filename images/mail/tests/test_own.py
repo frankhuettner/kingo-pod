@@ -1,6 +1,7 @@
 """The rules of kingo-pod 2.0 for a person's own mailbox (plan of step 6, part 6g): it never sends, and
 changes and drafts wait while their switch is off. Run at the image's build."""
 
+import tempfile
 import unittest
 from contextlib import nullcontext
 
@@ -63,9 +64,31 @@ class OwnMailbox(unittest.TestCase):
 
     def test_course_mode_refuses_a_stranger(self):
         conn, sent, res = FakeConn(), [], outbox.Result()
-        outbox._send(conn, config(), None, None, dict(ROW), res, lambda *a: sent.append(a))
+        with tempfile.TemporaryDirectory() as d:
+            paths = settings.Paths(d)
+            settings.save(paths, config())
+            outbox._send(conn, config(), None, paths, dict(ROW), res, lambda *a: sent.append(a))
         self.assertEqual((sent, res.failed), ([], 1))
         self.assertTrue(said(conn, "course mode: not an allowed address: boss@example.com"), conn.sql)
+
+    def test_a_switch_to_an_own_mailbox_during_a_pass(self):
+        """The pass began with the course's config; kp mailbox switched to an own mailbox meanwhile (CI run
+        47512573230): the next mail is not sent, also to the own address, which course mode allows."""
+        conn, sent, res = FakeConn(), [], outbox.Result()
+        with tempfile.TemporaryDirectory() as d:
+            paths = settings.Paths(d)
+            settings.save(paths, config(own=True, course_mode=False))
+            outbox._send(conn, config(), None, paths, {**ROW, "to_addrs": ["me@example.org"]}, res,
+                         lambda *a: sent.append(a))
+        self.assertEqual((sent, res.failed), ([], 1))
+        self.assertTrue(said(conn, outbox.OWN_NEVER_SENDS), conn.sql)
+
+    def test_no_config_sends_nothing(self):
+        conn, sent, res = FakeConn(), [], outbox.Result()
+        with tempfile.TemporaryDirectory() as d:
+            outbox._send(conn, config(), None, settings.Paths(d), {**ROW, "to_addrs": ["me@example.org"]}, res,
+                         lambda *a: sent.append(a))
+        self.assertEqual((sent, res.failed), ([], 1))
 
     def test_drafts_wait_while_off(self):
         conn = FakeConn()

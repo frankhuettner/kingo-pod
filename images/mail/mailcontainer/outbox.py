@@ -20,7 +20,7 @@ from email.message import EmailMessage
 from email.policy import SMTP
 from email.utils import formatdate, getaddresses, make_msgid
 
-from . import case
+from . import case, settings
 from .persona import CC_HEADER, SENT_HEADER, TO_HEADER
 from .settings import DRAFTS, SENT, read_password
 
@@ -219,12 +219,26 @@ def _draft(conn, cfg, nm, row, res):
     log.info("outbox %s: draft filed", row["id"])
 
 
+def own_now(cfg, paths):
+    """Whether the mailbox is a person's own at this moment, by the config as it is on disk now: kp mailbox may
+    switch to an own mailbox while a pass runs (each mail may take 30 s), and an own mailbox never sends (code review
+    of 5 Dec 2026). A config that is gone or cannot be read sends nothing either."""
+    if cfg.own:
+        return True
+    try:
+        now = settings.load(paths)
+    except Exception:
+        return True
+    return now is None or now.own
+
+
 def _send(conn, cfg, nm, paths, row, res, smtp_send):
     message_id, raw = _build_or_fail(conn, cfg, row, res, "sending")
     rcpts = recipients(cfg, row)
     bad = not_allowed(cfg, rcpts) if case.course_mode(cfg) else []
-    if cfg.own or bad or not rcpts:
-        reason = (OWN_NEVER_SENDS if cfg.own else
+    own = own_now(cfg, paths)
+    if own or bad or not rcpts:
+        reason = (OWN_NEVER_SENDS if own else
                   ("course mode: not an allowed address: " + ", ".join(bad)) if bad else "no recipient")
         with conn.transaction():
             if _move(conn, row["id"], "approved", "sending", message_id=message_id, raw=raw.decode("ascii")):
