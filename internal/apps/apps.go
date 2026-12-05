@@ -153,7 +153,8 @@ var table = []App{
 	// project, so git, backups and packed files hold them; /api answers
 	// without the token
 	{Name: "jupyter", Label: "Jupyter", Port: 8888, Health: "/api", Page: "/lab", Folder: "notebooks:/home/jovyan/work",
-		KeepID: "1000:100", Memory: 1536, Disk: 6090,
+		// Disk: on Python's image with uv since part 6n (CI run 47501724352)
+		KeepID: "1000:100", Memory: 1536, Disk: 4580,
 		Secrets: []Secret{{Name: "token", Named: "the token for Jupyter"}},
 		// ml: Python with TensorFlow and the MNIST data, for a first neural
 		// network, without Julia and Ipopt (part 6m; images/jupyter-ml).
