@@ -317,7 +317,7 @@ func (a *App) manager(name string) (*apps.Manager, error) {
 		MemTotal: func() uint64 { return a.Laptop(context.Background()).MemTotal },
 	}
 	// a backup before new versions, whatever starts the apps: kp up, kc,
-	// kp mail forget, a new login of CloudBeaver (code review of step 6)
+	// kp mailbox forget, a new login of CloudBeaver (code review of step 6)
 	m.BeforeNewVersions = func(ctx context.Context, was apps.Course) error { return a.backupBeforeNewVersions(ctx, was, m) }
 	return m, nil
 }

@@ -193,7 +193,7 @@ def _build_or_fail(conn, cfg, row, res, first_step):
 
 
 OWN_NEVER_SENDS = "an own mailbox never sends: kingo-pod sends only from a mailbox made for the course"
-DRAFTS_OFF = "drafts are off for this mailbox; a person turns them on with: kp mail"
+DRAFTS_OFF = "drafts are off for this mailbox; a person turns them on with: kp mailbox"
 
 
 def _draft(conn, cfg, nm, row, res):

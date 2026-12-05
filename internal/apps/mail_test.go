@@ -40,7 +40,7 @@ func TestMailHooks(t *testing.T) {
 	if vars := wantedVariables(c, sec); !slices.Contains(vars, langflowVariable{"mail_reply_password", "rpw", "Credential"}) {
 		t.Errorf("Langflow's variables: %+v", vars)
 	}
-	// no login, no port: kp mail is the way
+	// no login, no port: kp mailbox is the way
 	if _, has := Login("mail", sec); has || c.HostPort(a) != 0 {
 		t.Error("a login or a port for Mail")
 	}
@@ -74,7 +74,7 @@ func TestMailRights(t *testing.T) {
 	m := newManager(t, f)
 	var said []string
 	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
-	if err := m.mailRights(context.Background(), c, false); err != nil || len(said) != 1 || !strings.Contains(said[0], "kp mail forget removes them") {
+	if err := m.mailRights(context.Background(), c, false); err != nil || len(said) != 1 || !strings.Contains(said[0], "kp mailbox forget removes them") {
 		t.Errorf("%v %q", err, said)
 	}
 }
@@ -125,7 +125,7 @@ func TestMailSetUp(t *testing.T) {
 	}
 }
 
-// kp mail forget: the container goes with its time to stop, an own
+// kp mailbox forget: the container goes with its time to stop, an own
 // mailbox's mails leave classroom, the volume goes; nothing goes while
 // another course's apps run.
 func TestForgetMail(t *testing.T) {

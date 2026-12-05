@@ -884,8 +884,8 @@ func TestAppsInPodman(t *testing.T) {
 		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
 			t.Fatal(errOut)
 		}
-		if code, out, _ := w.kingo(dir, "mail", "status"); code != 0 || !strings.Contains(out, "student@example.org") {
-			t.Errorf("kp mail status: %d %s", code, out)
+		if code, out, _ := w.kingo(dir, "mailbox", "status"); code != 0 || !strings.Contains(out, "student@example.org") {
+			t.Errorf("kp mailbox status: %d %s", code, out)
 		}
 		if got := waitFor(row("send", "student@example.org"), "failed"); !strings.Contains(got, "an own mailbox never sends") {
 			t.Errorf("own, send: %q", got)
@@ -897,32 +897,32 @@ func TestAppsInPodman(t *testing.T) {
 		if out, err := asAgent("SELECT count(*) FROM n8n_workshop_mail.outbox"); err == nil || !strings.Contains(out, "permission denied") {
 			t.Errorf("the agent reads an own mailbox: %q %v", out, err)
 		}
-		if code, out, _ := w.kingoIn(dir, "no\n", "mail", "drafts", "on"); code != 0 || !strings.Contains(out, "Nothing changed.") {
+		if code, out, _ := w.kingoIn(dir, "no\n", "mailbox", "drafts", "on"); code != 0 || !strings.Contains(out, "Nothing changed.") {
 			t.Errorf("drafts on, no: %d %s", code, out)
 		}
-		if code, out, errOut := w.kingoIn(dir, "yes\n", "mail", "drafts", "on"); code != 0 || !strings.Contains(out, "Drafts are on now.") {
+		if code, out, errOut := w.kingoIn(dir, "yes\n", "mailbox", "drafts", "on"); code != 0 || !strings.Contains(out, "Drafts are on now.") {
 			t.Errorf("drafts on: %d %s %s", code, out, errOut)
 		}
 		waitFor(draft, "drafted")
 
-		// kp mail forget: the own mailbox's mails leave classroom with the
+		// kp mailbox forget: the own mailbox's mails leave classroom with the
 		// note, and the agent reads the (empty) tables again (code review of
 		// step 6)
 		if got := sql("SELECT to_regclass('n8n_workshop_mail.own_mailbox') IS NOT NULL"); got != "t" {
 			t.Errorf("no note of the own mailbox: %q", got)
 		}
-		if code, out, errOut := w.kingoIn(dir, "yes\n", "mail", "forget"); code != 0 || !strings.Contains(out, "kingo-pod forgot the account") {
-			t.Fatalf("kp mail forget: %d %s %s", code, out, errOut)
+		if code, out, errOut := w.kingoIn(dir, "yes\n", "mailbox", "forget"); code != 0 || !strings.Contains(out, "kingo-pod forgot the account") {
+			t.Fatalf("kp mailbox forget: %d %s %s", code, out, errOut)
 		}
 		if got := sql("SELECT (SELECT count(*) FROM n8n_workshop_mail.outbox) || ' ' || (to_regclass('n8n_workshop_mail.own_mailbox') IS NULL)"); got != "0 true" {
-			t.Errorf("after kp mail forget: %q", got)
+			t.Errorf("after kp mailbox forget: %q", got)
 		}
 		if n, err := asAgent("SELECT count(*) FROM n8n_workshop_mail.outbox"); err != nil || n != "0" {
-			t.Errorf("the agent after kp mail forget: %q %v", n, err)
+			t.Errorf("the agent after kp mailbox forget: %q %v", n, err)
 		}
 		// mailctl says so, and ends with 1
-		if _, out, _ := w.kingo(dir, "mail", "status"); !strings.Contains(out, "Not set up yet") {
-			t.Errorf("kp mail status after forget: %s", out)
+		if _, out, _ := w.kingo(dir, "mailbox", "status"); !strings.Contains(out, "Not set up yet") {
+			t.Errorf("kp mailbox status after forget: %s", out)
 		}
 	})
 

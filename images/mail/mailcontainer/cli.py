@@ -2,13 +2,13 @@
 
   mailctl run                the service (the container's main process)
   mailctl config             set up the account: address, app password, allowed addresses, sender name; then the
-                             case's mailbox, only the mails the account does not hold yet (kp mail; also: setup)
+                             case's mailbox, only the mails the account does not hold yet (kp mailbox; also: setup)
   mailctl seed [--force]     put the case's sample mailbox into the Maildir and upload what the provider does not
-                             hold yet (kp mail)
+                             hold yet (kp mailbox)
   mailctl wake [source]      ask the running service for a sync (the watcher uses it)
   mailctl status [--json]    account, folders and the last sync; --json for kingo-pod
   mailctl switch organize|drafts on|off
-                             an own mailbox's switches (kp mail asks the person first)
+                             an own mailbox's switches (kp mailbox asks the person first)
 """
 
 import argparse
@@ -75,7 +75,7 @@ def cmd_config(args):
     address = args.address or _ask("Mail address of your test account", old.address if old else "")
     if old and address.lower() != old.address.lower() and any(paths.maildir.glob("*/cur/*")):
         print(f"This container already holds the mailbox of {old.address}. Changing the account would upload\n"
-              f"those mails into {address}. Forget the old account first: kp mail, then Forget the account",
+              f"those mails into {address}. Forget the old account first: kp mailbox, then Forget the account",
               file=sys.stderr)
         return 2
     same = old is not None and address.lower() == old.address.lower()
@@ -136,7 +136,7 @@ def cmd_config(args):
     try:
         conn = db.connect()
     except Exception as e:
-        print(f"The account is saved, but Postgres is not reachable ({e}). Once kingo-pod runs: kp mail, then Load the case",
+        print(f"The account is saved, but Postgres is not reachable ({e}). Once kingo-pod runs: kp mailbox, then Load the case",
               file=sys.stderr)
         return 1
     with conn:
@@ -151,7 +151,7 @@ def cmd_seed(args):
         print("The course's mails never go into your own mailbox.", file=sys.stderr)
         return 2
     if not cfg:
-        print("Set up the account first: kp mail", file=sys.stderr)
+        print("Set up the account first: kp mailbox", file=sys.stderr)
         return 2
     try:
         conn = db.connect()
@@ -168,7 +168,7 @@ def _case_mailbox(paths, cfg, conn, force=False, confirm=None):
     second kingo-pod with the same test Gmail account: "es soll selbst erkennen"). They are found by Message-ID:
     each mail of the case has its own, and only a seed puts it into an account, so nothing else can look like one.
     If the provider cannot be read, nothing is copied. `confirm(prompt)` asks before an upload (kingo mail); without
-    it (kp mail) the upload is what was asked for. --force copies as before, without asking the provider.
+    it (kp mailbox) the upload is what was asked for. --force copies as before, without asking the provider.
     Returns 0 or 1."""
     where = "your test Gmail account" if cfg.gmail else "your test account"
     try:
@@ -179,19 +179,19 @@ def _case_mailbox(paths, cfg, conn, force=False, confirm=None):
                 held = account.provider_message_ids(cfg, None if cfg.test_far_maildir else settings.read_password(paths))
             except Exception as e:
                 print(f"Mailbox: cannot read the mails in {where} ({e}), so nobody can tell which are there already. "
-                      f"Nothing is uploaded. Try again: kp mail, then Load the case", file=sys.stderr)
+                      f"Nothing is uploaded. Try again: kp mailbox, then Load the case", file=sys.stderr)
                 return 1
             total, there = len(ids), sum(1 for i in ids if i in held)
             print(f"{where[0].upper()}{where[1:]} holds {there:,} of {total:,} of {case.case_owner()} mails.")
             missing = total - there
             if missing and confirm and not confirm(f"Upload the {missing:,} missing ones now?" if there else "Upload them now?"):
-                print("Nothing uploaded. To upload them later: kp mail, then Load the case")
+                print("Nothing uploaded. To upload them later: kp mailbox, then Load the case")
                 return 0
         counts = case.seed(paths, cfg, force=force, conn=conn, present=None if force else held)
     except case.AlreadySeeded as e:   # the documents may still need loading, e.g. after `kingo update`
         # Seeding again is the one answer when the upload seems stuck: it wakes the sync, which goes on where
         # it stopped (Frank, 3 Nov 2026, after an upload that stood still at 2,420 of 3,244).
-        print(f"Mailbox: {e}. The upload goes on now; kp mail status shows how far it is.")
+        print(f"Mailbox: {e}. The upload goes on now; kp mailbox status shows how far it is.")
         _wake(conn, "(The service goes on with its next run: {})")
         return 0
     except RuntimeError as e:
@@ -207,7 +207,7 @@ def _case_mailbox(paths, cfg, conn, force=False, confirm=None):
     else:
         print("Mailbox: nothing to upload. kingo-pod now copies them from Gmail into its database."
               if cfg.gmail else "Mailbox: nothing to upload. kingo-pod now copies them into its database.")
-    print("kp mail status shows how far it is.")
+    print("kp mailbox status shows how far it is.")
     _wake(conn, "(The service will upload them on its next run: {})")
     return 0
 
@@ -237,7 +237,7 @@ def cmd_wake(args):
 
 
 def cmd_switch(args):
-    """An own mailbox's switch: kp mail asks the person first, and only a person runs kp mail."""
+    """An own mailbox's switch: kp mailbox asks the person first, and only a person runs kp mailbox."""
     paths = settings.Paths()
     cfg = settings.load(paths)
     if not cfg or not cfg.own:
@@ -263,7 +263,7 @@ def cmd_status(args):
             "course_mode": case.course_mode(cfg), "seeded": paths.seeded.exists()}))
         return 0
     if not cfg:
-        print("Not set up yet: kp mail")
+        print("Not set up yet: kp mailbox")
         return 1
     print(f"Account:     {cfg.address} ({cfg.imap_host}, {cfg.smtp_host})")
     print(f"Folders:     " + ", ".join(f"{k} = {v}" for k, v in cfg.folders.items()))

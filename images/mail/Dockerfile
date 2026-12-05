@@ -3,7 +3,7 @@
 # n8n_workshop_mail in classroom, and sends what a person approved in n8n,
 # only in a course's mailbox and only to its own address. A person's own
 # mailbox it never sends from; its changes and drafts wait for their
-# switches, which only kp mail sets. The only place with the mailbox's
+# switches, which only kp mailbox sets. The only place with the mailbox's
 # password; it talks to n8n only through PostgreSQL.
 # Alpine 3.24 by its digest: isync (mbsync), notmuch, goimapnotify, Python
 # 3.14, psycopg; the image's own digest then holds the versions apk took.

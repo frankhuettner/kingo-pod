@@ -143,7 +143,7 @@ var table = []App{
 		KeepID: "1000:100", Memory: 1536, Disk: 6090,
 		Secrets: []Secret{{Name: "token", Named: "the token for Jupyter"}}},
 	// the mailbox of the mail assistant (part 6g; mail.go): no port, no web
-	// page, kp mail; its volume holds the account, which no backup takes:
+	// page, kp mailbox; its volume holds the account, which no backup takes:
 	// the mailbox at the provider is the source. Its roles in PostgreSQL
 	// are kingo 1.x's, which the workshop's workflows and flows use.
 	{Name: "mail", Label: "Mail", Data: "/data", Memory: 256, Disk: 96, Stop: 60,

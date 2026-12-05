@@ -90,7 +90,7 @@ class Service:
             if self._load_config():
                 return True
             if not said:
-                log.info("not set up yet: run kp mail")
+                log.info("not set up yet: run kp mailbox")
                 said = True
             self._sleep(5)
         return False

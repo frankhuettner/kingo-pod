@@ -183,7 +183,7 @@ func (m *Manager) MailRights(ctx context.Context, c Course) error {
 // ownMailSQL notes in classroom that it holds the mails of a person's own
 // mailbox (own_mailbox), and gives the agent the mail tables only without
 // that note. The note goes into each backup with the mails and comes back
-// with them (kp undo), and only kp mail forget takes it, with the mails
+// with them (kp undo), and only kp mailbox forget takes it, with the mails
 // (forgetOwnSQL): so the agent never reads them, also after the account
 // became a course's (code review of step 6).
 const ownMailSQL = `DO $$ BEGIN
@@ -209,7 +209,7 @@ func (m *Manager) mailRights(ctx context.Context, c Course, own bool) error {
 		return fmt.Errorf("kingo-pod could not set what the agent reads of the mail: %w", err)
 	}
 	if !own && strings.TrimSpace(string(out)) == "t" {
-		m.say("! The coding agent cannot read the mail tables, because they still hold the mails of an own mailbox. kp mail forget removes them.")
+		m.say("! The coding agent cannot read the mail tables, because they still hold the mails of an own mailbox. kp mailbox forget removes them.")
 	}
 	return nil
 }

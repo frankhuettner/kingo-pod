@@ -39,20 +39,20 @@ func TestMailSwitches(t *testing.T) {
 	f, box := mailCourse(t, l)
 	f.mail = `{"address":"me@example.org","own":true}`
 	// on only after yes; off at once
-	if r := l.run("no\n", "mail", "organize", "on"); r.code != 0 || !strings.Contains(r.out, "Nothing changed.") || f.called("exec", box, "mailctl", "switch") != 0 {
+	if r := l.run("no\n", "mailbox", "organize", "on"); r.code != 0 || !strings.Contains(r.out, "Nothing changed.") || f.called("exec", box, "mailctl", "switch") != 0 {
 		t.Errorf("no: %d %s %s %v", r.code, r.out, r.err, f.calls)
 	}
-	if r := l.run("yes\n", "mail", "organize", "on"); r.code != 0 || f.called("exec", box, "mailctl", "switch", "organize", "on") != 1 {
+	if r := l.run("yes\n", "mailbox", "organize", "on"); r.code != 0 || f.called("exec", box, "mailctl", "switch", "organize", "on") != 1 {
 		t.Errorf("yes: %d %s %s %v", r.code, r.out, r.err, f.calls)
 	}
-	if r := l.run("", "mail", "drafts", "off"); r.code != 0 || f.called("exec", box, "mailctl", "switch", "drafts", "off") != 1 {
+	if r := l.run("", "mailbox", "drafts", "off"); r.code != 0 || f.called("exec", box, "mailctl", "switch", "drafts", "off") != 1 {
 		t.Errorf("off: %d %s %v", r.code, r.err, f.calls)
 	}
-	if r := l.run("", "mail", "drafts", "maybe"); r.code != 2 {
+	if r := l.run("", "mailbox", "drafts", "maybe"); r.code != 2 {
 		t.Errorf("maybe: %d %s", r.code, r.err)
 	}
 	// without a terminal and without words: the status
-	if r := l.run("", "mail"); r.code != 0 || f.called("exec", box, "mailctl", "status") != 1 {
+	if r := l.run("", "mailbox"); r.code != 0 || f.called("exec", box, "mailctl", "status") != 1 {
 		t.Errorf("status: %d %s %v", r.code, r.err, f.calls)
 	}
 }
@@ -61,10 +61,10 @@ func TestMailSetup(t *testing.T) {
 	l := newLaptop(t)
 	f, box := mailCourse(t, l)
 	f.mail = `{"address":"me@example.org","own":true}`
-	if r := l.run("", "mail", "setup"); r.code != 2 || !strings.Contains(r.err, "--address") {
+	if r := l.run("", "mailbox", "setup"); r.code != 2 || !strings.Contains(r.err, "--address") {
 		t.Errorf("without an address: %d %s", r.code, r.err)
 	}
-	r := l.run("app-password\n", "mail", "setup", "--address", "me@example.org", "--own")
+	r := l.run("app-password\n", "mailbox", "setup", "--address", "me@example.org", "--own")
 	want := "exec -i " + box + " mailctl config --address me@example.org --own --password-stdin --yes < app-password\n"
 	if r.code != 0 || !slices.Contains(f.inputs, want) {
 		t.Errorf("setup: %d %s %s %q", r.code, r.out, r.err, f.inputs)
@@ -87,7 +87,7 @@ func TestMailNeedsTheService(t *testing.T) {
 	l := newLaptop(t)
 	f, _ := mailCourse(t, l)
 	f.ps = "[]"
-	if r := l.run("", "mail", "status"); r.code == 0 || !strings.Contains(r.err, "the mail service is not running. Start the apps first: kp up") {
+	if r := l.run("", "mailbox", "status"); r.code == 0 || !strings.Contains(r.err, "the mail service is not running. Start the apps first: kp up") {
 		t.Errorf("%d %s", r.code, r.err)
 	}
 }

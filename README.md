@@ -156,7 +156,7 @@ without Podman's socket. The apps:
 | `qdrant` | a database of vectors, with a key of its own | 0.2 GB |
 | `cloudbeaver` | an SQL workbench in the browser, with the connection `classroom` | 0.7 GB |
 | `jupyter` | notebooks in Python and Julia (JuMP, HiGHS, Ipopt); the agent works in them through jupyter-mcp | 6.1 GB |
-| `mail` | the mailbox of the mail assistant: a course's, or your own (`kp mail`) | 0.1 GB |
+| `mail` | the mailbox of the mail assistant: a course's, or your own (`kp mailbox`) | 0.1 GB |
 
 PostgreSQL takes 0.5 GB. A course should name only the apps it needs. In
 `kingo-pod-course.toml`:
@@ -185,15 +185,15 @@ from = "2.0.0"       # the app versions as kingo-pod 2.0.0 runs them
   pick one to open it in the browser (Jupyter logged in, Qdrant on its
   dashboard) or restart it, to see its login (n8n, CloudBeaver, Qdrant's
   key, Jupyter's token), or for n8n and CloudBeaver to give it a new one.
-- `kp mail` sets up the mail service's account: a mailbox made for the
+- `kp mailbox` sets up the mail service's account: a mailbox made for the
   course, from which kingo-pod sends what you approved in n8n, and only to
   your own address; or your own mailbox, from which it never sends, and
   where workflows may change mails or put drafts only after you turned
-  that on with `kp mail` (both start off). The agent's own role in
+  that on with `kp mailbox` (both start off). The agent's own role in
   PostgreSQL reads the mail tables of a course's mailbox, but not those
   of your own, also not after `kp undo`. Workflows in n8n and flows in
   Langflow do read them, and the agent can build and run those with its
-  keys. `kp mail forget` removes your own mailbox's mails from
+  keys. `kp mailbox forget` removes your own mailbox's mails from
   `classroom`. The course's case goes into `mail-case/` of the course,
   with its calendar in `mail-case/calendar.csv`.
 - Only one course's apps run at a time.

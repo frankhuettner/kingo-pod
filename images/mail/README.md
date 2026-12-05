@@ -14,15 +14,15 @@ tables, and `NOTIFY` as wake-up calls.
 | `n8n_workshop_mail.sql` | tables, triggers, functions and roles; kingo-pod applies it at each start and gives the roles their passwords. The schema belongs to the service's role, so the coding agent reads it only where kingo-pod grants it |
 | `tests/` | the rules of an own mailbox, run at the build |
 
-Two kinds of mailbox, chosen with `kp mail`:
+Two kinds of mailbox, chosen with `kp mailbox`:
 
 - **A mailbox made for the course** (course mode): the service sends after an
   approval in n8n, only to the account's own address, its plus addresses and
-  the addresses `kp mail` allowed. The course's case (its folder `mail-case/`)
+  the addresses `kp mailbox` allowed. The course's case (its folder `mail-case/`)
   can be loaded into it.
 - **A person's own mailbox**: the service never sends from it. Changes (read,
   star, labels, archive) and drafts wait with a reason in their row until the
-  person turns their switch on with `kp mail`; both start off. The case never
+  person turns their switch on with `kp mailbox`; both start off. The case never
   goes into it, and the coding agent does not read its tables.
 
 The account (address, app password, the Maildir with its notmuch index,

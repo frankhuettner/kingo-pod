@@ -11,7 +11,7 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 )
 
-// kp mail: the account of the course's mail service (plan of step 6, part
+// kp mailbox: the account of the course's mail service (plan of step 6, part
 // 6g). kingo-pod talks to the service in its container (mailctl), which the
 // agent cannot: it has no Podman. A menu in a terminal; the direct forms
 // for workbooks.
@@ -19,17 +19,17 @@ func (a *App) mailCmd() *cobra.Command {
 	var address string
 	var own bool
 	cmd := &cobra.Command{
-		Use:   "mail [setup | status | case | organize | drafts | forget]",
+		Use:   "mailbox [setup | status | case | organize | drafts | forget]",
 		Short: "the mailbox of your course's mail service",
-		Long: "The mailbox of the mail service of your course. In a terminal, kp mail shows a\n" +
-			"menu. The direct forms:\n" +
-			"  kp mail setup           set up the account: its address and app password\n" +
-			"  kp mail status          the account, its folders and the last sync\n" +
-			"  kp mail case            load the course's mails into a course's mailbox\n" +
-			"  kp mail organize on     let workflows mark, star, label and archive mails\n" +
+		Long: "The mailbox of the mail service of your course. In a terminal, kp mailbox\n" +
+			"shows a menu. The direct forms:\n" +
+			"  kp mailbox setup        set up the account: its address and app password\n" +
+			"  kp mailbox status       the account, its folders and the last sync\n" +
+			"  kp mailbox case         load the course's mails into a course's mailbox\n" +
+			"  kp mailbox organize on  let workflows mark, star, label and archive mails\n" +
 			"                          in your own mailbox (off: they wait)\n" +
-			"  kp mail drafts on       let workflows put drafts into your own mailbox\n" +
-			"  kp mail forget          forget the account here; the mailbox stays\n" +
+			"  kp mailbox drafts on    let workflows put drafts into your own mailbox\n" +
+			"  kp mailbox forget       forget the account here; the mailbox stays\n" +
 			"kingo-pod never sends from your own mailbox. From a course's mailbox it sends\n" +
 			"what you approved in n8n, and only to your own address.",
 		Args:        cobra.MaximumNArgs(2),
@@ -38,12 +38,12 @@ func (a *App) mailCmd() *cobra.Command {
 			return a.mail(c.Context(), args, address, own)
 		},
 	}
-	cmd.Flags().StringVar(&address, "address", "", "the mailbox's address, for kp mail setup")
-	cmd.Flags().BoolVar(&own, "own", false, "kp mail setup: your own mailbox, not a course's")
+	cmd.Flags().StringVar(&address, "address", "", "the mailbox's address, for kp mailbox setup")
+	cmd.Flags().BoolVar(&own, "own", false, "kp mailbox setup: your own mailbox, not a course's")
 	return cmd
 }
 
-// mail does what kp mail's args say; none: the menu, or without a
+// mail does what kp mailbox's args say; none: the menu, or without a
 // terminal the status.
 func (a *App) mail(ctx context.Context, args []string, address string, own bool) error {
 	c, err := a.appsCourse("")
@@ -91,7 +91,7 @@ func (a *App) mail(ctx context.Context, args []string, address string, own bool)
 	case "forget":
 		return a.mailForget(ctx, m, c)
 	}
-	return usageError{fmt.Sprintf("kp mail takes setup, status, case, organize on|off, drafts on|off or forget, not %q", what)}
+	return usageError{fmt.Sprintf("kp mailbox takes setup, status, case, organize on|off, drafts on|off or forget, not %q", what)}
 }
 
 // mailMenu asks what to do with the mailbox, as it is now: what, and for
@@ -165,7 +165,7 @@ func (a *App) mailSetup(ctx context.Context, m *apps.Manager, c apps.Course, add
 	}
 	if !a.interactive() {
 		if address == "" {
-			return usageError{"without a terminal, kp mail setup needs --address, and the app password on its input"}
+			return usageError{"without a terminal, kp mailbox setup needs --address, and the app password on its input"}
 		}
 		args = append(args, "--password-stdin", "--yes")
 	}
@@ -179,7 +179,7 @@ func (a *App) mailSetup(ctx context.Context, m *apps.Manager, c apps.Course, add
 // yes, or off.
 func (a *App) mailSwitch(ctx context.Context, m *apps.Manager, c apps.Course, which, state string) error {
 	if state != "on" && state != "off" {
-		return usageError{fmt.Sprintf("kp mail %s takes on or off", which)}
+		return usageError{fmt.Sprintf("kp mailbox %s takes on or off", which)}
 	}
 	if state == "on" {
 		what := map[string]string{
@@ -212,7 +212,7 @@ func (a *App) mailForget(ctx context.Context, m *apps.Manager, c apps.Course) er
 	if err := m.ForgetMail(ctx, c); err != nil {
 		return err
 	}
-	fmt.Fprintln(a.Out, "✓ kingo-pod forgot the account. Set one up again with: kp mail setup")
+	fmt.Fprintln(a.Out, "✓ kingo-pod forgot the account. Set one up again with: kp mailbox setup")
 	return nil
 }
 

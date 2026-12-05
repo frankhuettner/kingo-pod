@@ -64,7 +64,7 @@ class Config:
     sent_copy: bool = True           # False when the provider files sent mail itself (Gmail)
     course_mode: bool = True         # send only to the own address, its plus addresses and `allowed`
     own: bool = False                # the student's own mailbox (kingo-pod 2.0): never sends, no case;
-                                     # changes and drafts only with their switches, which only `kp mail` sets
+                                     # changes and drafts only with their switches, which only `kp mailbox` sets
     organize: bool = False           # own mailbox: read, star, labels, archive (table changes)
     drafts: bool = False             # own mailbox: approved rows of mode draft go into Drafts
     allowed: list = field(default_factory=list)

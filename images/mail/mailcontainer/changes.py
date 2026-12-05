@@ -40,7 +40,7 @@ class Result:
     fetch_first: bool = False
 
 
-ORGANIZE_OFF = "changes are off for this mailbox; a person turns them on with: kp mail"
+ORGANIZE_OFF = "changes are off for this mailbox; a person turns them on with: kp mailbox"
 
 
 def process(conn, cfg, nm, paths, last_try=False):
