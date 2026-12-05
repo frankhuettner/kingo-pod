@@ -48,6 +48,12 @@ func TestSealedKeyInTheSandbox(t *testing.T) {
 	out, err = w.kingoEnv(env, "", 15*time.Minute, append([]string{"kpc", "~/projects/practice"}, strict...)...)
 	stop()
 	t.Logf("kpc:\n%s", out)
+	log, _ := os.ReadFile(w.places.LogFile())
+	for _, l := range strings.Split(string(log), "\n") {
+		if strings.Contains(l, "key session") {
+			t.Logf("kp's log: %s", l)
+		}
+	}
 	if err != nil {
 		t.Fatalf("kpc failed: %v", err)
 	}
@@ -57,7 +63,6 @@ func TestSealedKeyInTheSandbox(t *testing.T) {
 	if n := strings.Count(string(data), "opened"); n != 1 {
 		t.Errorf("the plugin opened the key %d times, not once:\n%s", n, data)
 	}
-	log, _ := os.ReadFile(w.places.LogFile())
 	m := regexp.MustCompile(`key session.* answers=(\d+)`).FindSubmatch(log)
 	if n := 0; m != nil {
 		n, _ = strconv.Atoi(string(m[1]))

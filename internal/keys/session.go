@@ -43,6 +43,8 @@ type Session struct {
 	Key  *age.X25519Identity // the file key, opened
 	// Peer says whether the process pid may ask; nil: everyone (tests).
 	Peer func(pid int) error
+	// Log notes an asker it refused, for kp's log; nil: none.
+	Log func(msg string, args ...any)
 
 	ln     net.Listener
 	dir    string
@@ -119,6 +121,9 @@ func (s *Session) answer(c net.Conn) {
 			err = s.Peer(pid)
 		}
 		if err != nil {
+			if s.Log != nil {
+				s.Log("key session refused", "pid", pid, "why", err.Error())
+			}
 			io.WriteString(c, "no\n")
 			return
 		}
@@ -192,25 +197,34 @@ func Fetch(getenv func(string) string, id string) (string, error) {
 }
 
 // NonoChild accepts a process that runs kp (self) and whose parent runs
-// nono and is a child of this kp: the `kp keys get` that nono starts. The
-// agent is nono's child too, but runs Claude Code or OpenCode; what the
-// agent starts is nono's grandchild.
+// nono, a nono that this kp started: its parent, or up to three nono
+// processes above it (nono may run its proxy in a process of its own).
+// That is the `kp keys get` nono starts. The agent is nono's child too,
+// but runs Claude Code or OpenCode; what the agent starts has the agent
+// as its parent.
 func NonoChild(nono, self string) func(pid int) error {
 	return func(pid int) error {
-		if !sameFile(exePath(pid), self) {
-			return errors.New("not kp")
+		if exe := exePath(pid); !sameFile(exe, self) {
+			return fmt.Errorf("it runs %q, not kp", exe)
 		}
-		parent, err := parentPID(pid)
+		p, err := parentPID(pid)
 		if err != nil {
 			return err
 		}
-		if !sameFile(exePath(parent), nono) {
-			return errors.New("not started by nono")
+		for range 4 {
+			if exe := exePath(p); !sameFile(exe, nono) {
+				return fmt.Errorf("process %d above it runs %q, not nono", p, exe)
+			}
+			up, err := parentPID(p)
+			if err != nil {
+				return err
+			}
+			if up == os.Getpid() {
+				return nil
+			}
+			p = up
 		}
-		if gp, err := parentPID(parent); err != nil || gp != os.Getpid() {
-			return errors.New("not this kp's nono")
-		}
-		return nil
+		return errors.New("no nono of this kp above it")
 	}
 }
 

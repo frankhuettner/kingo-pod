@@ -202,7 +202,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		if err != nil {
 			return err
 		}
-		sess := &keys.Session{File: a.Places.KeysFile(), ID: key.ID(), Key: id, Peer: a.KeyPeer}
+		sess := &keys.Session{File: a.Places.KeysFile(), ID: key.ID(), Key: id, Peer: a.KeyPeer, Log: a.Log.Info}
 		if sess.Peer == nil {
 			sess.Peer = keys.NonoChild(nono, self)
 		}

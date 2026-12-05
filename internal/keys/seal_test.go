@@ -63,7 +63,7 @@ func TestSealLocksAndOpens(t *testing.T) {
 	or, _ := f.Find("course key")
 	ant, _ := f.Find("claude")
 	mine, _ := f.Find("mine")
-	if !or.IsSealed() || or.Masked() != "sk-or-v1-…3f9a" || or.Sum == "" || or.Size != len(orKey) || or.Ver == "" {
+	if !or.IsSealed() || or.Masked() != "sk-or-v1-…3f9a" || or.Sum == "" || or.Size != len(orKey) {
 		t.Errorf("course key: %+v", or)
 	}
 	if ant.Masked() != "sk-ant-api03-…Ab12" || ant.Sum == "" {
@@ -110,7 +110,7 @@ func TestUnsealAndForeign(t *testing.T) {
 		t.Fatal(err)
 	}
 	k, _ := f.Find("course key")
-	if f.Seal != nil || k.Value != orKey || k.Ver != or.Ver || !k.Added.Equal(or.Added) || k.Stamp() != or.Stamp() || k.Sealed != "" || k.Shown != "" {
+	if f.Seal != nil || k.Value != orKey || !k.Added.Equal(or.Added) || k.Stamp() != or.Stamp() || k.Sealed != "" || k.Shown != "" {
 		t.Errorf("unsealed: %+v", k)
 	}
 	f, _ = keys.Load(path)
@@ -134,19 +134,19 @@ func TestUnsealAndForeign(t *testing.T) {
 	}
 }
 
-// Stamp stands for a key in the apps' sums: it changes with the key, not
-// with Touch ID; a key from before Ver has one of its kind, name and time.
+// Stamp stands for a key in the apps' sums: it changes with a new key
+// (a new time), not with Touch ID, and holds nothing of the key.
 func TestStamp(t *testing.T) {
-	var f keys.File
-	f.Put(keys.Key{Name: "a", Kind: "openrouter", Value: orKey})
-	s1 := f.Keys[0].Stamp()
-	f.Put(keys.Key{Name: "a", Kind: "openrouter", Value: orKey})
-	if s1 == "" || f.Keys[0].Stamp() == s1 || strings.Contains(f.Keys[0].Stamp(), orKey[9:20]) {
-		t.Errorf("stamps %q %q", s1, f.Keys[0].Stamp())
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	k := keys.Key{Name: "a", Kind: "openrouter", Value: orKey, Added: at}
+	again := keys.Key{Name: "a", Kind: "openrouter", Value: orKey, Added: at.Add(time.Microsecond)}
+	if k.Stamp() == "" || k.Stamp() == again.Stamp() || strings.Contains(k.Stamp(), orKey[9:20]) {
+		t.Errorf("stamps %q %q", k.Stamp(), again.Stamp())
 	}
-	old := keys.Key{Name: "a", Kind: "openrouter", Value: orKey, Added: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}
-	if old.Stamp() == "" || old.Stamp() != old.Stamp() {
-		t.Error("a key from before Ver")
+	sealed := k
+	sealed.Value, sealed.Sealed = "", "x"
+	if sealed.Stamp() != k.Stamp() {
+		t.Error("Touch ID changed the stamp")
 	}
 }
 

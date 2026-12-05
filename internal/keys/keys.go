@@ -14,7 +14,6 @@ package keys
 
 import (
 	"bytes"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -109,14 +108,11 @@ type Key struct {
 	// Shown is what it shows (sealedMask). Sum and Size, only for a key
 	// long enough to show its end, let kp projects pack find it in a file
 	// without opening it (a slow, salted sum: slowSum).
-	Sealed string `toml:"sealed,omitempty"`
-	Shown  string `toml:"shown,omitempty"`
-	Sum    string `toml:"sum,omitempty"`
-	Size   int    `toml:"size,omitempty"`
-	// Ver changes whenever the key changes: it stands for the key in
-	// kingo-pod's sums of the apps (Stamp), open or sealed alike.
-	Ver   string    `toml:"ver,omitempty"`
-	Added time.Time `toml:"added"`
+	Sealed string    `toml:"sealed,omitempty"`
+	Shown  string    `toml:"shown,omitempty"`
+	Sum    string    `toml:"sum,omitempty"`
+	Size   int       `toml:"size,omitempty"`
+	Added  time.Time `toml:"added"`
 }
 
 // Masked shows the key without its middle: "sk-or-v1-…3f9a". It never
@@ -132,14 +128,13 @@ func (k Key) Masked() string {
 // to use it.
 func (k Key) IsSealed() bool { return k.Value == "" && k.Sealed != "" }
 
-// Stamp stands for the key in kingo-pod's sums of the apps: its Ver, or
-// for a key from before Ver, its kind, name and time. It holds nothing of
-// the key, and stays when Touch ID turns on or off, so kp up then
-// changes nothing and asks for no finger.
+// Stamp stands for the key in kingo-pod's sums of the apps: its kind,
+// name and the time it was added, which a new key changes. It holds
+// nothing of the key, and stays when Touch ID turns on or off, so kp up
+// then changes nothing and asks for no finger. No field of its own: an
+// older kp refuses fields it does not know (DisallowUnknownFields), and
+// would no longer read the keys (CI, apps-upgrade).
 func (k Key) Stamp() string {
-	if k.Ver != "" {
-		return k.Ver
-	}
 	h := sha256.Sum256([]byte(k.Kind + "\x00" + k.Name + "\x00" + k.Added.UTC().Format(time.RFC3339Nano)))
 	return hex.EncodeToString(h[:8])
 }
@@ -329,7 +324,6 @@ func (f *File) Put(k Key) error {
 	k.Name = strings.TrimSpace(k.Name)
 	k.Value = strings.TrimSpace(k.Value)
 	k.Sealed, k.Shown, k.Sum, k.Size = "", "", "", 0 // Save locks it anew
-	k.Ver = rand.Text()[:16]                         // the apps get it anew (Stamp)
 	for i := range f.Keys {
 		if f.Keys[i].ID() == k.ID() {
 			f.Keys[i] = k
