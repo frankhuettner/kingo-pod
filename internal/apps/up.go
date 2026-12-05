@@ -120,6 +120,9 @@ func (m *Manager) StopAll(ctx context.Context) error {
 			names = append(names, k.Name)
 		}
 	}
+	if len(names) == 0 {
+		return nil
+	}
 	err = stopEach(ctx, m.Podman, []string{"stop"}, names)
 	m.sayEnded(ctx, names)
 	return err
@@ -129,7 +132,7 @@ func (m *Manager) StopAll(ctx context.Context) error {
 // its time, so that Podman ended it (exit code 137): a mail Mail was
 // sending stays at sending, and n8n counts a run that was under way as
 // crashed. kp down says so, for support (Frank, 5 Dec 2026: "Ja, Zeile
-// zeigen"); the CI fails on it.
+// zeigen").
 func (m *Manager) sayEnded(ctx context.Context, names []string) {
 	list, err := containers(ctx, m.Podman)
 	if err != nil {
@@ -137,8 +140,13 @@ func (m *Manager) sayEnded(ctx context.Context, names []string) {
 	}
 	for _, k := range list {
 		if k.ExitCode == 137 && slices.Contains(names, k.Name) {
-			a, _ := appOf(k.Name)
-			m.say("! %s did not stop within %d s. Podman ended it.", a.Label, a.stopSeconds())
+			// StopAll stops every course's apps: which course's n8n it was
+			a, ok := appOf(k.Name)
+			what := a.Label + " of " + k.Course
+			if !ok { // an app this kp does not know
+				what = k.Name
+			}
+			m.say("! %s did not stop within %d s. Podman ended it.", what, a.stopSeconds())
 		}
 	}
 }

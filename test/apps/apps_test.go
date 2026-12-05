@@ -1793,9 +1793,9 @@ func TestAppsLifecycleInPodman(t *testing.T) {
 		}
 		stubborn := "kingo-pod-stubborn-2027-n8n"
 		w.podmanOut(t, "run", "-d", "--name", stubborn, "--label", "io.kp.course=stubborn-2027", "--entrypoint", "sleep", img.Ref(), "600")
-		defer w.podman("", "rm", "-f", stubborn)
+		t.Cleanup(func() { w.podmanOut(t, "rm", "-f", stubborn) })
 		code, _, errOut := w.kingo(dir, "down")
-		if code != 0 || !strings.Contains(errOut, "! n8n did not stop within 10 s. Podman ended it.") || strings.Count(errOut, "Podman ended it") != 1 {
+		if code != 0 || !strings.Contains(errOut, "! n8n of stubborn-2027 did not stop within 10 s. Podman ended it.") || strings.Count(errOut, "Podman ended it") != 1 {
 			t.Errorf("down: %d %s", code, errOut)
 		}
 	})
