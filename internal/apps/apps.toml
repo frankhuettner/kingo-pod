@@ -19,7 +19,7 @@ digest = "sha256:b4b90747b81fcda7e76550c0d3aa7f0f64917a1e9573cff40d6834eaf2e0f8e
 ["2.0.0".langflow]
 repo = "ghcr.io/frankhuettner/kingo-pod-langflow"
 tag = "1.13.2-kingo1"
-digest = "sha256:47db4d4ab35acbdb756bb5ccfe60eb64bbb8a850a417320b2d4c02e716886c07"
+digest = "sha256:3e495037f46ec6a219cfbe0768e035b05aeebd50f47ccb8ac7b59a8dea9d2a37"
 
 ["2.0.0".n8n-runners]
 repo = "ghcr.io/frankhuettner/kingo-pod-n8n-runners"
