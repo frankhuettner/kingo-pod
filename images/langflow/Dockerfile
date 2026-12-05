@@ -1,22 +1,44 @@
 # Langflow with the packages the course uses inside its components (plan
 # of step 6, part 6c): the official image of the version kingo-pod runs,
 # plus ragas, statsmodels, nemoguardrails and the component Qdrant.
+
+# scikit-network, which ragas needs to make a test set (Leiden, in
+# ragas.testset.graph), has no wheel for Python 3.14: this stage builds one
+# from its source, checked by its hash, with a C++ compiler and Cython
+# (build.txt). Only the wheel goes on (part 6l; Frank, 5 Dec: "im zweifel
+# flexibler").
+FROM docker.io/langflowai/langflow:1.13.2@sha256:4cfba8c49c4dba081964f9096bc8b9169f99f7c720000a9563a2fd1296a35e9f AS sknetwork
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends g++ && rm -rf /var/lib/apt/lists/*
+ADD --checksum=sha256:ae2149d9a280fdc4bbadd5f8a7b17c8af61c054bc3f834792bc61483e6783c12 \
+    https://files.pythonhosted.org/packages/source/s/scikit-network/scikit_network-0.33.5.tar.gz /tmp/kingo/
+COPY build.txt /tmp/kingo/build.txt
+RUN py=/app/.venv/bin/python; cd /tmp/kingo \
+ && uv pip install --no-cache --require-hashes --no-deps --python "$py" -r build.txt \
+ && uv build --wheel --no-build-isolation --python "$py" --out-dir /wheels scikit_network-0.33.5.tar.gz \
+ && ls -l /wheels
+
 FROM docker.io/langflowai/langflow:1.13.2@sha256:4cfba8c49c4dba081964f9096bc8b9169f99f7c720000a9563a2fd1296a35e9f
 
 USER root
+# scikit-network's C++ uses OpenMP: its runtime library, from the image's
+# own Debian (a no-op where it is there already).
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
 # Only what the image lacks, each by version and hash, no resolving here
 # (requirements.txt, made against base.txt): a new build cannot fetch other
 # versions, and what the image holds stays as it is. pip check then makes
 # sure that the two fit together: no complaint that the image did not have
-# before, but for two on purpose (see requirements.txt): ragas wants
-# scikit-network, left out, and NeMo Guardrails says Python <3.14.
+# before, but for one on purpose (see requirements.txt): NeMo Guardrails
+# says Python <3.14. scikit-network comes as the wheel of the first stage.
 COPY requirements.txt /tmp/kingo/requirements.txt
+COPY --from=sknetwork /wheels/ /tmp/kingo/wheels/
 RUN py=/app/.venv/bin/python; cd /tmp/kingo \
  && (uv pip check --python "$py" 2>&1 || true) | grep requires | sort > before.txt \
  && uv pip install --no-cache --compile-bytecode --require-hashes --no-deps \
         --python "$py" -r requirements.txt \
+ && uv pip install --no-cache --compile-bytecode --no-deps --python "$py" wheels/scikit_network-0.33.5-*.whl \
  && (uv pip check --python "$py" 2>&1 || true) | grep requires \
-        | grep -v -e '`ragas` requires `scikit-network`' -e '`nemoguardrails` requires Python' | sort > after.txt \
+        | grep -v -e '`nemoguardrails` requires Python' | sort > after.txt \
  && echo "pip check, the image alone:" && cat before.txt \
  && echo "pip check, new:" && ! comm -13 before.txt after.txt | grep . \
  && cd / && rm -rf /tmp/kingo

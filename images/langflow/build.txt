@@ -1,0 +1,9 @@
+# Only to build scikit-network for Python 3.14 in the image's first stage
+# (Dockerfile); nothing of it goes into the image. Cython by version and
+# hash, both wheels (amd64, arm64) from pypi.org/pypi/Cython/3.3.2/json.
+# scikit-network's sdist asks for "cython <= 3.0.12", whose generated C++
+# predates Python 3.14; it builds without isolation, against the image's
+# numpy, scipy and setuptools, with this Cython.
+cython==3.3.2 \
+    --hash=sha256:0b2b865e94b0464bc3e1b4aeee4b9224b19727e26ba2b53c535eb6c9729c1822 \
+    --hash=sha256:53234bb85a21f3735ed42c787cf5db3cc74b115943a3c46f81567140a48b9a89

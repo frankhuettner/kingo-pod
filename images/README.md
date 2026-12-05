@@ -11,7 +11,7 @@ pinned by version and hash.
 | Folder | What it is |
 |---|---|
 | `n8n-runners` | n8n's task runners (`n8nio/runners`), for the Code node in its own container, with HiGHS, Pyomo, PuLP, numpy, pandas and scipy |
-| `langflow` | Langflow (`langflowai/langflow`) with ragas, statsmodels, NeMo Guardrails and the component Qdrant (`lfx-bundles[qdrant]`) |
+| `langflow` | Langflow (`langflowai/langflow`) with ragas, statsmodels, NeMo Guardrails and the component Qdrant (`lfx-bundles[qdrant]`); scikit-network, which ragas needs for test sets, built from its source for Python 3.14 |
 | `jupyter` | Jupyter (`quay.io/jupyter/scipy-notebook`) with Pyomo, HiGHS, PuLP, Ipopt and cyipopt for Python, Julia with JuMP, HiGHS.jl and Ipopt.jl, and jupyter-mcp as an extension of Jupyter |
 | `mail` | the mail service (Alpine with mbsync, notmuch, goimapnotify and Python), from kingo 1.x; a course's mailbox or a person's own |
 
@@ -29,9 +29,11 @@ gives them on free of charge, for teaching.
 - `langflow`: Langflow is under the MIT License
   (<https://github.com/langflow-ai/langflow/blob/main/LICENSE>). The added
   packages: ragas, NeMo Guardrails, datasets, diskcache and fastembed
-  (Apache-2.0); statsmodels and patsy (BSD); lfx-bundles, instructor, marshmallow, dataclasses-json, formulaic,
+  (Apache-2.0); statsmodels, patsy and scikit-network (BSD); lfx-bundles, instructor, marshmallow, dataclasses-json, formulaic,
   interface-meta, narwhals, mmh3, py-rust-stemmers, simpleeval,
-  typing-inspect, aiohttp-retry and appdirs (MIT).
+  typing-inspect, aiohttp-retry and appdirs (MIT). GCC's OpenMP library
+  (libgomp1, from Debian), which scikit-network uses: GPL-3.0 with the GCC
+  Runtime Library Exception.
 - `jupyter`: Jupyter and its official image are under the BSD 3-Clause
   License (<https://github.com/jupyter/docker-stacks/blob/main/LICENSE.md>).
   Julia (<https://julialang.org/>) and IJulia are under the MIT License;

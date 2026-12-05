@@ -2,7 +2,8 @@
 # langflow/class-requirements.txt and requirements.txt; plan of step 6,
 # part 6c). langchain-openai is in the image already (1.4.1, see base.txt).
 # ragas, for its metrics (kingo 1.x: "the RAGAS Metrics Evaluator
-# component"); without scikit-network, see requirements.txt
+# component") and its test sets; scikit-network, which those need, comes
+# from the Dockerfile's first stage (no wheel for Python 3.14)
 ragas
 statsmodels
 # Yanbo's guardrails, the version of kingo 1.x: every version since 0.18
