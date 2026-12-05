@@ -6,8 +6,7 @@ name: kingo 2.0
 # images/ runs none of this: the image is not in apps.toml yet, so the
 # run would test the old one. The images workflow builds it, on
 # feature/kingo-2.0 only: an image changes there, in a commit of its own,
-# even when the part that needs it is built on a side branch (a run by
-# hand is no way, see below).
+# even when the part that needs it is built on a side branch.
 #
 # On a side branch the jobs on macOS are left out: GitHub runs at most 5
 # jobs on macOS at once, and each run had 4 (3 since mac-binary's check
@@ -103,7 +102,7 @@ jobs:
       # After the install's test, and also when that failed, so that each
       # reports on its own (it was the job mac-binary).
       - name: signed ad hoc, and it runs
-        if: always() && runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
           chmod +x dist/kp-darwin-arm64
           codesign -dv dist/kp-darwin-arm64 2>&1 | tee signature.txt

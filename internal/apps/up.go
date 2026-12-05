@@ -128,29 +128,37 @@ func (m *Manager) StopAll(ctx context.Context) error {
 // Mail can note what it sent while PostgreSQL still runs, and PostgreSQL
 // after every app that uses it. Stopped beside it, n8n and Langflow did
 // not end within their 10 s and Podman killed them: every kp down took
-// 10 s (CI run 47519749333, exit code 137; part 6q).
+// 10 s (CI run 47519749333, exit code 137; part 6q). A group that fails
+// does not keep the later ones, PostgreSQL's above all, from their turn.
 func stopEach(ctx context.Context, r Runner, verb, names []string) error {
+	type group struct {
+		seconds int
+		names   []string
+	}
 	by := map[int][]string{}
-	var last []string
+	var pg group
 	for _, name := range names {
 		a, _ := appOf(name)
 		if a.Name == "postgres" {
-			last = append(last, name)
+			pg = group{a.stopSeconds(), append(pg.names, name)}
 			continue
 		}
 		by[a.stopSeconds()] = append(by[a.stopSeconds()], name)
 	}
+	var groups []group
 	for _, s := range slices.Backward(slices.Sorted(maps.Keys(by))) {
-		if _, err := output(ctx, r, nil, slices.Concat(verb, []string{"-t", strconv.Itoa(s)}, by[s])...); err != nil {
-			return err
+		groups = append(groups, group{s, by[s]})
+	}
+	if len(pg.names) > 0 {
+		groups = append(groups, pg)
+	}
+	var errs []error
+	for _, g := range groups {
+		if _, err := output(ctx, r, nil, slices.Concat(verb, []string{"-t", strconv.Itoa(g.seconds)}, g.names)...); err != nil {
+			errs = append(errs, err)
 		}
 	}
-	if len(last) > 0 {
-		pg, _ := Lookup("postgres")
-		_, err := output(ctx, r, nil, slices.Concat(verb, []string{"-t", pg.wait()}, last)...)
-		return err
-	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // appOf is the app of the container name: "kingo-pod-<course>-<app>".

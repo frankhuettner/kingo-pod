@@ -186,16 +186,15 @@ func (w *world) up(t *testing.T, dir string) (out, errOut string) {
 // (137): every app must end on SIGTERM within its time (part 6q).
 func (w *world) down(t *testing.T, dir string) (code int, out string) {
 	t.Helper()
+	running, _ := w.podman("", "ps", "--filter", "name=^kingo-pod-", "--format", "{{.Names}}")
 	began := time.Now()
 	code, out, _ = w.kingo(dir, "down")
 	took := time.Since(began).Round(100 * time.Millisecond)
 	codes, _ := w.podman("", "ps", "-a", "--filter", "name=^kingo-pod-", "--format", "{{.Names}} {{.ExitCode}}")
 	t.Logf("down took %s; the containers' exit codes:\n%s", took, codes)
-	// 137: Podman killed it after its time to stop; every app must end on
-	// SIGTERM (part 6q: n8n and Langflow did not while PostgreSQL stopped
-	// beside them, and each kp down took 10 s)
 	for _, line := range strings.Split(strings.TrimSpace(codes), "\n") {
-		if name, exit, _ := strings.Cut(line, " "); exit == "137" {
+		// only what this down stopped: an older 137 is not its doing
+		if name, exit, _ := strings.Cut(line, " "); exit == "137" && slices.Contains(strings.Fields(running), name) {
 			t.Errorf("%s did not stop in its time: Podman killed it", name)
 		}
 	}
@@ -203,13 +202,15 @@ func (w *world) down(t *testing.T, dir string) (code int, out string) {
 }
 
 // allContainers are the containers of the course c with every app
-// (allApps): 8, with n8n's runners (part 6b), Qdrant (6d), CloudBeaver
-// (6e), Jupyter (6f) and Mail (6g) beside PostgreSQL, n8n and Langflow.
+// (allApps): as many as kingo-pod runs for them, with PostgreSQL and n8n's
+// runners.
 func allContainers(t *testing.T, w *world, c string) map[string]string {
 	t.Helper()
+	var on []string
+	json.Unmarshal([]byte(allApps), &on)
 	ids := w.ids(c)
-	if len(ids) != 8 {
-		t.Fatalf("containers: %v", ids)
+	if want := len(apps.Course{On: on, From: "2.0.0"}.Apps()); len(ids) != want {
+		t.Fatalf("containers: %d, want %d: %v", len(ids), want, ids)
 	}
 	return ids
 }
@@ -223,11 +224,20 @@ func jupyterAndMail(t *testing.T, w *world, c string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !answers("http://127.0.0.1:10916/api/status?token=" + sec.Get("jupyter", "token")) {
-		t.Error("Jupyter does not answer with the token kingo-pod holds")
+	if code, out := call(http.DefaultClient, "GET", "http://127.0.0.1:10916/api/status", "", "Authorization", "token "+sec.Get("jupyter", "token")); code != 200 {
+		t.Errorf("Jupyter with the token kingo-pod holds: %d %.200s", code, out)
+	}
+	if code, _ := call(http.DefaultClient, "GET", "http://127.0.0.1:10916/api/status", ""); code != 401 && code != 403 {
+		t.Errorf("Jupyter without a token: %d", code)
 	}
 	if s := w.ids(c)[box(c, "mail")]; !strings.HasSuffix(s, "running") {
 		t.Errorf("Mail: %q", s)
+	}
+	// Mail's role, with the password kingo-pod holds now: what Mail logs in
+	// with once it has a mailbox
+	if out, err := w.podman("", "exec", "-e", "PGPASSWORD="+sec.Get("mail", "container"), box(c, "postgres"),
+		"psql", "-h", "127.0.0.1", "-U", "n8n_workshop_mail_container", "-d", "classroom", "-qAtc", "SELECT 1"); err != nil || strings.TrimSpace(out) != "1" {
+		t.Errorf("Mail's role with its password: %v %s", err, out)
 	}
 }
 
