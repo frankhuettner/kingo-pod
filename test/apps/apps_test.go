@@ -113,9 +113,10 @@ func (w *world) podmanOut(t *testing.T, args ...string) string {
 
 // course makes the course name with the apps on, and its preview project;
 // it returns the project's folder.
-func (w *world) course(name string, on string) string {
+func (w *world) course(name string, on ...string) string {
 	w.t.Helper()
-	return w.courseApps(name, "on = "+on+"\nfrom = \"2.0.0\"\n")
+	list, _ := json.Marshal(on) // a TOML list too
+	return w.courseApps(name, "on = "+string(list)+"\nfrom = \"2.0.0\"\n")
 }
 
 // courseApps is course with the lines of [apps] given whole, as for a
@@ -147,22 +148,26 @@ func (w *world) courseApps(name, lines string) string {
 
 // box is the container of app in the course c, as kingo-pod names it:
 // "kingo-pod-apps-2027-preview-n8n".
-func box(c, app string) string { return "kingo-pod-" + c + "-" + app }
+func box(c, app string) string { return apps.Course{Name: c}.Container(app) }
 
-// allApps are every app a course can choose: TestAppsInPodman and
-// TestAppsLifecycleInPodman run all of them.
-const allApps = `["n8n", "langflow", "qdrant", "cloudbeaver", "jupyter", "mail"]`
+// allApps are every app a course of the set 2.0.0 can choose:
+// TestAppsInPodman and TestAppsLifecycleInPodman run all of them.
+var allApps = apps.Choosable("2.0.0")
 
-// startCourse makes the course name with the apps on, as a preview with a
-// key, and starts them (up): what kp up said, and c, the preview's name.
-func startCourse(t *testing.T, name, on string) (w *world, dir, c, out, errOut string) {
+// startAllApps makes the course apps-2027 with every app (ports +2028), as
+// a preview with a key, and starts them (up): what kp up said, c, the
+// preview's name, and its containers, once n8n and Langflow answer.
+func startAllApps(t *testing.T) (w *world, dir, c, out, errOut string, first map[string]string) {
 	t.Helper()
 	w = newWorld(t)
-	dir = w.course(name, on)
-	c = name + "-preview"
+	dir = w.course("apps-2027", allApps...)
+	c = "apps-2027" + course.PreviewSuffix
 	w.giveKey(dir)
 	out, errOut = w.up(t, dir)
-	return w, dir, c, out, errOut
+	if !answers(n8nURL+"/healthz/readiness") || !answers(langflowURL+"/health") {
+		t.Fatal("an app does not answer")
+	}
+	return w, dir, c, out, errOut, allContainers(t, w, c)
 }
 
 // up starts the apps of the course in dir a first time. It registers the
@@ -192,7 +197,7 @@ func (w *world) down(t *testing.T, dir string) (code int, out string) {
 	took := time.Since(began).Round(100 * time.Millisecond)
 	codes, _ := w.podman("", "ps", "-a", "--filter", "name=^kingo-pod-", "--format", "{{.Names}} {{.ExitCode}}")
 	t.Logf("down took %s; the containers' exit codes:\n%s", took, codes)
-	for _, line := range strings.Split(strings.TrimSpace(codes), "\n") {
+	for _, line := range strings.Split(codes, "\n") {
 		// only what this down stopped: an older 137 is not its doing
 		if name, exit, _ := strings.Cut(line, " "); exit == "137" && slices.Contains(strings.Fields(running), name) {
 			t.Errorf("%s did not stop in its time: Podman killed it", name)
@@ -206,10 +211,8 @@ func (w *world) down(t *testing.T, dir string) (code int, out string) {
 // runners.
 func allContainers(t *testing.T, w *world, c string) map[string]string {
 	t.Helper()
-	var on []string
-	json.Unmarshal([]byte(allApps), &on)
 	ids := w.ids(c)
-	if want := len(apps.Course{On: on, From: "2.0.0"}.Apps()); len(ids) != want {
+	if want := len(apps.Course{On: allApps, From: "2.0.0"}.Apps()); len(ids) != want {
 		t.Fatalf("containers: %d, want %d: %v", len(ids), want, ids)
 	}
 	return ids
@@ -224,10 +227,10 @@ func jupyterAndMail(t *testing.T, w *world, c string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, out := call(http.DefaultClient, "GET", "http://127.0.0.1:10916/api/status", "", "Authorization", "token "+sec.Get("jupyter", "token")); code != 200 {
+	if code, out := call(http.DefaultClient, "GET", jupyterURL+"/api/status", "", "Authorization", "token "+sec.Get("jupyter", "token")); code != 200 {
 		t.Errorf("Jupyter with the token kingo-pod holds: %d %.200s", code, out)
 	}
-	if code, _ := call(http.DefaultClient, "GET", "http://127.0.0.1:10916/api/status", ""); code != 401 && code != 403 {
+	if code, _ := call(http.DefaultClient, "GET", jupyterURL+"/api/status", ""); code != 401 && code != 403 {
 		t.Errorf("Jupyter without a token: %d", code)
 	}
 	if s := w.ids(c)[box(c, "mail")]; !strings.HasSuffix(s, "running") {
@@ -236,7 +239,7 @@ func jupyterAndMail(t *testing.T, w *world, c string) {
 	// Mail's role, with the password kingo-pod holds now: what Mail logs in
 	// with once it has a mailbox
 	if out, err := w.podman("", "exec", "-e", "PGPASSWORD="+sec.Get("mail", "container"), box(c, "postgres"),
-		"psql", "-h", "127.0.0.1", "-U", "n8n_workshop_mail_container", "-d", "classroom", "-qAtc", "SELECT 1"); err != nil || strings.TrimSpace(out) != "1" {
+		"psql", "-h", "127.0.0.1", "-U", "n8n_workshop_mail_container", "-d", "classroom", "-qAtc", "SELECT 1"); err != nil || out != "1" {
 		t.Errorf("Mail's role with its password: %v %s", err, out)
 	}
 }
@@ -370,13 +373,13 @@ func testClassroom(t *testing.T, sec apps.Secrets) {
 	}
 }
 
-const n8nURL, langflowURL, qdrantURL = "http://127.0.0.1:7706", "http://127.0.0.1:9888", "http://127.0.0.1:8361"
+const n8nURL, langflowURL, qdrantURL, jupyterURL = "http://127.0.0.1:7706", "http://127.0.0.1:9888", "http://127.0.0.1:8361", "http://127.0.0.1:10916"
 
 // mcpCall sends one JSON-RPC message to jupyter-mcp with the token (""
 // none) and the session; it returns the status, the session the server
 // named, and the answer, JSON or a stream of events.
 func mcpCall(token, session, body string) (int, string, string) {
-	req, _ := http.NewRequest("POST", "http://127.0.0.1:10916/mcp", strings.NewReader(body))
+	req, _ := http.NewRequest("POST", jupyterURL+"/mcp", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	if token != "" {
@@ -609,7 +612,7 @@ func dumpDiff(t *testing.T, a, b backup.About, part string) string {
 // left (Mail's tables and outbox, a notebook Jupyter wrote, Qdrant's
 // collection notes). TestAppsLifecycleInPodman runs beside it.
 func TestAppsInPodman(t *testing.T) {
-	w, dir, c, out, errOut := startCourse(t, "apps-2027", allApps) // ports +2028
+	w, dir, c, out, errOut, first := startAllApps(t)
 	pg, n8n, lf, runners := box(c, "postgres"), box(c, "n8n"), box(c, "langflow"), box(c, "n8n-runners")
 	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2-kingo1 …",
 		"kingo-pod is downloading n8n code runner 2.47.7-kingo1 …", "✓ n8n code runner is running",
@@ -625,10 +628,6 @@ func TestAppsInPodman(t *testing.T) {
 	if !strings.Contains(out, "✓ The apps of "+c+" are running.") {
 		t.Errorf("up: %q", out)
 	}
-	if !answers("http://127.0.0.1:7706/healthz/readiness") || !answers("http://127.0.0.1:9888/health") {
-		t.Error("an app does not answer")
-	}
-	first := allContainers(t, w, c)
 	// what the images take on disk, for what kp status and doctor say
 	t.Logf("the images:\n%s", w.podmanOut(t, "images", "--format", "{{.Repository}}:{{.Tag}} {{.Size}}"))
 	// what each app takes in memory once it runs, for App.Memory (part 6i)
@@ -856,10 +855,10 @@ func TestAppsInPodman(t *testing.T) {
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
 		token := sec.Get("jupyter", "token")
 		jup := box(c, "jupyter")
-		if code, _ := call(http.DefaultClient, "GET", "http://127.0.0.1:10916/api/contents", ""); code != 403 && code != 401 {
+		if code, _ := call(http.DefaultClient, "GET", jupyterURL+"/api/contents", ""); code != 403 && code != 401 {
 			t.Errorf("Jupyter without its token: %d", code)
 		}
-		if code, out := call(http.DefaultClient, "GET", "http://127.0.0.1:10916/api/contents/work", "", "Authorization", "token "+token); code != 200 {
+		if code, out := call(http.DefaultClient, "GET", jupyterURL+"/api/contents/work", "", "Authorization", "token "+token); code != 200 {
 			t.Errorf("Jupyter with its token: %d %.200s", code, out)
 		}
 		// the notebooks live in the project, the student's own files
@@ -1587,7 +1586,7 @@ func TestAppsInPodman(t *testing.T) {
 	})
 
 	t.Run("one course's apps at a time", func(t *testing.T) {
-		other := w.course("other-2027", `["n8n"]`)
+		other := w.course("other-2027", "n8n")
 		code, _, errOut := w.kingo(other, "up")
 		if code != 1 || !strings.Contains(errOut, "the apps of "+c+" are running now. Only the apps of one course can run at a time. Stop them first with: kp down") {
 			t.Errorf("%d %s", code, errOut)
@@ -1619,22 +1618,11 @@ func TestAppsInPodman(t *testing.T) {
 // that down and up, a lost secrets file and PostgreSQL anew meet Jupyter
 // and Mail too: after each, Jupyter answers with the token kingo-pod holds
 // now, and Mail's container runs (jupyterAndMail). Mail's own connection to
-// PostgreSQL needs a mailbox, which only TestAppsInPodman sets up.
-//
-// What this gives up against the old order, where these subtests ran after
-// every other one on one course: the data the others left. down and up, a
-// lost secrets file, PostgreSQL anew and the ghost no longer meet
-// workflows with executions and the course's templates, flows, Qdrant's
-// collection notes, the course data of the beginning, Mail's outbox rows
-// and the notebook Jupyter wrote. A lost secrets file checks only the
-// workflow and the collection it makes itself.
+// PostgreSQL needs a mailbox, which only TestAppsInPodman sets up. These
+// subtests no longer meet the data TestAppsInPodman's subtests leave.
 func TestAppsLifecycleInPodman(t *testing.T) {
-	w, dir, c, _, _ := startCourse(t, "apps-2027", allApps) // ports +2028, as in TestAppsInPodman
+	w, dir, c, _, _, first := startAllApps(t)
 	pg, n8n, lf := box(c, "postgres"), box(c, "n8n"), box(c, "langflow")
-	first := allContainers(t, w, c)
-	if !answers("http://127.0.0.1:7706/healthz/readiness") || !answers("http://127.0.0.1:9888/health") {
-		t.Fatal("an app does not answer")
-	}
 
 	// down and up, with a port another program holds in between: up fails
 	// at its check of the ports, then starts the same containers
@@ -1676,6 +1664,7 @@ func TestAppsLifecycleInPodman(t *testing.T) {
 				t.Errorf("%s made anew", name)
 			}
 		}
+		jupyterAndMail(t, w, c)
 	})
 
 	t.Run("n8n and Langflow keep their keys in their volumes", func(t *testing.T) {

@@ -24,6 +24,7 @@ type mac struct {
 	stuck   bool   // the machine does not start with the new memory
 	setTo   []string
 	others  string // ps --format json: what else runs
+	ours    string // ps -a --filter label=io.kp.course: kingo-pod's containers
 }
 
 func (f *mac) Run(ctx context.Context, _ io.Reader, out, errOut io.Writer, args ...string) error {
@@ -69,6 +70,8 @@ func (f *mac) Run(ctx context.Context, _ io.Reader, out, errOut io.Writer, args 
 		return fail("unable to connect to Podman socket: failed to connect: dial tcp 127.0.0.1:50123: connect: connection refused")
 	case call == "ps --format json":
 		io.WriteString(out, f.others)
+	case call == "ps -a --filter label=io.kp.course --format json" && f.ours != "":
+		io.WriteString(out, f.ours)
 	case args[0] == "ps":
 		io.WriteString(out, "[]")
 	}
@@ -280,12 +283,15 @@ func TestStatesWithoutTheMachine(t *testing.T) {
 }
 
 func TestSetMemory(t *testing.T) {
-	f := &mac{exists: true, running: true, memory: 4 << 30}
+	// the apps stop first, PostgreSQL last, and then the machine
+	f := &mac{exists: true, running: true, memory: 4 << 30, ours: `[{"Names":["kingo-pod-abp-2027-postgres"],"State":"running","Labels":{"io.kp.course":"abp-2027"}},` +
+		`{"Names":["kingo-pod-abp-2027-n8n"],"State":"running","Labels":{"io.kp.course":"abp-2027"}}]`}
 	m, _ := macManager(f, 16<<30)
 	if err := m.SetMemory(context.Background(), 6144); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"machine list --format json", "machine stop podman-machine-default",
+	want := []string{"machine list --format json", "machine list --format json", "ps -a --filter label=io.kp.course --format json",
+		"stop -t 10 kingo-pod-abp-2027-n8n", "stop -t 10 kingo-pod-abp-2027-postgres", "machine stop podman-machine-default",
 		"machine set --memory 6144 podman-machine-default", "machine start podman-machine-default"}
 	if !slices.Equal(f.calls, want) {
 		t.Errorf("calls:\n%v\nwant\n%v", f.calls, want)

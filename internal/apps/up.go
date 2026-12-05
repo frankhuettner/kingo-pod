@@ -124,39 +124,36 @@ func (m *Manager) StopAll(ctx context.Context) error {
 }
 
 // stopEach runs "podman <verb> -t <seconds>" for the containers names,
-// each with its app's time to stop (App.Stop): the slower first, so that
-// Mail can note what it sent while PostgreSQL still runs, and PostgreSQL
-// after every app that uses it. Stopped beside it, n8n and Langflow did
-// not end within their 10 s and Podman killed them: every kp down took
-// 10 s (CI run 47519749333, exit code 137; part 6q). A group that fails
-// does not keep the later ones, PostgreSQL's above all, from their turn.
+// each with its app's time to stop (App.Stop), and PostgreSQL after every
+// app that uses it: Mail notes what it sent, n8n and Langflow end their
+// work while it still runs. Stopped beside it, n8n and Langflow did not
+// end within their 10 s and Podman killed them: every kp down took 10 s
+// (CI run 47519749333, exit code 137; part 6q). The apps' groups, one per
+// time, stop at the same time; PostgreSQL gets its turn also when one of
+// them failed.
 func stopEach(ctx context.Context, r Runner, verb, names []string) error {
-	type group struct {
-		seconds int
-		names   []string
-	}
 	by := map[int][]string{}
-	var pg group
+	var pg []string
 	for _, name := range names {
-		a, _ := appOf(name)
-		if a.Name == "postgres" {
-			pg = group{a.stopSeconds(), append(pg.names, name)}
-			continue
+		if a, _ := appOf(name); a.Name == "postgres" {
+			pg = append(pg, name)
+		} else {
+			by[a.stopSeconds()] = append(by[a.stopSeconds()], name)
 		}
-		by[a.stopSeconds()] = append(by[a.stopSeconds()], name)
 	}
-	var groups []group
-	for _, s := range slices.Backward(slices.Sorted(maps.Keys(by))) {
-		groups = append(groups, group{s, by[s]})
+	stop := func(seconds int, names []string) error {
+		_, err := output(ctx, r, nil, slices.Concat(verb, []string{"-t", strconv.Itoa(seconds)}, names)...)
+		return err
 	}
-	if len(pg.names) > 0 {
-		groups = append(groups, pg)
+	errs := make([]error, len(by), len(by)+1)
+	var wg sync.WaitGroup
+	for i, s := range slices.Sorted(maps.Keys(by)) {
+		wg.Go(func() { errs[i] = stop(s, by[s]) })
 	}
-	var errs []error
-	for _, g := range groups {
-		if _, err := output(ctx, r, nil, slices.Concat(verb, []string{"-t", strconv.Itoa(g.seconds)}, g.names)...); err != nil {
-			errs = append(errs, err)
-		}
+	wg.Wait()
+	if len(pg) > 0 {
+		postgres, _ := Lookup("postgres")
+		errs = append(errs, stop(postgres.stopSeconds(), pg))
 	}
 	return errors.Join(errs...)
 }

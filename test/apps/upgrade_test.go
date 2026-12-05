@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
@@ -27,7 +28,7 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 		t.Skip("KP_OLD names no kingo-pod of the last release")
 	}
 	w := newWorld(t)
-	dir := w.course("upgrade-2027", `["n8n", "langflow"]`)
+	dir := w.course("upgrade-2027", "n8n", "langflow")
 	c := "upgrade-2027-preview"
 	w.giveKey(dir)
 	was := *w
@@ -45,8 +46,10 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 		t.Fatalf("up: %s", e)
 	}
 	after := w.ids(c)
-	// n8n's credentials keep their IDs, under their names of now: rc.12
-	// named them short, and kp up renames them in place (part 6p)
+	// n8n's credentials keep their IDs, under their names of now. The
+	// rename of rc.12's short names in place (part 6p) no longer meets a
+	// last release that has them: TestSetUpRenamesTheCredentialsOfBefore
+	// in internal/apps checks it.
 	credsAfter := upgradeCredentials(t, w, "upgrade-2027", c)
 	for _, name := range []string{"PostgreSQL (classroom) postgres", "OpenRouter (your key) openRouterApi"} {
 		if credsAfter[name] == "" {
@@ -56,16 +59,15 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 	if !slices.Equal(slices.Sorted(maps.Values(credsAfter)), slices.Sorted(maps.Values(credsBefore))) {
 		t.Errorf("credentials now: %v, with the last release %v", credsAfter, credsBefore)
 	}
-	// made anew or added on purpose since the last release (rc.13): none.
-	// A part that means to change a container names it here until the
-	// next release (rc.11 to rc.12: n8n with its runner, parts 6b and 6l;
-	// Langflow from kingo-pod's image, parts 6c and 6l; rc.12 to rc.13:
-	// none here, Mail's image changed, which this course does not run).
+	// made anew or added on purpose since the last release: none. A part
+	// that means to change a container names it in anew or added, until
+	// the next release.
 	anew := map[string]bool{}
 	var added []string
-	for name, id := range before {
-		if after[name] != id && !anew[name] {
-			t.Errorf("%s was made anew: %s, now %s", name, id, after[name])
+	id := func(s string) string { id, _, _ := strings.Cut(s, " "); return id } // w.ids: "ID state"
+	for name, was := range before {
+		if id(after[name]) != id(was) && !anew[name] {
+			t.Errorf("%s was made anew: %s, now %s", name, was, after[name])
 		}
 	}
 	for _, name := range added {

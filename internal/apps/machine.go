@@ -230,6 +230,10 @@ func (m *Manager) SetMemory(ctx context.Context, mib int) error {
 	}
 	had := strconv.FormatUint(mc.Memory>>20, 10)
 	if mc.Running {
+		// the apps first, each in its time and PostgreSQL last (stopEach):
+		// the machine's own stop ends them all at once. What does not stop
+		// here, the machine's stop ends, as before.
+		m.StopAll(ctx)
 		if _, err := output(ctx, m.Podman, nil, "machine", "stop", mc.Name); err != nil {
 			return err
 		}
