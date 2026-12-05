@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -74,6 +75,19 @@ type App struct {
 	// AppsSettle is how long kp up gives an app without an address to stop
 	// right after its start (apps.Manager.Settle); tests: 0.
 	AppsSettle time.Duration
+	// Enclave locks and opens the keys with Touch ID (part 7d); nil: this
+	// Mac's Secure Enclave, through age-plugin-se (App.enclave).
+	Enclave keys.Enclave
+	// KeyPeer says which process may ask the session of a start for the
+	// key; nil: kp itself, started by the nono this kp started
+	// (keys.NonoChild). The tests ask from their own process.
+	KeyPeer func(pid int) error
+	// KeySockets is the folder of the sessions' sockets; "": kp's state
+	// folder (keySockets). The tests' homes are too deep for a socket.
+	KeySockets string
+
+	openerOnce sync.Once
+	keyOpener  *keys.Opener // opens the keys, one Touch ID per kp
 }
 
 // Main runs kingo with the real streams and returns the exit code.

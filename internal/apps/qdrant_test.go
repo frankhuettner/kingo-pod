@@ -205,7 +205,7 @@ func TestQdrantHooks(t *testing.T) {
 		t.Errorf("n8n's credentials: %+v", creds)
 	}
 	vars := wantedVariables(c, sec)
-	if !slices.Contains(vars, langflowVariable{"qdrant_url", url, "Generic"}) || !slices.Contains(vars, langflowVariable{"qdrant", "qk", "Credential"}) {
+	if !slices.Contains(vars, langflowVariable{Name: "qdrant_url", Value: url, Type: "Generic"}) || !slices.Contains(vars, langflowVariable{Name: "qdrant", Value: "qk", Type: "Credential"}) {
 		t.Errorf("Langflow's variables: %+v", vars)
 	}
 	if !slices.Contains(ssrfHosts(c), "qdrant") {

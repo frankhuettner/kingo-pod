@@ -96,6 +96,7 @@ see "The open laptop").
 | writing anywhere outside its project and its own folders | P2 |
 | writing in a folder it was given to read (it reads there: P14; it writes in one to read and write: P16) | P15 |
 | your key, OpenRouter's or Anthropic's: not in its environment, not through `kp keys get`, not in `keys.toml` | P3, P4, P7 |
+| with Touch ID for the keys: the socket of kp's session, which holds the key for nono, even with its path (the connect is refused; the session also answers only kp started by that nono); its variables never reach the agent | K1, K2 |
 | Unix sockets (Docker, Podman, systemd), in every mode, y too: on a Mac nono's `(deny network*)` (connect to a socket is network-outbound there; nono 0.83, sandbox/macos.rs), under Linux and WSL kingo-pod's own lock (seccomp), as Landlock does not cover sockets | P6, O6, O7 |
 | another project's conversations (in that project) and config (in kingo-pod's folder) | P8 |
 | another project's temp files | P12 |

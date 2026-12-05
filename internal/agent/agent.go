@@ -147,6 +147,9 @@ type Env struct {
 	BrowserMCP string
 	// Apps: how the agent reaches the course's apps; nil for none.
 	Apps *Apps
+	// KeyCache is how long nono keeps the key it got from kp keys get, in
+	// seconds; 0: nono's 15 minutes. Only the CI sets it (part 7d).
+	KeyCache int
 }
 
 // Apps is the way to the course's apps (plan of step 4, part 4c): each on
@@ -324,6 +327,7 @@ func Build(r Request, e Env) (Plan, error) {
 	if !r.Login {
 		p.Profile.Way = sandbox.OpenRouter
 		p.Profile.KeyCommand = []string{e.Kingo, "keys", "get", r.KeyID}
+		p.Profile.KeyCache = e.KeyCache
 	}
 	if e.GOOS == "darwin" {
 		// /tmp is readable for every program on a Mac (nono's group
@@ -747,7 +751,9 @@ func environment(e Env, set map[string]string) []string {
 		if _, ours := set[k]; ours {
 			return true
 		}
-		for _, prefix := range []string{"ANTHROPIC_", "CLAUDE_", "OPENCODE_", "OPENROUTER_", "NONO_"} {
+		// KINGO_KEY_: a session of kp holds a key for nono (keys.Session);
+		// kp adds its own after Build, never one from its parent
+		for _, prefix := range []string{"ANTHROPIC_", "CLAUDE_", "OPENCODE_", "OPENROUTER_", "NONO_", "KINGO_KEY_"} {
 			if strings.HasPrefix(k, prefix) {
 				return true
 			}

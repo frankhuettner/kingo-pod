@@ -37,7 +37,7 @@ func TestMailHooks(t *testing.T) {
 	}) {
 		t.Errorf("n8n's credentials: %+v", wantedCredentials(c, sec))
 	}
-	if vars := wantedVariables(c, sec); !slices.Contains(vars, langflowVariable{"mail_reply_password", "rpw", "Credential"}) {
+	if vars := wantedVariables(c, sec); !slices.Contains(vars, langflowVariable{Name: "mail_reply_password", Value: "rpw", Type: "Credential"}) {
 		t.Errorf("Langflow's variables: %+v", vars)
 	}
 	// no login, no port: kp mailbox is the way

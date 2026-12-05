@@ -5,7 +5,9 @@
 package apps
 
 import (
+	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
@@ -363,9 +366,51 @@ type Course struct {
 // Langflow a global variable, each named by its kind (Skizze, "Keys für
 // Langflow und n8n").
 type Key struct {
-	Kind  string   // "openrouter", "anthropic"
-	Value string   //
-	Apps  []string // which apps get it: "n8n", "langflow"
+	Kind string // "openrouter", "anthropic"
+	// Sum stands for the key in kingo-pod's sums of the apps (keys.Key.
+	// Stamp): it changes with the key, and not when Touch ID turns on or
+	// off. Open gives the key itself, only inside the request that puts
+	// it into an app: with Touch ID, it may ask (part 7d).
+	Sum  string
+	Open func(ctx context.Context) (string, error)
+	Apps []string // which apps get it: "n8n", "langflow"
+}
+
+// shown is what stands for the key where an app gets it, until the
+// request: "key:<Sum>".
+func (k Key) shown() string { return "key:" + k.Sum }
+
+// keyError: the key did not open (Touch ID cancelled). That app goes
+// without it this time, and kp up asks again.
+type keyError struct {
+	kind string
+	err  error
+}
+
+func (e *keyError) Error() string { return e.err.Error() }
+func (e *keyError) Unwrap() error { return e.err }
+
+// open is the key itself.
+func (k Key) open(ctx context.Context) (string, error) {
+	v, err := k.Open(ctx)
+	if err != nil {
+		return "", &keyError{k.Kind, err}
+	}
+	return v, nil
+}
+
+// skipKey says a key that did not open because the student cancelled
+// Touch ID or the Mac could not ask, and reports whether err was such:
+// the loop of the app goes on with its other things, kp up ends well,
+// and the next kp up asks again (kp asks once per run: keys.Opener). Ctrl-C
+// stops at once; a lasting error (another Mac, no plugin) fails kp up.
+func (m *Manager) skipKey(ctx context.Context, app string, err error) bool {
+	var ke *keyError
+	if !errors.As(err, &ke) || ctx.Err() != nil || !errors.Is(err, keys.ErrCancelled) && !errors.Is(err, keys.ErrLocked) {
+		return false
+	}
+	m.say("! %s did not get your %s key, because %v. kp up asks again.", app, ke.kind, ke.err)
+	return true
 }
 
 // Apps are PostgreSQL, the chosen apps and the sidecars that come along

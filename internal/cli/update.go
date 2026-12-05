@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,7 +127,13 @@ func (a *App) updateSelf(ctx context.Context, next bool) (done bool, err error) 
 // changed. Old versions of the agents go (fetch.Get).
 func (a *App) updatePrograms(ctx context.Context) error {
 	var failed []string
-	for _, name := range versions.Names {
+	names := versions.Names
+	if f, _, err := a.loadKeys(); err == nil && f.Seal != nil && a.GOOS == "darwin" {
+		// Touch ID guards the keys: its plugin now, so that a start offline
+		// after a new pin opens them (part 7d)
+		names = append(slices.Clone(names), "age-plugin-se")
+	}
+	for _, name := range names {
 		it, err := versions.Item(name, versions.Platform())
 		if err == nil && a.DryRun() && !it.Have(a.Places.Programs()) {
 			fmt.Fprintf(a.Out, "dry run: kingo-pod would get %s %s\n", versions.Label(name), it.Version)

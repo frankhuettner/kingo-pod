@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -104,11 +105,14 @@ func (m *Manager) setUpLangflow(ctx context.Context, c Course, sec *Secrets, sav
 			i = -1
 		}
 		err := sec.put(slot("langflow", v.Name), sumOf(want), i >= 0,
-			func() error { return key.do(ctx, "POST", "/api/v1/variables/", want, nil) },
+			func() error { return v.send(ctx, key, "POST", "/api/v1/variables/", want) },
 			func() error {
-				return key.do(ctx, "PATCH", "/api/v1/variables/"+have[i].ID, map[string]any{"id": have[i].ID, "name": v.Name, "value": v.Value}, nil)
+				return v.send(ctx, key, "PATCH", "/api/v1/variables/"+have[i].ID, map[string]any{"id": have[i].ID, "name": v.Name, "value": v.Value})
 			},
 			save)
+		if m.skipKey(ctx, "Langflow", err) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("the variable %s did not go into Langflow: %w", v.Name, err)
 		}
@@ -185,7 +189,26 @@ func (m *Manager) langflowToken(ctx context.Context, c Course) (string, error) {
 
 // langflowVariable is a global variable kingo-pod puts into Langflow: of
 // the type Credential, which Langflow's API does not show, or Generic.
-type langflowVariable struct{ Name, Value, Type string }
+// With key, Value is the key's stand-in (Key.shown), and send puts in the
+// key itself.
+type langflowVariable struct {
+	Name, Value, Type string
+	key               *Key
+}
+
+// send sends body, the variable v, to Langflow, with the key itself in
+// place of its stand-in.
+func (v langflowVariable) send(ctx context.Context, key api, method, path string, body map[string]any) error {
+	if v.key != nil {
+		val, err := v.key.open(ctx)
+		if err != nil {
+			return err
+		}
+		body = maps.Clone(body)
+		body["value"] = val
+	}
+	return key.do(ctx, method, path, body, nil)
+}
 
 // wantedVariables are the variables Langflow gets: one for each key of the
 // project, named by its kind and its second names (langflowKinds), and
@@ -195,7 +218,7 @@ func wantedVariables(c Course, sec Secrets) []langflowVariable {
 	for _, k := range c.Keys {
 		if slices.Contains(k.Apps, "langflow") {
 			for _, name := range append([]string{k.Kind}, langflowKinds[k.Kind]...) {
-				out = append(out, langflowVariable{Name: name, Value: k.Value, Type: "Credential"})
+				out = append(out, langflowVariable{Name: name, Value: k.shown(), Type: "Credential", key: &k})
 			}
 		}
 	}

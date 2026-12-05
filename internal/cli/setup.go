@@ -23,15 +23,22 @@ import (
 // `kingo setup` asks the same again; `kingo uninstall` takes it all out.
 func (a *App) setupCmds() []*cobra.Command {
 	var yes bool
-	var courseSrc string
+	var courseSrc, touch string
 	setup := &cobra.Command{
-		Use:   "setup [--yes] [--course <address>]",
+		Use:   "setup [--yes] [--course <address>] [--touch-id on|off]",
 		Short: "set up kingo-pod: shortcuts, right-click, your course",
 		Args:  cobra.NoArgs,
-		RunE:  func(c *cobra.Command, _ []string) error { return a.setup(c.Context(), yes, courseSrc) },
+		RunE: func(c *cobra.Command, _ []string) error {
+			touch, err := touchIDValue(touch)
+			if err != nil {
+				return err
+			}
+			return a.setup(c.Context(), yes, courseSrc, touch)
+		},
 	}
 	setup.Flags().BoolVar(&yes, "yes", false, "no questions: keep the choices as they are")
 	setup.Flags().StringVar(&courseSrc, "course", "", "install the course at this address (from the installer)")
+	setup.Flags().StringVar(&touch, "touch-id", "", "on a Mac, Touch ID guards your keys: `on` or off")
 
 	var sure, all bool
 	uninstall := &cobra.Command{
@@ -53,7 +60,9 @@ func (a *App) setupCmds() []*cobra.Command {
 	return []*cobra.Command{setup, uninstall, rightClick}
 }
 
-func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
+// setup runs kp setup; touch is "on" or "off" for Touch ID on the keys
+// (--touch-id), or "" to keep it.
+func (a *App) setup(ctx context.Context, yes bool, courseSrc, touch string) error {
 	if a.Root() {
 		// with sudo, the files in the home folder would belong to root, and
 		// kingo would fail for the student later
@@ -115,8 +124,11 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 			{"kingo-pod keeps your files in git: a commit before and after each session", "commits"},
 			{"After a session, the sandbox lists what it blocked", "nono-list"},
 		}
+		if a.enclaveHere() && touch == "" {
+			also = append(also, choice{"Touch ID guards your keys: kingo-pod asks for your finger at each start of an agent", "touch-id"})
+		}
 		var on []string
-		for v, b := range map[string]bool{"tab": s.TabCompletion, "commits": s.Commits, "nono-list": s.NonoList} {
+		for v, b := range map[string]bool{"tab": s.TabCompletion, "commits": s.Commits, "nono-list": s.NonoList, "touch-id": f.Seal != nil} {
 			if b {
 				on = append(on, v)
 			}
@@ -126,6 +138,9 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 			return err
 		}
 		s.TabCompletion, s.Commits, s.NonoList = slices.Contains(picked, "tab"), slices.Contains(picked, "commits"), slices.Contains(picked, "nono-list")
+		if on := slices.Contains(picked, "touch-id"); a.enclaveHere() && touch == "" && on != (f.Seal != nil) {
+			touch = map[bool]string{true: "on", false: "off"}[on]
+		}
 		if !hasKey && courseSrc == "" { // a course asks for the keys it needs
 			if key, err = a.askSecret("Paste your course key from OpenRouter. The key stays hidden on the screen. Press Enter to skip this."); err != nil {
 				return err
@@ -135,6 +150,14 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc string) error {
 
 	if err := settings.Save(a.Places.SettingsFile(), s); err != nil {
 		return err
+	}
+	if touch != "" {
+		if err := a.touchID(ctx, touch); err != nil {
+			fmt.Fprintf(a.Err, "! %v\n", err)
+		}
+		if f, checks, err = a.loadKeys(); err != nil {
+			return err
+		}
 	}
 	// both agents and the browser now, so that the first kc starts at once
 	// (Gesamtbild, 1; the browser: Frank, 30 Nov, "In setup")
@@ -423,6 +446,8 @@ func (a *App) uninstall(yes, all bool) error {
 		// the courses too (their passwords), but never a teacher's signing
 		// keys in course-keys/: without them, no new version of a course
 		// reaches its students (plan of step 3, "uninstall")
+		aside, _ := filepath.Glob(a.Places.KeysFile() + ".locked-*") // keys set aside (Touch ID)
+		gone = append(gone, aside...)
 		gone = append(gone, a.Places.KeysFile(), a.Places.SettingsFile(),
 			a.Places.ProjectsFile(), filepath.Join(a.Places.Share, "agents"), a.Places.State,
 			a.Places.CoursesFile(), a.Places.Courses(), a.Places.WrittenLists())

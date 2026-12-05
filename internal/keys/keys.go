@@ -1,9 +1,11 @@
 // Package keys keeps the keys a student types in once.
 //
-// They live in ~/.config/kingo/keys.toml, readable by the user only
+// They live in ~/.config/kingo-pod/keys.toml, readable by the user only
 // (decided 30 Nov 2026, Runde 34: the same key sits in n8n anyway, and the
 // per-person limit bounds the damage). The agent never sees a key: nono
-// fetches it with `kingo keys get` and puts it into the request.
+// fetches it with `kp keys get` and puts it into the request. On a Mac,
+// Touch ID may guard the keys (seal.go, part 7d): then keys.toml holds
+// each key locked, and its name, its mask and its sum in the open.
 //
 // keys.toml changes only when the student changes a key. What a check
 // found (credit, time) goes to ~/.local/state/kingo/checks.toml, so that
@@ -12,6 +14,8 @@ package keys
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -97,18 +101,82 @@ func CheckValue(value string) error {
 
 // Key is one key with its short name ("course key", "my own").
 type Key struct {
-	Name  string    `toml:"name"`
-	Kind  string    `toml:"kind"`
-	Value string    `toml:"value"`
-	Added time.Time `toml:"added"`
+	Name  string `toml:"name"`
+	Kind  string `toml:"kind"`
+	Value string `toml:"value,omitempty"` // "" when Touch ID guards the key
+	// Sealed is the key locked with Touch ID (File.Seal): age, armored.
+	// Shown is what it shows (sealedMask). Sum and Size, only for a key
+	// long enough to show its end, let kp projects pack find it in a file
+	// without opening it (a slow, salted sum: slowSum).
+	Sealed string    `toml:"sealed,omitempty"`
+	Shown  string    `toml:"shown,omitempty"`
+	Sum    string    `toml:"sum,omitempty"`
+	Size   int       `toml:"size,omitempty"`
+	Added  time.Time `toml:"added"`
+}
+
+// Masked shows the key without its middle: "sk-or-v1-…3f9a". It never
+// opens a sealed key.
+func (k Key) Masked() string {
+	if k.Value != "" {
+		return Mask(k.Value)
+	}
+	return k.Shown
+}
+
+// IsSealed reports whether Touch ID guards the key: kingo must open it
+// to use it.
+func (k Key) IsSealed() bool { return k.Value == "" && k.Sealed != "" }
+
+// Stamp stands for the key in kingo-pod's sums of the apps: its kind,
+// name and the time it was added, which a new key changes. It holds
+// nothing of the key, and stays when Touch ID turns on or off, so kp up
+// then changes nothing and asks for no finger. No field of its own: an
+// older kp refuses fields it does not know (DisallowUnknownFields), and
+// would no longer read the keys (CI, apps-upgrade).
+func (k Key) Stamp() string {
+	h := sha256.Sum256([]byte(k.Kind + "\x00" + k.Name + "\x00" + k.Added.UTC().Format(time.RFC3339Nano)))
+	return hex.EncodeToString(h[:8])
+}
+
+// FoundIn reports whether data holds the key; checked is false for a
+// sealed key that shows too little to look for it without opening it.
+// A key under MinSecret characters counts as not found: it would match
+// by chance. A sealed key is found by its mask and length first, and
+// only then by its slow sum.
+func (f *File) FoundIn(k Key, data []byte) (found, checked bool) {
+	if !k.IsSealed() {
+		return len(k.Value) >= MinSecret && bytes.Contains(data, []byte(k.Value)), true
+	}
+	if k.Sum == "" || f.Seal == nil {
+		return false, false
+	}
+	head, tail, _ := strings.Cut(k.Shown, "…")
+	for i := 0; i+k.Size <= len(data); i++ {
+		if head != "" {
+			j := bytes.Index(data[i:], []byte(head))
+			if j < 0 || i+j+k.Size > len(data) {
+				return false, true
+			}
+			i += j
+		}
+		piece := data[i : i+k.Size]
+		if bytes.HasSuffix(piece, []byte(tail)) && !bytes.ContainsFunc(piece, func(r rune) bool { return r <= ' ' || r > '~' }) &&
+			slowSum(f.Seal.Salt, string(piece)) == k.Sum {
+			return true, true
+		}
+	}
+	return false, true
 }
 
 // ID is the key's name as kingo uses it in commands and profiles:
 // lower case, spaces as hyphens ("course key" → "course-key").
 func (k Key) ID() string { return ID(k.Name) }
 
-// File is the content of keys.toml.
+// File is the content of keys.toml. With Seal, Touch ID guards the keys:
+// Save locks each one.
 type File struct {
+	Seal *Seal `toml:"seal,omitempty"`
 	Keys []Key `toml:"key"`
 }
 
@@ -148,10 +216,9 @@ const header = "# kingo-pod's keys. Readable by you only. Change them with: kp k
 // Load reads keys.toml. A missing file means no keys. If someone made the
 // file readable for others, kingo makes it private again.
 func Load(path string) (*File, error) {
-	f := &File{}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return f, nil
+		return &File{}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -161,6 +228,12 @@ func Load(path string) (*File, error) {
 			return nil, fmt.Errorf("%s is readable by others and kingo-pod cannot change that: %w", path, err)
 		}
 	}
+	return parse(data, path)
+}
+
+// parse reads the content of keys.toml at path.
+func parse(data []byte, path string) (*File, error) {
+	f := &File{}
 	dec := toml.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(f); err != nil {
@@ -174,8 +247,21 @@ func Load(path string) (*File, error) {
 	return f, nil
 }
 
-// Save writes keys.toml in one step, readable by the user only.
+// Save writes keys.toml in one step, readable by the user only. With a
+// Seal, it locks each key that is not locked yet: that needs no Touch ID,
+// only opening does. It refuses a Seal of another Mac: a key locked to it
+// could not be opened here (SetAside first).
 func (f *File) Save(path string) error {
+	if f.Seal.Foreign(ThisHost) {
+		return ErrOtherMac
+	}
+	if f.Seal != nil {
+		for i := range f.Keys {
+			if err := f.Seal.lock(&f.Keys[i]); err != nil {
+				return err
+			}
+		}
+	}
 	body, err := toml.Marshal(f)
 	if err != nil {
 		return err
@@ -242,6 +328,7 @@ func (f *File) Put(k Key) error {
 	}
 	k.Name = strings.TrimSpace(k.Name)
 	k.Value = strings.TrimSpace(k.Value)
+	k.Sealed, k.Shown, k.Sum, k.Size = "", "", "", 0 // Save locks it anew
 	for i := range f.Keys {
 		if f.Keys[i].ID() == k.ID() {
 			f.Keys[i] = k
@@ -250,6 +337,53 @@ func (f *File) Put(k Key) error {
 	}
 	f.Keys = append(f.Keys, k)
 	return nil
+}
+
+// Unseal makes f plain again: open gives each sealed key, which keeps
+// every other field. On an error f is as it was.
+func (f *File) Unseal(open func(Key) (string, error)) error {
+	keys := slices.Clone(f.Keys)
+	for i, k := range keys {
+		if !k.IsSealed() {
+			continue
+		}
+		v, err := open(k)
+		if err != nil {
+			return err
+		}
+		k.Value, k.Sealed, k.Shown, k.Sum, k.Size = v, "", "", "", 0
+		keys[i] = k
+	}
+	f.Keys, f.Seal = keys, nil
+	return nil
+}
+
+// SetAside moves the locked keys of path aside, when they cannot be
+// opened any more (another Mac, an erased one, a key of the Secure Enclave
+// gone): kingo-pod deletes no key. The whole file goes to
+// path.locked-<when> (0600); path keeps the open keys, without a seal. It
+// returns the names of the keys set aside and that file.
+func SetAside(path string, when time.Time) (names []string, aside string, err error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "", err
+	}
+	f, err := parse(data, path) // what goes aside is what is read: once
+	if err != nil {
+		return nil, "", err
+	}
+	aside = fsx.FreeName(filepath.Dir(path), filepath.Base(path)+".locked-"+when.Format("2006-01-02-1504"), "")
+	if err := fsx.WriteFile(aside, data, 0o600, 0o700); err != nil {
+		return nil, "", err
+	}
+	f.Keys = slices.DeleteFunc(f.Keys, func(k Key) bool {
+		if k.IsSealed() {
+			names = append(names, k.Name)
+		}
+		return k.IsSealed()
+	})
+	f.Seal = nil
+	return names, aside, f.Save(path)
 }
 
 // Remove removes the key with this name or id and reports whether it was there.

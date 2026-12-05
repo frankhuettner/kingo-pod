@@ -146,7 +146,7 @@ func TestRestore(t *testing.T) {
 	c, f, m, n8n, _ := upWithApps(t)
 	ctx := context.Background()
 	backup := n8n.State() // with OpenRouter's first key
-	c.Keys[0].Value = "sk-or-v1-second"
+	c.Keys[0] = testKey("openrouter", "sk-or-v1-second", "n8n", "langflow")
 	if err := m.Up(ctx, c); err != nil {
 		t.Fatal(err)
 	}
