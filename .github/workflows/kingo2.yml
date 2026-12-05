@@ -21,13 +21,18 @@ concurrency:
 permissions:
   contents: read
 
+# On a side branch the four jobs on macOS are left out: GitHub runs at most
+# 5 jobs on macOS at once, so two side branches would wait for each other
+# (Frank, 5 Dec 2026: "können wir ci beschleunigen?"). feature/kingo-2.0
+# runs them, so each merge is checked on a Mac before a release.
+
 jobs:
   test:
     name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.ref == 'refs/heads/feature/kingo-2.0' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -67,6 +72,7 @@ jobs:
   # signature and start; Apple silicon refuses unsigned programs.
   mac-binary:
     needs: build
+    if: github.ref == 'refs/heads/feature/kingo-2.0'
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
@@ -94,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.ref == 'refs/heads/feature/kingo-2.0' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -115,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.ref == 'refs/heads/feature/kingo-2.0' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -137,7 +143,22 @@ jobs:
         with:
           go-version-file: go.mod
       - run: test/apps/podman-setup.sh
-      - run: go test -tags apps -v -timeout 25m -skip TestJupyterVariantInPodman ./test/apps
+      - run: go test -tags apps -v -timeout 25m -skip 'TestJupyterVariantInPodman|TestAppsDataInPodman' ./test/apps
+
+  # The course's data and what follows when a part of it goes: backups,
+  # undo, pack and load, the beginning, PostgreSQL anew, a ghost
+  # (TestAppsDataInPodman), beside the job apps, with a course of its own,
+  # so that the two halves run at once.
+  apps-data:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/apps/podman-setup.sh
+      - run: go test -tags apps -v -timeout 25m -run '^TestAppsDataInPodman$' ./test/apps
 
   # A variant of an app (test/apps/jupytervariant_test.go): beside the job
   # apps, not after it, which is the longest job (/simplify of 6h-6o: 78 s
