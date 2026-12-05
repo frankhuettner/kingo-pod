@@ -4,12 +4,14 @@
 
 # scikit-network, which ragas needs to make a test set (Leiden, in
 # ragas.testset.graph), has no wheel for Python 3.14: this stage builds one
-# from its source, checked by its hash, with a C++ compiler and Cython
-# (build.txt). Only the wheel goes on (part 6l; Frank, 5 Dec: "im zweifel
-# flexibler").
+# from its source, checked by its hash, with a C++ compiler, Python's
+# headers and Cython (build.txt). The image is Red Hat's UBI 10 minimal,
+# with microdnf and Python 3.14 as a system package (its history on
+# Docker Hub; the first try with apt-get found none). Only the wheel goes
+# on (part 6l; Frank, 5 Dec: "im zweifel flexibler").
 FROM docker.io/langflowai/langflow:1.13.2@sha256:4cfba8c49c4dba081964f9096bc8b9169f99f7c720000a9563a2fd1296a35e9f AS sknetwork
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends g++ && rm -rf /var/lib/apt/lists/*
+RUN microdnf install -y --setopt=install_weak_deps=0 gcc-c++ python3.14-devel && microdnf clean all
 ADD --checksum=sha256:ae2149d9a280fdc4bbadd5f8a7b17c8af61c054bc3f834792bc61483e6783c12 \
     https://files.pythonhosted.org/packages/source/s/scikit-network/scikit_network-0.33.5.tar.gz /tmp/kingo/
 COPY build.txt /tmp/kingo/build.txt
@@ -22,8 +24,8 @@ FROM docker.io/langflowai/langflow:1.13.2@sha256:4cfba8c49c4dba081964f9096bc8b91
 
 USER root
 # scikit-network's C++ uses OpenMP: its runtime library, from the image's
-# own Debian (a no-op where it is there already).
-RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+# own UBI 10 (a no-op where it is there already).
+RUN microdnf install -y --setopt=install_weak_deps=0 libgomp && microdnf clean all
 # Only what the image lacks, each by version and hash, no resolving here
 # (requirements.txt, made against base.txt): a new build cannot fetch other
 # versions, and what the image holds stays as it is. pip check then makes

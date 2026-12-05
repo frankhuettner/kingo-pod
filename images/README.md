@@ -32,7 +32,7 @@ gives them on free of charge, for teaching.
   (Apache-2.0); statsmodels, patsy and scikit-network (BSD); lfx-bundles, instructor, marshmallow, dataclasses-json, formulaic,
   interface-meta, narwhals, mmh3, py-rust-stemmers, simpleeval,
   typing-inspect, aiohttp-retry and appdirs (MIT). GCC's OpenMP library
-  (libgomp1, from Debian), which scikit-network uses: GPL-3.0 with the GCC
+  (libgomp, from Red Hat's UBI 10), which scikit-network uses: GPL-3.0 with the GCC
   Runtime Library Exception.
 - `jupyter`: Jupyter and its official image are under the BSD 3-Clause
   License (<https://github.com/jupyter/docker-stacks/blob/main/LICENSE.md>).
