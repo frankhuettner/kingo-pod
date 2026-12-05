@@ -42,12 +42,8 @@ func TestJupyterVariantInPodman(t *testing.T) {
 	w := newWorld(t)
 	dir := w.courseApps("ml-2027", "on = [\"jupyter\"]\nfrom = \"2.0.0\"\nvariants = { jupyter = \"ml\" }\n") // ports +2040
 	c := "ml-2027-preview"
-	box := box(c, "jupyter")
-	code, _, errOut := w.kingo(dir, "up")
-	if code != 0 {
-		t.Fatalf("up: %d %s", code, errOut)
-	}
-	defer w.kingo(dir, "down")
+	jup := box(c, "jupyter")
+	_, errOut := w.up(t, dir)
 	for _, want := range []string{"kingo-pod is downloading Jupyter 2026-12-05-tf2.22.0-kingo2 …", "✓ Jupyter is running at http://localhost:10928"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("up did not say %q:\n%s", want, errOut)
@@ -57,7 +53,7 @@ func TestJupyterVariantInPodman(t *testing.T) {
 
 	os.WriteFile(filepath.Join(dir, "notebooks", "mnist.ipynb"), []byte(notebook("python3", "python", mnist)), 0o644)
 	start := time.Now()
-	out, err := w.podman("", "exec", box, "jupyter", "nbconvert", "--to", "notebook", "--execute", "--ExecutePreprocessor.timeout=900", "--stdout", "work/mnist.ipynb")
+	out, err := w.podman("", "exec", jup, "jupyter", "nbconvert", "--to", "notebook", "--execute", "--ExecutePreprocessor.timeout=900", "--stdout", "work/mnist.ipynb")
 	t.Logf("the network trained in %s", time.Since(start).Round(time.Second))
 	if err != nil || !strings.Contains(out, "test accuracy 0.9") {
 		t.Errorf("mnist: %v %.3000s", err, out)
@@ -67,15 +63,15 @@ func TestJupyterVariantInPodman(t *testing.T) {
 	}
 	// what the container took at most, against what kingo-pod gives it
 	// (App.Memory); cgroup v2, the container's own
-	peak, _ := w.podman("", "exec", box, "cat", "/sys/fs/cgroup/memory.peak")
-	limit, _ := w.podman("", "exec", box, "cat", "/sys/fs/cgroup/memory.max")
+	peak, _ := w.podman("", "exec", jup, "cat", "/sys/fs/cgroup/memory.peak")
+	limit, _ := w.podman("", "exec", jup, "cat", "/sys/fs/cgroup/memory.max")
 	t.Logf("memory of Jupyter ml: peak %s bytes, limit %s", strings.TrimSpace(peak), strings.TrimSpace(limit))
 
 	// the agent's way in: jupyter-mcp, as in Jupyter
 	if _, out, _ := w.kingo(dir, "apps"); !strings.Contains(out, "Jupyter") {
 		t.Errorf("kp apps:\n%s", out)
 	}
-	if out := w.podmanOut(t, "exec", box, "jupyter", "server", "extension", "list"); !strings.Contains(out, "jupyter_mcp_server") {
+	if out := w.podmanOut(t, "exec", jup, "jupyter", "server", "extension", "list"); !strings.Contains(out, "jupyter_mcp_server") {
 		t.Errorf("no jupyter-mcp:\n%s", out)
 	}
 }
