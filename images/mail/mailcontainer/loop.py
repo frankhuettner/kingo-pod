@@ -134,6 +134,10 @@ class Service:
             if not notes:
                 continue
             notes += list(conn.notifies(timeout=DEBOUNCE))
+            # the config of now, not of before the wait: a switch to an own mailbox in the wait
+            # must hold for an approval that came with it ("an own mailbox never sends"; CI run
+            # 47512573230 sent such a row with the course's config of 2 s before)
+            self._load_config()
             self.handle(conn, notes)
 
     def handle(self, conn, notes):
