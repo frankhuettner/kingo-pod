@@ -44,4 +44,4 @@ digest = "sha256:67c605603dfbd0e398065fc3fbc04161e92226a56894f36d2be2ea362114a15
 ["2.0.0".mail]
 repo = "ghcr.io/frankhuettner/kingo-pod-mail"
 tag = "1.0.0"
-digest = "sha256:c0ecdb98960211a1106ee63427dd02ae711a8a6a337f389d6ae7dd122b99cd82"
+digest = "sha256:4df65c2dd8c769f21ce4da40a31de8af38b04211186b22f976986cf9fd9ecc79"
