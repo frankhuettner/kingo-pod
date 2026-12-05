@@ -178,14 +178,17 @@ var table = []App{
 	// charts and dashboards on the course's data (part 7b; metabase.go):
 	// its own database holds the questions, dashboards and its users;
 	// classroom it reads and writes as the role student, as CloudBeaver.
-	// Memory: -Xmx1g and what the JVM takes beside it.
-	{Name: "metabase", Label: "Metabase", Port: 3000, Health: "/api/health", DB: true, Memory: 1536, Disk: 1000,
+	// Memory: -Xmx1g and what the JVM takes beside it; CI run 47538822268:
+	// 1.39 GB after its start, at most 2.17 GB. Disk: 1.09 GB.
+	{Name: "metabase", Label: "Metabase", Port: 3000, Health: "/api/health", DB: true, Memory: 2048, Disk: 1090,
 		Anew: "an empty Metabase: your questions and dashboards go", Holds: "questions, dashboards and collections",
 		// its log of each query and of its own tasks (sync, scans)
 		Logs: []string{"query_execution", "task_history", "audit_log", "view_log", "login_history"},
-		// what Metabase writes by itself: the logins of the browser and of
-		// kingo's key, its scheduler
-		Noise:   []string{"core_session", "qrtz_*"},
+		// what Metabase 0.64 wrote by itself between two backups (CI run
+		// 47538822268): the browser's logins, its scheduler, its search
+		// index (a table with a new name at each rebuild, and its notes),
+		// and the note of its own start
+		Noise:   []string{"core_session", "qrtz_*", "search_index*", "databasechangelog_version"},
 		Secrets: []Secret{{Name: "password", Named: "your password for Metabase", Login: true}}},
 }
 

@@ -88,11 +88,21 @@ func TestMetabaseInPodman(t *testing.T) {
 		if code, out := call(http.DefaultClient, "POST", mbURL+"/api/session", string(body)); code != 200 || !strings.Contains(out, `"id"`) {
 			t.Errorf("login as %s: %d %.300s", sec.Get("metabase", "email"), code, out)
 		}
-		for _, setting := range []string{"anon-tracking-enabled", "check-for-updates", "ai-features-enabled%3F"} {
-			code, out := call(http.DefaultClient, "GET", mbURL+"/api/setting/"+setting, "", key()...)
-			t.Logf("%s: %d %s", setting, code, out)
-			if setting != "ai-features-enabled%3F" && (code != 200 || strings.TrimSpace(out) != "false") {
-				t.Errorf("%s: %d %q", setting, code, out)
+		// a setting from the environment: GET /api/setting/<key> answers 204,
+		// the list says where it comes from
+		var props map[string]any
+		if _, out := call(http.DefaultClient, "GET", mbURL+"/api/session/properties", ""); json.Unmarshal([]byte(out), &props) != nil || props["anon-tracking-enabled"] != false {
+			t.Errorf("anon-tracking-enabled: %v", props["anon-tracking-enabled"])
+		}
+		var settings []map[string]any
+		get(t, "/api/setting", &settings)
+		for _, s := range settings {
+			switch k := s["key"]; k {
+			case "anon-tracking-enabled", "check-for-updates", "ai-features-enabled?":
+				t.Logf("%v", s)
+				if k != "ai-features-enabled?" && s["is_env_setting"] != true {
+					t.Errorf("%s does not come from the environment: %v", k, s)
+				}
 			}
 		}
 		classroom(t)
