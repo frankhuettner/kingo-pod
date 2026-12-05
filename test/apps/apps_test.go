@@ -1159,6 +1159,109 @@ func TestAppsInPodman(t *testing.T) {
 		}
 	})
 
+	t.Run("a lost secrets file costs no data", func(t *testing.T) {
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		wf := `{"name":"kept","nodes":[{"parameters":{},"id":"0f6c1d2e-0000-4000-8000-000000000001","name":"Start","type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]}],"connections":{},"settings":{}}`
+		code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", wf, "X-N8N-API-KEY", sec.N8n.KingoKey)
+		var made struct{ ID string }
+		if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
+			t.Fatalf("a workflow: %d %.300s", code, out)
+		}
+		newCollection(t, sec, "kept", 1)
+		if err := os.Remove(w.places.AppsSecrets(c)); err != nil {
+			t.Fatal(err)
+		}
+		code, _, errOut := w.kingo(dir, "up")
+		if code != 0 {
+			t.Fatal(errOut)
+		}
+		// CloudBeaver keeps the password of its workspace: kp up says how to
+		// give it a new one (part 6e)
+		if !strings.Contains(errOut, "! CloudBeaver does not take the password kingo-pod has for it.") {
+			t.Errorf("up after a lost secrets file:\n%s", errOut)
+		}
+		again, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		if again.N8n.Password == sec.N8n.Password || again.Postgres.Student == sec.Postgres.Student {
+			t.Error("the same passwords")
+		}
+		if code, _ := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+made.ID, "", "X-N8N-API-KEY", again.N8n.KingoKey); code != 200 {
+			t.Errorf("the workflow: %d", code)
+		}
+		if again.Get("qdrant", "api-key") == sec.Get("qdrant", "api-key") || collections(t, again)["kept"] != "1" {
+			t.Errorf("Qdrant after a lost secrets file: %v", collections(t, again))
+		}
+		testClassroom(t, again)
+		// kingo's old keys went: one of each label is left
+		code, out = call(n8nOwner(t, again), "GET", n8nURL+"/rest/api-keys", "", "browser-id", "test")
+		t.Logf("GET /rest/api-keys: %d %.400s", code, out)
+		if strings.Count(out, `"label":"kingo-pod"`) != 1 || strings.Count(out, `"label":"agent (kingo-pod)"`) != 1 {
+			t.Errorf("keys: %.400s", out)
+		}
+	})
+
+	t.Run("kp apps", func(t *testing.T) {
+		code, out, _ := w.kingo(dir, "apps")
+		for _, want := range []string{"PostgreSQL      localhost:7460", "n8n             http://localhost:7706", "Langflow        http://localhost:9888"} {
+			if i := strings.Index(out, want); code != 0 || i < 0 || !strings.HasPrefix(strings.TrimSpace(strings.SplitN(out[i+len(want):], "\n", 2)[0]), "runs") {
+				t.Errorf("%d: no %q that runs in\n%s", code, want, out)
+			}
+		}
+	})
+
+	t.Run("a command of the course", func(t *testing.T) {
+		code, out, errOut := w.kingo(filepath.Join(dir, "course-material"), "check-apps", "a b")
+		for _, want := range []string{"accepting connections", `{"status":"ok"}`, "in " + filepath.Join(dir, "course-material") + " for " + c + ": a b"} {
+			if code != 0 || !strings.Contains(out, want) {
+				t.Errorf("%d: no %q in\n%s%s", code, want, out, errOut)
+			}
+		}
+	})
+
+	t.Run("one course's apps at a time", func(t *testing.T) {
+		other := w.course("other-2027", `["n8n"]`)
+		code, _, errOut := w.kingo(other, "up")
+		if code != 1 || !strings.Contains(errOut, "the apps of "+c+" are running now. Only the apps of one course can run at a time. Stop them first with: kp down") {
+			t.Errorf("%d %s", code, errOut)
+		}
+		if len(w.ids("other-2027-preview")) != 0 {
+			t.Error("the other course's apps started")
+		}
+	})
+
+	t.Run("logs", func(t *testing.T) {
+		code, out, _ := w.kingo(dir, "logs", "postgres")
+		if code != 0 || !strings.Contains(out, "database system is ready to accept connections") {
+			t.Errorf("%d %.500s", code, out)
+		}
+	})
+
+	t.Run("no socket", func(t *testing.T) {
+		out, _ := exec.Command("systemctl", "--user", "is-active", "podman.socket").CombinedOutput()
+		if strings.TrimSpace(string(out)) == "active" {
+			t.Error("podman.socket runs; kingo-pod must not need it")
+		}
+	})
+	w.kingo(dir, "down")
+}
+
+// TestAppsDataInPodman: what keeps a course's data, and what follows when a
+// part of it goes, with a course of its own beside TestAppsInPodman, so
+// that the CI runs both at once (job apps-data; Frank, 5 Dec 2026: "können
+// wir ci beschleunigen?"). The course is apps-2027 again, for the same
+// ports, without CloudBeaver, Jupyter and Mail, which these subtests do not
+// use: Jupyter's image is the biggest to download.
+func TestAppsDataInPodman(t *testing.T) {
+	w := newWorld(t)
+	dir := w.course("apps-2027", `["n8n", "langflow", "qdrant"]`) // ports +2028, as in TestAppsInPodman
+	c := "apps-2027-preview"
+	pg, n8n, lf := "kingo-pod-"+c+"-postgres", "kingo-pod-"+c+"-n8n", "kingo-pod-"+c+"-langflow"
+	w.giveKey(dir)
+	start := time.Now()
+	if code, _, errOut := w.kingo(dir, "up"); code != 0 {
+		t.Fatalf("up: %d %s", code, errOut)
+	}
+	t.Logf("the first up took %s", time.Since(start).Round(time.Second))
+
 	t.Run("backups", func(t *testing.T) {
 		// what kingo compares to see new versions of the apps: ps names
 		// the image as kingo ran it
@@ -1534,46 +1637,6 @@ func TestAppsInPodman(t *testing.T) {
 		testClassroom(t, sec)
 	})
 
-	t.Run("a lost secrets file costs no data", func(t *testing.T) {
-		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
-		wf := `{"name":"kept","nodes":[{"parameters":{},"id":"0f6c1d2e-0000-4000-8000-000000000001","name":"Start","type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]}],"connections":{},"settings":{}}`
-		code, out := call(http.DefaultClient, "POST", n8nURL+"/api/v1/workflows", wf, "X-N8N-API-KEY", sec.N8n.KingoKey)
-		var made struct{ ID string }
-		if json.Unmarshal([]byte(out), &made); code != 200 || made.ID == "" {
-			t.Fatalf("a workflow: %d %.300s", code, out)
-		}
-		newCollection(t, sec, "kept", 1)
-		if err := os.Remove(w.places.AppsSecrets(c)); err != nil {
-			t.Fatal(err)
-		}
-		code, _, errOut := w.kingo(dir, "up")
-		if code != 0 {
-			t.Fatal(errOut)
-		}
-		// CloudBeaver keeps the password of its workspace: kp up says how to
-		// give it a new one (part 6e)
-		if !strings.Contains(errOut, "! CloudBeaver does not take the password kingo-pod has for it.") {
-			t.Errorf("up after a lost secrets file:\n%s", errOut)
-		}
-		again, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
-		if again.N8n.Password == sec.N8n.Password || again.Postgres.Student == sec.Postgres.Student {
-			t.Error("the same passwords")
-		}
-		if code, _ := call(http.DefaultClient, "GET", n8nURL+"/api/v1/workflows/"+made.ID, "", "X-N8N-API-KEY", again.N8n.KingoKey); code != 200 {
-			t.Errorf("the workflow: %d", code)
-		}
-		if again.Get("qdrant", "api-key") == sec.Get("qdrant", "api-key") || collections(t, again)["kept"] != "1" {
-			t.Errorf("Qdrant after a lost secrets file: %v", collections(t, again))
-		}
-		testClassroom(t, again)
-		// kingo's old keys went: one of each label is left
-		code, out = call(n8nOwner(t, again), "GET", n8nURL+"/rest/api-keys", "", "browser-id", "test")
-		t.Logf("GET /rest/api-keys: %d %.400s", code, out)
-		if strings.Count(out, `"label":"kingo-pod"`) != 1 || strings.Count(out, `"label":"agent (kingo-pod)"`) != 1 {
-			t.Errorf("keys: %.400s", out)
-		}
-	})
-
 	// CI runs 46565020212 and 46581155625: after PostgreSQL was made anew,
 	// n8n and Langflow could not find it by Podman's DNS for a while. Now
 	// each finds the others by fixed addresses in /etc/hosts.
@@ -1590,42 +1653,6 @@ func TestAppsInPodman(t *testing.T) {
 			if hosts := w.podmanOut(t, "exec", app, "cat", "/etc/hosts"); !strings.Contains(hosts, pg) {
 				t.Errorf("%s's /etc/hosts:\n%s", app, hosts)
 			}
-		}
-	})
-
-	t.Run("kp apps", func(t *testing.T) {
-		code, out, _ := w.kingo(dir, "apps")
-		for _, want := range []string{"PostgreSQL      localhost:7460", "n8n             http://localhost:7706", "Langflow        http://localhost:9888"} {
-			if i := strings.Index(out, want); code != 0 || i < 0 || !strings.HasPrefix(strings.TrimSpace(strings.SplitN(out[i+len(want):], "\n", 2)[0]), "runs") {
-				t.Errorf("%d: no %q that runs in\n%s", code, want, out)
-			}
-		}
-	})
-
-	t.Run("a command of the course", func(t *testing.T) {
-		code, out, errOut := w.kingo(filepath.Join(dir, "course-material"), "check-apps", "a b")
-		for _, want := range []string{"accepting connections", `{"status":"ok"}`, "in " + filepath.Join(dir, "course-material") + " for " + c + ": a b"} {
-			if code != 0 || !strings.Contains(out, want) {
-				t.Errorf("%d: no %q in\n%s%s", code, want, out, errOut)
-			}
-		}
-	})
-
-	t.Run("one course's apps at a time", func(t *testing.T) {
-		other := w.course("other-2027", `["n8n"]`)
-		code, _, errOut := w.kingo(other, "up")
-		if code != 1 || !strings.Contains(errOut, "the apps of "+c+" are running now. Only the apps of one course can run at a time. Stop them first with: kp down") {
-			t.Errorf("%d %s", code, errOut)
-		}
-		if len(w.ids("other-2027-preview")) != 0 {
-			t.Error("the other course's apps started")
-		}
-	})
-
-	t.Run("logs", func(t *testing.T) {
-		code, out, _ := w.kingo(dir, "logs", "postgres")
-		if code != 0 || !strings.Contains(out, "database system is ready to accept connections") {
-			t.Errorf("%d %.500s", code, out)
 		}
 	})
 
@@ -1657,13 +1684,6 @@ func TestAppsInPodman(t *testing.T) {
 		}
 		if !answers("http://127.0.0.1:7706/healthz/readiness") {
 			t.Error("n8n does not answer")
-		}
-	})
-
-	t.Run("no socket", func(t *testing.T) {
-		out, _ := exec.Command("systemctl", "--user", "is-active", "podman.socket").CombinedOutput()
-		if strings.TrimSpace(string(out)) == "active" {
-			t.Error("podman.socket runs; kingo-pod must not need it")
 		}
 	})
 	w.kingo(dir, "down")
