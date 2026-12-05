@@ -241,7 +241,7 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
   so nothing is lost if kingo-pod's file with the passwords goes.
 - On a Mac the apps run in Podman's machine. kingo-pod makes it when there is
   none (`podman-machine-default`, with the memory the course's apps want,
-  from 2 GB for PostgreSQL alone up to 7.5 GB with every app; macOS
+  from 2 GB for PostgreSQL alone up to 9 GB with every app; macOS
   keeps 3 GB),
   starts it when it stopped, and restarts it when it runs but does not
   answer, as after the Mac slept. `kp apps` → "Give the apps more

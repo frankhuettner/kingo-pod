@@ -317,7 +317,7 @@ func TestMetabaseHooks(t *testing.T) {
 	}
 	// a backup takes its database, without its logs and its search index
 	dbs := c.Databases()
-	if len(dbs) != 2 || dbs[1].Name != "metabase" || !slices.Contains(dbs[1].Logs, "query_execution") || !slices.Equal(dbs[1].Skip, []string{"search_index__*"}) {
+	if len(dbs) != 2 || dbs[1].Name != "metabase" || !slices.Contains(dbs[1].Logs, "query_execution*") || !slices.Equal(dbs[1].Skip, []string{"search_index__*"}) {
 		t.Errorf("databases: %+v", dbs)
 	}
 	// its role's password from the start; the account's once it is made;

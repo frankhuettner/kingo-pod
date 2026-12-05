@@ -178,23 +178,28 @@ var table = []App{
 	// charts and dashboards on the course's data (part 7b; metabase.go):
 	// its own database holds the questions, dashboards and its users;
 	// classroom it reads and writes as the role student, as CloudBeaver.
-	// Memory: -Xmx1g and what the JVM takes beside it. Disk: 1.09 GB (CI
-	// run 47538822268).
-	{Name: "metabase", Label: "Metabase", Port: 3000, Health: "/api/health", DB: true, Memory: 2048, Disk: 1090,
+	// Memory: -Xmx1g and what the JVM takes beside it, as its own memory
+	// (memory.stat anon), not the files it read: 1.25 to 1.28 GB once warm
+	// (CI run 47545168756). Disk: 1.09 GB (CI run 47538822268).
+	{Name: "metabase", Label: "Metabase", Port: 3000, Health: "/api/health", DB: true, Memory: 1536, Disk: 1090,
 		Anew: "an empty Metabase: your questions and dashboards go", Holds: "questions, dashboards and collections",
-		// its log of each query, of its own tasks (sync, scans), of what
+		// its log of each query (in monthly parts: query_execution_2027_01)
+		// and how long each took, of its own tasks (sync, scans), of what
 		// the student opened, and the notes of its search index, which it
 		// builds again without them
-		Logs: []string{"query_execution", "task_history", "audit_log", "view_log", "login_history", "recent_views", "search_index_metadata"},
+		Logs: []string{"query_execution*", "query", "task_history", "audit_log*", "view_log*", "login_history", "recent_views",
+			"search_index_metadata"},
 		// what Metabase 0.64 writes by itself (CI runs 47538822268,
 		// 47540007407): the browser's logins and when one was last, its
-		// scheduler, the notes of its own start, and how often and when a
-		// question, a dashboard or a table was opened; those columns and
-		// rows only, so that a change the student makes still counts
-		Noise: []string{"core_session", "qrtz_*", "databasechangelog_version",
+		// scheduler and its locks, the notes of its own start, how often
+		// and when a question, a dashboard or a table was opened, and what
+		// a question's last run gave (CI run 47545168756); those columns
+		// and rows only, so that a change the student makes still counts
+		Noise: []string{"core_session", "qrtz_*", "metabase_cluster_lock", "databasechangelog_version",
 			"auth_identity.last_used_at", "auth_identity.updated_at", "core_user.last_login", "core_user.updated_at",
 			"setting.key=startup-time-millis", "setting.key=settings-last-updated",
-			"report_card.last_used_at", "report_card.view_count", "report_dashboard.last_viewed_at", "report_dashboard.view_count",
+			"report_card.last_used_at", "report_card.view_count", "report_card.result_metadata",
+			"report_dashboard.last_viewed_at", "report_dashboard.view_count",
 			"metabase_table.view_count"},
 		// its search index: a table with a new name at each rebuild, which
 		// pg_dump may find dropped while it dumps; Metabase builds it again
