@@ -34,12 +34,12 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 		t.Fatalf("up: %s", e)
 	}
 	after := w.ids(c)
-	// made anew on purpose since rc.11, until rc.12 is out: n8n runs its
-	// Code node in a container of its own now, which comes along (part
-	// 6b); Langflow comes from kingo-pod's image with the course's
-	// packages (part 6c)
-	anew := map[string]bool{"kingo-pod-" + c + "-n8n": true, "kingo-pod-" + c + "-langflow": true}
-	added := []string{"kingo-pod-" + c + "-n8n-runners"}
+	// made anew or added on purpose since the last release (rc.12): none.
+	// A part that means to change a container names it here until the
+	// next release (rc.11 to rc.12: n8n with its runner, parts 6b and 6l;
+	// Langflow from kingo-pod's image, parts 6c and 6l).
+	anew := map[string]bool{}
+	var added []string
 	for name, id := range before {
 		if after[name] != id && !anew[name] {
 			t.Errorf("%s was made anew: %s, now %s", name, id, after[name])
