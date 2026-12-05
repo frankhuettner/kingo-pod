@@ -1,0 +1,3 @@
+# The Jupyter image keeps its h5py: TensorFlow 2.22 says <3.15, but no
+# h5py before 3.15 has a wheel for Python 3.14 (requirements.txt).
+h5py==3.16.0
