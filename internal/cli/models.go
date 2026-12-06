@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"regexp"
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
@@ -12,18 +14,20 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
 
-// The model of a key (part 7q; Frank, 6 Dec 2026: "Am Key"): with an
-// OpenRouter key the agents take kingo-pod's model, GLM 5.3 Flash
-// (agent.Model), unless the student chose another one for the key. The
-// key of a course takes the course's model, which its kingo-course.toml
-// may name, and the student cannot change it there: the course pays for
-// it. A key is a course's when the course's project takes it as its
-// OpenRouter key.
+// The model of a key (part 7q; Frank, 6 Dec 2026: "Am Key"; code review
+// of 7q). A course key, the key kp names "course key" (or "course key 2",
+// newKeyName) and tells students to use, takes the course's model: the
+// model of the course whose project takes it, or of the one course on the
+// laptop; the course pays, so the student cannot change it. Every other
+// OpenRouter key is the student's own: the model chosen for it
+// (models.toml) counts everywhere; without one it takes the course's
+// model in a course's project and kingo-pod's own (agent.Model)
+// elsewhere. A course names its model in the line of its OpenRouter key.
 
 // keyModel is the model the agents take with an OpenRouter key.
 type keyModel struct {
 	keys.Model        // ID "" for kingo-pod's own, agent.Model
-	Course     string // the course whose key it is, and whose model; "" for the key's own
+	Course     string // the course whose model it is; "" for the student's choice or kingo-pod's own
 }
 
 // String is the model as the student reads it.
@@ -37,65 +41,133 @@ func (m keyModel) String() string {
 	return m.ID
 }
 
-// courseOfKey is the course whose project takes k as its OpenRouter key:
-// that of here (the project of this start, or nil) first, else the first
-// such project's; "" if none. Its spec is nil when the course is not on
-// this laptop.
-func (a *App) courseOfKey(l *project.List, here *project.Project, k keys.Key) (string, *course.Spec) {
-	if k.Kind != "openrouter" || l == nil {
-		return "", nil
-	}
-	uses := func(p *project.Project) bool { return p != nil && p.Course != "" && p.Keys["openrouter"] == k.ID() }
-	p := here
-	for i := 0; i < len(l.Projects) && !uses(p); i++ {
-		p = &l.Projects[i]
-	}
-	if !uses(p) {
-		return "", nil
-	}
-	in, err := course.Installed(a.Places.Courses(), p.Course)
-	if err != nil || in == nil {
-		return p.Course, nil
-	}
-	return p.Course, &in.Spec
+// isCourseKey reports whether k is a course key: an OpenRouter key with
+// the name kp gives it, "course key" or "course key <number>".
+func isCourseKey(k keys.Key) bool {
+	return k.Kind == "openrouter" && courseKeyID.MatchString(k.ID())
 }
 
-// modelOf is the model the agents take with the OpenRouter key k in here
-// (nil: anywhere): the course's, when k is a course's key (the model its
-// [keys] line names, else kingo-pod's own); else the one the student chose
-// for k; else kingo-pod's own.
-func (a *App) modelOf(l *project.List, here *project.Project, k keys.Key) keyModel {
-	if name, spec := a.courseOfKey(l, here, k); name != "" {
-		m := keyModel{Course: name}
-		if spec != nil {
-			if use := spec.Keys["openrouter"]; use.Model != "" {
-				m.Model = keys.Model{ID: use.Model, Context: use.Context}
+var courseKeyID = regexp.MustCompile(`^course-key(-[0-9]+)?$`)
+
+// models tells the model of each key, from what it read once per command
+// (code review of 7q): the student's choices, the projects, and the
+// courses on this laptop as it needs them.
+type models struct {
+	a        *App
+	chosen   keys.Choices
+	projects *project.List // nil: they could not be read
+	specs    map[string]*course.Spec
+	names    []string // the courses on this laptop; nil: not read yet
+}
+
+// loadModels reads the student's choices; l are the projects, nil if they
+// could not be read. On an error the choices are none.
+func (a *App) loadModels(l *project.List) (*models, error) {
+	chosen, err := keys.LoadChoices(a.Places.ModelsFile())
+	if err != nil {
+		chosen = keys.Choices{}
+	}
+	return &models{a: a, chosen: chosen, projects: l, specs: map[string]*course.Spec{}}, err
+}
+
+// spec is the course name as it is on this laptop, nil if it is not.
+func (m *models) spec(name string) *course.Spec {
+	if name == "" {
+		return nil
+	}
+	if s, ok := m.specs[name]; ok {
+		return s
+	}
+	var s *course.Spec
+	if in, err := course.Installed(m.a.Places.Courses(), name); err == nil && in != nil {
+		s = &in.Spec
+	}
+	m.specs[name] = s
+	return s
+}
+
+// courses are the courses on this laptop.
+func (m *models) courses() []string {
+	if m.names == nil {
+		m.names = []string{}
+		entries, _ := os.ReadDir(m.a.Places.Courses())
+		for _, e := range entries {
+			if e.IsDir() && course.CheckName(e.Name()) == nil && m.spec(e.Name()) != nil {
+				m.names = append(m.names, e.Name())
 			}
 		}
-		return m
 	}
-	m, _ := k.ChosenModel()
-	return keyModel{Model: m}
+	return m.names
 }
 
-// modelWords say which model the agents take with k, for the list of
-// keys: "model GLM 5.3 Flash, the course abp-fmba-2027's"; "" for a key
-// of another kind.
-func (a *App) modelWords(l *project.List, k keys.Key) string {
-	if k.Kind != "openrouter" {
+// courseOf is the course whose model the course key k takes: that of here
+// (the project of this start, or nil) if it takes k, else that of the
+// first project that takes it, else the one course on this laptop; ""
+// when there is none of these.
+func (m *models) courseOf(k keys.Key, here *project.Project) string {
+	takes := func(p *project.Project) bool { return p != nil && p.Course != "" && p.Keys["openrouter"] == k.ID() }
+	if takes(here) {
+		return here.Course
+	}
+	if m.projects != nil {
+		for i := range m.projects.Projects {
+			if p := &m.projects.Projects[i]; takes(p) {
+				return p.Course
+			}
+		}
+	}
+	if names := m.courses(); len(names) == 1 {
+		return names[0]
+	}
+	return ""
+}
+
+// ofCourse is the model of the course name: the one the line of its
+// OpenRouter key names, else kingo-pod's own.
+func (m *models) ofCourse(name string) keyModel {
+	km := keyModel{Course: name}
+	if s := m.spec(name); s != nil {
+		if use := s.Keys["openrouter"]; use.Model != "" {
+			km.Model = keys.Model{ID: use.Model, Context: use.Context}
+		}
+	}
+	return km
+}
+
+// of is the model the agents take with the OpenRouter key k in here (the
+// project of this start; nil: in no project).
+func (m *models) of(k keys.Key, here *project.Project) keyModel {
+	switch c, chosen := m.chosen[k.ID()]; {
+	case isCourseKey(k):
+		return m.ofCourse(m.courseOf(k, here))
+	case chosen:
+		return keyModel{Model: c}
+	case here != nil && here.Course != "":
+		return m.ofCourse(here.Course)
+	}
+	return keyModel{}
+}
+
+// words say which model the agents take with k, for the list of keys:
+// "model GLM 5.3 Flash, the course abp-fmba-2027's"; "" for a key of
+// another kind.
+func (m *models) words(k keys.Key) string {
+	_, chosen := m.chosen[k.ID()]
+	switch km := m.of(k, nil); {
+	case k.Kind != "openrouter":
 		return ""
+	case km.Course != "":
+		return fmt.Sprintf("model %s, the course %s's", km, km.Course)
+	case !isCourseKey(k) && !chosen:
+		return "model " + km.String() + ", or the course's in its project"
+	default:
+		return "model " + km.String()
 	}
-	m := a.modelOf(l, nil, k)
-	if m.Course != "" {
-		return fmt.Sprintf("model %s, the course %s's", m, m.Course)
-	}
-	return "model " + m.String()
 }
 
-// projectsForModels are the projects, to tell a course's key; nil when
-// they cannot be read (then no key counts as a course's here, and kp says
-// why where it reads them for itself).
-func (a *App) projectsForModels() *project.List {
+// projectsOrNil are the projects, nil when they cannot be read (then no
+// course's project takes a key here; kp says why where it needs them).
+func (a *App) projectsOrNil() *project.List {
 	l, err := a.loadProjects()
 	if err != nil {
 		return nil
@@ -106,9 +178,6 @@ func (a *App) projectsForModels() *project.List {
 // lookUpModel asks OpenRouter about the model id, for a key: in the words
 // kp keys says, which end in "Nothing changed".
 func (a *App) lookUpModel(ctx context.Context, id string) (keys.Model, error) {
-	if err := keys.CheckModel(id); err != nil {
-		return keys.Model{}, usageError{err.Error()}
-	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second) // the whole list: about 1 MB
 	defer cancel()
 	m, err := keys.LookUpModel(ctx, a.HTTP, a.ModelsURL, id)
@@ -121,14 +190,27 @@ func (a *App) lookUpModel(ctx context.Context, id string) (keys.Model, error) {
 	return m, nil
 }
 
-// courseKeyError says that the course's key k takes the course's model.
+// courseKeyError says that the course key k takes the course's model m,
+// and how to use another one.
 func courseKeyError(k keys.Key, m keyModel) error {
-	return fmt.Errorf("your key %q is the key of the course %s, so its agents take the course's model, %s. To use another model, add a key of your own: kp keys add <name> --model <ID>", k.Name, m.Course, m)
+	return fmt.Errorf("your key %q is a course key, so its agents take the course's model, %s. Nothing changed. To use another model, add a key of your own with it, then pick that key for your project in kp projects (Choose its keys): kp keys add <name> --model <ID>", k.Name, m)
+}
+
+// changeModel saves the choice of the key id: m, or none for Model{}.
+func (a *App) changeModel(id string, m keys.Model) error {
+	return keys.ChangeChoices(a.Places.ModelsFile(), a.Places.ModelsLock(), func(c keys.Choices) {
+		if m.ID == "" {
+			delete(c, id)
+		} else {
+			c[id] = m
+		}
+	})
 }
 
 // keysModel shows or chooses the model of the OpenRouter key name: id
-// is the model's ID, "default" for kingo-pod's own, or "" to ask (in a
-// terminal) or show it.
+// is the model's ID, "default" for no choice, or "" to ask (in a
+// terminal) or show it. What needs no network is refused before the
+// lookup; the choice is saved right after it (code review of 7q).
 func (a *App) keysModel(ctx context.Context, name, id string) error {
 	if id != "" && id != "default" {
 		if err := keys.CheckModel(id); err != nil {
@@ -139,36 +221,39 @@ func (a *App) keysModel(ctx context.Context, name, id string) error {
 	if err != nil {
 		return err
 	}
-	i := -1
-	for j := range f.Keys {
-		if f.Keys[j].ID() == keys.ID(name) {
-			i = j
-		}
-	}
-	if i < 0 {
+	k, ok := f.Find(name)
+	if !ok {
 		return a.noKey(f, name)
 	}
-	k := f.Keys[i]
 	if k.Kind != "openrouter" {
 		return fmt.Errorf("your key %q is for %s. Only an OpenRouter key takes a model that you choose", k.Name, keys.KindName(k.Kind))
 	}
-	now := a.modelOf(a.projectsForModels(), nil, k)
+	ms, err := a.loadModels(a.projectsOrNil())
+	if err != nil {
+		return err
+	}
+	now := ms.of(k, nil)
 	switch {
-	case now.Course != "" && id == "" && !a.interactive():
-		fmt.Fprintf(a.Out, "Your key %q is the key of the course %s. Its agents take the course's model, %s.\n", k.Name, now.Course, now)
+	case isCourseKey(k) && id == "" && !a.interactive():
+		fmt.Fprintf(a.Out, "Your key %q is a course key. Its agents take the course's model, %s.\n", k.Name, now)
 		return nil
-	case now.Course != "":
+	case isCourseKey(k):
 		return courseKeyError(k, now)
 	case id == "" && !a.interactive():
-		fmt.Fprintf(a.Out, "With your key %q, the agents take the model %s.\nTo choose another, run: kp keys model %q <ID>\n", k.Name, now, k.Name)
+		fmt.Fprintf(a.Out, "With your key %q, the agents take the %s.\nTo choose a model, run: kp keys model %q <ID>\n", k.Name, ms.words(k), k.Name)
 		return nil
 	case id == "":
-		if id, err = a.askText(fmt.Sprintf("Paste the ID of a model from openrouter.ai/models, such as anthropic/claude-sonnet-5.5. Type default for kingo-pod's model, %s. Press Enter to keep %s.", agent.ModelName, now), "", nil); err != nil {
+		if id, err = a.askText(fmt.Sprintf("Paste the ID of a model from openrouter.ai/models, such as anthropic/claude-sonnet-5.5. Type default to take the course's model, or %s. Press Enter to keep %s.", agent.ModelName, now), "", nil); err != nil {
 			return err
 		}
 		if id == "" {
 			fmt.Fprintln(a.Out, "Nothing changed.")
 			return nil
+		}
+		if id != "default" {
+			if err := keys.CheckModel(id); err != nil {
+				return usageError{err.Error()}
+			}
 		}
 	}
 	var m keys.Model
@@ -177,13 +262,13 @@ func (a *App) keysModel(ctx context.Context, name, id string) error {
 			return err
 		}
 	}
-	if err := foreignSeal(f); err != nil {
+	if err := a.changeModel(k.ID(), m); err != nil {
 		return err
 	}
-	f.Keys[i].Choose(m)
-	if err := f.Save(a.Places.KeysFile()); err != nil {
-		return err
+	if m.ID == "" {
+		fmt.Fprintf(a.Out, "✓ With your key %q, the agents take the course's model in its project, and %s elsewhere.\n", k.Name, agent.ModelName)
+	} else {
+		fmt.Fprintf(a.Out, "✓ With your key %q, the agents take the model %s now, in every project.\n", k.Name, keyModel{Model: m})
 	}
-	fmt.Fprintf(a.Out, "✓ With your key %q, the agents take the model %s now.\n", k.Name, keyModel{Model: m})
 	return nil
 }

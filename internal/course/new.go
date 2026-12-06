@@ -50,10 +50,9 @@ changes = "First version."
 # n8n as a credential named like its provider, "OpenRouter (your key)". A
 # flow or a workflow can read the key there.
 # With the OpenRouter key, the agents take GLM 5.3 Flash. To give them
-# another model, name it by its ID on openrouter.ai/models:
+# another model, name it by its ID on openrouter.ai/models, with how many
+# tokens it holds (its context there); kp course build checks both:
 #   openrouter = { for = ["agents"], model = "openai/gpt-oss-20b", context = 131072 }
-# context is needed when the model holds fewer than 200000 tokens. kp course
-# build looks the model up and says what to write.
 [keys]
 openrouter = { for = ["agents"] }
 

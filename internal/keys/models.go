@@ -7,15 +7,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
 
 // The model of a key (part 7q; Frank, 6 Dec 2026: "Am Key"): a student
 // may choose another OpenRouter model for a key of their own. kp looks it
 // up in OpenRouter's list of models, which anyone may read: the request
-// carries no key and nothing of the student.
+// carries no key and nothing of the student. The choices live in
+// models.toml beside keys.toml, not in it: an older kp reads keys.toml
+// with DisallowUnknownFields and would read no key at all (see Stamp).
 
 // OpenRouterModelsURL lists OpenRouter's models (openrouter.ai/openapi.json,
 // GET /models: "Lists the models available to the caller with their
@@ -34,11 +42,17 @@ const MinContext = 32000
 // Code compact a long session at 200k").
 const MaxContext = 200_000
 
+// MinOutput is the fewest tokens a model must write in one answer: OpenCode
+// asks for up to 32000 from a model it knows no limit of (2.4.3,
+// schema/src/model.ts, Model.Info.default: limit output 32_000), so kp
+// gives OpenCode no limit of its own for the answer.
+const MinOutput = 32000
+
 // Model is a model as OpenRouter lists it, with what kp keeps of it.
 type Model struct {
-	ID      string // "openai/gpt-oss-20b"
-	Name    string // "OpenAI: gpt-oss-20b"
-	Context int    // how many tokens it holds
+	ID      string `toml:"model"`   // "openai/gpt-oss-20b"
+	Name    string `toml:"name"`    // "OpenAI: gpt-oss-20b"
+	Context int    `toml:"context"` // how many tokens it holds
 }
 
 // agentEndpoints are the ways the agents reach a model through OpenRouter,
@@ -76,14 +90,16 @@ type listedModel struct {
 	Context     int    `json:"context_length"`
 	TopProvider struct {
 		Context int `json:"context_length"`
+		Output  int `json:"max_completion_tokens"`
 	} `json:"top_provider"`
 	Parameters []string `json:"supported_parameters"`
 	Endpoints  []string `json:"endpoints"`
 }
 
 // LookUpModel asks OpenRouter about the model id and says whether the
-// agents can work with it: OpenRouter lists it, it can use tools, the
-// agents can reach it, and it holds MinContext tokens. Its context is the
+// agents can work with it: OpenRouter lists it, it can use tools, both
+// agents can reach it, it holds MinContext tokens and writes MinOutput in
+// one answer, where OpenRouter says how many. Its context is the
 // smaller of the model's and its top provider's, where OpenRouter names
 // both.
 func LookUpModel(ctx context.Context, client *http.Client, url, id string) (Model, error) {
@@ -134,9 +150,13 @@ func (m listedModel) forAgents() (Model, error) {
 	case !slices.Contains(m.Parameters, "tools"):
 		return Model{}, fmt.Errorf("%s cannot use tools, and the agents work with tools. Choose another model", m.ID)
 	case len(m.Endpoints) > 0 && slices.ContainsFunc(agentEndpoints, func(e string) bool { return !slices.Contains(m.Endpoints, e) }):
-		return Model{}, fmt.Errorf("the agents cannot talk with %s through OpenRouter: it serves only %s. Choose another model", m.ID, strings.Join(m.Endpoints, ", "))
+		// one key serves both agents
+		return Model{}, fmt.Errorf("the agents cannot talk with %s through OpenRouter: kpc and kpo both need %s, and it serves only %s. Choose another model",
+			m.ID, strings.Join(agentEndpoints, " and "), strings.Join(m.Endpoints, ", "))
 	case n < MinContext:
 		return Model{}, fmt.Errorf("%s holds only %d tokens, and the agents need at least %d. Choose another model", m.ID, n, MinContext)
+	case m.TopProvider.Output > 0 && m.TopProvider.Output < MinOutput:
+		return Model{}, fmt.Errorf("%s writes at most %d tokens in one answer, and the agents may ask for %d. Choose another model", m.ID, m.TopProvider.Output, MinOutput)
 	}
 	return Model{ID: m.ID, Name: cmp.Or(m.Name, m.ID), Context: n}, nil
 }
@@ -182,4 +202,63 @@ func distance(a, b string) int {
 		prev = cur
 	}
 	return prev[len(b)]
+}
+
+// Choices are the models the student chose for their OpenRouter keys, by
+// the key's ID (Key.ID): models.toml, in kp's config folder beside
+// keys.toml, where the sandbox can neither read nor write, so no agent
+// changes the model or what it costs. A key without an entry takes the
+// course's model, or kingo-pod's.
+type Choices map[string]Model
+
+type choicesFile struct {
+	Keys Choices `toml:"key"`
+}
+
+const choicesHeader = "# The models of your OpenRouter keys, by the key's name. kingo-pod writes this file.\n# Change them with: kp keys model <name> <ID>\n\n"
+
+// LoadChoices reads models.toml at path; a missing file means no choices.
+// Unknown fields stay unread, so that a later kp may add some.
+func LoadChoices(path string) (Choices, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Choices{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var f choicesFile
+	if err := toml.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("there is a mistake in %s: %w. Correct it, or delete the file: then your keys take the course's model", path, err)
+	}
+	for id, m := range f.Keys {
+		if err := CheckModel(m.ID); err != nil || m.Context < MinContext {
+			return nil, fmt.Errorf("%s names no model kingo-pod can use for the key %s. Correct it, or choose again: kp keys model %s <ID>", path, id, id)
+		}
+	}
+	if f.Keys == nil {
+		f.Keys = Choices{}
+	}
+	return f.Keys, nil
+}
+
+// ChangeChoices changes the choices at path in one step: under the lock
+// in lockFile it reads them, lets change change them, and writes them,
+// readable by the user only. keys.toml stays as it is.
+func ChangeChoices(path, lockFile string, change func(Choices)) error {
+	unlock, err := fsx.Lock(lockFile)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c, err := LoadChoices(path)
+	if err != nil {
+		return err
+	}
+	change(c)
+	body, err := toml.Marshal(choicesFile{c})
+	if err != nil {
+		return err
+	}
+	return fsx.WriteFile(path, append([]byte(choicesHeader), body...), 0o600, 0o700)
 }

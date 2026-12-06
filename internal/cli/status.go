@@ -401,7 +401,8 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		case k != nil && k.Kind == "anthropic":
 			row("AI", "Claude's models through Anthropic, paid with your key")
 		case k != nil:
-			row("AI", a.modelOf(lk.projects, lk.p, *k).String()+", paid with your key")
+			ms, _ := a.loadModels(lk.projects) // a broken models.toml: kpc says so
+			row("AI", ms.of(*k, lk.p).String()+", paid with your key")
 		default:
 			row("AI", agent.ModelName+", paid with your key")
 		}

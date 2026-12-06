@@ -448,7 +448,7 @@ func (a *App) uninstall(yes, all bool) error {
 		// reaches its students (plan of step 3, "uninstall")
 		aside, _ := filepath.Glob(a.Places.KeysFile() + ".locked-*") // keys set aside (Touch ID)
 		gone = append(gone, aside...)
-		gone = append(gone, a.Places.KeysFile(), a.Places.SettingsFile(),
+		gone = append(gone, a.Places.KeysFile(), a.Places.ModelsFile(), a.Places.SettingsFile(),
 			a.Places.ProjectsFile(), filepath.Join(a.Places.Share, "agents"), a.Places.State,
 			a.Places.CoursesFile(), a.Places.Courses(), a.Places.WrittenLists())
 	}

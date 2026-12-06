@@ -498,7 +498,7 @@ students get the release only then.
 | Place | What |
 |---|---|
 | `~/.local/bin/kp` | the program |
-| `~/.config/kingo-pod/` | `settings.toml`, `keys.toml` (readable by you only; with Touch ID each key locked); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
+| `~/.config/kingo-pod/` | `settings.toml`, `keys.toml` (readable by you only; with Touch ID each key locked), `models.toml` (the models chosen for your keys); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
 | `~/.local/share/kingo-pod/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo-pod wrote them, and psql, a link to `kp`; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data; `backups/<course>/`: the backups, which the sandbox does not reach |
 | `~/.local/state/kingo-pod/` | `kingo-pod.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles; `apps/lock`: one kingo-pod at a time starts or stops apps |
 | `~/.cache/kingo-pod/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
@@ -546,25 +546,35 @@ repository kingo-pod does not commit.
 Each project has its key for the model; with one key there is nothing to
 choose, with more `kp projects` or `--key` picks it.
 
-With an OpenRouter key the agents take GLM 5.3 Flash, unless the key has a
-model of its own: `kp keys add <name> --model <ID>`, `kp keys model <name>
-<ID>` (`default` goes back), or `kp keys` → the key → "Choose its model".
-kp looks the ID up in OpenRouter's list of models, which anyone may read
-(the request carries no key), and refuses a model without tools, one the
-agents cannot reach (batches only), and one that holds fewer than 32000
-tokens. It keeps the model's name and context in `keys.toml`, so a start
-needs no network. A session compacts at what the model holds, at 200000
-tokens at most, as with GLM. The key of a course, the one its project
-takes, takes the course's model, which `kingo-pod-course.toml` may name;
-the student cannot change it there, as the course pays:
+A course key, the OpenRouter key kp names "course key" (or "course key
+2", …) and tells students to use, takes the course's model: that of the
+course whose project takes it, or of the one course on the laptop, else
+GLM 5.3 Flash. The course pays, so `kp keys` refuses another model for it.
+A course names its model in the line of its key, with how many tokens the
+model holds (a student's kp needs no network for it at a start):
 
 ```toml
 [keys]
 openrouter = { for = ["agents"], model = "openai/gpt-oss-20b", context = 131072 }
 ```
 
-`context` is needed only for a model that holds fewer than 200000 tokens;
-`kp course build` looks the model up and says what to write.
+`kp course build` checks both at OpenRouter, and again only when they
+changed since the last build (`.kingo-pod-built` remembers them).
+
+Every other OpenRouter key is the student's own. A model chosen for it
+counts in every project, also in a course's: `kp keys add <name> --model
+<ID>`, `kp keys model <name> <ID>` (`default` takes the choice back), or
+`kp keys` → the key → "Choose its model". Without a choice it takes the
+course's model in a course's project and GLM 5.3 Flash elsewhere. kp looks
+the ID up in OpenRouter's list of models, which anyone may read (the
+request carries no key), and refuses a model without tools, one that
+kpc or kpo cannot reach (one key serves both), one that holds fewer than
+32000 tokens, and one that writes fewer than 32000 in one answer
+(OpenCode asks for that many). The choices live in
+`~/.config/kingo-pod/models.toml`, by the key's name, with the model's
+name and context, so a start needs no network; `keys.toml` stays as an
+older kp reads it, and no agent reaches either file. A session compacts at
+what the model holds, at 200000 tokens at most, as with GLM.
 
 ## Your Claude login
 

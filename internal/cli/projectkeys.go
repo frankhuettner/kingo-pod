@@ -17,7 +17,7 @@ import (
 // "Agents use: …"; plan of step 3, part 3k).
 
 // agentKinds are the kinds of key the agent can use: Claude Code takes
-// OpenRouter's (the course's model, or the key's: modelOf) and
+// OpenRouter's (the course's model, or the key's: models.of) and
 // Anthropic's (Claude's models); OpenCode only OpenRouter's.
 func agentKinds(agent string) []string {
 	if agent == "claude" {
@@ -138,10 +138,11 @@ func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) err
 	p.Keys = chosen
 	p.Agents = ""
 	if both := agentChoices(p); len(both) > 1 {
+		ms, _ := a.loadModels(l)
 		var list []choice
 		for _, kind := range both {
 			k, _ := f.Find(p.Keys[kind])
-			list = append(list, choice{agentLabel(kind, k.Name, a.modelOf(l, p, k)), kind})
+			list = append(list, choice{agentLabel(kind, k.Name, ms.of(k, p)), kind})
 		}
 		kind, err := a.choose(fmt.Sprintf("%s has keys for two kinds of model. Which should the agents use?", p.Name), list)
 		if err != nil {

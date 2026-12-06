@@ -108,6 +108,13 @@ func (p Places) SettingsFile() string { return filepath.Join(p.Config, "settings
 // KeysFile holds the keys, readable by the user only.
 func (p Places) KeysFile() string { return filepath.Join(p.Config, "keys.toml") }
 
+// ModelsFile holds the models the student chose for their keys (part 7q),
+// beside the keys, where no agent reaches it.
+func (p Places) ModelsFile() string { return filepath.Join(p.Config, "models.toml") }
+
+// ModelsLock is held while kp changes ModelsFile.
+func (p Places) ModelsLock() string { return filepath.Join(p.State, "models.lock") }
+
 // ProjectsFile lists the projects kingo knows.
 func (p Places) ProjectsFile() string { return filepath.Join(p.Share, "projects.toml") }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/rightclick"
 	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
 	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
@@ -128,6 +129,9 @@ func TestSetupWithAFish(t *testing.T) {
 func TestUninstall(t *testing.T) {
 	l := setupLaptop(t)
 	l.run(goodKey+"\n", "keys", "add", "course key")
+	keys.ChangeChoices(l.places.ModelsFile(), l.places.ModelsLock(), func(c keys.Choices) {
+		c["mine"] = keys.Model{ID: "openai/gpt-oss-20b", Context: 131072}
+	})
 	if r := l.run("", "setup"); r.code != 0 {
 		t.Fatalf("setup: %d %q %q", r.code, r.out, r.err)
 	}
@@ -162,7 +166,7 @@ func TestUninstall(t *testing.T) {
 			t.Errorf("still there: %s", gone)
 		}
 	}
-	for _, stays := range []string{l.places.KeysFile(), l.places.ProjectsFile(), filepath.Join(project, "AGENTS.md")} {
+	for _, stays := range []string{l.places.KeysFile(), l.places.ModelsFile(), l.places.ProjectsFile(), filepath.Join(project, "AGENTS.md")} {
 		if _, err := os.Stat(stays); err != nil {
 			t.Errorf("gone: %s", stays)
 		}

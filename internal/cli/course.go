@@ -134,11 +134,11 @@ func (a *App) courseBuild(ctx context.Context, args []string, newPassword bool) 
 	if err != nil {
 		return err
 	}
-	if err := a.checkCourseModel(ctx, c.Spec); err != nil {
-		return err
-	}
 	last, err := course.LoadBuilt(dir)
 	if err != nil {
+		return err
+	}
+	if err := a.checkCourseModel(ctx, c.Spec, last); err != nil {
 		return err
 	}
 	if last != nil {
@@ -190,6 +190,7 @@ func (a *App) courseBuild(ctx context.Context, args []string, newPassword bool) 
 	err = course.WriteBuilt(dir, &course.Built{
 		Version: c.Spec.Version, Changes: c.Spec.Changes, When: a.Now().UTC().Truncate(time.Second),
 		Public: head.Public, Encrypted: head.Encrypted, PasswordCheck: check, Files: c.Files,
+		Model: c.Spec.Keys["openrouter"].Model, Context: c.Spec.Keys["openrouter"].Context,
 	})
 	if err != nil {
 		return fmt.Errorf("kingo-pod built %s, but it could not save a note about this build in %s: %w", a.short(out), course.BuiltFile, err)
@@ -450,12 +451,12 @@ func fileSize(n int64) string {
 
 // checkCourseModel asks OpenRouter about the model the course's key names
 // for its agents (part 7q), as kp keys does for a student's key: it must
-// be there, use tools and hold keys.MinContext tokens. A model that holds
-// fewer than keys.MaxContext needs its context in the line, as many as it
-// holds at most: a student's kp then needs no network for it.
-func (a *App) checkCourseModel(ctx context.Context, s course.Spec) error {
+// be there, both agents must reach it, and it must hold the context its
+// line says, at most. Not again when the last build (last, or nil)
+// checked the same model and context: an unchanged course builds offline.
+func (a *App) checkCourseModel(ctx context.Context, s course.Spec, last *course.Built) error {
 	use := s.Keys["openrouter"]
-	if use.Model == "" {
+	if use.Model == "" || last != nil && last.Model == use.Model && last.Context == use.Context {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -468,8 +469,6 @@ func (a *App) checkCourseModel(ctx context.Context, s course.Spec) error {
 		return fmt.Errorf("the model of the key openrouter in %s: %w", course.SpecFile, err)
 	case use.Context > m.Context:
 		return fmt.Errorf("the key openrouter in %s says that %s holds %d tokens, but OpenRouter says it holds %d. Write context = %d", course.SpecFile, m.ID, use.Context, m.Context, m.Context)
-	case use.Context == 0 && m.Context < keys.MaxContext:
-		return fmt.Errorf("%s holds %d tokens, fewer than the %d at which kingo-pod lets the agents compact a session. Write it in the line of the key openrouter in %s: context = %d", m.ID, m.Context, keys.MaxContext, course.SpecFile, m.Context)
 	}
 	return nil
 }

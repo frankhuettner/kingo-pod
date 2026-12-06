@@ -119,8 +119,8 @@ func (s Spec) HasApps() bool { return len(s.Apps.On) > 0 }
 // Use says who uses a key of the course. With the OpenRouter key, the
 // course may name the model its agents take (part 7q): Model, such as
 // "openai/gpt-oss-20b"; without one, kingo-pod's (agent.Model). Context is
-// how many tokens that model holds, needed when it holds fewer than
-// keys.MaxContext; kp course build checks both at OpenRouter.
+// how many tokens that model holds: a student's kp needs it at each start,
+// without asking OpenRouter. kp course build checks both there.
 type Use struct {
 	For     []string `toml:"for"`
 	Model   string   `toml:"model"`
@@ -132,9 +132,13 @@ type Ignore struct {
 	Lines []string `toml:"lines"`
 }
 
+// maxContext is the most tokens a course may say its model holds (kingo
+// 1.4, claude_key_context_ok).
+const maxContext = 10_000_000
+
 // checkModel says whether the model in the line of the key kind can be
 // one: only the OpenRouter key's, for the agents, with an ID OpenRouter
-// could have, and a context between keys.MinContext and keys.MaxContext.
+// could have, and with its context, from keys.MinContext to maxContext.
 func checkModel(kind string, use Use) error {
 	switch {
 	case use.Model == "" && use.Context != 0:
@@ -145,8 +149,10 @@ func checkModel(kind string, use Use) error {
 		return fmt.Errorf("only the key openrouter can name a model for the agents, not the key %s", kind)
 	case !slices.Contains(use.For, "agents"):
 		return fmt.Errorf(`the key %s names a model for the agents, but it is not for the agents. Add them: for = ["agents", …]`, kind)
-	case use.Context != 0 && (use.Context < keys.MinContext || use.Context > keys.MaxContext):
-		return fmt.Errorf("the context of the model %s must be between %d and %d tokens, not %d", use.Model, keys.MinContext, keys.MaxContext, use.Context)
+	case use.Context == 0:
+		return fmt.Errorf("the key %s names the model %s, but not how many tokens it holds. Write it beside the model, such as context = 131072. kp course build checks it at OpenRouter", kind, use.Model)
+	case use.Context < keys.MinContext || use.Context > maxContext:
+		return fmt.Errorf("the context of the model %s must be between %d and %d tokens, not %d", use.Model, keys.MinContext, maxContext, use.Context)
 	}
 	return keys.CheckModel(use.Model)
 }

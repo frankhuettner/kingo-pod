@@ -591,7 +591,8 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 
 // newKeyName is the name for a new key of kind: "course key" for
 // OpenRouter's, as the workbooks call it, else "<kind> key"; with a number
-// when the name is taken.
+// when the name is taken. Such an OpenRouter key takes the course's model
+// (isCourseKey).
 func newKeyName(f *keys.File, kind string) string {
 	base := kind + " key"
 	if kind == "openrouter" {

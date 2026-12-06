@@ -163,7 +163,11 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		}
 		req.KeyID, req.KeyKind = key.ID(), key.Kind
 		if key.Kind == "openrouter" {
-			m := a.modelOf(l, p, key)
+			ms, err := a.loadModels(l)
+			if err != nil {
+				return err
+			}
+			m := ms.of(key, p)
 			req.Model, req.Context = m.ID, m.Context
 		}
 	}

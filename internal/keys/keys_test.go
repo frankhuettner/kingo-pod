@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
 
 func TestID(t *testing.T) {
@@ -328,7 +330,8 @@ func TestLookUpModel(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		default:
 			fmt.Fprint(w, `{"data":[
-{"id":"openai/gpt-oss-20b","name":"OpenAI: gpt-oss-20b","context_length":131072,"top_provider":{"context_length":65536},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"openai/gpt-oss-20b","name":"OpenAI: gpt-oss-20b","context_length":131072,"top_provider":{"context_length":65536,"max_completion_tokens":32000},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"short/answers","name":"Short","context_length":131072,"top_provider":{"context_length":131072,"max_completion_tokens":16384},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
 {"id":"openai/gpt-oss-120b","context_length":131072,"supported_parameters":["tools"]},
 {"id":"openai/gpt-oss-20b:batch","name":"batch","context_length":131072,"supported_parameters":["tools"],"endpoints":["/api/v1/batches"]},
 {"id":"openai/gpt-oss-20b-chat","name":"chat","context_length":131072,"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions"]},
@@ -349,8 +352,9 @@ func TestLookUpModel(t *testing.T) {
 		t.Errorf("%+v %v", m, err)
 	}
 	for id, want := range map[string]string{
-		"openai/gpt-oss-20b:batch": "the agents cannot talk with openai/gpt-oss-20b:batch through OpenRouter: it serves only /api/v1/batches",
-		"openai/gpt-oss-20b-chat":  "it serves only /api/v1/chat/completions",
+		"openai/gpt-oss-20b:batch": "the agents cannot talk with openai/gpt-oss-20b:batch through OpenRouter: kpc and kpo both need /api/v1/messages and /api/v1/chat/completions, and it serves only /api/v1/batches",
+		"openai/gpt-oss-20b-chat":  "and it serves only /api/v1/chat/completions",
+		"short/answers":            "short/answers writes at most 16384 tokens in one answer, and the agents may ask for 32000",
 		"openai/gpt-oss-21b":       "openai/gpt-oss-21b cannot use tools",
 		"tiny/model":               "tiny/model holds only 8192 tokens, and the agents need at least 32000",
 		// only models the agents can take, closest first
@@ -382,29 +386,58 @@ func TestLookUpModel(t *testing.T) {
 	}
 }
 
-// A key keeps its model in keys.toml; a key without one has no such lines.
-func TestKeyModelRoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "keys.toml")
-	f := &File{}
-	k := Key{Name: "my own", Kind: "openrouter", Value: "sk-or-v1-0123456789abcdef", Added: time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)}
-	k.Choose(Model{"openai/gpt-oss-20b", "OpenAI: gpt-oss-20b", 131072})
-	f.Put(k)
-	f.Put(Key{Name: "course key", Kind: "openrouter", Value: "sk-or-v1-fedcba9876543210", Added: k.Added})
-	if err := f.Save(path); err != nil {
+// The choices live in models.toml, under a lock, and keys.toml stays as
+// an older kp reads it (code review of 7q).
+// must is v, for a test without its error.
+func must[T any](v T, _ error) T { return v }
+
+func TestChoices(t *testing.T) {
+	dir := t.TempDir()
+	path, lock := filepath.Join(dir, "models.toml"), filepath.Join(dir, "models.lock")
+	if c, err := LoadChoices(path); err != nil || len(c) != 0 {
+		t.Fatalf("no file: %v %v", c, err)
+	}
+	gpt := Model{"openai/gpt-oss-20b", "OpenAI: gpt-oss-20b", 131072}
+	if err := ChangeChoices(path, lock, func(c Choices) { c["my-own"] = gpt; c["other"] = gpt }); err != nil {
+		t.Fatal(err)
+	}
+	if err := ChangeChoices(path, lock, func(c Choices) { delete(c, "other") }); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(path)
-	if strings.Count(string(data), "model = ") != 1 || !strings.Contains(string(data), "model-context = 131072") {
-		t.Errorf("keys.toml:\n%s", data)
+	if !strings.Contains(string(data), "[key.my-own]\nmodel = 'openai/gpt-oss-20b'\nname = 'OpenAI: gpt-oss-20b'\ncontext = 131072\n") || strings.Contains(string(data), "other") {
+		t.Errorf("models.toml:\n%s", data)
 	}
-	g, err := Load(path)
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+	// a change waits for the lock
+	unlock, err := fsx.Lock(lock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m, ok := g.Keys[0].ChosenModel(); !ok || m != (Model{"openai/gpt-oss-20b", "OpenAI: gpt-oss-20b", 131072}) {
-		t.Errorf("%+v", g.Keys[0])
+	done := make(chan error)
+	go func() { done <- ChangeChoices(path, lock, func(c Choices) { c["late"] = gpt }) }()
+	select {
+	case err := <-done:
+		t.Errorf("changed under the lock: %v", err)
+	case <-time.After(200 * time.Millisecond):
 	}
-	if _, ok := g.Keys[1].ChosenModel(); ok {
-		t.Errorf("%+v", g.Keys[1])
+	unlock()
+	if err := <-done; err != nil || len(must(LoadChoices(path))) != 2 {
+		t.Errorf("after the lock: %v", err)
+	}
+	ChangeChoices(path, lock, func(c Choices) { delete(c, "late") })
+	data, _ = os.ReadFile(path)
+	// a field of a later kp is no mistake
+	os.WriteFile(path, append(data, []byte("output = 64000\n")...), 0o600)
+	if c, err := LoadChoices(path); err != nil || c["my-own"] != gpt || len(c) != 1 {
+		t.Errorf("%v %v", c, err)
+	}
+	for _, bad := range []string{"[key.x]\nmodel = 'gpt oss'\ncontext = 131072\n", "[key.x]\nmodel = 'a/b'\ncontext = 10\n", "[key.x\n"} {
+		os.WriteFile(path, []byte(bad), 0o600)
+		if _, err := LoadChoices(path); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
 	}
 }

@@ -430,10 +430,13 @@ kp keys add "my own" --model anthropic/claude-sonnet-5.5
 ```
 
 kingo-pod checks that the agents can work with the model, and asks which
-of your projects should use the new key. For a key you have already: run
-`kp keys`, pick the key and choose **Choose its model**. `kp keys` shows
-each key's model. Your key pays for the model, and a large model costs
-more for each question.
+of your projects should use the new key. For the course's project, run
+`kp projects`, pick it and choose **Choose its keys**. For a key you have
+already: run `kp keys`, pick the key and choose **Choose its model**.
+`kp keys` shows each key's model. Your key pays for the model, and a large
+model costs more for each question. A key of your own without a model
+takes the course's model in the course's project, and GLM 5.3 Flash
+elsewhere.
 
 For Claude's models, there are two ways. Both work only for Claude Code;
 OpenCode stays with OpenRouter.
