@@ -120,6 +120,29 @@ func fmtNodes(w map[string]any) string {
 	return strings.Join(names, ",")
 }
 
+// Langflow refuses a flow ID of UUID version 5 (RFC 4122 variant); the
+// copy beside a changed flow is shaped as version 4 and goes in (part 7i).
+func TestFlowIDProblem(t *testing.T) {
+	for id, refused := range map[string]bool{
+		"2ed0e1c4-5c9a-5b1e-9f3d-7c1a2b3c4d5e": true,
+		"2ed0e1c4-5c9a-5b1e-0f3d-7c1a2b3c4d5e": false, // not the RFC variant: Python says no version
+		flowID:                                 false,
+		"flow1":                                false,
+	} {
+		if err := FlowIDProblem(id); (err != nil) != refused {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	beside, err := besideOf("langflow", []byte(`{"id":"`+flowID+`","name":"Reply"}`), "3.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := TemplateID("langflow", beside)
+	if err != nil || id[14] != '4' || FlowIDProblem(id) != nil {
+		t.Errorf("the copy beside: %s %v", id, err)
+	}
+}
+
 func TestTemplateID(t *testing.T) {
 	for _, tc := range []struct{ app, data, want string }{
 		{"n8n", `{"id":"tpl1","name":"T"}`, "tpl1"},
@@ -127,7 +150,6 @@ func TestTemplateID(t *testing.T) {
 		{"n8n", `{"name":"T"}`, `it has no "id"`},
 		{"n8n", `{"id":"../x","name":"T"}`, `its id "../x" has other characters`},
 		{"langflow", `{"id":"f1","name":"R"}`, `its id "f1" is not a UUID`},
-		{"langflow", `{"id":"2ed0e1c4-5c9a-5b1e-9f3d-7c1a2b3c4d5e","name":"R"}`, `its id "2ed0e1c4-5c9a-5b1e-9f3d-7c1a2b3c4d5e" is a UUID of version 5`},
 		{"n8n", `{"id":"tpl1"}`, `it has no "name"`},
 		{"n8n", `[`, "it is not the JSON of a workflow"},
 	} {

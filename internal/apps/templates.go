@@ -25,6 +25,19 @@ import (
 
 var uuidForm = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
+// FlowIDProblem says why Langflow refuses id for a new flow, or nil:
+// Langflow 1.13.2 refuses a UUID of version 5 ("UUID5 flow IDs are
+// reserved for public execution histories"; the course repo's CI, 6 Dec
+// 2026), version as Python's uuid reads it, only with the RFC 4122
+// variant. kp course build refuses such a template; a flow from a packed
+// file or a backup fails alone, with this message.
+func FlowIDProblem(id string) error {
+	if uuidForm.MatchString(id) && id[14] == '5' && strings.ContainsRune("89abAB", rune(id[19])) {
+		return fmt.Errorf("its id %q is a UUID of version 5, which Langflow keeps for its own use and refuses for a flow. Give the flow a random UUID (version 4)", id)
+	}
+	return nil
+}
+
 // TemplateID is the ID of the template data of the app app, a workflow or
 // flow as n8n's or Langflow's API gives it; an error says why it is none.
 func TemplateID(app string, data []byte) (string, error) {
@@ -42,10 +55,6 @@ func TemplateID(app string, data []byte) (string, error) {
 		return "", fmt.Errorf("its id %q has other characters than a to z, 0 to 9, - and _", t.ID)
 	case app == "langflow" && !uuidForm.MatchString(t.ID):
 		return "", fmt.Errorf("its id %q is not a UUID. Langflow gives each flow a UUID", t.ID)
-	case app == "langflow" && t.ID[14] == '5':
-		// Langflow 1.13.2 refuses it: "UUID5 flow IDs are reserved for
-		// public execution histories" (the course repo's CI, 6 Dec 2026)
-		return "", fmt.Errorf("its id %q is a UUID of version 5, which Langflow keeps for its own use and refuses for a flow. Give the flow a random UUID (version 4)", t.ID)
 	case strings.TrimSpace(t.Name) == "":
 		return "", errors.New(`it has no "name"`)
 	}

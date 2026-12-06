@@ -569,6 +569,9 @@ func checkTemplates(root *os.Root, c *Spec, files map[string]string) error {
 			return err
 		}
 		id, err := apps.TemplateID(app, data)
+		if err == nil && app == "langflow" {
+			err = apps.FlowIDProblem(id)
+		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", f, err)
 		}

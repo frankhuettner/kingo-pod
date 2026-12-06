@@ -244,6 +244,9 @@ func (n *N8n) LogsIn(email, password string) bool {
 	return n.hash != nil && email == n.email && bcrypt.CompareHashAndPassword(n.hash, []byte(password)) == nil
 }
 
+// uuidV5 is a flow ID that Langflow 1.13.2 refuses (apps.FlowIDProblem).
+var uuidV5 = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-5[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$`)
+
 var setPassword = regexp.MustCompile(`UPDATE "user" SET password = '([^']+)'.*WHERE "roleSlug" = 'global:owner' RETURNING email`)
 
 // SQL runs what kingo sends to psql in the database n8n, as far as it
@@ -576,8 +579,9 @@ func (l *Langflow) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				reply(w, 400, map[string]any{"detail": "Folder not found"})
 				return
 			}
-			if id, _ := body["id"].(string); len(id) == 36 && id[14] == '5' {
-				// as Langflow 1.13.2 (the course repo's CI, 6 Dec 2026)
+			if id, _ := body["id"].(string); uuidV5.MatchString(id) {
+				// as Langflow 1.13.2 (apps.FlowIDProblem; the course repo's
+				// CI, 6 Dec 2026)
 				reply(w, 400, map[string]any{"detail": "UUID5 flow IDs are reserved for public execution histories"})
 				return
 			}
