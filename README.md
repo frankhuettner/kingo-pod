@@ -395,6 +395,14 @@ comes from.
   apps, for each `KINGO_<APP>_URL` (`http://127.0.0.1:<port>`, for
   PostgreSQL `postgresql://127.0.0.1:<port>/classroom`) and
   `KINGO_<APP>_CONTAINER`, and `KINGO_PODMAN`, the Podman kingo-pod uses.
+  Once `kp up` has set the apps up, it also gets what the agents get for
+  them, under the same names (part 7j): `N8N_BASE_URL` and `N8N_API_KEY`
+  (the agents' key, not kingo-pod's), `LANGFLOW_BASE_URL` and
+  `LANGFLOW_API_KEY`, and `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`,
+  `PGPASSWORD` as the role `agent` (the student's other `PG…` variables
+  go). A test bench of the course needs not know where kingo-pod keeps
+  the keys. A command that needs another role sets `PGUSER` and
+  `PGPASSWORD` itself.
 - Names: a to z, 0 to 9 and `-`, at most 20 characters, at most 20
   commands; none is called like a command of kingo-pod, and no course either.
   `kp course build` checks that each file is in `commands/`, which may

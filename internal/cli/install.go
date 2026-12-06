@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -126,7 +127,7 @@ func (e *haveError) Error() string {
 // installCourse is kingo install: the course, then its project with its
 // keys (plan of step 3, "Installieren"). src is an address or a file.
 func (a *App) installCourse(ctx context.Context, src string, newKey bool) (*project.Project, error) {
-	name, spec, newData, err := a.install(ctx, src, newKey)
+	name, spec, newData, err := a.install(ctx, src, newKey, "")
 	if err != nil || spec == nil {
 		return nil, err
 	}
@@ -138,8 +139,9 @@ func (a *App) installCourse(ctx context.Context, src string, newKey bool) (*proj
 // asks for the password, unpacks it and shows what it is. A course kingo
 // has already gets the file's version if it is newer, never an older one.
 // It returns the course's name and kingo-course.toml (nil: the student
-// said no), and whether a new version brings other course data.
-func (a *App) install(ctx context.Context, src string, newKey bool) (string, *course.Spec, bool, error) {
+// said no), and whether a new version brings other course data. only is
+// the name kp update expects at a course's address; "": any (kp install).
+func (a *App) install(ctx context.Context, src string, newKey bool, only string) (string, *course.Spec, bool, error) {
 	list, err := course.LoadInstalls(a.Places.CoursesFile())
 	if err != nil {
 		return "", nil, false, err
@@ -168,6 +170,11 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 		return "", nil, false, err
 	}
 	name := head.Course
+	if only != "" && name != only {
+		// kp update never installs another course by itself, nor asks to
+		// with Yes marked (code review of part 7l)
+		return "", nil, false, fmt.Errorf("the address of the course %s holds another course now, %s. kingo-pod takes only %s from there. Tell your teacher", only, name, only)
+	}
 	// one kingo at a time changes a course: kc may be putting in a new
 	// version now (code review of step 3)
 	unlock, err := a.lockCourse(name)
@@ -271,11 +278,11 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	a.sayCommands(&spec, prev == nil, news)
 	fmt.Fprintln(a.Out)
 	if prev == nil && a.interactive() {
-		yes, err := a.confirm(fmt.Sprintf("Install %s?", name))
+		yes, err := a.confirmAsked(fmt.Sprintf("Install %s?", name), "")
 		if err != nil || !yes {
 			os.RemoveAll(dir)
 			if err == nil {
-				fmt.Fprintln(a.Out, "Nothing changed.")
+				fmt.Fprintln(a.Out, "Nothing changed. To install the course later: kp install "+quoteArg(cmp.Or(addr, src)))
 			}
 			return "", nil, false, err
 		}
@@ -538,7 +545,7 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 		case len(have) == 1 && !a.interactive():
 			out = append(out, have[0])
 		case len(have) == 1:
-			yes, err := a.confirm(fmt.Sprintf("%s Use your key %q?", what, have[0].Name))
+			yes, err := a.confirmAsked(fmt.Sprintf("%s Use your key %q?", what, have[0].Name), "")
 			if err != nil {
 				return nil, err
 			}
