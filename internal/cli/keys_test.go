@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,7 +38,6 @@ type laptop struct {
 	srv       *httptest.Server
 	tls       *httptest.Server // a course's server, with https (tlsServer)
 	encrypted bool
-	realDisk  bool // the laptop's own check of the disk (diskCheck), not disk
 	env       map[string]string
 	goos      string
 	cwd       string
@@ -116,12 +117,18 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// disk plays FileVault: on, or off (l.encrypted).
-func (l *laptop) disk(context.Context) keys.Disk {
-	if l.encrypted {
-		return keys.Disk{Known: true, Encrypted: true}
+// helper plays the helpers of the system (App.Output): fdesetup says
+// FileVault is on, or off (l.encrypted); the others are l.output's.
+func (l *laptop) helper(ctx context.Context, name string, args ...string) ([]byte, error) {
+	switch {
+	case name == "/usr/bin/fdesetup" && l.encrypted:
+		return []byte("FileVault is On.\n"), nil
+	case name == "/usr/bin/fdesetup":
+		return []byte("FileVault is Off.\n"), nil
+	case l.output != nil:
+		return l.output(ctx, name, args...)
 	}
-	return keys.NotEncrypted("Turn on FileVault.")
+	return nil, errors.New("exec: " + name + ": not found")
 }
 
 func (l *laptop) run(stdin string, args ...string) result {
@@ -149,12 +156,11 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		In: strings.NewReader(stdin), Out: out, Err: errb,
 		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
 		HTTP: localOnly(l.client()), OpenRouterURL: l.srv.URL, AnthropicURL: l.srv.URL + "/v1/models",
-		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
-		DiskEncrypted: l.disk,
-		GOOS:          l.goos,
-		WSL:           l.wsl,
-		Cwd:           func() (string, error) { return l.cwd, nil },
-		Environ:       func() []string { return l.parent },
+		Now:     func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
+		GOOS:    l.goos,
+		WSL:     l.wsl,
+		Cwd:     func() (string, error) { return l.cwd, nil },
+		Environ: func() []string { return l.parent },
 		Spawn: func(dir, path string, argv, env []string) (int, error) {
 			l.exec, l.execEnv, l.execDir = argv, env, dir
 			if l.during != nil {
@@ -168,7 +174,8 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 			l.commands = append(l.commands, append([]string{name}, args...))
 			return nil
 		},
-		Output: l.output,
+		Output: l.helper,
+		WinDir: "/mnt/c/Windows", // never the host's
 		Restart: func(path string, argv []string) error {
 			l.restarts = append(l.restarts, append([]string{path}, argv...))
 			return nil
@@ -185,9 +192,7 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		KeyPeer:      func(int) error { return nil }, // the test asks from its own process
 		KeySockets:   l.sockets,
 	}
-	if l.realDisk {
-		a.DiskEncrypted = a.diskCheck()
-	}
+	a.DiskEncrypted = a.diskCheck()
 	return a
 }
 
@@ -412,4 +417,35 @@ func (l *laptop) client() *http.Client {
 		return l.tls.Client()
 	}
 	return l.srv.Client()
+}
+
+// kp keys add checks the disk while it checks the key: the student waits
+// once (code review of 7p).
+func TestKeysAddChecksDiskAlongside(t *testing.T) {
+	l := newLaptop(t)
+	a, out := l.app()
+	a.In = strings.NewReader(goodKey + "\n")
+	diskAsked, keyAsked := make(chan struct{}), make(chan struct{})
+	a.DiskEncrypted = func(context.Context) diskState {
+		close(diskAsked)
+		select {
+		case <-keyAsked:
+		case <-time.After(5 * time.Second):
+			t.Error("the disk's check waited for nothing")
+		}
+		return diskState{known: true, problem: notEncrypted, advice: "Turn it on."}
+	}
+	next, keyOnce := l.client().Transport, sync.OnceFunc(func() { close(keyAsked) })
+	a.HTTP = localOnly(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		select {
+		case <-diskAsked:
+		case <-time.After(2 * time.Second):
+			t.Error("the key's check came before the disk's")
+		}
+		keyOnce()
+		return next.RoundTrip(r)
+	})})
+	if code := a.Run([]string{"keys", "add", "course key"}); code != 0 || !strings.Contains(out.String(), "It has $7.40") || !strings.Contains(out.String(), "! Your disk is not encrypted.") {
+		t.Errorf("%d %s", code, out.String())
+	}
 }

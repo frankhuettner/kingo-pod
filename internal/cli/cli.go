@@ -48,8 +48,8 @@ type App struct {
 	AnthropicURL  string
 	Now           func() time.Time
 	// DiskEncrypted says whether the disk is encrypted: FileVault on a Mac,
-	// BitLocker under WSL (diskCheck).
-	DiskEncrypted func(context.Context) keys.Disk
+	// BitLocker under WSL (diskCheck); ask it through disk, once per run.
+	DiskEncrypted func(context.Context) diskState
 
 	GOOS    string                 // runtime.GOOS; tests set another
 	WSL     bool                   // Linux inside Windows
@@ -62,8 +62,8 @@ type App struct {
 	// Command runs a helper of the system and waits: open -a Terminal, pbs.
 	Command func(name string, args ...string) error
 	// Output runs a helper of the system and returns what it wrote to
-	// stdout: under WSL cmd.exe and wslpath, for Windows' Downloads (part
-	// 7m), and powershell.exe, for BitLocker (part 7p); nil: none.
+	// stdout: Windows' programs under WSL (windows.go), wslpath, fdesetup;
+	// nil: none.
 	Output func(ctx context.Context, name string, args ...string) ([]byte, error)
 	Root   func() bool // kingo runs as root (sudo)
 	// Restart runs another kingo in place of this one (after kingo update).
@@ -95,10 +95,14 @@ type App struct {
 	openerOnce sync.Once
 	keyOpener  *keys.Opener // opens the keys, one Touch ID per kp
 
+	// WinDir is C:\Windows as Ubuntu sees it, under WSL; "": found at its
+	// first use (winDir).
+	WinDir string
+
+	winDirOnce   sync.Once
 	winOnce      sync.Once
-	winDownloads string // Windows' Downloads, under WSL (windowsDownloads)
-	sys32Once    sync.Once
-	sys32        string // Windows' System32, under WSL (winProgram)
+	winDownloads string   // Windows' Downloads, under WSL (windowsDownloads)
+	diskOnce     diskOnce // App.DiskEncrypted's answer (disk)
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -135,7 +139,9 @@ func Main() int {
 		return cmd.Run()
 	}
 	a.BrowserNeeds = browser.Missing
-	a.Laptop = func(ctx context.Context) machine.Info { return machine.Read(ctx, a.GOOS, a.WSL, a.Places.Home) }
+	a.Laptop = func(ctx context.Context) machine.Info {
+		return machine.Read(ctx, a.GOOS, a.WSL, a.Places.Home, a.windowsDrive(ctx))
+	}
 	a.FindPodman = func() (string, error) { return apps.FindPodman(os.Getenv("PATH")) }
 	return a.Run(os.Args[1:])
 }

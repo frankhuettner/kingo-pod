@@ -31,8 +31,9 @@ type Info struct {
 }
 
 // Read reads the laptop. It runs a few small programs of the system on a
-// Mac (sw_vers, sysctl, vm_stat), each with a short time limit.
-func Read(ctx context.Context, goos string, wsl bool, home string) Info {
+// Mac (sw_vers, sysctl, vm_stat), each with a short time limit. Under WSL,
+// drive is Windows' C: as Ubuntu sees it (/mnt/c), or "".
+func Read(ctx context.Context, goos string, wsl bool, home, drive string) Info {
 	in := Info{Cores: runtime.NumCPU()}
 	switch goos {
 	case "darwin":
@@ -68,8 +69,8 @@ func Read(ctx context.Context, goos string, wsl bool, home string) Info {
 	// grows as files come (up to 1 TB by default; Microsoft Learn, "How to
 	// manage WSL disk space"). Its own numbers then say nearly nothing of
 	// the room left on C:, so the smaller free room counts.
-	if wsl {
-		if total, free, ok := space("/mnt/c"); ok && free < in.DiskFree {
+	if wsl && drive != "" {
+		if total, free, ok := space(drive); ok && free < in.DiskFree {
 			in.DiskTotal, in.DiskFree, in.DiskWindows = total, free, true
 		}
 	}

@@ -235,11 +235,11 @@ func (a *App) liveKeyFinding(ctx context.Context, lk *looked) finding {
 }
 
 func (a *App) diskFinding(ctx context.Context) finding {
-	switch d := a.DiskEncrypted(ctx); {
-	case !d.Known:
+	switch d := a.disk(ctx); {
+	case !d.known:
 		return finding{}
-	case !d.Encrypted:
-		return finding{warn, d.Problem + ". " + d.Advice}
+	case !d.encrypted():
+		return finding{warn, d.problem + " " + d.advice}
 	}
 	return finding{good, "Your disk is encrypted"}
 }

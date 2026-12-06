@@ -30,9 +30,6 @@ var windowsProfile = regexp.MustCompile(`^[A-Za-z]:\\`)
 // shell knows, and kingo-pod does not follow it there.
 func (a *App) windowsDownloads() string {
 	a.winOnce.Do(func() {
-		if !a.WSL || a.Output == nil {
-			return
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		// /d: without the AutoRun of the registry (conda init, clink), whose
@@ -41,8 +38,8 @@ func (a *App) windowsDownloads() string {
 		// would come out wrong. From one of Ubuntu's folders cmd.exe warns
 		// on stderr that it cannot work in a UNC path and works in
 		// C:\Windows, which changes nothing here.
-		out, err := a.Output(ctx, a.winProgram(ctx, cmdExe), "/d", "/u", "/c", "echo", "%USERPROFILE%")
-		profile := lastLine([]byte(windowsText(out)))
+		text, err := a.windows(ctx, winCmd, "/d", "/u", "/c", "echo", "%USERPROFILE%")
+		profile := lastLine([]byte(text))
 		if err != nil || !windowsProfile.MatchString(profile) {
 			return
 		}
