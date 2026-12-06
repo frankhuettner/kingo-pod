@@ -2,49 +2,66 @@ package psql
 
 import (
 	"fmt"
-	"io"
-	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/mattn/go-runewidth"
 )
 
 // frame is what goes around a table besides its rows: a title above (the
-// backslash commands' "List of relations"), and footers below in place of
-// psql's "(N rows)" when there are any (\d's "Indexes:").
+// backslash commands' "List of relations"), lines below (\d's "Indexes:"),
+// and whether psql's "(N rows)" is left out (\d).
 type frame struct {
 	title   string
 	footers []string
+	noCount bool
 }
 
-// print writes r as psql does in the format of the options: a command's
-// tag, or a table aligned (psql's default), unaligned (-A), as CSV or one
-// field per line (-x).
-func (s *session) print(r result, f frame) {
+// print writes r as psql's printQuery does in the format of the options,
+// expanded (-x, \x) or for this one query (\gx): a command's tag, or a
+// table aligned (psql's default), unaligned (-A), as CSV, or a field per
+// line; then the tag of an INSERT, UPDATE or DELETE … RETURNING. The
+// output is flushed after each result.
+func (s *session) print(r result, f frame, expanded bool) {
+	defer s.out.Flush()
+	o := s.o
+	o.expanded = o.expanded || expanded
 	if !r.query {
-		if r.tag != "" && !s.o.quiet {
+		if r.tag != "" && !o.quiet {
 			fmt.Fprintln(s.out, r.tag)
 		}
 		return
 	}
-	o := s.o
-	if f.footers == nil && o.footer && (!o.expanded || len(r.rows) == 0) {
+	// footers_with_default: the row count, but not under records (only
+	// "(0 rows)"), nor with -t
+	if !f.noCount && f.footers == nil && (!o.expanded || len(r.rows) == 0) {
 		f.footers = []string{rowCount(len(r.rows))}
 	}
 	if o.tuplesOnly {
 		f = frame{}
 	}
+	var b strings.Builder
 	switch {
+	case o.csv && o.expanded:
+		for _, row := range r.rows {
+			for i, c := range r.cols {
+				b.WriteString(csvField(c.name) + "," + csvField(value(row[i])) + "\n")
+			}
+		}
 	case o.csv:
-		printCSV(s.out, r, o)
+		unaligned(&b, r, o, frame{}, ",", csvField)
 	case o.expanded && o.unaligned:
-		printUnalignedRecords(s.out, r, o)
+		unalignedRecords(&b, r, o, f)
 	case o.expanded:
-		printRecords(s.out, r, o, f)
+		records(&b, r, o, f)
 	case o.unaligned:
-		printUnaligned(s.out, r, o, f)
+		unaligned(&b, r, o, f, o.sep, func(s string) string { return s })
 	default:
-		printAligned(s.out, r, o, f)
+		aligned(&b, r, o, f)
+	}
+	s.out.WriteString(b.String())
+	if t := r.tag; !o.quiet && (strings.HasPrefix(t, "INSERT") || strings.HasPrefix(t, "UPDATE") || strings.HasPrefix(t, "DELETE")) {
+		fmt.Fprintln(s.out, t)
 	}
 }
 
@@ -64,23 +81,62 @@ func value(v *string) string {
 
 func width(s string) int { return runewidth.StringWidth(s) }
 
-// printAligned is psql's default: a header centered over each column, a
-// rule, the rows with " | " between the columns, numbers on the right, a
-// "+" at the end of each line of a value that goes on in the next one, and
-// a blank line after the table.
-func printAligned(w io.Writer, r result, o options, f frame) {
+// shown are the lines of s as the aligned formats show them (pg_wcsformat):
+// a line break starts a new line, \r shows as \r, a tab as spaces up to
+// the next column of 8, any other control character as \xNN, or \uNNNN
+// above ASCII.
+func shown(s string) []string {
+	var lines []string
+	var b strings.Builder
+	w := 0
+	for _, r := range s {
+		switch {
+		case r == '\n':
+			lines = append(lines, b.String())
+			b.Reset()
+			w = 0
+		case r == '\r':
+			b.WriteString(`\r`)
+			w += 2
+		case r == '\t':
+			for {
+				b.WriteByte(' ')
+				if w++; w%8 == 0 {
+					break
+				}
+			}
+		case r < 0x80 && unicode.IsControl(r):
+			fmt.Fprintf(&b, `\x%02X`, r)
+			w += 4
+		case unicode.IsControl(r):
+			fmt.Fprintf(&b, `\u%04X`, r)
+			w += 6
+		default:
+			b.WriteRune(r)
+			w += runewidth.RuneWidth(r)
+		}
+	}
+	return append(lines, b.String())
+}
+
+// aligned is psql's default: a header centered over each column, a rule,
+// the rows with " | " between the columns, numbers on the right, a "+" at
+// the end of each line of a value that goes on in the next one, and a
+// blank line after the table (print_aligned_text).
+func aligned(b *strings.Builder, r result, o options, f frame) {
 	n := len(r.cols)
 	widths := make([]int, n)
-	cells := make([][][]string, len(r.rows)) // row, column, line
+	names := make([]string, n)
 	for i, c := range r.cols {
-		widths[i] = width(c.name)
+		names[i] = strings.Join(shown(c.name), " ")
+		widths[i] = width(names[i])
 	}
+	cells := make([][][]string, len(r.rows)) // row, column, line
 	for ri, row := range r.rows {
 		cells[ri] = make([][]string, n)
 		for i := range n {
-			lines := strings.Split(value(row[i]), "\n")
-			cells[ri][i] = lines
-			for _, l := range lines {
+			cells[ri][i] = shown(value(row[i]))
+			for _, l := range cells[ri][i] {
 				widths[i] = max(widths[i], width(l))
 			}
 		}
@@ -90,18 +146,13 @@ func printAligned(w io.Writer, r result, o options, f frame) {
 		total += wd
 	}
 	if f.title != "" {
-		if tw := width(f.title); tw >= total {
-			fmt.Fprintln(w, f.title)
-		} else {
-			fmt.Fprintf(w, "%s%s\n", strings.Repeat(" ", (total-tw)/2), f.title)
-		}
+		b.WriteString(strings.Repeat(" ", max(total-width(f.title), 0)/2) + f.title + "\n")
 	}
-	var b strings.Builder
 	if !o.tuplesOnly {
 		b.WriteByte(' ')
-		for i, c := range r.cols {
-			pad := widths[i] - width(c.name)
-			b.WriteString(strings.Repeat(" ", pad/2) + c.name + strings.Repeat(" ", (pad+1)/2))
+		for i, name := range names {
+			pad := widths[i] - width(name)
+			b.WriteString(strings.Repeat(" ", pad/2) + name + strings.Repeat(" ", (pad+1)/2))
 			if i < n-1 {
 				b.WriteString(" | ")
 			} else {
@@ -129,9 +180,8 @@ func printAligned(w io.Writer, r result, o options, f frame) {
 				if k < len(lines) {
 					text = lines[k]
 				}
-				more := k < len(lines)-1
+				more, last := k < len(lines)-1, i == n-1
 				pad := strings.Repeat(" ", widths[i]-width(text))
-				last := i == n-1
 				switch {
 				case r.cols[i].right:
 					b.WriteString(pad + text)
@@ -157,78 +207,55 @@ func printAligned(w io.Writer, r result, o options, f frame) {
 		b.WriteString(foot + "\n")
 	}
 	b.WriteByte('\n')
-	io.WriteString(w, b.String())
 }
 
-// printUnaligned is -A: the fields split by -F, one row per line, the
-// header first and "(N rows)" last.
-func printUnaligned(w io.Writer, r result, o options, f frame) {
-	var b strings.Builder
+// unaligned is -A (sep and fields as they are) and --csv (",", quoted):
+// the header first, a row per line, then the footers (print_unaligned_text).
+func unaligned(b *strings.Builder, r result, o options, f frame, sep string, field func(string) string) {
 	if f.title != "" {
 		b.WriteString(f.title + "\n")
 	}
-	for _, fields := range lines(r, o) {
-		b.WriteString(strings.Join(fields, o.sep) + "\n")
+	line := func(n int, at func(int) string) {
+		for i := range n {
+			if i > 0 {
+				b.WriteString(sep)
+			}
+			b.WriteString(field(at(i)))
+		}
+		b.WriteByte('\n')
+	}
+	if !o.tuplesOnly {
+		line(len(r.cols), func(i int) string { return r.cols[i].name })
+	}
+	for _, row := range r.rows {
+		line(len(row), func(i int) string { return value(row[i]) })
 	}
 	for _, foot := range f.footers {
 		b.WriteString(foot + "\n")
 	}
-	io.WriteString(w, b.String())
 }
 
-// printCSV is --csv: the header (not with -t), then the rows; a field with
-// the separator, a quote or a line break goes in quotes.
-func printCSV(w io.Writer, r result, o options) {
-	sep := ","
-	field := func(s string) string {
-		if strings.ContainsAny(s, sep+"\"\r\n") {
-			return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
-		}
-		return s
+// csvField quotes a field as psql's csv_print_field does: one with a comma,
+// a quote or a line break, and the end-of-data mark \. .
+func csvField(s string) string {
+	if strings.ContainsAny(s, ",\"\r\n") || s == `\.` {
+		return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
 	}
-	var b strings.Builder
-	for _, fields := range lines(r, o) {
-		for i, s := range fields {
-			fields[i] = field(s)
-		}
-		b.WriteString(strings.Join(fields, sep) + "\n")
-	}
-	io.WriteString(w, b.String())
+	return s
 }
 
-// lines are the header (not with -t) and the rows, as text, for -A and
-// --csv.
-func lines(r result, o options) [][]string {
-	var out [][]string
-	if !o.tuplesOnly {
-		names := make([]string, len(r.cols))
-		for i, c := range r.cols {
-			names[i] = c.name
-		}
-		out = append(out, names)
-	}
-	for _, row := range r.rows {
-		fields := make([]string, len(row))
-		for i, v := range row {
-			fields[i] = value(v)
-		}
-		out = append(out, fields)
-	}
-	return out
-}
-
-// printRecords is -x: each row as a record, a field per line, as psql's
+// records is -x: each row as a record, a field per line, as psql's
 // print_aligned_vertical does: the values' column at least as wide as the
 // record line, a column for "+" when a value goes on in the next line,
 // and with -t rules between the records in place of "-[ RECORD n ]".
-func printRecords(w io.Writer, r result, o options, f frame) {
+func records(b *strings.Builder, r result, o options, f frame) {
 	hw, dw, multi := 0, 0, false
 	for _, c := range r.cols {
 		hw = max(hw, width(c.name))
 	}
 	for _, row := range r.rows {
 		for _, v := range row {
-			lines := strings.Split(value(v), "\n")
+			lines := shown(value(v))
 			multi = multi || len(lines) > 1
 			for _, l := range lines {
 				dw = max(dw, width(l))
@@ -240,9 +267,8 @@ func printRecords(w io.Writer, r result, o options, f frame) {
 		if multi {
 			sw++
 		}
-		dw = max(dw, len(strconv.Itoa(len(r.rows)))+12-hw-sw) // "-[ RECORD  ]"
+		dw = max(dw, len(fmt.Sprint(len(r.rows)))+12-hw-sw) // "-[ RECORD  ]"
 	}
-	var b strings.Builder
 	if f.title != "" {
 		b.WriteString(f.title + "\n")
 	}
@@ -254,7 +280,7 @@ func printRecords(w io.Writer, r result, o options, f frame) {
 			b.WriteString(recordLine(0, hw, dw))
 		}
 		for i, c := range r.cols {
-			lines := strings.Split(value(row[i]), "\n")
+			lines := shown(value(row[i]))
 			for k, l := range lines {
 				name := ""
 				if k == 0 {
@@ -272,35 +298,26 @@ func printRecords(w io.Writer, r result, o options, f frame) {
 		b.WriteString(foot + "\n")
 	}
 	b.WriteByte('\n')
-	io.WriteString(w, b.String())
 }
 
-// recordLine is psql's line above a record: "-[ RECORD n ]" (n 0: a plain
-// rule), with rules to the names' width hw, "+", and to the values' dw
-// when those are wider (print_aligned_vertical_line).
+// recordLine is psql's line above a record, "-[ RECORD n ]" (n 0: a plain
+// rule), laid over the rule of the names' width, "+", and the values'
+// (print_aligned_vertical_line).
 func recordLine(n, hw, dw int) string {
 	head := "-"
 	if n > 0 {
 		head += fmt.Sprintf("[ RECORD %d ]", n)
 	}
-	var b strings.Builder
-	b.WriteString(head)
-	b.WriteString(strings.Repeat("-", max(hw-len(head), 0)))
-	rest := len(head) - hw
-	for _, c := range "-+-" {
-		if rest--; rest < 0 {
-			b.WriteRune(c)
-		}
-	}
-	b.WriteString(strings.Repeat("-", max(dw-max(rest, 0), 0)))
-	b.WriteByte('\n')
-	return b.String()
+	rule := strings.Repeat("-", hw) + "-+-" + strings.Repeat("-", dw)
+	return head + rule[min(len(head), len(rule)):] + "\n"
 }
 
-// printUnalignedRecords is -x with -A: name, separator, value per line, a
-// blank line between the records.
-func printUnalignedRecords(w io.Writer, r result, o options) {
-	var b strings.Builder
+// unalignedRecords is -x with -A: name, separator, value per line, a
+// blank line between the records (print_unaligned_vertical).
+func unalignedRecords(b *strings.Builder, r result, o options, f frame) {
+	if f.title != "" {
+		b.WriteString(f.title + "\n\n")
+	}
 	for ri, row := range r.rows {
 		if ri > 0 {
 			b.WriteByte('\n')
@@ -309,5 +326,7 @@ func printUnalignedRecords(w io.Writer, r result, o options) {
 			b.WriteString(c.name + o.sep + value(row[i]) + "\n")
 		}
 	}
-	io.WriteString(w, b.String())
+	if len(f.footers) > 0 && len(r.rows) > 0 {
+		b.WriteString("\n" + strings.Join(f.footers, "\n") + "\n")
+	}
 }

@@ -4,21 +4,25 @@
 // is it when it runs under the name psql (cmd/kp; the agents' tools
 // folder links bin/psql to kp, internal/tools).
 //
-// It speaks what agents use of psql: SQL from -c, -f or a pipe, the flags
-// that shape the output (-t, -A, -F, --csv, -x, -q), -v ON_ERROR_STOP=1,
-// -1, psql's output and exit codes, and of the backslash commands those
-// that look around (\d, \dt, \dn, \l and a few more, meta.go). Anything else
-// it refuses with one line that says so, never silently.
+// It does what agents use of psql 16, as psql does it (its source:
+// src/bin/psql, src/fe_utils): SQL from -c, -f or a pipe, COPY to and from
+// the terminal's streams, the output and its flags (-t, -A, -F, --csv,
+// -x, -q), -v ON_ERROR_STOP=1, -1, the exit codes, errors as libpq
+// writes them, and of the backslash commands those that look around
+// (meta.go). Commands that only shape the output it skips with a warning;
+// anything else it refuses with one line that says what it knows.
 package psql
 
 import (
+	"bufio"
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/pflag"
 	"golang.org/x/term"
@@ -27,15 +31,12 @@ import (
 )
 
 // psql's exit codes: a command failed (-c), the connection, a script that
-// stopped at an error (ON_ERROR_STOP)
+// stopped at an error (ON_ERROR_STOP) or at Ctrl-C
 const (
 	exitFail   = 1
 	exitConn   = 2
 	exitScript = 3
 )
-
-// Knows is what it does, for --version, --help and AGENTS.md.
-const Knows = `SQL from -c, -f or a pipe, and the backslash commands \d, \dt, \dv, \dm, \di, \ds, \dn, \l, \x, \t, \a, \pset, \echo, \set ON_ERROR_STOP, \conninfo and \q`
 
 // source is one -c or -f, in the order given.
 type source struct {
@@ -43,56 +44,49 @@ type source struct {
 	file bool
 }
 
-type sources []source
-
-func (s *sources) add(text string, file bool) { *s = append(*s, source{text, file}) }
-
-// a pflag value that adds to the shared list, so -c and -f keep their order
-type sourceFlag struct {
-	list *sources
-	file bool
-}
-
-func (f sourceFlag) String() string { return "" }
-func (f sourceFlag) Type() string   { return "string" }
-func (f sourceFlag) Set(v string) error {
-	f.list.add(v, f.file)
-	return nil
-}
-
 // options are what the flags say.
 type options struct {
-	sources                       sources
-	host, port, user, db          string
-	tuplesOnly, unaligned, csv    bool
-	expanded, quiet, single, stop bool
-	sep                           string
-	footer                        bool
-	list                          bool // -l: \l
+	sources                    []source
+	host, port, user, db       string
+	tuplesOnly, unaligned, csv bool
+	expanded, quiet, single    bool
+	stop                       bool // ON_ERROR_STOP
+	list                       bool // -l: \l
+	sep                        string
 }
 
 // Main is psql with args (without the program's name); it returns the
-// exit code.
+// exit code. Ctrl-C and SIGTERM cancel the running query on the server.
 func Main(args []string, in io.Reader, out, errw io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return run(ctx, args, in, out, errw)
+}
+
+func run(ctx context.Context, args []string, in io.Reader, out, errw io.Writer) int {
 	o, code, done := parse(args, out, errw)
 	if done {
 		return code
 	}
-	if len(o.sources) == 0 && !o.list {
-		if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+	terminal := false
+	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		terminal = true
+		if len(o.sources) == 0 && !o.list {
 			fmt.Fprintln(errw, "psql: kingo-pod's small psql takes SQL from -c, -f or a pipe, not typed in a terminal: psql -c 'SELECT 1'")
 			return exitFail
 		}
 	}
-	ctx := context.Background()
-	c, err := dial(ctx, o, errw)
+	w := bufio.NewWriter(out)
+	defer w.Flush()
+	s := &session{o: o, out: w, errw: errw, in: in, terminal: terminal}
+	c, err := dial(ctx, o, s.notice)
 	if err != nil {
 		fmt.Fprintln(errw, connError(err))
 		return exitConn
 	}
 	defer c.close()
-	s := &session{o: o, c: c, out: out, errw: errw}
-	return s.run(ctx, in)
+	s.c = c
+	return s.run(ctx)
 }
 
 // parse reads the flags; done means Main returns code at once (--version,
@@ -101,8 +95,11 @@ func parse(args []string, out, errw io.Writer) (o options, code int, done bool) 
 	fs := pflag.NewFlagSet("psql", pflag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.SortFlags = false
-	fs.VarP(sourceFlag{&o.sources, false}, "command", "c", "run one command (SQL or one backslash command)")
-	fs.VarP(sourceFlag{&o.sources, true}, "file", "f", "run the commands of a file (- is the input)")
+	add := func(file bool) func(string) error {
+		return func(v string) error { o.sources = append(o.sources, source{v, file}); return nil }
+	}
+	fs.FuncP("command", "c", "run one command (SQL, or one backslash command)", add(false))
+	fs.FuncP("file", "f", "run the commands of a file (- is the input)", add(true))
 	fs.StringVarP(&o.host, "host", "h", "", "the server's host (else PGHOST)")
 	fs.StringVarP(&o.port, "port", "p", "", "the server's port (else PGPORT)")
 	fs.StringVarP(&o.user, "username", "U", "", "the user (else PGUSER)")
@@ -116,18 +113,17 @@ func parse(args []string, out, errw io.Writer) (o options, code int, done bool) 
 	fs.BoolVarP(&o.single, "single-transaction", "1", false, "run everything in one transaction")
 	fs.BoolVarP(&o.list, "list", "l", false, "list the databases")
 	vars := fs.StringArrayP("set", "v", nil, "only ON_ERROR_STOP=1")
-	pset := fs.StringArrayP("pset", "P", nil, "only pager, footer, format, tuples_only")
+	pset := fs.StringArrayP("pset", "P", nil, "(skipped: it only shapes the output)")
 	fs.BoolP("no-psqlrc", "X", false, "(it reads no psqlrc anyway)")
 	fs.BoolP("no-password", "w", false, "(it never asks for a password)")
 	ask := fs.BoolP("password", "W", false, "")
 	fs.MarkHidden("password")
 	ver := fs.BoolP("version", "V", false, "say what this is")
 	help := fs.Bool("help", false, "this help")
-	o.footer = true
 
 	fail := func(format string, a ...any) (options, int, bool) {
 		fmt.Fprintf(errw, "psql: error: "+format+"\n", a...)
-		fmt.Fprintln(errw, "psql: kingo-pod's small psql knows "+Knows+"; psql --help lists its flags.")
+		fmt.Fprintln(errw, "psql: kingo-pod's small psql knows "+Knows()+"; psql --help lists its flags.")
 		return o, exitFail, true
 	}
 	if err := fs.Parse(args); err != nil {
@@ -138,7 +134,7 @@ func parse(args []string, out, errw io.Writer) (o options, code int, done bool) 
 		fmt.Fprintf(out, "psql (kingo-pod's small psql) %s\n", version.Version)
 		return o, 0, true
 	case *help:
-		fmt.Fprintf(out, "psql is kingo-pod's small psql here: %s.\n\nUsage:\n  psql [OPTION]... [DBNAME [USERNAME]]\n\n%s", Knows, fs.FlagUsages())
+		fmt.Fprintf(out, "psql is kingo-pod's small psql here: %s.\n\nUsage:\n  psql [OPTION]... [DBNAME [USERNAME]]\n\n%s", Knows(), fs.FlagUsages())
 		return o, 0, true
 	case *ask:
 		return fail("it never asks for a password: it takes PGPASSWORD")
@@ -155,55 +151,18 @@ func parse(args []string, out, errw io.Writer) (o options, code int, done bool) 
 	}
 	for _, v := range *vars {
 		name, value, _ := strings.Cut(v, "=")
-		if name != "ON_ERROR_STOP" {
-			return fail("-v %s: it knows only -v ON_ERROR_STOP=1", v)
-		}
 		on, ok := onOff(value)
-		if !ok {
-			return fail("-v %s: on or off", v)
+		if name != "ON_ERROR_STOP" || !ok {
+			return fail("-v %s: it knows only -v ON_ERROR_STOP=1 (or 0)", v)
 		}
 		o.stop = on
 	}
 	for _, p := range *pset {
-		if err := o.pset(p); err != nil {
-			return fail("-P %s: %v", p, err)
+		if !strings.HasPrefix(p, "pager") {
+			fmt.Fprintf(errw, "psql: kingo-pod's small psql skips -P %s: it only shapes the output\n", p)
 		}
 	}
 	return o, 0, false
-}
-
-// pset is one -P name=value.
-func (o *options) pset(p string) error {
-	name, value, _ := strings.Cut(p, "=")
-	switch name {
-	case "pager": // it never pages
-	case "footer":
-		on, ok := onOff(value)
-		if !ok {
-			return errors.New("on or off")
-		}
-		o.footer = on
-	case "tuples_only":
-		on, ok := onOff(value)
-		if !ok {
-			return errors.New("on or off")
-		}
-		o.tuplesOnly = on
-	case "format":
-		switch value {
-		case "aligned":
-			o.unaligned, o.csv = false, false
-		case "unaligned":
-			o.unaligned, o.csv = true, false
-		case "csv":
-			o.csv = true
-		default:
-			return errors.New("the formats are aligned, unaligned and csv")
-		}
-	default:
-		return errors.New("it knows only pager, footer, format and tuples_only")
-	}
-	return nil
 }
 
 // onOff reads a boolean as psql does.

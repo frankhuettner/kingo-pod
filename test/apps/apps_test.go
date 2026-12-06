@@ -837,74 +837,111 @@ func TestAppsInPodman(t *testing.T) {
 		if err := os.Symlink(w.bin, ours); err != nil {
 			t.Fatal(err)
 		}
-		run := func(prog, stdin string, args ...string) (int, string, string) {
+		// the agent's variables; base leaves out PGHOST and PGPORT, for -h and -p
+		base := append(os.Environ(), "PGUSER=agent", "PGDATABASE=classroom", "PGPASSWORD="+sec.Postgres.Agent, "PGCONNECT_TIMEOUT=10")
+		agent := append(slices.Clone(base), "PGHOST=127.0.0.1", "PGPORT=7460")
+		type ran struct {
+			code     int
+			out, err string
+		}
+		run := func(prog string, env []string, stdin string, args ...string) ran {
 			t.Helper()
 			cmd := exec.Command(prog, args...)
-			cmd.Env = append(os.Environ(), "PGHOST=127.0.0.1", "PGPORT=7460", "PGUSER=agent", "PGDATABASE=classroom",
-				"PGPASSWORD="+sec.Postgres.Agent, "PGCONNECT_TIMEOUT=10")
-			cmd.Stdin = strings.NewReader(stdin)
+			cmd.Env, cmd.Stdin = env, strings.NewReader(stdin)
 			var o, e strings.Builder
 			cmd.Stdout, cmd.Stderr = &o, &e
 			err := cmd.Run()
-			code := 0
-			if x, ok := err.(*exec.ExitError); ok {
-				code = x.ExitCode()
-			} else if err != nil {
+			if _, ok := err.(*exec.ExitError); err != nil && !ok {
 				t.Fatal(err)
 			}
-			return code, o.String(), e.String()
+			return ran{cmd.ProcessState.ExitCode(), o.String(), e.String()}
 		}
-		check := func(what string, code, want int, out, errOut string, has ...string) {
+		check := func(what string, r ran, code int, has ...string) {
 			t.Helper()
-			if code != want {
-				t.Errorf("%s: exit %d, want %d\n%s%s", what, code, want, out, errOut)
+			if r.code != code {
+				t.Errorf("%s: exit %d, want %d\n%s%s", what, r.code, code, r.out, r.err)
 			}
 			for _, h := range has {
-				if !strings.Contains(out+errOut, h) {
-					t.Errorf("%s: lacks %q\n%s%s", what, h, out, errOut)
+				if !strings.Contains(r.out+r.err, h) {
+					t.Errorf("%s: lacks %q\n%s%s", what, h, r.out, r.err)
 				}
 			}
 		}
-		code, out, errOut := run(ours, "", "-tAc", "SELECT count(*) FROM public.sales")
-		if n, err := strconv.Atoi(strings.TrimSpace(out)); code != 0 || err != nil || n < 1 {
-			t.Errorf("count: %d %q %s", code, out, errOut)
+		r := run(ours, agent, "", "-tAc", "SELECT count(*) FROM public.sales")
+		if n, err := strconv.Atoi(strings.TrimSpace(r.out)); r.code != 0 || err != nil || n < 1 {
+			t.Errorf("count: %+v", r)
 		}
-		code, out, errOut = run(ours, "", "-c", `\dt public.*`)
-		check(`\dt public.*`, code, 0, out, errOut, "List of relations", " public | sales ", "| table ")
-		code, out, errOut = run(ours, "", "-c", `\d public.orders`)
-		check(`\d public.orders`, code, 0, out, errOut, `Table "public.orders"`, " id     | integer |           | not null | nextval('orders_id_seq'::regclass)",
-			"Indexes:\n    \"orders_pkey\" PRIMARY KEY, btree (id)")
-		code, out, errOut = run(ours, "", "-c", `\dn`)
-		check(`\dn`, code, 0, out, errOut, "List of schemas", " project ", " public ")
-		code, out, errOut = run(ours, "", "-c", `\l`)
-		check(`\l`, code, 0, out, errOut, "List of databases", " classroom ")
-		code, out, errOut = run(ours, "", "-c", "CREATE TABLE public.nope (x int)")
-		check("a table in public", code, 1, out, errOut, "ERROR:  permission denied for schema public")
-		code, out, errOut = run(ours, "SELECT 1 AS one;\nSELECT * FROM nope;\nSELECT 2 AS two;\n", "-v", "ON_ERROR_STOP=1")
-		check("a script that stops", code, 3, out, errOut, " one ", "psql:<stdin>:2: ERROR:  relation \"nope\" does not exist\nLINE 1: SELECT * FROM nope;\n                      ^")
-		if strings.Contains(out, "two") {
-			t.Errorf("the script went on after its error:\n%s", out)
+		// -h and -p as flags: pgconn still tries TLS, then without (no TLS here)
+		check("-h -p", run(ours, base, "", "-h", "127.0.0.1", "-p", "7460", "-tAc", "SELECT current_user"), 0, "agent")
+		check(`\dt public.*`, run(ours, agent, "", "-c", `\dt public.*`), 0, "List of relations", " public | sales ", "| table ")
+		check(`\d public.orders`, run(ours, agent, "", "-c", `\d public.orders`), 0, `Table "public.orders"`,
+			" id     | integer |           | not null | nextval('orders_id_seq'::regclass)", "Indexes:\n    \"orders_pkey\" PRIMARY KEY, btree (id)")
+		check(`\dn`, run(ours, agent, "", "-c", `\dn`), 0, "List of schemas", " project ", " public ")
+		check(`\l`, run(ours, agent, "", "-c", `\l`), 0, "List of databases", " classroom ")
+		check("a table in public", run(ours, agent, "", "-c", "CREATE TABLE public.nope (x int)"), 1, "ERROR:  permission denied for schema public")
+		check("n8n's database", run(ours, agent, "", "-d", "n8n", "-c", "SELECT 1"), 2,
+			"psql: error: connection to server at \"127.0.0.1\", port 7460 failed: FATAL:  permission denied for database \"n8n\"")
+
+		// SIGTERM cancels the query on the server, not only the program
+		long := exec.Command(ours, "-c", "SELECT pg_sleep(60) AS kingo_cancel_probe")
+		long.Env = agent
+		var longErr strings.Builder
+		long.Stderr = &longErr
+		if err := long.Start(); err != nil {
+			t.Fatal(err)
 		}
-		code, out, errOut = run(ours, "", "-d", "n8n", "-c", "SELECT 1")
-		check("n8n's database", code, 2, out, errOut, "psql: error: connection to server at \"127.0.0.1\", port 7460 failed: FATAL:  permission denied for database \"n8n\"")
+		time.Sleep(2 * time.Second)
+		long.Process.Signal(syscall.SIGTERM)
+		long.Wait()
+		check("SIGTERM", ran{long.ProcessState.ExitCode(), "", longErr.String()}, 1, "canceling statement due to user request")
+		time.Sleep(time.Second)
+		if r := run(ours, agent, "", "-tAc", "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%kingo_cancel_probe%' AND state = 'active' AND pid <> pg_backend_pid()"); strings.TrimSpace(r.out) != "0" {
+			t.Errorf("the query still runs after SIGTERM: %+v", r)
+		}
 
 		theirs, err := exec.LookPath("psql")
 		if err != nil {
 			t.Log("no psql on this runner: kingo-pod's is not compared with it")
 			return
 		}
+		script := filepath.Join(t.TempDir(), "script.sql")
+		os.WriteFile(script, []byte("SELECT 1 AS one;\n\n-- the next one fails\nSELECT *\n  FROM nope;\nSELECT 2 AS two;\n"), 0o644)
 		query := `SELECT 1 AS a, 'x'::text AS b, NULL::text AS c, 1.50::numeric AS d, E'two\nlines' AS e, '김밥' AS f, true AS g`
-		for _, args := range [][]string{
-			{"-c", query}, {"-A", "-c", query}, {"-tA", "-c", query}, {"-t", "-c", query}, {"--csv", "-c", query}, {"-x", "-c", query},
-			{"-x", "-A", "-c", query}, {"-x", "-t", "-c", query + " UNION ALL " + query}, {"-c", "SELECT * FROM public.sales WHERE false"},
-			{"-c", "CREATE TEMP TABLE t (x int, y text); INSERT INTO t VALUES (1, 'a'), (22, NULL); SELECT * FROM t ORDER BY x"},
-			{"-c", `\dt public.*`}, {"-c", `\d public.orders`}, {"-c", `\dn`},
+		crlf := `SELECT E'Hi\r\nyou\tthere' AS body, E'bell\007' AS b`
+		for _, c := range []struct {
+			env   []string
+			stdin string
+			args  []string
+		}{
+			{agent, "", []string{"-c", query}}, {agent, "", []string{"-A", "-c", query}}, {agent, "", []string{"-tA", "-c", query}},
+			{agent, "", []string{"-t", "-c", query}}, {agent, "", []string{"--csv", "-c", query}}, {agent, "", []string{"-x", "-c", query}},
+			{agent, "", []string{"-x", "-A", "-c", query}}, {agent, "", []string{"-x", "-t", "-c", query + " UNION ALL " + query}},
+			{agent, "", []string{"--csv", "-x", "-c", query}},
+			{agent, "", []string{"-c", "SELECT * FROM public.sales WHERE false"}},
+			{agent, "", []string{"-c", "CREATE TEMP TABLE t (x int, y text); INSERT INTO t VALUES (1, 'a'), (22, NULL); SELECT * FROM t ORDER BY x"}},
+			{agent, "", []string{"-c", "CREATE TEMP TABLE r (x int); INSERT INTO r VALUES (1) RETURNING x"}},
+			{agent, "", []string{"-c", crlf}}, {agent, "", []string{"-x", "-c", crlf}},
+			{agent, "", []string{"-c", `\dt public.*`}}, {agent, "", []string{"-c", `\d public.orders`}}, {agent, "", []string{"-c", `\d public.sales`}},
+			{agent, "", []string{"-c", `\dn`}},
+			{base, "", []string{"-h", "127.0.0.1", "-p", "7460", "-c", "SELECT current_user"}},
+			{agent, "", []string{"-c", "SELECT * FROM nope"}},
+			{agent, "", []string{"-v", "ON_ERROR_STOP=1", "-f", script}},
+			{agent, "", []string{"-f", script}},
+			{agent, "1\ta\n2\tb\n", []string{"-c", "CREATE TEMP TABLE c (x int, y text)", "-c", "COPY c FROM STDIN", "-c", "COPY c TO STDOUT", "-c", "SELECT * FROM c"}},
+			{agent, "CREATE OR REPLACE FUNCTION project.k7(i int) RETURNS int LANGUAGE sql\nBEGIN ATOMIC\n  SELECT CASE WHEN i > 0 THEN i END;\nEND;\nSELECT project.k7(3);\n", nil},
+			{agent, "", []string{"-1", "-v", "ON_ERROR_STOP=1", "-c", "INSERT INTO project.mine (x) VALUES (99)", "-c", "SELECT * FROM nope"}},
+			{agent, "SELECT 1 AS a \\gx\nSELECT 2 AS b\n\\g\n", nil},
+			{agent, "DO $$ BEGIN RAISE NOTICE 'hi'; END $$;\nDO $$ BEGIN PERFORM 1/0; END $$;\n", nil},
 		} {
-			_, mine, _ := run(ours, "", args...)
-			_, want, _ := run(theirs, "", append([]string{"-X"}, args...)...)
+			mine := run(ours, c.env, c.stdin, c.args...)
+			want := run(theirs, c.env, c.stdin, append([]string{"-X"}, c.args...)...)
 			if mine != want {
-				t.Errorf("psql %q prints otherwise than %s:\n%q\nwant\n%q", args, theirs, mine, want)
+				t.Errorf("psql %q (input %q) does otherwise than %s:\n%d %q\n%q\nwant\n%d %q\n%q", c.args, c.stdin, theirs, mine.code, mine.out, mine.err, want.code, want.out, want.err)
 			}
+		}
+		// -1 rolled back the INSERT
+		if r := run(ours, agent, "", "-tAc", "SELECT count(*) FROM project.mine WHERE x = 99"); strings.TrimSpace(r.out) != "0" {
+			t.Errorf("-1 kept the INSERT of a failed transaction: %+v", r)
 		}
 	})
 
