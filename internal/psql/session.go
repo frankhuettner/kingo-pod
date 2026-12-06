@@ -39,7 +39,7 @@ func (s *session) run(ctx context.Context) int {
 		list = append([]source{{text: `\l`}}, list...)
 	}
 	if len(list) == 0 {
-		list = []source{{text: "-", file: true}}
+		list = []source{{text: "", file: true}} // the input, unnamed
 	}
 	code := 0
 	for _, src := range list {
@@ -103,10 +103,12 @@ func countCopies(sts []statement) int {
 	return n
 }
 
-// file is one -f, or the input ("-"): its statements one by one.
+// file is one -f, or the input ("-"), or the input without -f (""): its
+// statements one by one. Its messages name the file and the line, as
+// psql's do when it has a name for the input (pset.inputfile).
 func (s *session) file(ctx context.Context, name string) int {
 	r, label := s.in, "<stdin>"
-	if name != "-" {
+	if name != "-" && name != "" {
 		f, err := os.Open(name)
 		if err != nil {
 			s.out.Flush()
@@ -122,7 +124,9 @@ func (s *session) file(ctx context.Context, name string) int {
 		return exitFail
 	}
 	for _, st := range split(string(data)) {
-		s.where = fmt.Sprintf("psql:%s:%d: ", label, st.line)
+		if s.where = ""; name != "" {
+			s.where = fmt.Sprintf("psql:%s:%d: ", label, st.line)
+		}
 		var err error
 		switch {
 		case st.meta:

@@ -189,7 +189,11 @@ func TestErrorsAndExitCodes(t *testing.T) {
 	// counts within the statement
 	script := "-- the course's data\nSELECT 1;\nSELECT *\nFROM nope;\nSELECT 2;\n"
 	f.seen = nil
-	code, out, errw := psql(t, f, script)
+	if _, _, errw := psql(t, f, script); !strings.HasPrefix(errw, "ERROR:  relation") {
+		t.Errorf("a plain pipe has no name: %q", errw)
+	}
+	f.seen = nil
+	code, out, errw := psql(t, f, script, "-f", "-")
 	want := "psql:<stdin>:4: ERROR:  relation \"nope\" does not exist\nLINE 2: FROM nope;\n             ^\n"
 	if code != 0 || len(f.seen) != 3 || errw != want || strings.Count(out, "(2 rows)") != 2 {
 		t.Errorf("a script goes on: %d %q\n%q\nwant\n%q", code, f.seen, errw, want)
@@ -282,7 +286,7 @@ func TestReport(t *testing.T) {
 	f.during = func(string) {
 		f.notice(&pgconn.PgError{Severity: "NOTICE", Message: "relation exists, skipping", Where: "somewhere"})
 	}
-	if _, _, errw := psql(t, f, "\n\nCREATE TABLE IF NOT EXISTS t (x int);\n"); errw != "psql:<stdin>:3: NOTICE:  relation exists, skipping\n" {
+	if _, _, errw := psql(t, f, "\n\nCREATE TABLE IF NOT EXISTS t (x int);\n", "-f", "-"); errw != "psql:<stdin>:3: NOTICE:  relation exists, skipping\n" {
 		t.Errorf("notice: %q", errw)
 	}
 }
@@ -439,7 +443,7 @@ func TestBackslashCommands(t *testing.T) {
 
 	// \x and \gx; what only shapes the output is skipped, even with ON_ERROR_STOP
 	f = &fake{rules: []rule{{"SELECT", []result{ab}}}}
-	code, out, errw = psql(t, f, "\\timing on\n\\pset null '-'\n\\x\nSELECT 1;\n\\x off\nSELECT 2 \\gx\n", "-v", "ON_ERROR_STOP=1")
+	code, out, errw = psql(t, f, "\\timing on\n\\pset null '-'\n\\x\nSELECT 1;\n\\x off\nSELECT 2 \\gx\n", "-v", "ON_ERROR_STOP=1", "-f", "-")
 	if strings.Join(f.seen, "|") != "SELECT 1;|SELECT 2" {
 		t.Errorf("\\gx sent: %q", f.seen)
 	}
@@ -477,7 +481,7 @@ func TestCopy(t *testing.T) {
 	}
 	// in a script: TO STDOUT runs; FROM STDIN is refused, and its data skipped
 	f.seen = nil
-	code, out, errw := psql(t, f, "COPY t FROM STDIN;\n1\tx\n\\.\nCOPY t TO STDOUT;\nSELECT 1;\n")
+	code, out, errw := psql(t, f, "COPY t FROM STDIN;\n1\tx\n\\.\nCOPY t TO STDOUT;\nSELECT 1;\n", "-f", "-")
 	if code != 0 || len(f.seen) != 2 || f.seen[0] != "COPY t TO STDOUT;" || f.seen[1] != "SELECT 1;" || !strings.Contains(out, "1\tx\n") ||
 		!strings.HasPrefix(errw, "psql:<stdin>:1: kingo-pod's small psql runs COPY … FROM STDIN only as a -c of its own") {
 		t.Errorf("a script: %d %q %q %q", code, f.seen, out, errw)

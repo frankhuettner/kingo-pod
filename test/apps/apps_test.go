@@ -932,6 +932,7 @@ func TestAppsInPodman(t *testing.T) {
 			{agent, "", []string{"-1", "-v", "ON_ERROR_STOP=1", "-c", "INSERT INTO project.mine (x) VALUES (99)", "-c", "SELECT * FROM nope"}},
 			{agent, "SELECT 1 AS a \\gx\nSELECT 2 AS b\n\\g\n", nil},
 			{agent, "DO $$ BEGIN RAISE NOTICE 'hi'; END $$;\nDO $$ BEGIN PERFORM 1/0; END $$;\n", nil},
+			{agent, "SELECT 1;\nSELECT * FROM nope;\n", []string{"-f", "-"}},
 		} {
 			mine := run(ours, c.env, c.stdin, c.args...)
 			want := run(theirs, c.env, c.stdin, append([]string{"-X"}, c.args...)...)
