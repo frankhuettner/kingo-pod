@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -27,6 +28,18 @@ const (
 	anthropicKey = "sk-ant-api03-0123456789abcdef0123456789abcdefAb12"
 	workspaceKey = "sk-ant-api03-ffffffffffffffffffffffffffffffffWs99"
 )
+
+// fakeModels is OpenRouter's list of models, as the fake OpenRouter gives
+// it (part 7q): models the agents can take, one only for batches, one
+// without tools and one too small.
+const fakeModels = `{"data":[
+{"id":"z-ai/glm-5.3-flash","name":"Z.ai: GLM 5.3 Flash","context_length":1048576,"top_provider":{"context_length":1048576},"supported_parameters":["max_tokens","tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"openai/gpt-oss-20b","name":"OpenAI: gpt-oss-20b","context_length":131072,"top_provider":{"context_length":131072},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"anthropic/claude-sonnet-5.5","name":"Anthropic: Claude Sonnet 5.5","context_length":1000000,"top_provider":{"context_length":1000000},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"anthropic/claude-sonnet-5.5:batch","name":"Anthropic: Claude Sonnet 5.5 (batch)","context_length":1000000,"supported_parameters":["tools"],"endpoints":["/api/v1/batches"]},
+{"id":"mistralai/pixtral-large-2502","name":"Mistral: Pixtral Large","context_length":131072,"supported_parameters":["max_tokens"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"tiny/small-8k","name":"Tiny 8k","context_length":8192,"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]}
+]}`
 
 // laptop is one fake laptop: a home folder that lasts across commands,
 // and a fake OpenRouter.
@@ -57,6 +70,7 @@ type laptop struct {
 	podman    apps.Runner                                                            // nil: no Podman on this laptop
 	enclave   keys.Enclave                                                           // Touch ID's stand-in (part 7d); nil: the real one
 	sockets   string                                                                 // the folder of the sessions' sockets; "": kp's
+	models    string                                                                 // OpenRouter's list of models; "": the fake one
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -69,6 +83,14 @@ func newLaptop(t *testing.T) *laptop {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/models" { // OpenRouter's, for anyone: no key in the request
+			if r.Header.Get("Authorization") != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			fmt.Fprint(w, fakeModels)
+			return
+		}
 		if r.URL.Path == "/v1/models" { // Anthropic's
 			switch {
 			case r.Header.Get("anthropic-version") == "":
@@ -140,6 +162,7 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		In: strings.NewReader(stdin), Out: out, Err: errb,
 		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
 		HTTP: localOnly(l.client()), OpenRouterURL: l.srv.URL, AnthropicURL: l.srv.URL + "/v1/models",
+		ModelsURL:     cmp.Or(l.models, l.srv.URL+"/api/v1/models"),
 		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
 		DiskEncrypted: func(context.Context) (bool, bool) { return l.encrypted, true },
 		GOOS:          l.goos,

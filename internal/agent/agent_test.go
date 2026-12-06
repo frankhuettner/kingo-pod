@@ -56,6 +56,12 @@ func TestBuildRefusesKeyKinds(t *testing.T) {
 	for _, r := range []Request{
 		{Agent: "opencode", KeyID: "claude", KeyKind: "anthropic", ID: "abcdefghij"},
 		{Agent: "claude", KeyID: "naver", KeyKind: "naver", ID: "abcdefghij"},
+		// a model of OpenRouter only with an OpenRouter key, and only one
+		// whose ID goes into JSON and the environment as it is (part 7q)
+		{Agent: "claude", KeyID: "claude", KeyKind: "anthropic", ID: "abcdefghij", Model: "openai/gpt-oss-20b"},
+		{Agent: "claude", Login: true, ID: "abcdefghij", Model: "openai/gpt-oss-20b"},
+		{Agent: "claude", KeyID: "or", KeyKind: "openrouter", ID: "abcdefghij", Model: "openai/gpt\"oss"},
+		{Agent: "opencode", KeyID: "or", KeyKind: "openrouter", ID: "abcdefghij", Model: "{env:HOME}/x"},
 	} {
 		if _, err := Build(r, e); err == nil {
 			t.Errorf("%+v: no error", r)

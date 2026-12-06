@@ -546,6 +546,26 @@ repository kingo-pod does not commit.
 Each project has its key for the model; with one key there is nothing to
 choose, with more `kp projects` or `--key` picks it.
 
+With an OpenRouter key the agents take GLM 5.3 Flash, unless the key has a
+model of its own: `kp keys add <name> --model <ID>`, `kp keys model <name>
+<ID>` (`default` goes back), or `kp keys` → the key → "Choose its model".
+kp looks the ID up in OpenRouter's list of models, which anyone may read
+(the request carries no key), and refuses a model without tools, one the
+agents cannot reach (batches only), and one that holds fewer than 32000
+tokens. It keeps the model's name and context in `keys.toml`, so a start
+needs no network. A session compacts at what the model holds, at 200000
+tokens at most, as with GLM. The key of a course, the one its project
+takes, takes the course's model, which `kingo-pod-course.toml` may name;
+the student cannot change it there, as the course pays:
+
+```toml
+[keys]
+openrouter = { for = ["agents"], model = "openai/gpt-oss-20b", context = 131072 }
+```
+
+`context` is needed only for a model that holds fewer than 200000 tokens;
+`kp course build` looks the model up and says what to write.
+
 ## Your Claude login
 
 `kpcl` and `kpcyl` start Claude Code with your own Claude subscription.

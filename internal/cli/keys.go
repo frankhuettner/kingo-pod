@@ -12,7 +12,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
 
 // keysCmd is `kingo keys`: the list is the menu; direct forms serve
@@ -28,21 +30,41 @@ func (a *App) keysCmd() *cobra.Command {
 		},
 	}
 	var replace bool
-	var kind string
+	var kind, model string
 	add := &cobra.Command{
 		Use:   "add <name>",
 		Short: "add a key; kingo-pod asks you to paste it",
 		Long: "Adds a key under a short name. kingo-pod asks you to paste it.\n" +
 			"From a pipe, it reads one line.\n" +
 			"kingo-pod knows keys of OpenRouter and Anthropic by their beginning.\n" +
-			"For any other key, it asks what the key is for.",
+			"For any other key, it asks what the key is for.\n" +
+			"With an OpenRouter key, the agents take kingo-pod's model, " + agent.ModelName + ",\n" +
+			"unless you choose another with --model.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
-			return a.keysAdd(c.Context(), args[0], kind, replace)
+			return a.keysAdd(c.Context(), args[0], kind, model, replace)
 		},
 	}
 	add.Flags().BoolVar(&replace, "replace", false, "replace a key of this name without asking")
 	add.Flags().StringVar(&kind, "kind", "", "what the key is for, such as naver, if kingo-pod asks")
+	add.Flags().StringVar(&model, "model", "", "the model of an OpenRouter key, by its `ID`")
+	chooseModel := &cobra.Command{
+		Use:   "model <name> [<ID>|default]",
+		Short: "show or choose the model the agents take with an OpenRouter key",
+		Long: "Shows or chooses the model the agents take with an OpenRouter key.\n" +
+			"Copy the model's ID from openrouter.ai/models,\n" +
+			"such as anthropic/claude-sonnet-5.5.\n" +
+			"default goes back to kingo-pod's model, " + agent.ModelName + ".\n" +
+			"The key of a course takes the course's model.",
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(c *cobra.Command, args []string) error {
+			id := ""
+			if len(args) == 2 {
+				id = args[1]
+			}
+			return a.keysModel(c.Context(), args[0], id)
+		},
+	}
 	check := &cobra.Command{
 		Use:   "check [<name>]",
 		Short: "ask the provider whether a key works and what it may still spend",
@@ -74,7 +96,7 @@ func (a *App) keysCmd() *cobra.Command {
 			return a.keysGet(args[0])
 		},
 	}
-	cmd.AddCommand(add, check, remove, get)
+	cmd.AddCommand(add, chooseModel, check, remove, get)
 	return cmd
 }
 
@@ -128,7 +150,7 @@ func (a *App) checkKey(ctx context.Context, f *keys.File, k keys.Key, checks key
 	return credit, err
 }
 
-func (a *App) keysAdd(ctx context.Context, name, kind string, replace bool) error {
+func (a *App) keysAdd(ctx context.Context, name, kind, modelID string, replace bool) error {
 	if err := keys.CheckName(name); err != nil {
 		return usageError{err.Error()}
 	}
@@ -140,6 +162,20 @@ func (a *App) keysAdd(ctx context.Context, name, kind string, replace bool) erro
 		return err
 	}
 	old, existed := f.Find(name)
+	// the model first: nobody pastes a key for a model kp then refuses
+	model, hasModel := old.ChosenModel()
+	if modelID != "" {
+		if kind != "" && kind != "openrouter" || existed && old.Kind != "openrouter" {
+			return usageError{"--model is for an OpenRouter key: the agents take its model"}
+		}
+		if m := a.modelOf(a.projectsForModels(), nil, old); existed && m.Course != "" {
+			return fmt.Errorf("%w. Nothing changed", courseKeyError(old, m))
+		}
+		if model, err = a.lookUpModel(ctx, modelID); err != nil {
+			return err
+		}
+		hasModel = true
+	}
 	if existed && !replace {
 		if !a.interactive() {
 			return fmt.Errorf("you already have a key named %q. To replace it, run: kp keys add %q --replace", old.Name, old.Name)
@@ -176,7 +212,14 @@ func (a *App) keysAdd(ctx context.Context, name, kind string, replace bool) erro
 		return fmt.Errorf("your key %q is for %s, and this one is for %s. Nothing changed. Give the new key a name of its own: kp keys add <name>",
 			old.Name, keys.KindName(old.Kind), keys.KindName(kind))
 	}
-	return a.saveKey(ctx, f, checks, keys.Key{Name: name, Kind: kind, Value: value, Added: a.Now()}, existed)
+	if modelID != "" && kind != "openrouter" {
+		return fmt.Errorf("this is a key for %s, and --model is for an OpenRouter key. Nothing changed", keys.KindName(kind))
+	}
+	k := keys.Key{Name: name, Kind: kind, Value: value, Added: a.Now()}
+	if hasModel { // a key that replaces one keeps its model
+		k.Choose(model)
+	}
+	return a.saveKey(ctx, f, checks, k, existed)
 }
 
 // keyKind is what a key is for: what the student said (--kind), else what
@@ -219,6 +262,9 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 	}
 	checks.Save(a.checksFile())
 	fmt.Fprintf(a.Out, "✓ kingo-pod saved your %s key %q (%s).\n", keys.KindName(k.Kind), k.Name, keys.Mask(k.Value))
+	if _, own := k.ChosenModel(); own { // or the course's, if it is a course's key
+		fmt.Fprintf(a.Out, "  With it, the agents take the model %s.\n", a.modelOf(a.projectsForModels(), nil, k))
+	}
 	switch {
 	case cerr == nil && credit.Known:
 		fmt.Fprintf(a.Out, "  It has %s.\n", credit)
@@ -407,8 +453,9 @@ func (a *App) noKey(f *keys.File, name string) error {
 	return fmt.Errorf("you have no key %q. See your keys: kp keys", name)
 }
 
-// writeKeys prints the list, without the keys themselves.
-func (a *App) writeKeys(w io.Writer, f *keys.File, checks keys.Checks) {
+// writeKeys prints the list, without the keys themselves; l tells the
+// keys of a course (modelOf).
+func (a *App) writeKeys(w io.Writer, f *keys.File, checks keys.Checks, l *project.List) {
 	if len(f.Keys) == 0 {
 		fmt.Fprintln(w, "You have no keys yet. Add one: kp keys add \"course key\"")
 		return
@@ -419,12 +466,15 @@ func (a *App) writeKeys(w io.Writer, f *keys.File, checks keys.Checks) {
 		fmt.Fprintln(w, "Your keys")
 	}
 	for _, k := range f.Keys {
-		fmt.Fprintf(w, "  %-14s %s\n", k.Name, a.keyLine(k, checks))
+		fmt.Fprintf(w, "  %-14s %s\n", k.Name, a.keyLine(k, checks, l))
 	}
 }
 
-func (a *App) keyLine(k keys.Key, checks keys.Checks) string {
+func (a *App) keyLine(k keys.Key, checks keys.Checks, l *project.List) string {
 	s := k.Kind + " · " + k.Masked() + " · "
+	if m := a.modelWords(l, k); m != "" {
+		s += m + " · "
+	}
 	c, ok := checks[k.ID()]
 	switch {
 	case !slices.Contains(keys.Kinds, k.Kind):
@@ -453,13 +503,14 @@ func (a *App) keysMenu(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	l := a.projectsForModels()
 	if !a.interactive() {
-		a.writeKeys(a.Out, f, checks)
+		a.writeKeys(a.Out, f, checks, l)
 		return nil
 	}
 	var list []choice
 	for _, k := range f.Keys {
-		list = append(list, choice{fmt.Sprintf("%-14s %s", k.Name, a.keyLine(k, checks)), k.ID()})
+		list = append(list, choice{fmt.Sprintf("%-14s %s", k.Name, a.keyLine(k, checks, l)), k.ID()})
 	}
 	list = append(list, choice{"+ Add a key", "+"})
 	title := "Your keys  (↑ ↓ Enter, Esc to leave)"
@@ -482,22 +533,25 @@ func (a *App) keysMenu(ctx context.Context) error {
 		if name == "" {
 			name = suggest
 		}
-		return a.keysAdd(ctx, name, "", false)
+		return a.keysAdd(ctx, name, "", "", false)
 	}
 	k, _ := f.Find(picked)
-	what, err := a.choose(fmt.Sprintf("What do you want to do with your key %q?", k.Name), []choice{
-		{"Check it now", "check"},
-		{"Replace it", "replace"},
-		{"Remove it", "remove"},
-	})
+	todo := []choice{{"Check it now", "check"}}
+	if k.Kind == "openrouter" {
+		todo = append(todo, choice{fmt.Sprintf("Choose its model (now %s)", a.modelOf(l, nil, k)), "model"})
+	}
+	todo = append(todo, choice{"Replace it", "replace"}, choice{"Remove it", "remove"})
+	what, err := a.choose(fmt.Sprintf("What do you want to do with your key %q?", k.Name), todo)
 	if err != nil {
 		return err
 	}
 	switch what {
 	case "check":
 		return a.keysCheck(ctx, k.Name)
+	case "model":
+		return a.keysModel(ctx, k.Name, "")
 	case "replace":
-		return a.keysAdd(ctx, k.Name, "", true)
+		return a.keysAdd(ctx, k.Name, "", "", true)
 	default:
 		return a.keysRemove(k.Name, false)
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/update"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
@@ -46,7 +48,7 @@ func (a *App) courseCmd() *cobra.Command {
 		Args: cobra.MaximumNArgs(1),
 	}
 	password := build.Flags().Bool("password", false, "lock the course with a password, or give it a new one")
-	build.RunE = func(_ *cobra.Command, args []string) error { return a.courseBuild(args, *password) }
+	build.RunE = func(c *cobra.Command, args []string) error { return a.courseBuild(c.Context(), args, *password) }
 	preview := &cobra.Command{
 		Use:   "preview [<folder>]",
 		Short: "see the course as your students will, in a preview project",
@@ -123,13 +125,16 @@ func (a *App) sayNewKey(name, keyPath string) {
 // 3b): it shows what is new since the last file and asks, signs with the
 // teacher's key, and with --password, or if the last file had one,
 // encrypts. .kingo-built remembers the file for the next build.
-func (a *App) courseBuild(args []string, newPassword bool) error {
+func (a *App) courseBuild(ctx context.Context, args []string, newPassword bool) error {
 	dir, err := a.courseDir(args)
 	if err != nil {
 		return err
 	}
 	c, err := course.Collect(dir)
 	if err != nil {
+		return err
+	}
+	if err := a.checkCourseModel(ctx, c.Spec); err != nil {
 		return err
 	}
 	last, err := course.LoadBuilt(dir)
@@ -441,4 +446,30 @@ func fileSize(n int64) string {
 		return fmt.Sprintf("%d KB", max(1, (n+999)/1000))
 	}
 	return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e6), ".0") + " MB"
+}
+
+// checkCourseModel asks OpenRouter about the model the course's key names
+// for its agents (part 7q), as kp keys does for a student's key: it must
+// be there, use tools and hold keys.MinContext tokens. A model that holds
+// fewer than keys.MaxContext needs its context in the line, as many as it
+// holds at most: a student's kp then needs no network for it.
+func (a *App) checkCourseModel(ctx context.Context, s course.Spec) error {
+	use := s.Keys["openrouter"]
+	if use.Model == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	m, err := keys.LookUpModel(ctx, a.HTTP, a.ModelsURL, use.Model)
+	switch {
+	case errors.Is(err, keys.ErrOffline):
+		return fmt.Errorf("kp course build looks up the model %s at OpenRouter, and could not reach it. Try again when this computer is online", use.Model)
+	case err != nil:
+		return fmt.Errorf("the model of the key openrouter in %s: %w", course.SpecFile, err)
+	case use.Context > m.Context:
+		return fmt.Errorf("the key openrouter in %s says that %s holds %d tokens, but OpenRouter says it holds %d. Write context = %d", course.SpecFile, m.ID, use.Context, m.Context, m.Context)
+	case use.Context == 0 && m.Context < keys.MaxContext:
+		return fmt.Errorf("%s holds %d tokens, fewer than the %d at which kingo-pod lets the agents compact a session. Write it in the line of the key openrouter in %s: context = %d", m.ID, m.Context, keys.MaxContext, course.SpecFile, m.Context)
+	}
+	return nil
 }

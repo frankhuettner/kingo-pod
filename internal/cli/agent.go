@@ -162,6 +162,10 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 			return err
 		}
 		req.KeyID, req.KeyKind = key.ID(), key.Kind
+		if key.Kind == "openrouter" {
+			m := a.modelOf(l, p, key)
+			req.Model, req.Context = m.ID, m.Context
+		}
 	}
 	a.takeCourse(lk)
 	started.wait(ctx, a)

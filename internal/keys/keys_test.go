@@ -303,3 +303,108 @@ func TestAccepts(t *testing.T) {
 		t.Errorf("%+v", f.Keys)
 	}
 }
+
+func TestCheckModel(t *testing.T) {
+	for _, id := range []string{"openai/gpt-oss-20b", "z-ai/glm-5.3-flash:tee", "anthropic/claude-sonnet-5.5", "a/b@c_d"} {
+		if err := CheckModel(id); err != nil {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	for _, id := range []string{"", "gpt-oss-20b", "a/b/c", "/gpt", "openai/", "-x/y", "a/b c", `a/"b`, "a/b\n", "a/" + strings.Repeat("b", 99), "a/{env:X}"} {
+		if err := CheckModel(id); err == nil {
+			t.Errorf("%q passes", id)
+		}
+	}
+}
+
+func TestLookUpModel(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/broken":
+			fmt.Fprint(w, "not json")
+		case "/gone":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			fmt.Fprint(w, `{"data":[
+{"id":"openai/gpt-oss-20b","name":"OpenAI: gpt-oss-20b","context_length":131072,"top_provider":{"context_length":65536},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"openai/gpt-oss-120b","context_length":131072,"supported_parameters":["tools"]},
+{"id":"openai/gpt-oss-20b:batch","name":"batch","context_length":131072,"supported_parameters":["tools"],"endpoints":["/api/v1/batches"]},
+{"id":"openai/gpt-oss-20b-chat","name":"chat","context_length":131072,"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions"]},
+{"id":"openai/gpt-oss-21b","name":"no tools","context_length":131072,"supported_parameters":["max_tokens"]},
+{"id":"tiny/model","name":"Tiny","context_length":8192,"supported_parameters":["tools"]}
+]}`)
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	look := func(path, id string) (Model, error) { return LookUpModel(ctx, srv.Client(), srv.URL+path, id) }
+
+	// the smaller context of the two; a name, else the ID; no endpoints named: no check
+	if m, err := look("/", "openai/gpt-oss-20b"); err != nil || m != (Model{"openai/gpt-oss-20b", "OpenAI: gpt-oss-20b", 65536}) {
+		t.Errorf("%+v %v", m, err)
+	}
+	if m, err := look("/", "openai/gpt-oss-120b"); err != nil || m != (Model{"openai/gpt-oss-120b", "openai/gpt-oss-120b", 131072}) {
+		t.Errorf("%+v %v", m, err)
+	}
+	for id, want := range map[string]string{
+		"openai/gpt-oss-20b:batch": "the agents cannot talk with openai/gpt-oss-20b:batch through OpenRouter: it serves only /api/v1/batches",
+		"openai/gpt-oss-20b-chat":  "it serves only /api/v1/chat/completions",
+		"openai/gpt-oss-21b":       "openai/gpt-oss-21b cannot use tools",
+		"tiny/model":               "tiny/model holds only 8192 tokens, and the agents need at least 32000",
+		// only models the agents can take, closest first
+		"openai/gpt-oss-2b":   "OpenRouter has no model of this ID: openai/gpt-oss-2b. Did you mean openai/gpt-oss-20b, openai/gpt-oss-120b?",
+		"someone/else-entire": "OpenRouter has no model of this ID: someone/else-entire. Copy the ID from openrouter.ai/models",
+		"no id":               `"no id" is not the ID of a model`,
+	} {
+		if _, err := look("/", id); err == nil || err.Error() != want && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if _, err := look("/", "someone/else"); !errors.Is(err, ErrUnknownModel) {
+		t.Errorf("unknown: %v", err)
+	}
+	if _, err := look("/broken", "openai/gpt-oss-20b"); err == nil || !strings.Contains(err.Error(), "not what kingo-pod expects") {
+		t.Errorf("broken: %v", err)
+	}
+	if _, err := look("/gone", "openai/gpt-oss-20b"); err == nil || !strings.Contains(err.Error(), "OpenRouter answered with the error 503") {
+		t.Errorf("gone: %v", err)
+	}
+	for _, a := range auth {
+		if a != "" {
+			t.Errorf("the request carries %q", a)
+		}
+	}
+	srv.Close()
+	if _, err := look("/", "openai/gpt-oss-20b"); !errors.Is(err, ErrOffline) {
+		t.Errorf("offline: %v", err)
+	}
+}
+
+// A key keeps its model in keys.toml; a key without one has no such lines.
+func TestKeyModelRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys.toml")
+	f := &File{}
+	k := Key{Name: "my own", Kind: "openrouter", Value: "sk-or-v1-0123456789abcdef", Added: time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)}
+	k.Choose(Model{"openai/gpt-oss-20b", "OpenAI: gpt-oss-20b", 131072})
+	f.Put(k)
+	f.Put(Key{Name: "course key", Kind: "openrouter", Value: "sk-or-v1-fedcba9876543210", Added: k.Added})
+	if err := f.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	if strings.Count(string(data), "model = ") != 1 || !strings.Contains(string(data), "model-context = 131072") {
+		t.Errorf("keys.toml:\n%s", data)
+	}
+	g, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := g.Keys[0].ChosenModel(); !ok || m != (Model{"openai/gpt-oss-20b", "OpenAI: gpt-oss-20b", 131072}) {
+		t.Errorf("%+v", g.Keys[0])
+	}
+	if _, ok := g.Keys[1].ChosenModel(); ok {
+		t.Errorf("%+v", g.Keys[1])
+	}
+}

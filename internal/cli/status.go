@@ -397,9 +397,12 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		row("kpc opens", a.opensNothing(lk))
 	}
 	if len(lk.keys.Keys) > 0 {
-		if k := lk.key; k != nil && k.Kind == "anthropic" {
+		switch k := lk.key; {
+		case k != nil && k.Kind == "anthropic":
 			row("AI", "Claude's models through Anthropic, paid with your key")
-		} else {
+		case k != nil:
+			row("AI", a.modelOf(lk.projects, lk.p, *k).String()+", paid with your key")
+		default:
 			row("AI", agent.ModelName+", paid with your key")
 		}
 		if lk.login {

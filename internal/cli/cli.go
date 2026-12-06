@@ -45,6 +45,8 @@ type App struct {
 
 	HTTP          *http.Client
 	OpenRouterURL string
+	// ModelsURL is OpenRouter's list of models (keys.LookUpModel)
+	ModelsURL     string
 	AnthropicURL  string
 	Now           func() time.Time
 	DiskEncrypted func(context.Context) (encrypted, known bool)
@@ -110,6 +112,7 @@ func Main() int {
 		In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Getenv: os.Getenv, Places: p, Log: log,
 		HTTP:          &http.Client{},
 		OpenRouterURL: testURL(os.Getenv, "KINGO_OPENROUTER_URL", keys.OpenRouterURL),
+		ModelsURL:     testURL(os.Getenv, "KINGO_OPENROUTER_MODELS_URL", keys.OpenRouterModelsURL),
 		AnthropicURL:  testURL(os.Getenv, "KINGO_ANTHROPIC_URL", keys.AnthropicURL),
 		Now:           time.Now,
 		DiskEncrypted: keys.DiskEncrypted,

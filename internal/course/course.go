@@ -116,14 +116,39 @@ type Apps struct {
 // HasApps reports whether the course has apps.
 func (s Spec) HasApps() bool { return len(s.Apps.On) > 0 }
 
-// Use says who uses a key of the course.
+// Use says who uses a key of the course. With the OpenRouter key, the
+// course may name the model its agents take (part 7q): Model, such as
+// "openai/gpt-oss-20b"; without one, kingo-pod's (agent.Model). Context is
+// how many tokens that model holds, needed when it holds fewer than
+// keys.MaxContext; kp course build checks both at OpenRouter.
 type Use struct {
-	For []string `toml:"for"`
+	For     []string `toml:"for"`
+	Model   string   `toml:"model"`
+	Context int      `toml:"context"`
 }
 
 // Ignore holds the course's lines for each project's .gitignore.
 type Ignore struct {
 	Lines []string `toml:"lines"`
+}
+
+// checkModel says whether the model in the line of the key kind can be
+// one: only the OpenRouter key's, for the agents, with an ID OpenRouter
+// could have, and a context between keys.MinContext and keys.MaxContext.
+func checkModel(kind string, use Use) error {
+	switch {
+	case use.Model == "" && use.Context != 0:
+		return fmt.Errorf("the key %s names a context but no model. Name the model too, such as model = \"openai/gpt-oss-20b\"", kind)
+	case use.Model == "":
+		return nil
+	case kind != "openrouter":
+		return fmt.Errorf("only the key openrouter can name a model for the agents, not the key %s", kind)
+	case !slices.Contains(use.For, "agents"):
+		return fmt.Errorf(`the key %s names a model for the agents, but it is not for the agents. Add them: for = ["agents", …]`, kind)
+	case use.Context != 0 && (use.Context < keys.MinContext || use.Context > keys.MaxContext):
+		return fmt.Errorf("the context of the model %s must be between %d and %d tokens, not %d", use.Model, keys.MinContext, keys.MaxContext, use.Context)
+	}
+	return keys.CheckModel(use.Model)
 }
 
 // Course is a course folder and what its kingo-course.toml says.
@@ -253,6 +278,9 @@ func Parse(data []byte) (Spec, error) {
 			case t == "agents" && !slices.Contains(keys.ForAgents, kind):
 				return s, fail(fmt.Sprintf("kingo-pod cannot give a key of the kind %s to the agents yet. It can give them keys of these kinds: %s", kind, strings.Join(keys.ForAgents, ", ")), "keys", kind, "for")
 			}
+		}
+		if err := checkModel(kind, use); err != nil {
+			return s, fail(err.Error(), "keys", kind)
 		}
 	}
 

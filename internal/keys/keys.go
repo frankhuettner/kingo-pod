@@ -113,7 +113,23 @@ type Key struct {
 	Sum    string    `toml:"sum,omitempty"`
 	Size   int       `toml:"size,omitempty"`
 	Added  time.Time `toml:"added"`
+	// Model is the OpenRouter model the student chose for the key (part
+	// 7q), "" for the course's; ModelName and ModelContext are what
+	// OpenRouter said of it then (LookUpModel), so that a start needs no
+	// network. Only a key with a model of its own has these lines: an
+	// older kp refuses fields it does not know (see Stamp).
+	Model        string `toml:"model,omitempty"`
+	ModelName    string `toml:"model-name,omitempty"`
+	ModelContext int    `toml:"model-context,omitempty"`
 }
+
+// ChosenModel is the model the student chose for k, if any.
+func (k Key) ChosenModel() (Model, bool) {
+	return Model{ID: k.Model, Name: k.ModelName, Context: k.ModelContext}, k.Model != ""
+}
+
+// Choose gives k the model m; Model{} goes back to the course's.
+func (k *Key) Choose(m Model) { k.Model, k.ModelName, k.ModelContext = m.ID, m.Name, m.Context }
 
 // Masked shows the key without its middle: "sk-or-v1-…3f9a". It never
 // opens a sealed key.
