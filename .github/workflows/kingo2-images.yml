@@ -55,7 +55,8 @@ jobs:
           WANT: ${{ inputs.image }}
           BEFORE: ${{ github.event.before }}
         run: |
-          all=$(cd images && for d in */; do [ -f "$d/Dockerfile" ] && echo "${d%/}"; done)
+          # a folder without a Dockerfile (shared) is not an image
+          all=$(cd images && for d in */; do if [ -f "$d/Dockerfile" ]; then echo "${d%/}"; fi; done)
           changed() { git diff --name-only "$BEFORE" HEAD; }
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             list=${WANT:-$all}
@@ -67,7 +68,7 @@ jobs:
               list="$list $(grep -l 'from=shared' images/*/Dockerfile | cut -d/ -f2)"
             fi
           fi
-          json=$(for d in $list; do [ -f "images/$d/Dockerfile" ] && echo "$d"; done | jq -R . | jq -cs .)
+          json=$(for d in $list; do if [ -f "images/$d/Dockerfile" ]; then echo "$d"; fi; done | sort -u | jq -R . | jq -cs .)
           echo "images: $json"
           echo "images=$json" >> "$GITHUB_OUTPUT"
 
