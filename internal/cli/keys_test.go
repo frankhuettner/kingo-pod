@@ -115,6 +115,14 @@ type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+// disk plays FileVault: on, or off (l.encrypted).
+func (l *laptop) disk(context.Context) keys.Disk {
+	if l.encrypted {
+		return keys.Disk{Known: true, Encrypted: true}
+	}
+	return keys.NotEncrypted("Turn on FileVault.")
+}
+
 func (l *laptop) run(stdin string, args ...string) result {
 	l.t.Helper()
 	log, closeLog := logx.Open(l.places.LogFile())
@@ -141,7 +149,7 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
 		HTTP: localOnly(l.client()), OpenRouterURL: l.srv.URL, AnthropicURL: l.srv.URL + "/v1/models",
 		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
-		DiskEncrypted: func(context.Context) (bool, bool) { return l.encrypted, true },
+		DiskEncrypted: l.disk,
 		GOOS:          l.goos,
 		WSL:           l.wsl,
 		Cwd:           func() (string, error) { return l.cwd, nil },

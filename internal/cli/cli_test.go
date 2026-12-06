@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 )
@@ -31,7 +32,7 @@ func run(t *testing.T, args []string, extra ...*cobra.Command) result {
 	var out, errb bytes.Buffer
 	a := &App{In: strings.NewReader(""), Out: &out, Err: &errb, Getenv: func(string) string { return "" }, Places: p, Log: log,
 		HTTP: localOnly(http.DefaultClient), OpenRouterURL: "http://127.0.0.1:1/none", Now: time.Now,
-		DiskEncrypted: func(context.Context) (bool, bool) { return true, true }}
+		DiskEncrypted: func(context.Context) keys.Disk { return keys.Disk{Known: true, Encrypted: true} }}
 	code := a.Run(args, extra...)
 	closeLog()
 	data, _ := os.ReadFile(p.LogFile())

@@ -494,9 +494,12 @@ kp setup --yes --touch-id on
 
 `kp setup --yes --touch-id off` turns it off again.
 
-**Is your Mac's disk encrypted?** If it is not, anyone who has your laptop
-can read your keys. On a Mac, kingo-pod says so when you add a key: turn on
-FileVault.
+**Is your disk encrypted?** If it is not, anyone who has your laptop can
+read your keys. kingo-pod says so when you add a key, and `kp doctor` says
+it too. On a Mac, turn on FileVault. On Windows, turn on Device encryption
+(Settings → Privacy & security → Device encryption); on Windows Pro,
+BitLocker does the same. kingo-pod looks at the Windows drive that holds
+Ubuntu, usually C:.
 
 ## Hand in and share
 

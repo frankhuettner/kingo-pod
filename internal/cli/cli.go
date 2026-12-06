@@ -47,7 +47,9 @@ type App struct {
 	OpenRouterURL string
 	AnthropicURL  string
 	Now           func() time.Time
-	DiskEncrypted func(context.Context) (encrypted, known bool)
+	// DiskEncrypted says whether the disk is encrypted: FileVault on a Mac
+	// (keys.DiskEncrypted). Under WSL, disk asks Windows instead (bitLocker).
+	DiskEncrypted func(context.Context) keys.Disk
 
 	GOOS    string                 // runtime.GOOS; tests set another
 	WSL     bool                   // Linux inside Windows

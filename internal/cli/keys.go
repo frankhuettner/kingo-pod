@@ -278,12 +278,21 @@ func (a *App) offerProjects(f *keys.File, k keys.Key) {
 	fmt.Fprintf(a.Out, "✓ %d of your projects use %q now.\n", len(picked), k.Name)
 }
 
+// disk is what kingo-pod can tell about the disk's encryption, within 5
+// s: under WSL, PowerShell takes a few seconds to start.
+func (a *App) disk(ctx context.Context) keys.Disk {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if a.WSL {
+		return a.bitLocker(ctx)
+	}
+	return a.DiskEncrypted(ctx)
+}
+
 // diskNote warns once per change of keys when the disk is not encrypted.
 func (a *App) diskNote(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	if encrypted, known := a.DiskEncrypted(ctx); known && !encrypted {
-		fmt.Fprintf(a.Out, "! Your disk is not encrypted. Anyone who has your laptop can read your keys.\n  %s\n", keys.DiskAdvice)
+	if d := a.disk(ctx); d.Known && !d.Encrypted {
+		fmt.Fprintf(a.Out, "! %s. Anyone who has your laptop can read your keys.\n  %s\n", d.Problem, d.Advice)
 	}
 }
 
