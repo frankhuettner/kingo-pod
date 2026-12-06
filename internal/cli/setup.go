@@ -27,7 +27,10 @@ func (a *App) setupCmds() []*cobra.Command {
 	setup := &cobra.Command{
 		Use:   "setup [--yes] [--course <address>] [--touch-id on|off]",
 		Short: "set up kingo-pod: shortcuts, right-click, your course",
-		Args:  cobra.NoArgs,
+		Long: "Sets up kingo-pod on this laptop: shortcuts, right-click, your course. In a\n" +
+			"terminal it asks first; --yes keeps the choices as they are.\n" +
+			"--touch-id on or off alone turns Touch ID on or off and changes nothing else.",
+		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			touch, err := touchIDValue(touch)
 			if err != nil {
@@ -61,12 +64,16 @@ func (a *App) setupCmds() []*cobra.Command {
 }
 
 // setup runs kp setup; touch is "on" or "off" for Touch ID on the keys
-// (--touch-id), or "" to keep it.
+// (--touch-id), or "" to keep it. --touch-id alone changes only Touch ID:
+// no questions, nothing else written (part 7n).
 func (a *App) setup(ctx context.Context, yes bool, courseSrc, touch string) error {
 	if a.Root() {
 		// with sudo, the files in the home folder would belong to root, and
 		// kingo would fail for the student later
 		return errors.New("kp setup runs as you, not as root. Run it without sudo")
+	}
+	if touch != "" && !yes && courseSrc == "" {
+		return a.touchID(ctx, touch)
 	}
 	s, err := settings.Load(a.Places.SettingsFile())
 	if err != nil {
