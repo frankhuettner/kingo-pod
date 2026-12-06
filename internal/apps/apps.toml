@@ -39,13 +39,13 @@ digest = "sha256:a5a7db2e9c0b7c657a148d97af1db8391f741124759278d8602f8ba4f4b636a
 
 ["2.0.0".jupyter]
 repo = "ghcr.io/frankhuettner/kingo-pod-jupyter"
-tag = "2026-12-05-kingo2"
-digest = "sha256:8b89a41b42dc80167a703ab05e509915ebd9120e26b0c179850ddf06570dcee4"
+tag = "2026-12-06-kingo3"
+digest = "sha256:5f160550be31e952a0b9e7d3dfbf22a902eadb5d27a90ee44f20e32cbf1f5906"
 
 ["2.0.0"."jupyter:ml"]
 repo = "ghcr.io/frankhuettner/kingo-pod-jupyter-ml"
-tag = "2026-12-05-tf2.22.0-kingo2"
-digest = "sha256:2df970d470dea4ef7b21d7f9d1a9817164572a24b31f34cd19762608495e129b"
+tag = "2026-12-06-tf2.22.0-kingo3"
+digest = "sha256:2340c060e898c0835b6274afd4d0cffc61b449ec4993d6c26604d2ea186ca692"
 
 ["2.0.0".mail]
 repo = "ghcr.io/frankhuettner/kingo-pod-mail"

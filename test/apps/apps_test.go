@@ -694,7 +694,7 @@ func TestAppsInPodman(t *testing.T) {
 		"kingo-pod is downloading n8n code runner 2.47.7-kingo1 …", "✓ n8n code runner is running",
 		"kingo-pod is downloading Qdrant v1.20.3 …", "✓ Qdrant is running at http://localhost:8361",
 		"kingo-pod is downloading CloudBeaver 26.3.0 …", "✓ CloudBeaver is running at http://localhost:11006",
-		"kingo-pod is downloading Jupyter 2026-12-05-kingo2 …", "✓ Jupyter is running at http://localhost:10916",
+		"kingo-pod is downloading Jupyter 2026-12-06-kingo3 …", "✓ Jupyter is running at http://localhost:10916",
 		"kingo-pod is downloading Mail 1.0.0 …", "✓ Mail is running",
 		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
@@ -1027,6 +1027,39 @@ func TestAppsInPodman(t *testing.T) {
 		code, out, why = run("Jupyter's token elsewhere", "kingo-jupyter-02", "http://langflow:7860/mcp")
 		if code == 200 || !strings.Contains(why, "Domain not allowed") {
 			t.Errorf("the token went elsewhere: %d %.500s\nits error: %.1000s", code, out, why)
+		}
+	})
+
+	// part 7e: jupyter-mcp-server 2.2.6 sent code to a kernel it had just
+	// started before the kernel was ready, so the output was lost although
+	// the code ran (CI run 47547661583). The image makes it wait for the
+	// kernel. Ten kernels, each asked at once after its start: every answer
+	// must hold the output; one miss fails, no second try.
+	t.Run("jupyter-mcp gives the output of code on a kernel just started", func(t *testing.T) {
+		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
+		token := sec.Get("jupyter", "token")
+		if out := w.podmanOut(t, "exec", box(c, "jupyter"), "python", "-c",
+			"import inspect, jupyter_mcp_server.utils as u; print('wait_for_ready' in inspect.getsource(u.execute_code_local))"); out != "True" {
+			t.Fatalf("the image does not wait for the kernel: %s", out)
+		}
+		code, session, out := mcpCall(token, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"kingo-test","version":"1"}}}`)
+		if code != 200 {
+			t.Fatalf("jupyter-mcp: %d %.500s", code, out)
+		}
+		mcpCall(token, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+		for i := range 10 {
+			code, out := call(http.DefaultClient, "POST", jupyterURL+"/api/kernels", `{"name":"python3"}`, "Authorization", "token "+token)
+			var k struct {
+				ID string `json:"id"`
+			}
+			if json.Unmarshal([]byte(out), &k); code != 201 || k.ID == "" {
+				t.Fatalf("a new kernel: %d %.300s", code, out)
+			}
+			code, _, out = mcpCall(token, session, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"execute_code","arguments":{"code":"print('kingo', 6*7)","kernel_id":%q}}}`, 10+i, k.ID))
+			call(http.DefaultClient, "DELETE", jupyterURL+"/api/kernels/"+k.ID, "", "Authorization", "token "+token)
+			if code != 200 || !strings.Contains(out, "kingo 42") {
+				t.Errorf("kernel %d of 10: %d %.400s", i+1, code, out)
+			}
 		}
 	})
 
