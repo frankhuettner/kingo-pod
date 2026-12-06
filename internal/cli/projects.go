@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
@@ -373,7 +374,12 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 // commit saves the project's files in git and says what it left out; it
 // never stops a start.
 func (a *App) commit(dir, message string, outOfGit ...string) {
-	s, err := project.Save(dir, message, a.Now(), outOfGit...)
+	a.sayCommit(project.Save(dir, message, a.Now(), outOfGit...))
+}
+
+// sayCommit says what a commit (project.Save) left out, or why it made
+// none.
+func (a *App) sayCommit(s project.Saved, err error) {
 	if err != nil {
 		fmt.Fprintf(a.Err, "! kingo-pod could not commit your files: %v\n", err)
 		a.Log.Info("commit failed", "error", err.Error())
@@ -514,11 +520,8 @@ func (a *App) projectsRemove(want string, yes bool) error {
 // with it: a project without a course has them in a folder of its own (a
 // course's stay with the course).
 func (a *App) ownMoments(p *project.Project) bool {
-	if p.Course != "" {
-		return false
-	}
-	list, err := a.moments(p)
-	return err == nil && len(list) > 0
+	dir, err := a.ownBackups(p.ID)
+	return p.Course == "" && err == nil && backup.Has(dir)
 }
 
 // removeCourse asks, after the course's project went, whether the course
@@ -576,7 +579,7 @@ func (a *App) forget(l *project.List, id string) error {
 		}
 	}
 	os.Remove(a.Places.Written(id))
-	if dir, err := a.backupsFolder("", id); err == nil { // never with an ID kingo-pod does not make
+	if dir, err := a.ownBackups(id); err == nil { // never with an ID kingo-pod does not make
 		os.RemoveAll(dir)
 	}
 	if a.last() == id {

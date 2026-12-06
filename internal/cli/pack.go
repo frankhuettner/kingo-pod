@@ -169,6 +169,25 @@ func projectOf(course string) string {
 	return "a project of the course " + course
 }
 
+// commitInstead is the way back when kingo-pod could not save how the
+// project is now before a load (why), such as with files over
+// project.MaxCommit: a commit in the project's own git, for a load of files
+// only (code review of 7o). Else, such as in a folder without git of its
+// own (project.Save names why), why stays the error, and nothing changed.
+func (a *App) commitInstead(p *project.Project, u *undoing, sel undoSel, file string, why error) (before string, err error) {
+	var ns notSaved
+	if !errors.As(why, &ns) || sel.apps() {
+		return "", why
+	}
+	s, err := project.Save(p.Dir, "kingo-pod: before loading "+filepath.Base(file), a.Now(), u.outOfGit...)
+	if err != nil || s.Why != "" {
+		return "", why
+	}
+	a.sayCommit(s, nil)
+	fmt.Fprintf(a.Err, "! kingo-pod could not save how your project is now: %v. It committed your files in git before the load instead.\n", ns.cause)
+	return "Your files as they were before are in git, in the commit before the load", nil
+}
+
 // courseFrom is the set of the apps' versions of u's course, if it has apps.
 func courseFrom(u *undoing) string {
 	if u.hasApps() {
@@ -288,18 +307,11 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 	}
 
 	before, unlock, err := a.saveFirst(ctx, u, sel, backup.Load, "")
-	if err != nil && p.Course != "" {
-		return err
-	}
-	if p.Course == "" {
-		// git's commit, and the moment too, if it can be saved (part 7o):
-		// files over project.MaxCommit cannot, and then the commit is the
-		// way back
-		a.commit(p.Dir, "kingo-pod: before loading "+filepath.Base(file), u.outOfGit...)
-		if err != nil {
-			before, unlock = "Your files as they were before are in git, in the commit before the load", func() {}
-			fmt.Fprintf(a.Err, "! kingo-pod could not save a moment before the load: %v. %s.\n", cmp.Or(errors.Unwrap(err), err), before)
+	if err != nil {
+		if before, err = a.commitInstead(p, u, sel, file, err); err != nil {
+			return err
 		}
+		unlock = func() {}
 	}
 	defer unlock()
 

@@ -92,18 +92,22 @@ func snap(dir string, sums bool, outOfGit []string) (Snapshot, error) {
 		if total += fi.Size(); total > MaxCommit {
 			return fmt.Errorf("%w. They have more than %d MB", ErrTooMany, MaxCommit>>20)
 		}
-		f := File{Path: name, Exec: fi.Mode()&0o111 != 0, Size: fi.Size()}
-		if sums {
-			if f.Sum, f.Size, err = fsx.HashIn(root, name); err != nil {
-				return err
-			}
-		}
-		out.Files = append(out.Files, f)
-		fmt.Fprintf(h, "%s\x00%t\x00%d\x00%s\n", f.Path, f.Exec, f.Size, f.Sum)
+		out.Files = append(out.Files, File{Path: name, Exec: fi.Mode()&0o111 != 0, Size: fi.Size()})
 		return nil
 	})
 	if err != nil {
 		return Snapshot{}, err
+	}
+	// the sums only once the sizes passed: a folder over MaxCommit costs a
+	// walk, not the reading of all its files (code review of 7o)
+	for i := range out.Files {
+		f := &out.Files[i]
+		if sums {
+			if f.Sum, f.Size, err = fsx.HashIn(root, f.Path); err != nil {
+				return Snapshot{}, err
+			}
+		}
+		fmt.Fprintf(h, "%s\x00%t\x00%d\x00%s\n", f.Path, f.Exec, f.Size, f.Sum)
 	}
 	if sums {
 		out.Sum = hex.EncodeToString(h.Sum(nil))

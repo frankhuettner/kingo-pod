@@ -143,8 +143,49 @@ type About struct {
 	Same       string            `toml:"same"`              // the sum by which two backups are the same
 	Parts      map[string]string `toml:"parts"`             // file -> the sum of what it holds
 	Missing    []string          `toml:"missing,omitempty"` // what is not in it, and why
+	// Lasting are the keys of what it lacks for a reason that lasts until
+	// the student changes something (MissLasting): "files/too-big".
+	Lasting []string `toml:"lasting,omitempty"`
 
 	Dir string `toml:"-"` // its folder
+	// Said are the lines of Missing that the newest backup before lacked
+	// too, for the same lasting reason: the student heard them already
+	// (Finish).
+	Said []string `toml:"-"`
+}
+
+// TooBig is the key of the files' lack when the project's files are too
+// big together (MissLasting).
+const TooBig = "files/too-big"
+
+// The files in a folder of backups that are no backup: the lock, and the
+// folders of backups being made.
+const (
+	lockFile     = ".lock"
+	makingPrefix = ".making-"
+)
+
+// isBackup reports whether e may be a backup: a folder, not hidden.
+func isBackup(e fs.DirEntry) bool { return e.IsDir() && !strings.HasPrefix(e.Name(), ".") }
+
+// lockDir holds the lock of the folder of backups dir (and makes dir):
+// one kingo at a time makes, or moves, a backup there.
+func lockDir(dir string) (unlock func(), err error) { return fsx.Lock(filepath.Join(dir, lockFile)) }
+
+// clearStopped deletes in dir what a backup that was stopped left.
+func clearStopped(dir string) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), makingPrefix) {
+			os.RemoveAll(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+// Has reports whether dir holds a backup, without reading it.
+func Has(dir string) bool {
+	entries, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(entries, isBackup)
 }
 
 const aboutFile = "about.toml"
@@ -161,7 +202,7 @@ func List(dir string) ([]About, error) {
 	}
 	var out []About
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if !isBackup(e) {
 			continue
 		}
 		b, err := read(filepath.Join(dir, e.Name()))
@@ -289,8 +330,9 @@ type Making struct {
 	prev     *About // the newest backup there is
 	unlock   func()
 
-	mu    sync.Mutex
-	about About
+	mu      sync.Mutex
+	about   About
+	lasting map[string]string // key of a lasting lack -> its line in Missing
 }
 
 // Begin starts a backup in dir, the folder of the project's backups (its
@@ -301,22 +343,17 @@ func Begin(dir string, about About) (*Making, error) {
 	if dir == "" { // else the lock and the backup would land where kp runs
 		return nil, errors.New("kingo-pod has no folder for this backup")
 	}
-	unlock, err := fsx.Lock(filepath.Join(dir, ".lock")) // makes dir too
+	unlock, err := lockDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".making-") {
-			os.RemoveAll(filepath.Join(dir, e.Name()))
-		}
-	}
-	tmp, err := os.MkdirTemp(dir, ".making-")
+	clearStopped(dir)
+	tmp, err := os.MkdirTemp(dir, makingPrefix)
 	if err != nil {
 		unlock()
 		return nil, err
 	}
-	m := &Making{dir: dir, tmp: tmp, unlock: unlock, about: about}
+	m := &Making{dir: dir, tmp: tmp, unlock: unlock, about: about, lasting: map[string]string{}}
 	m.about.Parts = map[string]string{}
 	if list, err := List(dir); err == nil && len(list) > 0 {
 		m.prev = &list[0]
@@ -324,56 +361,40 @@ func Begin(dir string, about About) (*Making, error) {
 	return m, nil
 }
 
-// Move puts the backups in from into to, each folder under its name, while
-// it holds the lock of both (Begin's): the backups of a project without a
-// course, when it gets one (part 7o). A name that to has already stays in
-// from; left names those. from goes once it is empty.
-func Move(from, to string) (left []string, err error) {
+// Move puts the backups in from among those in to, while it holds the
+// lock of both: the backups of a project without a course, when it gets
+// one (part 7o). A name that to has already gets a free one, as in Finish.
+// from goes once it is empty; without from there is nothing to move.
+func Move(from, to string) error {
 	if _, err := os.Stat(from); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil
 	}
-	unlockFrom, err := fsx.Lock(filepath.Join(from, ".lock"))
+	unlockFrom, err := lockDir(from)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer func() {
-		unlockFrom()
-		if len(left) == 0 && err == nil {
-			os.Remove(filepath.Join(from, ".lock"))
-			os.Remove(from) // only when empty
-		}
-	}()
-	unlockTo, err := fsx.Lock(filepath.Join(to, ".lock")) // makes to too
+	defer unlockFrom()
+	unlockTo, err := lockDir(to)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer unlockTo()
+	clearStopped(from)
 	entries, err := os.ReadDir(from)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, e := range entries {
-		switch {
-		case strings.HasPrefix(e.Name(), ".making-"): // one that was stopped
-			os.RemoveAll(filepath.Join(from, e.Name()))
-			continue
-		case !e.IsDir() || strings.HasPrefix(e.Name(), "."):
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(to, e.Name())); !errors.Is(err, fs.ErrNotExist) {
-			left = append(left, e.Name())
-			continue
-		}
-		if err := os.Rename(filepath.Join(from, e.Name()), filepath.Join(to, e.Name())); err != nil {
-			return left, err
+		if isBackup(e) {
+			if err := os.Rename(filepath.Join(from, e.Name()), fsx.FreeName(to, e.Name(), "")); err != nil {
+				return err
+			}
 		}
 	}
-	return left, nil
+	os.Remove(filepath.Join(from, lockFile))
+	os.Remove(from) // only when empty
+	return nil
 }
-
-// Newest is the newest backup there was when Begin started this one, or
-// nil.
-func (m *Making) Newest() *About { return m.prev }
 
 // Summer reads the bytes of a part and says their sum.
 type Summer interface {
@@ -475,6 +496,18 @@ func (m *Making) Miss(what string) {
 	m.about.Missing = append(m.about.Missing, what)
 }
 
+// MissLasting is Miss for a reason that lasts until the student changes
+// something, by its key (TooBig): Finish puts it in Said when the newest
+// backup before lacked the same, so that it is said once, not at each
+// session (code review of 7o).
+func (m *Making) MissLasting(key, what string) {
+	m.Miss(what)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.about.Lasting = append(m.about.Lasting, key)
+	m.lasting[key] = what
+}
+
 // Abort throws away what was made.
 func (m *Making) Abort() {
 	os.RemoveAll(m.tmp)
@@ -493,6 +526,12 @@ func (m *Making) Finish(now time.Time, spare ...string) (b About, kept bool, err
 	b.Same = same(b)
 	b.Executions = b.Parts[Executions] != ""
 	slices.Sort(b.Missing) // the parts are made at once
+	slices.Sort(b.Lasting)
+	for _, key := range b.Lasting {
+		if m.prev != nil && slices.Contains(m.prev.Lasting, key) {
+			b.Said = append(b.Said, m.lasting[key])
+		}
+	}
 	// one the student made, or from before kingo changed something, is
 	// kept by its own rule, even when it holds what the newest holds: the
 	// newest may go sooner (code review of step 4)

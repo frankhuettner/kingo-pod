@@ -164,11 +164,11 @@ func (a *App) writeMoments(u *undoing, list []backup.About) {
 	for _, b := range list {
 		fmt.Fprintln(a.Out, "  "+a.moment(u, b))
 	}
+	anew := ""
 	if u.hasApps() {
-		fmt.Fprintln(a.Out, "To bring one back, or to start the apps anew, run kp undo in a terminal.")
-	} else {
-		fmt.Fprintln(a.Out, "To bring one back, run kp undo in a terminal.")
+		anew = ", or to start the apps anew"
 	}
+	fmt.Fprintf(a.Out, "To bring one back%s, run kp undo in a terminal.\n", anew)
 }
 
 // undoShown is how many moments the menu shows before "Older moments".
@@ -534,10 +534,21 @@ func (a *App) saveFirst(ctx context.Context, u *undoing, sel undoSel, why, spare
 	}
 	if err != nil {
 		unlock()
-		return "", nil, fmt.Errorf("kingo-pod changed nothing, because it could not save how it is now first: %w", err)
+		return "", nil, notSaved{err}
 	}
 	return fmt.Sprintf("To go back to how it was before, run kp undo and pick the moment %s %s", a.day(now.When), whyWords[now.Why]), unlock, nil
 }
+
+// notSaved is saveFirst's error when it could not save how it is now:
+// nothing changed. Its cause is the reason, for a caller that has another
+// way back (loadPacked).
+type notSaved struct{ cause error }
+
+func (e notSaved) Error() string {
+	return "kingo-pod changed nothing, because it could not save how it is now first: " + e.cause.Error()
+}
+
+func (e notSaved) Unwrap() error { return e.cause }
 
 // covers says whether the backup now holds what sel changes, so that the
 // undo can be undone.

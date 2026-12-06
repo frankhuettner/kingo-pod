@@ -277,8 +277,7 @@ func TestProjectsRemove(t *testing.T) {
 	if r := l.run("", "backup", dir); r.code != 0 {
 		t.Fatal(r.err)
 	}
-	p, _ := projects(t, l).Find(dir, l.places.Home)
-	backups := l.places.ProjectBackups(p.ID)
+	backups := filepath.Dir(momentsOf(t, l, dir)[0].Dir)
 	if r := l.run("", "projects", "remove", "~/projects/practice"); r.code != 1 || !strings.Contains(r.err, "--yes") {
 		t.Errorf("without --yes: %d %q", r.code, r.err)
 	}

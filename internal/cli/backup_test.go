@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
 )
 
@@ -164,10 +166,9 @@ func TestKcWithoutCourseBacksUp(t *testing.T) {
 		if r := l.run("", "kpc"); r.code != 0 || len(l.exec) == 0 {
 			t.Fatalf("kpc in %s: %d %s", name, r.code, r.err)
 		}
-		p, _ := projects(t, l).Find(dir, l.places.Home)
-		list, err := backup.List(l.places.ProjectBackups(p.ID))
-		if err != nil || len(list) != 1 || list[0].Why != backup.Session || list[0].Course != "" || list[0].Parts[backup.Files] == "" {
-			t.Fatalf("the backup of %s: %+v %v", name, list, err)
+		list := momentsOf(t, l, dir)
+		if len(list) != 1 || list[0].Why != backup.Session || list[0].Course != "" || list[0].Parts[backup.Files] == "" {
+			t.Fatalf("the backup of %s: %+v", name, list)
 		}
 		sums[name] = list[0].Parts[backup.Files]
 	}
@@ -182,21 +183,21 @@ func TestKcWithoutCourseBacksUp(t *testing.T) {
 	}
 }
 
-// The folder of a project's backups comes from one place, and only for an
-// ID that kingo-pod makes: an empty one, or one that leads out, is no
-// folder, so that nothing writes or deletes a folder above (code review of
-// 7o).
-func TestBackupsFolder(t *testing.T) {
+// The folder of a project's backups: its course's, or its own, and that
+// only for an ID that kingo-pod makes: an empty one, or one that leads
+// out, has none, so that nothing writes or deletes a folder above (code
+// review of 7o).
+func TestBackupsOf(t *testing.T) {
 	l := newLaptop(t)
 	a, _ := l.app()
-	if dir, err := a.backupsFolder("abp-fmba-2027", ""); err != nil || dir != l.places.Backups("abp-fmba-2027") {
+	if dir, err := a.backupsOf(&project.Project{Course: "abp-fmba-2027", ID: "abcdefgh23"}); err != nil || dir != l.places.Backups("abp-fmba-2027") {
 		t.Errorf("a course's: %q %v", dir, err)
 	}
-	if dir, err := a.backupsFolder("", "abcdefgh23"); err != nil || dir != l.places.ProjectBackups("abcdefgh23") {
+	if dir, err := a.backupsOf(&project.Project{ID: "abcdefgh23"}); err != nil || dir != l.places.ProjectBackups("abcdefgh23") {
 		t.Errorf("a project's: %q %v", dir, err)
 	}
 	for _, id := range []string{"", "..", "a/b", "../../../x"} {
-		if dir, err := a.backupsFolder("", id); err == nil {
+		if dir, err := a.ownBackups(id); err == nil {
 			t.Errorf("the ID %q: %q", id, dir)
 		}
 	}
@@ -205,46 +206,65 @@ func TestBackupsFolder(t *testing.T) {
 	}
 }
 
-// Files that cannot be saved, the same way as in the newest backup, kingo
-// names once, not at each session, in either kind of project (code review
-// of 7o).
-func TestKcSaysWhatFilesLackOnce(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root reads a file without read rights")
+// tooBig puts files into dir that are too big together for a backup
+// (project.MaxCommit), sparse: they take no room on the disk. kingo-pod's
+// commits are off, which would read them.
+func tooBig(t *testing.T, l *laptop, dir string) {
+	t.Helper()
+	os.WriteFile(l.places.SettingsFile(), []byte("commits = false\n"), 0o600)
+	os.MkdirAll(filepath.Join(dir, "big"), 0o755)
+	for i := range project.MaxCommit/(project.MaxFile-1) + 1 {
+		f, err := os.Create(filepath.Join(dir, "big", fmt.Sprintf("part-%d", i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Truncate(project.MaxFile - 1)
+		f.Close()
 	}
-	unreadable := func(t *testing.T, dir string) {
-		f := filepath.Join(dir, "secret.md")
-		os.WriteFile(f, []byte("x"), 0o000)
-		t.Cleanup(func() { os.Chmod(f, 0o600) })
-	}
+}
+
+// unreadable writes the file name, which kingo-pod cannot read.
+func unreadable(t *testing.T, name string) {
+	t.Helper()
+	os.WriteFile(name, []byte("x"), 0o000)
+	t.Cleanup(func() { os.Chmod(name, 0o600) })
+}
+
+// Files too big for a backup, kingo names once, not at each session, in
+// either kind of project; what a backup lacks for another reason, at each
+// (code review of 7o).
+func TestKcSaysTooBigOnce(t *testing.T) {
 	const said = "! The backup before this session is not complete.\n  Your files are not in the backup: "
 
-	// a course's project, whose apps' data changes between the sessions
+	// a course's project, whose apps' data changes between the sessions,
+	// so that each session's backup is kept
 	l, dir, _, f := undoCourse(t)
 	installed(t, l, "nono", "claude")
-	unreadable(t, dir)
-	if r := l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.err, said) {
+	tooBig(t, l, dir)
+	if r := l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.err, said+"the files of the project are too big together") {
 		t.Fatalf("the first: %d\n%s", r.code, r.err)
 	}
 	f.dumpRow = "2"
 	r := l.run("", "kpc", dir)
-	p, _ := projects(t, l).Find(dir, l.places.Home)
-	app, _ := l.app()
-	if list, _ := app.moments(p); len(list) != 2 || r.code != 0 || strings.Contains(r.err, "is not complete") {
+	if list := momentsOf(t, l, dir); len(list) != 2 || r.code != 0 || strings.Contains(r.err, "is not complete") {
 		t.Errorf("the second: %d backups; %d\n%s", len(list), r.code, r.err)
 	}
-	// another reason is said
-	os.Chmod(filepath.Join(dir, "secret.md"), 0o600)
-	os.WriteFile(filepath.Join(dir, "other.md"), []byte("y"), 0o000)
-	t.Cleanup(func() { os.Chmod(filepath.Join(dir, "other.md"), 0o600) })
-	f.dumpRow = "3"
-	if r := l.run("", "kpc", dir); !strings.Contains(r.err, said) || !strings.Contains(r.err, "other.md") {
-		t.Errorf("another file: %s", r.err)
+
+	// another reason: at each session
+	if os.Getuid() != 0 { // root reads a file without read rights
+		os.RemoveAll(filepath.Join(dir, "big"))
+		unreadable(t, filepath.Join(dir, "secret.md"))
+		for _, row := range []string{"3", "4"} {
+			f.dumpRow = row
+			if r := l.run("", "kpc", dir); !strings.Contains(r.err, said) || !strings.Contains(r.err, "secret.md") {
+				t.Errorf("a file that cannot be read, %s: %s", row, r.err)
+			}
+		}
 	}
 
 	// a project without a course
 	own := newProject(t, l, "own")
-	unreadable(t, own)
+	tooBig(t, l, own)
 	if r := l.run("", "kpc", own); !strings.Contains(r.err, said) {
 		t.Errorf("without a course, the first: %s", r.err)
 	}

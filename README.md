@@ -318,11 +318,13 @@ projects remove` deletes them with the project, and `kp uninstall
 --keys-and-data` deletes them all: a folder that becomes a project again
 gets a new ID, so nothing could reach them. A course's backups stay with
 the course. When such a project gets a course (`kp install` into its
-folder), its moments go among the course's. Loading a packed file into it
-makes a git commit before, and a moment too if it can be saved. When a
-backup cannot take your files (a folder over 500 MB, a file kingo-pod
-cannot read), the session says so once, not again while the reason stays
-the same.
+folder), its moments go among the course's (a name the course has gets a
+free one). Before a load of a packed file kingo-pod saves a moment; when it
+cannot (files over 500 MB together), a load of files only commits in the
+project's own git instead, and else changes nothing. Files over 500 MB
+together the session names once, not again while they stay; whatever else
+a backup lacks, it names at each session. Such a folder costs one walk
+through its files, not the reading of them.
 
 The agent starts as soon as each dump has begun (`pg_dump` holds that
 moment), and the rest goes on behind; a backup is made in a hidden folder

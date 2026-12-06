@@ -148,8 +148,8 @@ func (p Places) Backups(name string) string { return filepath.Join(p.Share, "bac
 func (p Places) BackupsOfProjects() string { return p.Backups("projects") }
 
 // ProjectBackups holds the backups of the project id, one without a
-// course. Only for an ID that project.ValidID takes: App.backupsFolder
-// checks it, as "" would name the folder of them all.
+// course. kingo-pod reaches it only through App.ownBackups, which checks
+// the ID (project.ValidID): "" would name the folder of them all.
 func (p Places) ProjectBackups(id string) string { return filepath.Join(p.BackupsOfProjects(), id) }
 
 // AppsLock lets one kingo at a time start or stop apps: one for all

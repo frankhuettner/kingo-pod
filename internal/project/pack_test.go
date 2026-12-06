@@ -124,4 +124,13 @@ func TestSnapLeavesOutBigFiles(t *testing.T) {
 	if _, err := Snap(dir); !errors.Is(err, ErrTooMany) {
 		t.Errorf("too many: %v", err)
 	}
+	// found by their sizes, before a file is read: one that cannot be read
+	// is never opened (code review of 7o)
+	if os.Getuid() == 0 {
+		t.Skip("root reads a file without read rights")
+	}
+	os.WriteFile(filepath.Join(dir, "a0.txt"), []byte("x"), 0o000)
+	if _, err := Snap(dir); !errors.Is(err, ErrTooMany) {
+		t.Errorf("too many, with a file that cannot be read: %v", err)
+	}
 }

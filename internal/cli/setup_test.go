@@ -166,7 +166,7 @@ func TestUninstall(t *testing.T) {
 			t.Errorf("still there: %s", gone)
 		}
 	}
-	for _, stays := range []string{l.places.KeysFile(), l.places.ProjectsFile(), filepath.Join(project, "AGENTS.md"), l.places.ProjectBackups("")} {
+	for _, stays := range []string{l.places.KeysFile(), l.places.ProjectsFile(), filepath.Join(project, "AGENTS.md"), l.places.BackupsOfProjects()} {
 		if _, err := os.Stat(stays); err != nil {
 			t.Errorf("gone: %s", stays)
 		}

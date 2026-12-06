@@ -26,7 +26,7 @@ import (
 // toBackUp is what a backup takes.
 type toBackUp struct {
 	course, version string // the course, and its version in the project
-	id              string // the project: its backups without a course (backupsFolder)
+	id              string // the project: its backups without a course (backupsOf)
 	dir             string // the project; "": no files
 	outOfGit        []string
 	apps            *apps.Course // nil: no apps, or no Podman
@@ -42,7 +42,6 @@ type backingUp struct {
 	cancel context.CancelFunc
 	about  backup.About
 	kept   bool
-	lacked []string // what the newest backup before it lacked
 	err    error
 	dbErr  error // a database could not be saved; known once done is closed
 }
@@ -60,7 +59,7 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 	if t.apps != nil {
 		about.Apps = t.apps.From
 	}
-	into, err := a.backupsFolder(t.course, t.id)
+	into, err := a.backupsOf(&project.Project{Course: t.course, ID: t.id})
 	if err != nil {
 		return nil, err
 	}
@@ -70,9 +69,6 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, backupWait)
 	b := &backingUp{done: make(chan struct{}), cancel: cancel}
-	if prev := mk.Newest(); prev != nil {
-		b.lacked = prev.Missing
-	}
 	var dumps, files sync.WaitGroup
 	dbErr := func() error { return nil }
 	if t.dir != "" { // beside the apps' part: the agent waits for the longer, not for both
@@ -81,8 +77,11 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 			if err == nil {
 				err = mk.PartSummed(backup.Files, snap.Sum, func(w io.Writer) error { return snap.Pack(t.dir, w) })
 			}
-			if err != nil {
-				mk.Miss(filesLack + err.Error())
+			switch lack := "your files are not in the backup: "; {
+			case errors.Is(err, project.ErrTooMany): // until the student makes room
+				mk.MissLasting(backup.TooBig, lack+err.Error())
+			case err != nil:
+				mk.Miss(lack + err.Error())
 			}
 		})
 	}
@@ -206,13 +205,10 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 	}
 }
 
-// filesLack starts what a backup lacks when it could not take the files.
-const filesLack = "your files are not in the backup: "
-
 // wait waits for the backup to end, and says what went wrong; what names
-// the backup: "before this session". Files that the newest backup before
-// lacked for the same reason, such as a folder over project.MaxCommit, it
-// names once, not at each session (code review of 7o).
+// the backup: "before this session". What the newest backup before lacked
+// for the same lasting reason (backup.About.Said), such as files over
+// project.MaxCommit, the student heard already (code review of 7o).
 func (b *backingUp) wait(a *App, what string) {
 	if b == nil {
 		return
@@ -222,13 +218,11 @@ func (b *backingUp) wait(a *App, what string) {
 		fmt.Fprintf(a.Err, "! kingo-pod could not make the backup %s: %v\n", what, b.err)
 		return
 	}
-	var lacks []string
-	for _, m := range b.about.Missing {
-		if !strings.HasPrefix(m, filesLack) || !slices.Contains(b.lacked, m) {
-			lacks = append(lacks, m)
-		}
+	if !b.kept {
+		return
 	}
-	if !b.kept || len(lacks) == 0 {
+	lacks := slices.DeleteFunc(slices.Clone(b.about.Missing), func(m string) bool { return slices.Contains(b.about.Said, m) })
+	if len(lacks) == 0 {
 		return
 	}
 	fmt.Fprintf(a.Err, "! The backup %s is not complete.\n", what)
@@ -315,23 +309,29 @@ func (a *App) backupNow(ctx context.Context, want string, executions bool) error
 	return nil
 }
 
-// backupsFolder is the folder of the backups of a course's project, or,
-// without a course, of the project id, by its ID (part 7o). Neither, or an
-// ID that project.NewID cannot make (empty, "..", a slash), is an error:
-// never a folder above them, which kp projects remove would delete.
-func (a *App) backupsFolder(course, id string) (string, error) {
-	switch {
-	case course != "":
-		return a.Places.Backups(course), nil
-	case project.ValidID(id):
-		return a.Places.ProjectBackups(id), nil
+// backupsOf is the folder of the backups of the project p: its course's,
+// or its own without a course (ownBackups).
+func (a *App) backupsOf(p *project.Project) (string, error) {
+	if p.Course != "" {
+		return a.Places.Backups(p.Course), nil
 	}
-	return "", fmt.Errorf("kingo-pod keeps no backups for the project ID %q, which is not one that kingo-pod makes", id)
+	return a.ownBackups(p.ID)
+}
+
+// ownBackups is the folder of the backups of the project id, one without
+// a course, by its ID (part 7o). An ID that project.NewID cannot make
+// (empty, "..", a slash) has none: never a folder above them, which kp
+// projects remove would delete.
+func (a *App) ownBackups(id string) (string, error) {
+	if !project.ValidID(id) {
+		return "", fmt.Errorf("kingo-pod keeps no backups for the project ID %q, which is not one that kingo-pod makes", id)
+	}
+	return a.Places.ProjectBackups(id), nil
 }
 
 // moments are the backups of the project p, newest first.
 func (a *App) moments(p *project.Project) ([]backup.About, error) {
-	into, err := a.backupsFolder(p.Course, p.ID)
+	into, err := a.backupsOf(p)
 	if err != nil {
 		return nil, err
 	}

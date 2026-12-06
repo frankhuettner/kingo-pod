@@ -446,48 +446,97 @@ func TestBeginWithoutAFolder(t *testing.T) {
 }
 
 // Move puts the backups of a project without a course among those of its
-// course, but for a name the course has; the folder goes once it is empty
-// (code review of 7o).
+// course, one whose name the course has under a free one; the folder goes
+// then (code review of 7o).
 func TestMove(t *testing.T) {
 	root := t.TempDir()
 	from, to := filepath.Join(root, "projects", "abcdefgh23"), filepath.Join(root, "abp")
 	when := time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)
-	for i, why := range []string{Session, Saved} {
-		m, err := Begin(from, About{When: when.Add(time.Duration(i) * time.Minute), Why: why})
+	first, _ := making(t, from, Session, when, map[string]string{Files: "first"})
+	second, _ := making(t, from, Saved, when.Add(time.Minute), map[string]string{Files: "second"})
+	taken := filepath.Base(first.Dir)
+	os.MkdirAll(filepath.Join(to, taken), 0o700)
+	os.MkdirAll(filepath.Join(from, makingPrefix+"x"), 0o700) // one that was stopped
+
+	if err := Move(from, to); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	list, _ := List(to)
+	for _, b := range list {
+		names = append(names, filepath.Base(b.Dir))
+	}
+	if want := []string{filepath.Base(second.Dir), taken + "-2"}; !slices.Equal(names, want) {
+		t.Errorf("moved: %v, want %v", names, want)
+	}
+	if _, err := os.Stat(from); err == nil {
+		t.Error("the folder stayed")
+	}
+	if err := Move(from, to); err != nil {
+		t.Errorf("nothing to move: %v", err)
+	}
+}
+
+// A lack for a lasting reason is said once: Finish puts it in Said when the
+// newest backup before lacked the same; another lack is said every time
+// (code review of 7o).
+func TestSaidOnce(t *testing.T) {
+	dir := t.TempDir()
+	when := time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)
+	const big, failed = "your files are not in the backup: too big", "the database n8n is not in the backup: it failed"
+	lacking := func(i int, lasting bool) About {
+		t.Helper()
+		at := when.Add(time.Duration(i) * time.Hour)
+		m, err := Begin(dir, About{When: at, Why: Session})
 		if err != nil {
 			t.Fatal(err)
 		}
-		m.PartBytes(Files, []byte{byte(i)})
-		if _, _, err := m.Finish(when); err != nil {
-			t.Fatal(err)
+		m.PartBytes(Database("classroom"), []byte{byte(i)}) // other data each time: it is kept
+		if lasting {
+			m.MissLasting(TooBig, big)
 		}
+		m.Miss(failed)
+		b, kept, err := m.Finish(at)
+		if err != nil || !kept {
+			t.Fatalf("%d: kept %v, %v", i, kept, err)
+		}
+		return b
 	}
-	list, _ := List(from)
-	taken := filepath.Base(list[0].Dir)
-	os.MkdirAll(filepath.Join(to, taken), 0o700)
-	os.MkdirAll(filepath.Join(from, ".making-x"), 0o700) // one that was stopped
+	if b := lacking(0, true); len(b.Said) != 0 || !slices.Equal(b.Lasting, []string{TooBig}) {
+		t.Errorf("the first: %+v", b)
+	}
+	if b := lacking(1, true); !slices.Equal(b.Said, []string{big}) {
+		t.Errorf("the second: said %v", b.Said)
+	}
+	if b := lacking(2, false); len(b.Said) != 0 {
+		t.Errorf("without it: said %v", b.Said)
+	}
+	if b := lacking(3, true); len(b.Said) != 0 {
+		t.Errorf("again after one without it: said %v", b.Said)
+	}
+	if list, _ := List(dir); len(list) != 4 || !slices.Equal(list[0].Lasting, []string{TooBig}) {
+		t.Errorf("about.toml: %+v", list)
+	}
+}
 
-	left, err := Move(from, to)
-	if err != nil || !slices.Equal(left, []string{taken}) {
-		t.Fatalf("left %v, %v", left, err)
+// Has finds a backup without reading it: the lock, and one being made, are
+// none (code review of 7o).
+func TestHas(t *testing.T) {
+	dir := t.TempDir()
+	if Has(dir) || Has(filepath.Join(dir, "none")) {
+		t.Error("a backup in an empty folder")
 	}
-	moved, _ := List(to)
-	if len(moved) != 1 || filepath.Base(moved[0].Dir) != filepath.Base(list[1].Dir) || moved[0].Parts[Files] == "" {
-		t.Errorf("moved: %+v", moved)
+	unlock, err := lockDir(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(from, ".making-x")); err == nil {
-		t.Error("the stopped one stayed")
+	unlock()
+	os.MkdirAll(filepath.Join(dir, makingPrefix+"x"), 0o700)
+	if Has(dir) {
+		t.Error("the lock, or one being made, is a backup")
 	}
-
-	// the rest, once the name is free: the folder goes
-	os.RemoveAll(filepath.Join(to, taken))
-	if left, err := Move(from, to); err != nil || len(left) != 0 {
-		t.Fatalf("again: %v %v", left, err)
-	}
-	if _, err := os.Stat(from); err == nil {
-		t.Error("the empty folder stayed")
-	}
-	if left, err := Move(from, to); err != nil || len(left) != 0 {
-		t.Errorf("nothing to move: %v %v", left, err)
+	making(t, dir, Session, time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC), map[string]string{Files: "x"})
+	if !Has(dir) {
+		t.Error("no backup")
 	}
 }
