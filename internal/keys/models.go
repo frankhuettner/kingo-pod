@@ -33,14 +33,24 @@ import (
 // offset and limit, the whole list).
 const OpenRouterModelsURL = "https://openrouter.ai/api/v1/models"
 
-// The tokens a model must hold for the agents: at least MinContext, as
-// Claude Code's own instructions and tools take about 16000 before the
-// first question (kingo 1.4, hw3 step 7: 15.8k); at most maxContext, as
-// kingo 1.4 took it (claude_key_context_ok).
+// The tokens a model must hold for the agents: at least MinContext, so
+// that Claude Code always takes kp's window for compacting
+// (CLAUDE_CODE_AUTO_COMPACT_WINDOW counts from 100000, kingo 1.4,
+// claude_key_window) and a long session never outgrows a small model
+// (final code review of 7q); at most maxContext, as kingo 1.4 took it
+// (claude_key_context_ok).
 const (
-	MinContext = 32000
+	MinContext = 100_000
 	maxContext = 10_000_000
 )
+
+// ZDREndpointsURL lists the endpoints of OpenRouter's models that keep
+// nothing of what they get (openrouter.ai/docs/guides/features/zdr:
+// "this list is also available programmatically via
+// https://openrouter.ai/api/v1/endpoints/zdr"), for anyone. It includes
+// endpoints with Safety Retention, "used only if you allow Safety
+// Retention" (safety_retention).
+const ZDREndpointsURL = "https://openrouter.ai/api/v1/endpoints/zdr"
 
 // MinOutput is the fewest tokens a model must write in one answer: OpenCode
 // asks for up to 32000 from a model it knows no limit of (2.4.3,
@@ -185,6 +195,39 @@ func LookUpModel(ctx context.Context, client *http.Client, url, id string) (Mode
 		return Model{}, fmt.Errorf("%s writes at most %d tokens in one answer, and the agents may ask for %d. Choose another model", id, m.TopProvider.Output, MinOutput)
 	}
 	return Model{ID: id, Name: cmp.Or(m.Name, id), Context: m.context()}, nil
+}
+
+// KeepsNothing reports whether OpenRouter has an endpoint for the model
+// id that keeps nothing of what it gets, without Safety Retention, and
+// takes tools: there a key that enforces zero data retention (a course's)
+// can send the agents' requests. At most 30 seconds.
+func KeepsNothing(ctx context.Context, client *http.Client, url, id string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	resp, err := get(ctx, client, url)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("OpenRouter answered with the error %d", resp.StatusCode)
+	}
+	var list struct {
+		Data []struct {
+			Model      string   `json:"model_id"`
+			Safety     bool     `json:"safety_retention"`
+			Parameters []string `json:"supported_parameters"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&list); err != nil {
+		return false, fmt.Errorf("OpenRouter's list of endpoints without data retention is not what kingo-pod expects: %w", err)
+	}
+	for _, e := range list.Data {
+		if e.Model == id && !e.Safety && slices.Contains(e.Parameters, "tools") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // closest are up to n of ids that differ least from id, by the letters to

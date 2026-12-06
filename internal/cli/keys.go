@@ -171,8 +171,12 @@ func (a *App) keysAdd(ctx context.Context, name, kind, modelID string, replace b
 		return err
 	}
 	old, existed := f.Find(name)
-	// what needs no network before the model's lookup: nobody pastes a
-	// key for a model kp then refuses (code review of 7q)
+	// What can be refused without the network comes before the model's
+	// lookup, and the lookup before the key is pasted: nobody pastes a key
+	// for a model kp then refuses (code review of 7q). A model belongs
+	// only to an OpenRouter key: with --model, a pasted key of another
+	// kind is refused right after the paste, without a question about its
+	// kind (final code review of 7q).
 	switch {
 	case modelID == "":
 	case kind != "" && kind != "openrouter" || existed && old.Kind != "openrouter":
@@ -180,6 +184,8 @@ func (a *App) keysAdd(ctx context.Context, name, kind, modelID string, replace b
 	case isCourseKey(name):
 		ms, _ := a.loadModels(nil, nil)
 		return courseKeyError(name, ms.courseKey(name, nil))
+	default:
+		kind = "openrouter"
 	}
 	if existed && !replace {
 		if !a.interactive() {
@@ -228,9 +234,6 @@ func (a *App) keysAdd(ctx context.Context, name, kind, modelID string, replace b
 		return fmt.Errorf("your key %q is for %s, and this one is for %s. Nothing changed. Give the new key a name of its own: kp keys add <name>",
 			old.Name, keys.KindName(old.Kind), keys.KindName(kind))
 	}
-	if modelID != "" && kind != "openrouter" {
-		return fmt.Errorf("this is a key for %s, and --model is for an OpenRouter key. Nothing changed", keys.KindName(kind))
-	}
 	k := keys.Key{Name: name, Kind: kind, Value: value, Added: a.Now()}
 	if err := a.saveKey(ctx, f, checks, k, existed); err != nil {
 		return err
@@ -241,6 +244,7 @@ func (a *App) keysAdd(ctx context.Context, name, kind, modelID string, replace b
 			return fmt.Errorf("kingo-pod saved your key %q, but not its model: %w. Choose it again: kp keys model %q %s", k.Name, err, k.Name, modelID)
 		}
 		fmt.Fprintf(a.Out, "  With it, the agents take the model %s, in every project.\n", keyModel{Model: model, From: fromChoice})
+		a.retentionNote(ctx, model)
 	case !existed: // a new key starts without one
 		a.forgetModel(k)
 	default: // a key that replaces one keeps its model
@@ -525,6 +529,17 @@ func (a *App) checkSays(k keys.Key, c keys.Check) string {
 	return c.Credit.String() + at
 }
 
+// keyActions are what kp keys offers for a key whose model is km: a
+// model to choose only for a key of one's own (a course key takes the
+// course's, which kp keys shows as a line).
+func keyActions(km keyModel) []choice {
+	todo := []choice{{"Check it now", "check"}}
+	if km.From != noModel && km.From != fromCourse {
+		todo = append(todo, choice{fmt.Sprintf("Choose its model (now %s)", km), "model"})
+	}
+	return append(todo, choice{"Replace it", "replace"}, choice{"Remove it", "remove"})
+}
+
 func (a *App) keysMenu(ctx context.Context) error {
 	f, checks, err := a.loadKeys()
 	if err != nil {
@@ -566,12 +581,11 @@ func (a *App) keysMenu(ctx context.Context) error {
 		return a.keysAdd(ctx, name, "", "", false)
 	}
 	k, _ := f.Find(picked)
-	todo := []choice{{"Check it now", "check"}}
-	if k.Kind == "openrouter" {
-		todo = append(todo, choice{fmt.Sprintf("Choose its model (now %s)", ms.of(k, nil)), "model"})
+	km := ms.of(k, nil)
+	if km.From == fromCourse {
+		fmt.Fprintf(a.Out, "Its model: %s.\n", km.which())
 	}
-	todo = append(todo, choice{"Replace it", "replace"}, choice{"Remove it", "remove"})
-	what, err := a.choose(fmt.Sprintf("What do you want to do with your key %q?", k.Name), todo)
+	what, err := a.choose(fmt.Sprintf("What do you want to do with your key %q?", k.Name), keyActions(km))
 	if err != nil {
 		return err
 	}

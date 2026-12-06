@@ -181,11 +181,17 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		if p.Course != "" {
 			forModel[p.Course] = spec
 		}
+		// a models.toml kp cannot read stops only a start with a key of
+		// one's own, whose model it names (final code review of 7q)
 		ms, err := a.loadModels(l, func() map[string]*course.Spec { return forModel })
-		if err != nil {
+		km := ms.of(key, p)
+		switch {
+		case km.From == fromBroken:
 			return err
+		case err != nil:
+			fmt.Fprintf(a.Err, "! %v.\n", err)
 		}
-		req.Model = ms.of(key, p).Model
+		req.Model = km.Model
 	}
 	if err := a.saveProjects(l); err != nil {
 		return err

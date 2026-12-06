@@ -548,8 +548,9 @@ choose, with more `kp projects` or `--key` picks it.
 
 A course key, the OpenRouter key kp names "course key" (or "course key
 2", …) and tells students to use, takes the course's model: that of the
-course whose project takes it, or of the one course on the laptop, else
-GLM 5.3 Flash. The course pays, so `kp keys` refuses another model for it.
+course whose project takes it, or of the one course kp installed on the
+laptop (a teacher's preview does not count), else GLM 5.3 Flash. The
+course pays, so `kp keys` refuses another model for it.
 A course names its model in the line of its key, with how many tokens the
 model holds (a student's kp needs no network for it at a start):
 
@@ -559,7 +560,11 @@ openrouter = { for = ["agents"], model = "openai/gpt-oss-20b", context = 131072 
 ```
 
 `kp course build` checks both at OpenRouter, and again only when they
-changed since the last build (`.kingo-pod-built` remembers them).
+changed since the last build (`.kingo-pod-built` remembers them). It
+refuses a model that no provider at OpenRouter serves with zero data
+retention (OpenRouter's list `/api/v1/endpoints/zdr`, without Safety
+Retention): the course's key must not send students' work to a provider
+that keeps it, as GLM does not.
 
 Every other OpenRouter key is the student's own. A model chosen for it
 counts in every project, also in a course's: `kp keys add <name> --model
@@ -569,8 +574,11 @@ course's model in a course's project and GLM 5.3 Flash elsewhere. kp looks
 the ID up in OpenRouter's list of models, which anyone may read (the
 request carries no key), and refuses a model without tools, one that
 kpc or kpo cannot reach (one key serves both), one that holds fewer than
-32000 tokens, and one that writes fewer than 32000 in one answer
-(OpenCode asks for that many). The choices live in
+100000 tokens (so that Claude Code always takes kp's window for
+compacting), and one that writes fewer than 32000 in one answer (OpenCode
+asks for that many). For a model that no provider serves with zero data
+retention, it says that the providers may keep what the agent sends, and
+takes it: the key is the student's. The choices live in
 `~/.config/kingo-pod/models.toml`, by the key's name, with the model's
 name and context, so a start needs no network; `keys.toml` stays as an
 older kp reads it, and no agent reaches either file. A session compacts at

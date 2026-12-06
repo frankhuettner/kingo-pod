@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -330,7 +331,7 @@ func TestLookUpModel(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		default:
 			fmt.Fprint(w, `{"data":[
-{"id":"openai/gpt-oss-20b","name":"OpenAI: gpt-oss-20b","context_length":131072,"top_provider":{"context_length":65536,"max_completion_tokens":32000},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"openai/gpt-oss-20b","name":"OpenAI: gpt-oss-20b","context_length":131072,"top_provider":{"context_length":120000,"max_completion_tokens":32000},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
 {"id":"short/answers","name":"Short","context_length":131072,"top_provider":{"context_length":131072,"max_completion_tokens":16384},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
 {"id":"openai/gpt-oss-120b","context_length":131072,"supported_parameters":["tools"]},
 {"id":"openai/gpt-oss-20b:batch","name":"batch","context_length":131072,"supported_parameters":["tools"],"endpoints":["/api/v1/batches"]},
@@ -345,7 +346,7 @@ func TestLookUpModel(t *testing.T) {
 	look := func(path, id string) (Model, error) { return LookUpModel(ctx, srv.Client(), srv.URL+path, id) }
 
 	// the smaller context of the two; a name, else the ID; no endpoints named: no check
-	if m, err := look("/", "openai/gpt-oss-20b"); err != nil || m != (Model{"openai/gpt-oss-20b", "OpenAI: gpt-oss-20b", 65536}) {
+	if m, err := look("/", "openai/gpt-oss-20b"); err != nil || m != (Model{"openai/gpt-oss-20b", "OpenAI: gpt-oss-20b", 120000}) {
 		t.Errorf("%+v %v", m, err)
 	}
 	if m, err := look("/", "openai/gpt-oss-120b"); err != nil || m != (Model{"openai/gpt-oss-120b", "openai/gpt-oss-120b", 131072}) {
@@ -356,7 +357,7 @@ func TestLookUpModel(t *testing.T) {
 		"openai/gpt-oss-20b-chat":  "and it serves only /api/v1/chat/completions",
 		"short/answers":            "short/answers writes at most 16384 tokens in one answer, and the agents may ask for 32000",
 		"openai/gpt-oss-21b":       "openai/gpt-oss-21b cannot use tools",
-		"tiny/model":               "tiny/model holds only 8192 tokens, and the agents need at least 32000",
+		"tiny/model":               "tiny/model holds only 8192 tokens, and the agents need at least 100000",
 		// only models the agents can take, closest first
 		"openai/gpt-oss-2b":   "OpenRouter has no model of this ID: openai/gpt-oss-2b. Did you mean openai/gpt-oss-20b, openai/gpt-oss-120b?",
 		"someone/else-entire": "OpenRouter has no model of this ID: someone/else-entire. Copy the ID from openrouter.ai/models",
@@ -448,5 +449,32 @@ func TestChoices(t *testing.T) {
 		if _, err := LoadChoices(path); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
+	}
+}
+
+// A model keeps nothing where an endpoint without Safety Retention takes
+// tools; the request carries no key.
+func TestKeepsNothing(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		fmt.Fprint(w, `{"data":[
+{"model_id":"a/zdr","safety_retention":false,"supported_parameters":["tools"]},
+{"model_id":"a/safety","safety_retention":true,"supported_parameters":["tools"]},
+{"model_id":"a/notools","safety_retention":false,"supported_parameters":["max_tokens"]}
+]}`)
+	}))
+	defer srv.Close()
+	for id, want := range map[string]bool{"a/zdr": true, "a/safety": false, "a/notools": false, "a/other": false} {
+		if got, err := KeepsNothing(context.Background(), srv.Client(), srv.URL, id); err != nil || got != want {
+			t.Errorf("%s: %v %v", id, got, err)
+		}
+	}
+	if slices.ContainsFunc(auth, func(a string) bool { return a != "" }) {
+		t.Errorf("a key in the request: %v", auth)
+	}
+	srv.Close()
+	if _, err := KeepsNothing(context.Background(), srv.Client(), srv.URL, "a/zdr"); !errors.Is(err, ErrOffline) {
+		t.Errorf("offline: %v", err)
 	}
 }

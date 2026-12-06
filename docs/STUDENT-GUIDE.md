@@ -434,7 +434,8 @@ of your projects should use the new key. For the course's project, run
 `kp projects`, pick it and choose **Choose its keys**. For a key you have
 already: run `kp keys`, pick the key and choose **Choose its model**.
 `kp keys` shows each key's model. Your key pays for the model, and a large
-model costs more for each question. A key of your own without a model
+model costs more for each question. kingo-pod tells you when the
+providers of a model may keep what your agent sends. A key of your own without a model
 takes the course's model in the course's project, and GLM 5.3 Flash
 elsewhere.
 

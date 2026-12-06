@@ -454,15 +454,15 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	if !r.Login && !r.anthropic() {
 		// Where Claude Code compacts a session (compactAt): it takes this
 		// only for a model it does not know, such as GLM.
-		at := r.compactAt()
-		n := strconv.Itoa(at)
+		n := strconv.Itoa(r.compactAt())
 		set["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = n
-		if r.Model.ID != "" && at >= 100_000 {
+		if r.Model.ID != "" {
 			// and this for one it knows, such as anthropic/claude-sonnet-5.5
 			// through OpenRouter (code.claude.com/docs, model configuration,
 			// "Context window behind an LLM gateway"), from 100000 to
-			// 1000000 (kingo 1.4, claude_key_window). Only for a model the
-			// student or the course chose: kingo-pod's own keeps what it had.
+			// 1000000 (kingo 1.4, claude_key_window): a chosen model holds
+			// keys.MinContext, 100000. Only for a model the student or the
+			// course chose: kingo-pod's own keeps what it had.
 			set["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = n
 		}
 	}

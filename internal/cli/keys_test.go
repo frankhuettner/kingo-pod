@@ -38,7 +38,18 @@ const fakeModels = `{"data":[
 {"id":"anthropic/claude-sonnet-5.5","name":"Anthropic: Claude Sonnet 5.5","context_length":1000000,"top_provider":{"context_length":1000000},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
 {"id":"anthropic/claude-sonnet-5.5:batch","name":"Anthropic: Claude Sonnet 5.5 (batch)","context_length":1000000,"supported_parameters":["tools"],"endpoints":["/api/v1/batches"]},
 {"id":"mistralai/pixtral-large-2502","name":"Mistral: Pixtral Large","context_length":131072,"supported_parameters":["max_tokens"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
-{"id":"tiny/small-8k","name":"Tiny 8k","context_length":8192,"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]}
+{"id":"tiny/small-8k","name":"Tiny 8k","context_length":8192,"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"mid/64k","name":"Mid 64k","context_length":65536,"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"keeps/everything","name":"Keeps Everything","context_length":200000,"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]}
+]}`
+
+// fakeZDR is OpenRouter's list of endpoints without data retention: none
+// for keeps/everything.
+const fakeZDR = `{"data":[
+{"model_id":"z-ai/glm-5.3-flash","safety_retention":false,"supported_parameters":["tools"]},
+{"model_id":"openai/gpt-oss-20b","safety_retention":false,"supported_parameters":["tools"]},
+{"model_id":"anthropic/claude-sonnet-5.5","safety_retention":false,"supported_parameters":["tools"]},
+{"model_id":"keeps/everything","safety_retention":true,"supported_parameters":["tools"]}
 ]}`
 
 // laptop is one fake laptop: a home folder that lasts across commands,
@@ -72,6 +83,7 @@ type laptop struct {
 	sockets   string                                                                 // the folder of the sessions' sockets; "": kp's
 	models    string                                                                 // OpenRouter's list of models; "": the fake one
 	lookup    func()                                                                 // what happens while kp looks up a model
+	zdr       string                                                                 // OpenRouter's endpoints without data retention; "": the fake one
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -94,6 +106,10 @@ func newLaptop(t *testing.T) *laptop {
 				l.lookup()
 			}
 			fmt.Fprint(w, fakeModels)
+			return
+		}
+		if r.URL.Path == "/api/v1/endpoints/zdr" {
+			fmt.Fprint(w, fakeZDR)
 			return
 		}
 		if r.URL.Path == "/v1/models" { // Anthropic's
@@ -169,6 +185,7 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
 		HTTP: localOnly(l.client()), OpenRouterURL: l.srv.URL, AnthropicURL: l.srv.URL + "/v1/models",
 		ModelsURL:     cmp.Or(l.models, l.srv.URL+"/api/v1/models"),
+		ZDRURL:        cmp.Or(l.zdr, l.srv.URL+"/api/v1/endpoints/zdr"),
 		Now:           func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
 		DiskEncrypted: func(context.Context) (bool, bool) { return l.encrypted, true },
 		GOOS:          l.goos,

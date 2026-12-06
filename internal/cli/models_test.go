@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,7 +95,8 @@ func TestKeysModelRefuses(t *testing.T) {
 		{"anthropic/claude-sonet-5.5", "", "OpenRouter has no model of this ID: anthropic/claude-sonet-5.5. Did you mean anthropic/claude-sonnet-5.5?"},
 		{"mistralai/pixtral-large-2502", "", "mistralai/pixtral-large-2502 cannot use tools, and the agents work with tools"},
 		{"anthropic/claude-sonnet-5.5:batch", "", "kpc and kpo both need /api/v1/messages and /api/v1/chat/completions, and it serves only /api/v1/batches"},
-		{"tiny/small-8k", "", "tiny/small-8k holds only 8192 tokens, and the agents need at least 32000"},
+		{"tiny/small-8k", "", "tiny/small-8k holds only 8192 tokens, and the agents need at least 100000"},
+		{"mid/64k", "", "mid/64k holds only 65536 tokens, and the agents need at least 100000"},
 		{"openai/gpt-oss-20b", "http://127.0.0.1:1/none", "kingo-pod could not reach OpenRouter to look up the model openai/gpt-oss-20b. Try again when this laptop is online. Nothing changed"},
 	} {
 		t.Run(c.id+c.models, func(t *testing.T) {
@@ -149,9 +151,15 @@ func TestKeysModelRefuses(t *testing.T) {
 		t.Errorf("an existing Anthropic key: %d %q", r.code, r.err)
 	}
 	l.models = ""
+	// with --model the key is OpenRouter's: another one is refused at the
+	// paste, and kp asks nothing about its kind
 	r = l.run(anthropicKey+"\n", "keys", "add", "claude 2", "--model", "anthropic/claude-sonnet-5.5")
-	if r.code != 1 || !strings.Contains(r.err, "this is a key for Anthropic, and --model is for an OpenRouter key. Nothing changed") {
+	if r.code != 1 || !strings.Contains(r.err, "this looks like a key for Anthropic, not for OpenRouter. Nothing changed") {
 		t.Errorf("a pasted Anthropic key: %d %q", r.code, r.err)
+	}
+	r = l.run("xyz-0123456789abcdef0123456789\n", "keys", "add", "other", "--model", "anthropic/claude-sonnet-5.5")
+	if r.code != 1 || !strings.Contains(r.err, "OpenRouter does not accept this key") {
+		t.Errorf("a key of no known kind: %d %q", r.code, r.err)
 	}
 }
 
@@ -271,7 +279,9 @@ func TestCourseKeyTakesTheCoursesModel(t *testing.T) {
 	if r := l.run("", "keys", "model", "course key"); r.code != 0 || r.out != "Your key \"course key\" is a course key. Its agents take the course's model, openai/gpt-oss-20b.\n" {
 		t.Errorf("show: %d %q %q", r.code, r.out, r.err)
 	}
-	// a course key that no project takes: the one course on this laptop
+	// a course key that no project takes: the one course kp installed on
+	// this laptop, also beside a teacher's preview
+	installCourse(t, l, "", "abp-fmba-2027-preview", "1.0.0", "First version.", nil)
 	l.run(goodKey+"\n", "keys", "add", "course key 2")
 	if r := l.run("", "keys"); !strings.Contains(r.out, "course key     openrouter · sk-or-v1-…3f9a · model openai/gpt-oss-20b, the course abp-fmba-2027's · ") ||
 		!strings.Contains(r.out, "course key 2   openrouter · sk-or-v1-…3f9a · model openai/gpt-oss-20b, the course abp-fmba-2027's · ") {
@@ -371,7 +381,8 @@ func TestCourseBuildChecksTheModel(t *testing.T) {
 		{`openrouter = { for = ["agents"], model = "openai/gpt-oss-20b" }`, "the key openrouter names the model openai/gpt-oss-20b, but not how many tokens it holds"},
 		{`openrouter = { for = ["agents"], model = "openai/gpt-oss-20b", context = 150000 }`, "says that openai/gpt-oss-20b holds 150000 tokens, but OpenRouter says it holds 131072. Write context = 131072"},
 		{`openrouter = { for = ["agents"], model = "anthropic/claude-sonet-5.5", context = 131072 }`, "Did you mean anthropic/claude-sonnet-5.5?"},
-		{`openrouter = { for = ["agents"], model = "tiny/small-8k", context = 32000 }`, "tiny/small-8k holds only 8192 tokens"},
+		{`openrouter = { for = ["agents"], model = "tiny/small-8k", context = 100000 }`, "tiny/small-8k holds only 8192 tokens"},
+		{`openrouter = { for = ["agents"], model = "keeps/everything", context = 200000 }`, "no provider of keeps/everything at OpenRouter promises to keep nothing of what it gets (zero data retention). The course's key must not send your students' work to a provider that keeps it"},
 	} {
 		setKeyLine(t, dir, line, c.line)
 		line = c.line
@@ -487,5 +498,61 @@ func TestKcModelOfTheCourseItTakes(t *testing.T) {
 	setKeyLine(t, filepath.Join(l.places.Courses(), "abp-fmba-2027", "1.0.0"), starterKeyLine, gptLine)
 	if _, s := startEnv(t, l, dir); s["ANTHROPIC_MODEL"] != "z-ai/glm-5.3-flash" {
 		t.Errorf("the model of a version the project is past: %v", s["ANTHROPIC_MODEL"])
+	}
+}
+
+// For a model that no provider keeps nothing of, kp keys says so, and
+// takes it: the student's own key pays.
+func TestKeysModelThatKeeps(t *testing.T) {
+	l := newLaptop(t)
+	r := l.run(goodKey+"\n", "keys", "add", "mine", "--model", "keeps/everything")
+	note := "  The providers of Keeps Everything at OpenRouter may keep what your agent sends: none of them promises to keep nothing.\n"
+	if r.code != 0 || !strings.Contains(r.out, note) {
+		t.Errorf("add: %d %q %q", r.code, r.out, r.err)
+	}
+	if r := l.run("", "keys", "model", "mine", "openai/gpt-oss-20b"); r.code != 0 || strings.Contains(r.out, "may keep") {
+		t.Errorf("a model that keeps nothing: %q", r.out)
+	}
+	if r := l.run("", "keys", "model", "mine", "keeps/everything"); r.code != 0 || !strings.Contains(r.out, note) {
+		t.Errorf("model: %q", r.out)
+	}
+	l.zdr = "http://127.0.0.1:1/none"
+	if r := l.run("", "keys", "model", "mine", "openai/gpt-oss-20b"); r.code != 0 || !strings.Contains(r.out, "kingo-pod could not ask OpenRouter whether the providers of OpenAI: gpt-oss-20b keep what your agent sends") {
+		t.Errorf("offline: %q", r.out)
+	}
+}
+
+// A models.toml kp cannot read stops only a start with a key of one's own;
+// with a course key or an Anthropic key the agent starts, with one line.
+func TestBrokenModelsFileStopsOnlyOwnKeys(t *testing.T) {
+	cannot := "! kingo-pod cannot read the models of your keys (~/.config/kingo-pod/models.toml)"
+	for _, c := range []struct{ name, key string }{{"course key", goodKey}, {"claude", anthropicKey}} {
+		l := newLaptop(t)
+		l.run(c.key+"\n", "keys", "add", c.name)
+		dir := newProject(t, l, "practice")
+		installed(t, l, "nono", "claude")
+		os.WriteFile(l.places.ModelsFile(), []byte("[key.mine\n"), 0o600)
+		if r := l.run("", "kpc", dir); r.code != 0 || strings.Count(r.err, cannot) != 1 {
+			t.Errorf("%s: %d %q", c.name, r.code, r.err)
+		}
+		// nothing to forget for a key that is not OpenRouter's
+		if c.name == "claude" {
+			if r := l.run("", "keys", "remove", "claude", "--yes"); r.code != 0 || strings.Contains(r.err, "could not forget") {
+				t.Errorf("remove: %d %q", r.code, r.err)
+			}
+		}
+	}
+}
+
+// kp keys offers a model to choose only where one can be chosen.
+func TestKeyActions(t *testing.T) {
+	has := func(km keyModel) bool {
+		return slices.ContainsFunc(keyActions(km), func(c choice) bool { return c.value == "model" })
+	}
+	if has(keyModel{From: fromCourse, Course: "abp-fmba-2027"}) || has(keyModel{}) {
+		t.Error("a model to choose for a course key or an Anthropic key")
+	}
+	if !has(keyModel{From: fromKingo}) || !has(keyModel{From: fromChoice}) {
+		t.Error("no model to choose for a key of one's own")
 	}
 }

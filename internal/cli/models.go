@@ -75,29 +75,38 @@ func (m keyModel) String() string {
 // keys: "model GLM 5.3 Flash, the course abp-fmba-2027's"; "" for a key
 // of another kind.
 func (m keyModel) words() string {
-	switch {
-	case m.From == noModel:
+	if m.From == noModel {
 		return ""
-	case m.From == fromBroken:
-		return "model unknown: kingo-pod cannot read models.toml"
-	case m.From == fromCourse && m.Course != "":
-		return fmt.Sprintf("model %s, the course %s's", m, m.Course)
-	case m.From == fromCourse:
-		return fmt.Sprintf("model %s, the course's", m)
-	case m.From == fromKingo:
-		return fmt.Sprintf("model %s, or the course's in its project", m)
 	}
-	return "model " + m.String()
+	return "model " + m.which()
+}
+
+// which says the model and where it comes from: "GLM 5.3 Flash, the
+// course abp-fmba-2027's".
+func (m keyModel) which() string {
+	switch m.From {
+	case fromBroken:
+		return "unknown: kingo-pod cannot read models.toml"
+	case fromCourse:
+		if m.Course != "" {
+			return fmt.Sprintf("%s, the course %s's", m, m.Course)
+		}
+		return fmt.Sprintf("%s, the course's", m)
+	case fromKingo:
+		return fmt.Sprintf("%s, or the course's in its project", m)
+	}
+	return m.String()
 }
 
 // models tells the model of each key, from what it reads once per command
 // and only when it needs it (code review of 7q): the student's choices,
 // the projects, and the courses on this laptop.
 type models struct {
-	chosen   keys.Choices
-	err      error // models.toml cannot be read
-	projects func() *project.List
-	courses  func() map[string]*course.Spec
+	chosen    keys.Choices
+	err       error // models.toml cannot be read
+	projects  func() *project.List
+	courses   func() map[string]*course.Spec
+	installed func() []course.Install // the courses kp installed (courses.toml)
 }
 
 // loadModels reads the student's choices; l are the projects (nil: read
@@ -112,6 +121,13 @@ func (a *App) loadModels(l *project.List, courses func() map[string]*course.Spec
 	if courses == nil {
 		m.courses = sync.OnceValue(a.coursesHere)
 	}
+	m.installed = sync.OnceValue(func() []course.Install {
+		list, err := course.LoadInstalls(a.Places.CoursesFile())
+		if err != nil {
+			return nil
+		}
+		return list.Courses
+	})
 	if m.chosen, m.err = keys.LoadChoices(a.Places.ModelsFile()); m.err != nil {
 		m.err = fmt.Errorf("kingo-pod cannot read the models of your keys (%s): %w. Correct the file, or delete it and choose the models again: kp keys model <name> <ID>", a.short(a.Places.ModelsFile()), m.err)
 	}
@@ -136,7 +152,8 @@ func (a *App) coursesHere() map[string]*course.Spec {
 // courseKey is the model of the course key name in here (the project of
 // this start, or nil): the model of the course of here if it takes the
 // key, else of the first project's that takes it, else of the one course
-// on this laptop; kingo-pod's own when there is none of these.
+// kp installed on this laptop; kingo-pod's own when there is none of
+// these.
 func (m *models) courseKey(name string, here *project.Project) keyModel {
 	return m.ofCourse(m.courseOf(keys.ID(name), here), fromCourse)
 }
@@ -154,10 +171,10 @@ func (m *models) courseOf(id string, here *project.Project) string {
 			}
 		}
 	}
-	if courses := m.courses(); len(courses) == 1 {
-		for name := range courses {
-			return name
-		}
+	// installed only: a teacher's preview is no course a student's key
+	// pays for (final code review of 7q)
+	if in := m.installed(); len(in) == 1 {
+		return in[0].Name
 	}
 	return ""
 }
@@ -246,9 +263,12 @@ func (a *App) changeModel(id string, m keys.Model) error {
 	})
 }
 
-// forgetModel forgets the model chosen for k, if there is one: a key that
-// is removed, or new under an old name.
+// forgetModel forgets the model chosen for the OpenRouter key k, if there
+// is one: a key that is removed, or new under an old name.
 func (a *App) forgetModel(k keys.Key) {
+	if k.Kind != "openrouter" {
+		return
+	}
 	if err := a.changeModel(k.ID(), keys.Model{}); err != nil {
 		fmt.Fprintf(a.Err, "! kingo-pod could not forget the model of the key %q: %v\n", k.Name, err)
 	}
@@ -320,6 +340,27 @@ func (a *App) keysModel(ctx context.Context, name, id string) error {
 		fmt.Fprintf(a.Out, "✓ With your key %q, the agents take the course's model in its project, and %s elsewhere.\n", k.Name, agent.ModelName)
 	} else {
 		fmt.Fprintf(a.Out, "✓ With your key %q, the agents take the model %s now, in every project.\n", k.Name, keyModel{Model: m, From: fromChoice})
+		a.retentionNote(ctx, m)
 	}
 	return nil
+}
+
+// retentionNote says, for a model a student chose for a key of their own,
+// when no provider of it at OpenRouter promises to keep nothing (zero
+// data retention): kingo-pod's model was chosen as one that has such
+// providers (Entscheidungen, 2 Nov 2026), as a course's key requires.
+func (a *App) retentionNote(ctx context.Context, chosen keys.Model) {
+	m := keyModel{Model: chosen, From: fromChoice}
+	switch none, err := a.keepsNothing(ctx, m.ID); {
+	case err != nil:
+		fmt.Fprintf(a.Out, "  kingo-pod could not ask OpenRouter whether the providers of %s keep what your agent sends: %v. They may.\n", m, err)
+	case !none:
+		fmt.Fprintf(a.Out, "  The providers of %s at OpenRouter may keep what your agent sends: none of them promises to keep nothing.\n", m)
+	}
+}
+
+// keepsNothing asks OpenRouter whether a provider of the model id keeps
+// nothing of what it gets (keys.KeepsNothing).
+func (a *App) keepsNothing(ctx context.Context, id string) (bool, error) {
+	return keys.KeepsNothing(ctx, a.HTTP, a.ZDRURL, id)
 }

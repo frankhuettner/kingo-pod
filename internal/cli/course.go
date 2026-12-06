@@ -453,8 +453,8 @@ func fileSize(n int64) string {
 
 // checkCourseModel asks OpenRouter about the model the course's key names
 // for its agents (part 7q), as kp keys does for a student's key: it must
-// be there, both agents must reach it, and it must hold the context its
-// line says, at most. Not again when the last build (last, or nil)
+// be there, both agents must reach it, it must hold the context its line
+// says, at most, and a provider of it must keep nothing of what it gets. Not again when the last build (last, or nil)
 // checked the same model and context: an unchanged course builds offline.
 func (a *App) checkCourseModel(ctx context.Context, want keys.Model, last *course.Built) error {
 	if want.ID == "" || last != nil && last.Model == want.ID && last.Context == want.Context {
@@ -466,6 +466,16 @@ func (a *App) checkCourseModel(ctx context.Context, want keys.Model, last *cours
 		return fmt.Errorf("the model of the key openrouter in %s: %w", course.SpecFile, err)
 	case want.Context > m.Context:
 		return fmt.Errorf("the key openrouter in %s says that %s holds %d tokens, but OpenRouter says it holds %d. Write context = %d", course.SpecFile, m.ID, want.Context, m.Context, m.Context)
+	}
+	// the course pays, and its key enforces zero data retention, as
+	// kingo-pod's model passes it (Entscheidungen, 2 Nov 2026)
+	switch none, err := a.keepsNothing(ctx, want.ID); {
+	case errors.Is(err, keys.ErrOffline):
+		return fmt.Errorf("the model of the key openrouter in %s: kp course build asks OpenRouter whether a provider of it keeps nothing, and OpenRouter did not answer. Try again when this computer is online", course.SpecFile)
+	case err != nil:
+		return fmt.Errorf("the model of the key openrouter in %s: %w", course.SpecFile, err)
+	case !none:
+		return fmt.Errorf("no provider of %s at OpenRouter promises to keep nothing of what it gets (zero data retention). The course's key must not send your students' work to a provider that keeps it. Choose another model in the line of the key openrouter in %s", want.ID, course.SpecFile)
 	}
 	return nil
 }
