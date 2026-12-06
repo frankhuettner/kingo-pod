@@ -433,7 +433,7 @@ func TestRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(f.called("exec", c.Container("postgres"), "pg_isready")) == 0 ||
-		len(f.called("restart", "-t", "10", c.Container("n8n"))) != 1 || len(f.called("restart", "-t", "10", c.Container("langflow"))) != 1 {
+		len(f.called("restart", "-t", "10", c.Container("n8n"))) != 1 || len(f.called("restart", "-t", "30", c.Container("langflow"))) != 1 {
 		t.Errorf("restart of PostgreSQL: %v", f.calls)
 	}
 }
@@ -453,7 +453,8 @@ func TestUpRestartsAppsOnANewPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, app := range []string{"n8n", "langflow"} {
-		if len(f.called("restart", "-t", "10", c.Container(app))) != 1 {
+		a, _ := Lookup(app)
+		if len(f.called("restart", "-t", a.wait(), c.Container(app))) != 1 {
 			t.Errorf("%s: %v", app, f.calls)
 		}
 	}

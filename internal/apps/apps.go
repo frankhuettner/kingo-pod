@@ -127,6 +127,10 @@ var table = []App{
 	{Name: "langflow", Label: "Langflow", Port: 7860, Health: "/health", Data: "/app/data", Item: "flow",
 		KeepID: "1000:1000", Folder: FilesForApps + ":/" + FilesForApps, DB: true, Keys: true, Memory: 1536, Disk: 2660,
 		Anew: "an empty Langflow: your flows go", Holds: "flows and variables",
+		// right after its start Langflow ends its startup work before it
+		// stops, longer than 10 s: Podman killed it at a down straight
+		// after an up (CI run 47605223356); a usual stop takes 1–3 s
+		Stop: 30,
 		Logs: []string{"vertex_build", "transaction"},
 		// Langflow 1.13.2 (CI runs 46858599710, 46860816784): its key's
 		// last use, its scheduler's leases, and its examples, which it
