@@ -183,9 +183,12 @@ func (a *App) callEnv(call *courseCall) []string {
 	if a.Environ != nil {
 		env = slices.Clone(a.Environ())
 	}
+	// the way to PostgreSQL is the agent's, whole: a PGSERVICE or
+	// PGHOSTADDR of the student's would lead elsewhere
+	ownPG := slices.ContainsFunc(set, func(s [2]string) bool { return s[0] == "PGHOST" })
 	env = slices.DeleteFunc(env, func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return slices.ContainsFunc(set, func(s [2]string) bool { return s[0] == name })
+		return ownPG && strings.HasPrefix(name, "PG") || slices.ContainsFunc(set, func(s [2]string) bool { return s[0] == name })
 	})
 	for _, s := range set {
 		env = append(env, s[0]+"="+s[1])

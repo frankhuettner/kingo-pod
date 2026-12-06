@@ -145,11 +145,11 @@ func TestCourseCommandGetsTheAgentsWay(t *testing.T) {
 	dir := practice(t, l)
 	name := "abp-fmba-2027"
 	installCourse(t, l, dir, name, "1.0.0", "First.", map[string]string{
-		course.SpecFile:     withApps(withCommand(name)),
-		"commands/hello.sh": "env | grep -E '^(N8N_|PG)' | sort > \"$KINGO_PROJECT/env.txt\"\n",
+		course.SpecFile:     strings.Replace(withApps(withCommand(name)), `on = ["n8n"]`, `on = ["n8n", "langflow"]`, 1),
+		"commands/hello.sh": "env | grep -E '^(N8N_|LANGFLOW_|PG)' | sort > \"$KINGO_PROJECT/env.txt\"\n",
 	})
 	l.cwd = dir
-	l.parent = []string{"PATH=/usr/bin:/bin", "N8N_API_KEY=the student's own"}
+	l.parent = []string{"PATH=/usr/bin:/bin", "N8N_API_KEY=the student's own", "PGSERVICE=elsewhere"}
 	run := func() string {
 		t.Helper()
 		a, _ := l.app()
@@ -160,15 +160,18 @@ func TestCourseCommandGetsTheAgentsWay(t *testing.T) {
 		return read(t, filepath.Join(dir, "env.txt"))
 	}
 	// before kp up: nothing of kingo-pod's, the student's own stays
-	if got := run(); got != "N8N_API_KEY=the student's own\n" {
+	if got := run(); got != "N8N_API_KEY=the student's own\nPGSERVICE=elsewhere\n" {
 		t.Errorf("before kp up:\n%s", got)
 	}
 	var sec apps.Secrets
 	sec.Postgres.Agent, sec.N8n.AgentKey, sec.N8n.KingoKey = "agent-pw", "agent-key", "kingo-key"
+	sec.Langflow.APIKey = "langflow-key"
 	if err := apps.SaveSecrets(l.places.AppsSecrets(name), sec); err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Join([]string{"N8N_API_KEY=agent-key", "N8N_BASE_URL=http://127.0.0.1:7706",
+	// the student's PGSERVICE goes: it would lead elsewhere
+	want := strings.Join([]string{"LANGFLOW_API_KEY=langflow-key", "LANGFLOW_BASE_URL=http://127.0.0.1:9888",
+		"N8N_API_KEY=agent-key", "N8N_BASE_URL=http://127.0.0.1:7706",
 		"PGDATABASE=classroom", "PGHOST=127.0.0.1", "PGPASSWORD=agent-pw", "PGPORT=7460", "PGUSER=agent", ""}, "\n")
 	if got := run(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
