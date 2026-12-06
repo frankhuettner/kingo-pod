@@ -425,6 +425,9 @@ func putFlowAs(ctx context.Context, key api, id string, f map[string]any) error 
 	case status(err) != http.StatusNotFound:
 		return err
 	}
+	if err := FlowIDProblem(id); err != nil { // a new flow only: one there keeps its ID
+		return err
+	}
 	delete(f, "user_id")
 	err = key.do(ctx, "POST", "/api/v1/flows/", f, nil)
 	if _, ok := f["folder_id"]; ok && status(err)/100 == 4 {
