@@ -18,13 +18,15 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
-// Backups of a course's project (plan of step 4, part 4f): before kc and
-// ko, before the apps start in new versions, and on the student's word.
-// kingo undo (part 4g) brings them back.
+// Backups of a project (plan of step 4, part 4f): before kc and ko, before
+// the apps start in new versions, and on the student's word. kingo undo
+// (part 4g) brings them back. A project without a course has backups of
+// its files too (part 7o), as the project of a course without apps.
 
 // toBackUp is what a backup takes.
 type toBackUp struct {
 	course, version string // the course, and its version in the project
+	id              string // the project: its backups without a course (backupsOf)
 	dir             string // the project; "": no files
 	outOfGit        []string
 	apps            *apps.Course // nil: no apps, or no Podman
@@ -57,7 +59,11 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 	if t.apps != nil {
 		about.Apps = t.apps.From
 	}
-	mk, err := backup.Begin(a.Places.Backups(t.course), about)
+	into, err := a.backupsOf(&project.Project{Course: t.course, ID: t.id})
+	if err != nil {
+		return nil, err
+	}
+	mk, err := backup.Begin(into, about)
 	if err != nil {
 		return nil, err
 	}
@@ -71,8 +77,11 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 			if err == nil {
 				err = mk.PartSummed(backup.Files, snap.Sum, func(w io.Writer) error { return snap.Pack(t.dir, w) })
 			}
-			if err != nil {
-				mk.Miss("your files are not in the backup: " + err.Error())
+			switch lack := "your files are not in the backup: "; {
+			case errors.Is(err, project.ErrTooMany): // until the student makes room
+				mk.MissLasting(backup.TooBig, lack+err.Error())
+			case err != nil:
+				mk.Miss(lack + err.Error())
 			}
 		})
 	}
@@ -197,31 +206,39 @@ func (a *App) backUpApps(ctx context.Context, mk *backup.Making, c apps.Course, 
 }
 
 // wait waits for the backup to end, and says what went wrong; what names
-// the backup: "before this session".
+// the backup: "before this session". What the newest backup before lacked
+// for the same lasting reason (backup.About.Said), such as files over
+// project.MaxCommit, the student heard already (code review of 7o).
 func (b *backingUp) wait(a *App, what string) {
 	if b == nil {
 		return
 	}
 	<-b.done
-	switch {
-	case b.err != nil:
+	if b.err != nil {
 		fmt.Fprintf(a.Err, "! kingo-pod could not make the backup %s: %v\n", what, b.err)
-	case b.kept && len(b.about.Missing) > 0:
-		fmt.Fprintf(a.Err, "! The backup %s is not complete.\n", what)
-		for _, m := range b.about.Missing {
-			fmt.Fprintf(a.Err, "  %s.\n", upper(m))
-		}
+		return
+	}
+	if !b.kept {
+		return
+	}
+	lacks := b.about.Unsaid()
+	if len(lacks) == 0 {
+		return
+	}
+	fmt.Fprintf(a.Err, "! The backup %s is not complete.\n", what)
+	for _, m := range lacks {
+		fmt.Fprintf(a.Err, "  %s.\n", upper(m))
 	}
 }
 
-// sessionBackup starts the backup before a session in the project p of a
-// course: with its apps, when kc started them (s). It says so when it
-// takes a while.
+// sessionBackup starts the backup before a session in the project p: with
+// its course's apps, when kc started them (s). It says so when it takes a
+// while.
 func (a *App) sessionBackup(ctx context.Context, p *project.Project, outOfGit []string, s *startingApps) *backingUp {
-	if p.Course == "" || a.DryRun() {
+	if a.DryRun() {
 		return nil
 	}
-	t := toBackUp{course: p.Course, version: p.CourseVersion, dir: p.Dir, outOfGit: outOfGit, why: backup.Session}
+	t := toBackUp{course: p.Course, version: p.CourseVersion, id: p.ID, dir: p.Dir, outOfGit: outOfGit, why: backup.Session}
 	if s != nil {
 		t.apps, t.m = &s.c, s.m
 	}
@@ -277,7 +294,7 @@ func (a *App) backupCmd() *cobra.Command {
 }
 
 func (a *App) backupNow(ctx context.Context, want string, executions bool) error {
-	p, err := a.backupProject(want)
+	p, err := a.wantProject(want, backupsBelong)
 	if err != nil {
 		return err
 	}
@@ -292,10 +309,41 @@ func (a *App) backupNow(ctx context.Context, want string, executions bool) error
 	return nil
 }
 
-// lastBackup says when the newest backup of the course was made, and why;
-// "" when there is none.
-func (a *App) lastBackup(course string) string {
-	list, err := backup.List(a.Places.Backups(course))
+// backupsOf is the folder of the backups of the project p: its course's,
+// or its own without a course (ownBackups).
+func (a *App) backupsOf(p *project.Project) (string, error) {
+	if p.Course != "" {
+		return a.Places.Backups(p.Course), nil
+	}
+	return a.ownBackups(p.ID)
+}
+
+// ownBackups is the folder of the backups of the project id, one without
+// a course, by its ID (part 7o). An ID that project.NewID cannot make
+// (empty, "..", a slash) has none: never a folder above them, which kp
+// projects remove would delete.
+func (a *App) ownBackups(id string) (string, error) {
+	if !project.ValidID(id) {
+		return "", fmt.Errorf("kingo-pod keeps no backups for the project ID %q, which is not one that kingo-pod makes", id)
+	}
+	return a.Places.ProjectBackups(id), nil
+}
+
+// moments are the backups of the project p, newest first: those that hold
+// something (backup.About.Empty).
+func (a *App) moments(p *project.Project) ([]backup.About, error) {
+	into, err := a.backupsOf(p)
+	if err != nil {
+		return nil, err
+	}
+	list, err := backup.List(into)
+	return slices.DeleteFunc(list, backup.About.Empty), err
+}
+
+// lastBackup says when the newest backup of the project p was made, and
+// why; "" when there is none.
+func (a *App) lastBackup(p *project.Project) string {
+	list, err := a.moments(p)
 	if err != nil || len(list) == 0 {
 		return ""
 	}

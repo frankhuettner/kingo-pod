@@ -436,3 +436,156 @@ func TestSnapshotList(t *testing.T) {
 		t.Errorf("empty: %v %v", files, err)
 	}
 }
+
+// Begin needs a folder: "" would put the backup where kp runs (code review
+// of 7o).
+func TestBeginWithoutAFolder(t *testing.T) {
+	if _, err := Begin("", About{}); err == nil {
+		t.Error("a backup without a folder")
+	}
+}
+
+// Move puts the backups of a project without a course among those of its
+// course, one whose name the course has under a free one; the folder stays,
+// with its lock, which a waiting Begin may hold (code review of 7o).
+func TestMove(t *testing.T) {
+	root := t.TempDir()
+	from, to := filepath.Join(root, "projects", "abcdefgh23"), filepath.Join(root, "abp")
+	when := time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)
+	first, _ := making(t, from, Session, when, map[string]string{Files: "first"})
+	second, _ := making(t, from, Saved, when.Add(time.Minute), map[string]string{Files: "second"})
+	taken := filepath.Base(first.Dir)
+	os.MkdirAll(filepath.Join(to, taken), 0o700)
+	os.MkdirAll(filepath.Join(from, makingPrefix+"x"), 0o700) // one that was stopped
+
+	if err := Move(from, to); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	list, _ := List(to)
+	for _, b := range list {
+		names = append(names, filepath.Base(b.Dir))
+	}
+	if want := []string{filepath.Base(second.Dir), taken + "-2"}; !slices.Equal(names, want) {
+		t.Errorf("moved: %v, want %v", names, want)
+	}
+	if entries, err := os.ReadDir(from); err != nil || len(entries) != 1 || entries[0].Name() != lockFile {
+		t.Errorf("what stays in the folder: %v %v", entries, err)
+	}
+	if err := Move(filepath.Join(root, "none"), to); err != nil {
+		t.Errorf("nothing to move: %v", err)
+	}
+}
+
+// Remove deletes the backups under the lock, then the lock and the folder.
+func TestRemove(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "abcdefgh23")
+	making(t, dir, Session, time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC), map[string]string{Files: "x"})
+	if err := Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Error("the folder stayed")
+	}
+	if err := Remove(dir); err != nil {
+		t.Errorf("nothing to remove: %v", err)
+	}
+	if os.Getuid() == 0 {
+		return // root deletes in a read-only folder
+	}
+	b, _ := making(t, dir, Session, time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC), map[string]string{Files: "x"})
+	os.Chmod(b.Dir, 0o500)
+	t.Cleanup(func() { os.Chmod(b.Dir, 0o700) })
+	if err := Remove(dir); err == nil {
+		t.Error("a backup it could not delete, without an error")
+	}
+}
+
+// A lack for a lasting reason is said once: Finish puts its key in Said
+// when the newest backup before lacked the same; another lack is said
+// every time, and so is every lack of a backup the student asked for
+// (code review of 7o).
+func TestSaidOnce(t *testing.T) {
+	dir := t.TempDir()
+	when := time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)
+	const big, failed = "your files are not in the backup: too big", "the database n8n is not in the backup: it failed"
+	lacking := func(i int, why string, lasting bool) About {
+		t.Helper()
+		at := when.Add(time.Duration(i) * time.Hour)
+		m, err := Begin(dir, About{When: at, Why: why})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.PartBytes(Database("classroom"), []byte{byte(i)}) // other data each time: it is kept
+		if lasting {
+			m.MissLasting(TooBig, big)
+		}
+		m.Miss(failed)
+		b, kept, err := m.Finish(at)
+		if err != nil || !kept {
+			t.Fatalf("%d: kept %v, %v", i, kept, err)
+		}
+		return b
+	}
+	if b := lacking(0, Session, true); len(b.Said) != 0 || b.Lasting[TooBig] != big || !slices.Equal(b.Unsaid(), []string{failed, big}) {
+		t.Errorf("the first: %+v", b)
+	}
+	if b := lacking(1, Session, true); !slices.Equal(b.Said, []string{TooBig}) || !slices.Equal(b.Unsaid(), []string{failed}) {
+		t.Errorf("the second: said %v, unsaid %v", b.Said, b.Unsaid())
+	}
+	if b := lacking(2, Saved, true); len(b.Said) != 0 {
+		t.Errorf("one the student asked for: said %v", b.Said)
+	}
+	if b := lacking(3, Session, false); len(b.Said) != 0 {
+		t.Errorf("without it: said %v", b.Said)
+	}
+	if b := lacking(4, Session, true); len(b.Said) != 0 {
+		t.Errorf("again after one without it: said %v", b.Said)
+	}
+	if list, _ := List(dir); len(list) != 5 || list[0].Lasting[TooBig] != big {
+		t.Errorf("about.toml: %+v", list)
+	}
+}
+
+// A backup that holds nothing is no moment: one the student asked for is
+// not kept, and Has does not count one (code review of 7o).
+func TestEmpty(t *testing.T) {
+	dir := t.TempDir()
+	when := time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)
+	for _, why := range []string{Session, Saved} {
+		m, err := Begin(dir, About{When: when, Why: why})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.MissLasting(TooBig, "too big")
+		b, kept, err := m.Finish(when)
+		if err != nil || !b.Empty() || kept != (why == Session) {
+			t.Errorf("%s: kept %v, %+v, %v", why, kept, b, err)
+		}
+	}
+	if list, _ := List(dir); len(list) != 1 || Has(dir) {
+		t.Errorf("an empty one counts: %+v %v", list, Has(dir))
+	}
+}
+
+// Has finds a backup that holds something: the lock, and one being made,
+// are none (code review of 7o).
+func TestHas(t *testing.T) {
+	dir := t.TempDir()
+	if Has(dir) || Has(filepath.Join(dir, "none")) {
+		t.Error("a backup in an empty folder")
+	}
+	unlock, err := lockDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	os.MkdirAll(filepath.Join(dir, makingPrefix+"x"), 0o700)
+	if Has(dir) {
+		t.Error("the lock, or one being made, is a backup")
+	}
+	making(t, dir, Session, time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC), map[string]string{Files: "x"})
+	if !Has(dir) {
+		t.Error("no backup")
+	}
+}

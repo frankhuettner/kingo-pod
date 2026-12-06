@@ -267,15 +267,129 @@ func TestUndoNewerApps(t *testing.T) {
 	}
 }
 
+// momentsOf are the moments kp undo saved of the project in dir, newest
+// first.
+func momentsOf(t *testing.T, l *laptop, dir string) []backup.About {
+	t.Helper()
+	p, _ := projects(t, l).Find(dir, l.places.Home)
+	if p == nil {
+		t.Fatalf("no project in %s", dir)
+	}
+	a, _ := l.app()
+	list, err := a.moments(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+// kp undo in a project without a course brings its files back, as in the
+// project of a course without apps (part 7o).
 func TestUndoWithoutCourse(t *testing.T) {
 	l := newLaptop(t)
-	dir := filepath.Join(l.places.Home, "mine")
+	dir := newProject(t, l, "mine")
+	r := l.run("", "undo", dir)
+	if r.code != 0 || r.out != "kingo-pod has saved no moment of mine yet. It saves one before each session.\n" {
+		t.Fatalf("no moment: %d %q %s", r.code, r.out, r.err)
+	}
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("first"), 0o644)
+	if r = l.run("", "undo", dir, "--to", "now"); r.code != 0 {
+		t.Fatalf("save: %d %s", r.code, r.err)
+	}
+	r = l.run("", "undo", dir)
+	if r.code != 0 || r.out != "kingo-pod saved these moments of mine:\n  today 11:40      saved by you\nTo bring one back, run kp undo in a terminal.\n" {
+		t.Errorf("the list: %d %q %s", r.code, r.out, r.err)
+	}
+	list := momentsOf(t, l, dir)
+	if len(list) != 1 {
+		t.Fatalf("moments: %+v", list)
+	}
+	saved := filepath.Base(list[0].Dir)
+
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("second"), 0o644)
+	os.WriteFile(filepath.Join(dir, "extra.md"), []byte("new"), 0o644)
+	later := time.Date(2027, 3, 2, 11, 41, 0, 0, time.Local) // made after the moment
+	os.Chtimes(filepath.Join(dir, "extra.md"), later, later)
+	r = l.run("", "undo", dir, "--to", saved, "--what", "files")
+	contains(t, "files", r.out, "✓ kingo-pod brought back your files from the moment today 11:40.\n  To go back to how it was before, run kp undo and pick the moment today 11:40 before an undo.\n")
+	if text := read(t, filepath.Join(dir, "notes.md")); text != "first" {
+		t.Errorf("notes.md: %q", text)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "extra.md")); err == nil {
+		t.Error("extra.md stayed")
+	}
+	if list = momentsOf(t, l, dir); len(list) != 2 || list[0].Why != backup.Undo {
+		t.Errorf("the moment before the undo: %+v", list)
+	}
+
+	if r = l.run("", "undo", dir, "--to", "beginning"); r.code != 1 || !strings.Contains(r.err, "mine has no apps, so there is nothing to start anew") {
+		t.Errorf("the beginning: %d %s", r.code, r.err)
+	}
+	if r = l.run("", "undo", dir, "--to", saved, "--what", "n8n"); r.code != 1 || !strings.Contains(r.err, "--what takes everything, files, or one of them") {
+		t.Errorf("n8n: %d %s", r.code, r.err)
+	}
+	// another project without a course has moments of its own
+	other := newProject(t, l, "other")
+	if r = l.run("", "undo", other, "--to", saved); r.code != 1 || !strings.Contains(r.err, "kingo-pod has no saved moment \""+saved+"\" of other") {
+		t.Errorf("another project: %d %s", r.code, r.err)
+	}
+}
+
+// A project without a course that gets one keeps its moments: they go
+// among the course's, one whose name the course has under a free name, and
+// kp undo brings back their files (code review of 7o).
+func TestUndoAfterTheProjectGotACourse(t *testing.T) {
+	l := newLaptop(t)
+	srv := tlsServer(t, l)
+	l.run(goodKey+"\n", "keys", "add", "course key")
+	dir := filepath.Join(l.places.Home, "abp-fmba-2027") // where kp install puts the course
 	if r := l.run("", "projects", "new", dir); r.code != 0 {
 		t.Fatal(r.err)
 	}
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("mine"), 0o644)
+	if r := l.run("", "undo", dir, "--to", "now"); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	list := momentsOf(t, l, dir)
+	if len(list) != 1 {
+		t.Fatalf("moments: %+v", list)
+	}
+	name := filepath.Base(list[0].Dir)
+	os.MkdirAll(filepath.Join(l.places.Backups("abp-fmba-2027"), name), 0o700) // the course has that name
+
+	p, _ := projects(t, l).Find(dir, l.places.Home)
+	own := l.places.ProjectBackups(p.ID)
+
+	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil))
+	url := l.tls.URL + "/abp-fmba-2027.kp"
+	if os.Getuid() != 0 { // root writes into a read-only folder
+		// the move fails: the moments stay, and the next kp install moves them
+		course := l.places.Backups("abp-fmba-2027")
+		os.Chmod(course, 0o500)
+		r := l.run("", "install", url)
+		os.Chmod(course, 0o700)
+		if r.code != 0 || !strings.Contains(r.err, "They stay in ") || !strings.Contains(r.err, "kingo-pod tries again at the next kp install or kp update of the course.") || !backup.Has(own) {
+			t.Fatalf("install, the move failed: %d %s %s", r.code, r.out, r.err)
+		}
+	}
+	if r := l.run("", "install", url); r.code != 0 || strings.Contains(r.err, "moments") {
+		t.Fatalf("install: %s %s", r.out, r.err)
+	}
+	if list = momentsOf(t, l, dir); len(list) != 1 || filepath.Base(list[0].Dir) != name+"-2" || list[0].Course != "" {
+		t.Fatalf("the course's moments: %+v", list)
+	}
+	if backup.Has(own) {
+		t.Error("a moment left behind")
+	}
+
 	r := l.run("", "undo", dir)
-	if r.code != 1 || !strings.Contains(r.err, "the project mine has no course, and only the projects of a course have backups") {
-		t.Errorf("%d %s", r.code, r.err)
+	contains(t, "the list", r.out, "kingo-pod saved these moments of abp-fmba-2027:\n  today 11:40      saved by you\n")
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("changed"), 0o644)
+	if r = l.run("", "undo", dir, "--to", name+"-2", "--what", "files"); r.code != 0 {
+		t.Fatalf("files: %s %s", r.out, r.err)
+	}
+	if text := read(t, filepath.Join(dir, "notes.md")); text != "mine" {
+		t.Errorf("notes.md: %q", text)
 	}
 }
 

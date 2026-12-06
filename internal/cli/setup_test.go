@@ -132,6 +132,10 @@ func TestUninstall(t *testing.T) {
 		t.Fatalf("setup: %d %q %q", r.code, r.out, r.err)
 	}
 	project := filepath.Join(l.places.Home, "projects", "practice")
+	// a backup of the project, which has no course (part 7o)
+	if r := l.run("", "backup", project); r.code != 0 {
+		t.Fatalf("backup: %s", r.err)
+	}
 	if r := l.run("", "uninstall"); r.code != 1 || !strings.Contains(r.err, "kp uninstall --yes") {
 		t.Errorf("without --yes: %d %q", r.code, r.err)
 	}
@@ -162,12 +166,16 @@ func TestUninstall(t *testing.T) {
 			t.Errorf("still there: %s", gone)
 		}
 	}
-	for _, stays := range []string{l.places.KeysFile(), l.places.ProjectsFile(), filepath.Join(project, "AGENTS.md")} {
+	for _, stays := range []string{l.places.KeysFile(), l.places.ProjectsFile(), filepath.Join(project, "AGENTS.md"), l.places.BackupsOfProjects()} {
 		if _, err := os.Stat(stays); err != nil {
 			t.Errorf("gone: %s", stays)
 		}
 	}
 
+	// the question names the moments that go (code review of 7o)
+	if !strings.Contains(dataGoes, "the moments kp undo saved of your projects without a course") {
+		t.Errorf("the question: %s", dataGoes)
+	}
 	r = l.run("", "uninstall", "--yes", "--keys-and-data")
 	if r.code != 0 || strings.Contains(r.out, "Your keys and kingo-pod's data stay") {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
@@ -480,12 +481,17 @@ func (a *App) projectsRemove(want string, yes bool) error {
 	if p == nil {
 		return fmt.Errorf("%s is not a kingo-pod project. See yours: kp projects", want)
 	}
+	moments := a.ownMoments(p)
 	if !yes {
 		if !a.interactive() {
 			return fmt.Errorf("kingo-pod asks before it removes a project. To remove %s without the question, run: kp projects remove %s --yes", p.Name, quoteArg(a.short(p.Dir)))
 		}
+		gone := "the agents' settings for it"
+		if moments {
+			gone += " and the moments kp undo saved of it"
+		}
 		sure, err := a.confirmWith(fmt.Sprintf("Remove %s from kingo-pod?", p.Name),
-			fmt.Sprintf("The folder %s stays, with your files and git. kingo-pod forgets the project and deletes the agents' settings for it.", a.short(p.Dir)))
+			fmt.Sprintf("The folder %s stays, with your files and git. kingo-pod forgets the project and deletes %s.", a.short(p.Dir), gone))
 		if err != nil {
 			return err
 		}
@@ -499,7 +505,18 @@ func (a *App) projectsRemove(want string, yes bool) error {
 		return err
 	}
 	fmt.Fprintf(a.Out, "✓ kingo-pod forgot %s. The folder %s stays as it is.\n", name, a.short(dir))
+	if moments {
+		fmt.Fprintln(a.Out, "  kingo-pod deleted the moments kp undo saved of it.")
+	}
 	return a.removeCourse(crs, l, yes)
+}
+
+// ownMoments reports whether p has moments that kp undo saved and that go
+// with it: those of its own folder, from while it had no course, also when
+// it has one now (a course's stay with the course).
+func (a *App) ownMoments(p *project.Project) bool {
+	dir, err := a.ownBackups(p.ID)
+	return err == nil && backup.Has(dir)
 }
 
 // removeCourse asks, after the course's project went, whether the course
@@ -536,8 +553,10 @@ func (a *App) removeCourse(name string, l *project.List, yes bool) error {
 }
 
 // forget takes the project id off the list, and deletes what kingo keeps
-// for it outside its folder: the agents' settings and the list of what
-// kingo wrote into it from its course. The folder stays, with the
+// for it outside its folder: the agents' settings, the list of what kingo
+// wrote into it from its course, and its backups without a course, which
+// nothing could reach again: a folder made a project anew gets a new ID
+// (a course's backups stay with the course). The folder stays, with the
 // conversations.
 func (a *App) forget(l *project.List, id string) error {
 	l.Remove(id)
@@ -555,6 +574,11 @@ func (a *App) forget(l *project.List, id string) error {
 		}
 	}
 	os.Remove(a.Places.Written(id))
+	if dir, err := a.ownBackups(id); err == nil { // never with an ID kingo-pod does not make
+		if err := backup.Remove(dir); err != nil {
+			fmt.Fprintf(a.Err, "! kingo-pod could not delete all the moments kp undo saved of this project, in %s: %v\n", a.short(dir), err)
+		}
+	}
 	if a.last() == id {
 		os.Remove(a.lastFile())
 	}

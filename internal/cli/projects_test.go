@@ -10,6 +10,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
@@ -273,11 +274,16 @@ func TestProjectsRemove(t *testing.T) {
 	}
 	talk := filepath.Join(links[0], "talk.jsonl")
 	os.WriteFile(talk, []byte("{}\n"), 0o600)
+	// its backups go too: nothing could reach them again (part 7o)
+	if r := l.run("", "backup", dir); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	backups := filepath.Dir(momentsOf(t, l, dir)[0].Dir)
 	if r := l.run("", "projects", "remove", "~/projects/practice"); r.code != 1 || !strings.Contains(r.err, "--yes") {
 		t.Errorf("without --yes: %d %q", r.code, r.err)
 	}
 	r := l.run("", "projects", "remove", "~/projects/practice", "--yes")
-	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod forgot practice. The folder ~/projects/practice stays as it is.") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod forgot practice. The folder ~/projects/practice stays as it is.\n  kingo-pod deleted the moments kp undo saved of it.\n") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	if len(projects(t, l).Projects) != 0 {
@@ -286,11 +292,65 @@ func TestProjectsRemove(t *testing.T) {
 	if _, err := os.Stat(cfg); err == nil {
 		t.Error("the agent's folder is still there")
 	}
+	if _, err := os.Stat(backups); err == nil {
+		t.Error("the project's backups are still there")
+	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		t.Errorf("the project's folder lost its files: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ai-sessions", "claude", "talk.jsonl")); err != nil {
 		t.Errorf("the conversation went with the agent's folder: %v", err)
+	}
+
+	// a project that has a course now, with moments of its own from before
+	// (a move that failed): they go too, and the line says so; one that
+	// cannot be deleted gets a line of its own (code review of 7o)
+	later := newProject(t, l, "later")
+	if r := l.run("", "backup", later); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	list := projects(t, l)
+	p, _ := list.Find(later, l.places.Home)
+	p.Course = "abp-fmba-2027"
+	list.Save(l.places.ProjectsFile())
+	own := l.places.ProjectBackups(p.ID)
+	moments, _ := backup.List(own)
+	if len(moments) != 1 {
+		t.Fatalf("moments of its own: %+v", moments)
+	}
+	moment := moments[0].Dir
+	if os.Getuid() != 0 { // root deletes in a read-only folder
+		os.Chmod(moment, 0o500)
+		t.Cleanup(func() { os.Chmod(moment, 0o700) })
+	}
+	r = l.run("", "projects", "remove", later, "--yes")
+	if r.code != 0 || !strings.Contains(r.out, "  kingo-pod deleted the moments kp undo saved of it.\n") {
+		t.Errorf("a course's project with moments of its own: %d %q %q", r.code, r.out, r.err)
+	}
+	if os.Getuid() != 0 && !strings.Contains(r.err, "! kingo-pod could not delete all the moments kp undo saved of this project, in ") {
+		t.Errorf("a moment that could not go: %q", r.err)
+	}
+
+	// without moments, no word of them
+	newProject(t, l, "empty")
+	if r := l.run("", "projects", "remove", "~/projects/empty", "--yes"); r.code != 0 || strings.Contains(r.out, "moments") {
+		t.Errorf("without moments: %d %q", r.code, r.out)
+	}
+
+	// an ID kingo-pod does not make (projects.toml changed by hand) deletes
+	// no folder of backups
+	other := filepath.Join(l.places.BackupsOfProjects(), "abcdefgh23")
+	os.MkdirAll(other, 0o700)
+	odd := filepath.Join(l.places.Home, "odd")
+	os.MkdirAll(odd, 0o755)
+	list = projects(t, l)
+	list.Add(project.Project{Name: "odd", Dir: odd, ID: ""})
+	list.Save(l.places.ProjectsFile())
+	if r := l.run("", "projects", "remove", odd, "--yes"); r.code != 0 {
+		t.Fatalf("odd: %d %q", r.code, r.err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("another project's backups went: %v", err)
 	}
 }
 

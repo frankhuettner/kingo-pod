@@ -52,7 +52,7 @@ func (a *App) undoCmd() *cobra.Command {
 	return cmd
 }
 
-// undoing is what kingo undo works on: a course's project and its apps.
+// undoing is what kingo undo works on: a project and its course's apps.
 type undoing struct {
 	p        *project.Project
 	outOfGit []string
@@ -62,7 +62,7 @@ type undoing struct {
 	appsErr  error // why c is nil although the course has apps
 }
 
-// undoingFor is what kingo undo works on in the course's project p.
+// undoingFor is what kingo undo works on in the project p.
 func (a *App) undoingFor(p *project.Project) *undoing {
 	pc, spec := a.projectCourse(p)
 	u := &undoing{p: p, outOfGit: pc.OutOfGit(), spec: spec}
@@ -84,23 +84,27 @@ func (a *App) undoingFor(p *project.Project) *undoing {
 // hasApps reports whether the course has apps, whether they can run or not.
 func (u *undoing) hasApps() bool { return u.spec != nil && u.spec.HasApps() }
 
+// name names whose moments these are: the course's, or the project's
+// without a course.
+func (u *undoing) name() string { return cmp.Or(u.p.Course, u.p.Name) }
+
 // backUp is what a backup of u takes: the files, and the apps' data if
 // they can run.
 func (u *undoing) backUp(why string, executions bool) toBackUp {
-	return toBackUp{course: u.p.Course, version: u.p.CourseVersion, dir: u.p.Dir, outOfGit: u.outOfGit,
+	return toBackUp{course: u.p.Course, version: u.p.CourseVersion, id: u.p.ID, dir: u.p.Dir, outOfGit: u.outOfGit,
 		apps: u.c, m: u.m, why: why, executions: executions}
 }
 
 func (a *App) undo(ctx context.Context, want, to, what string, executions bool) error {
-	p, err := a.backupProject(want)
+	p, err := a.wantProject(want, backupsBelong)
+	if err != nil {
+		return err
+	}
+	list, err := a.moments(p)
 	if err != nil {
 		return err
 	}
 	u := a.undoingFor(p)
-	list, err := backup.List(a.Places.Backups(p.Course))
-	if err != nil {
-		return err
-	}
 	switch {
 	case to == "now":
 		return a.saveMoment(ctx, u, executions)
@@ -109,7 +113,7 @@ func (a *App) undo(ctx context.Context, want, to, what string, executions bool) 
 	case to != "":
 		b, ok := momentNamed(list, to)
 		if !ok {
-			return fmt.Errorf("kingo-pod has no saved moment %q of %s. See the saved moments with: kp undo", to, p.Course)
+			return fmt.Errorf("kingo-pod has no saved moment %q of %s. See the saved moments with: kp undo", to, u.name())
 		}
 		return a.undoTo(ctx, u, b, what, false)
 	case !a.interactive():
@@ -119,18 +123,9 @@ func (a *App) undo(ctx context.Context, want, to, what string, executions bool) 
 	return a.undoMenu(ctx, u, list, executions)
 }
 
-// backupProject is the course's project want (see pick), whose backups
-// kingo keeps.
-func (a *App) backupProject(want string) (*project.Project, error) {
-	p, err := a.wantProject(want, "backups belong to a course's project. Go to its folder, or name it")
-	if err != nil {
-		return nil, err
-	}
-	if p.Course == "" {
-		return nil, fmt.Errorf("the project %s has no course, and only the projects of a course have backups. Its files are in git, because kingo-pod commits them before and after each session", p.Name)
-	}
-	return p, nil
-}
+// backupsBelong says where kp undo and kp backup work, when the folder is
+// no project.
+const backupsBelong = "backups belong to a project. Go to its folder, or name it"
 
 // whyWords say why kingo made a backup.
 var whyWords = map[string]string{backup.Session: "before a session", backup.Update: "before an update",
@@ -162,14 +157,18 @@ func momentNamed(list []backup.About, name string) (backup.About, bool) {
 // writeMoments lists the moments, without a terminal.
 func (a *App) writeMoments(u *undoing, list []backup.About) {
 	if len(list) == 0 {
-		fmt.Fprintf(a.Out, "kingo-pod has saved no moment of %s yet. It saves one before each session.\n", u.p.Course)
+		fmt.Fprintf(a.Out, "kingo-pod has saved no moment of %s yet. It saves one before each session.\n", u.name())
 		return
 	}
-	fmt.Fprintf(a.Out, "kingo-pod saved these moments of %s:\n", u.p.Course)
+	fmt.Fprintf(a.Out, "kingo-pod saved these moments of %s:\n", u.name())
 	for _, b := range list {
 		fmt.Fprintln(a.Out, "  "+a.moment(u, b))
 	}
-	fmt.Fprintln(a.Out, "To bring one back, or to start the apps anew, run kp undo in a terminal.")
+	anew := ""
+	if u.hasApps() {
+		anew = ", or to start the apps anew"
+	}
+	fmt.Fprintf(a.Out, "To bring one back%s, run kp undo in a terminal.\n", anew)
 }
 
 // undoShown is how many moments the menu shows before "Older moments".
@@ -236,6 +235,9 @@ func (a *App) save(ctx context.Context, t toBackUp) (backup.About, error) {
 		return backup.About{}, err
 	}
 	<-b.done
+	if b.err == nil && b.about.Empty() { // no moment (code review of 7o)
+		return b.about, errors.New(cmp.Or(sentences(b.about.Missing), "the backup holds nothing"))
+	}
 	return b.about, b.err
 }
 
@@ -535,10 +537,21 @@ func (a *App) saveFirst(ctx context.Context, u *undoing, sel undoSel, why, spare
 	}
 	if err != nil {
 		unlock()
-		return "", nil, fmt.Errorf("kingo-pod changed nothing, because it could not save how it is now first: %w", err)
+		return "", nil, notSaved{err}
 	}
 	return fmt.Sprintf("To go back to how it was before, run kp undo and pick the moment %s %s", a.day(now.When), whyWords[now.Why]), unlock, nil
 }
+
+// notSaved is saveFirst's error when it could not save how it is now:
+// nothing changed. Its cause is the reason, for a caller that has another
+// way back (loadPacked).
+type notSaved struct{ cause error }
+
+func (e notSaved) Error() string {
+	return "kingo-pod changed nothing, because it could not save how it is now first: " + e.cause.Error()
+}
+
+func (e notSaved) Unwrap() error { return e.cause }
 
 // covers says whether the backup now holds what sel changes, so that the
 // undo can be undone.
@@ -691,7 +704,7 @@ func everythingGoes(all []string) string {
 // name.
 func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool) error {
 	if !u.hasApps() {
-		return fmt.Errorf("the course %s has no apps, so there is nothing to start anew. Your files go back with: kp undo", u.p.Course)
+		return fmt.Errorf("%s has no apps, so there is nothing to start anew. Your files go back with: kp undo", u.name())
 	}
 	if u.c == nil {
 		return errors.New(upper(u.appsErr.Error()))

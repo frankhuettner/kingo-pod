@@ -406,6 +406,7 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec,
 			}
 		}
 		fmt.Fprintf(a.Out, "✓ Your project for %s is in %s. The next time you start kpc, it puts the course's new files into the project.\n", name, a.short(p.Dir))
+		a.moveMoments(p) // what a move before left (code review of 7o)
 		a.getApps(ctx, p)
 		if newData {
 			a.offerData(ctx, p)
@@ -453,10 +454,29 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec,
 	if err := a.saveProjects(l); err != nil {
 		return nil, err
 	}
+	a.moveMoments(p) // when it had no course before
 	a.setLast(p.ID)
 	a.getApps(ctx, p)
 	fmt.Fprintf(a.Out, "\nOpen it with: kpc %s\n", quoteArg(a.short(p.Dir)))
 	return p, nil
+}
+
+// moveMoments puts the moments kp undo saved of p while it had no course
+// among those of its course now, where kp undo finds them (code review of
+// 7o). Without such moments it does nothing; at each kp install and kp
+// update of the course it tries again (courseProject).
+func (a *App) moveMoments(p *project.Project) {
+	from, err := a.ownBackups(p.ID)
+	if err != nil {
+		return
+	}
+	to, err := a.backupsOf(p)
+	if err == nil {
+		err = backup.Move(from, to)
+	}
+	if err != nil {
+		fmt.Fprintf(a.Err, "! kingo-pod could not put all the moments that kp undo saved of %s with those of the course: %v. They stay in %s. kingo-pod tries again at the next kp install or kp update of the course.\n", p.Name, err, a.short(from))
+	}
 }
 
 // getApps downloads the images of the apps of p's course, if it has any,

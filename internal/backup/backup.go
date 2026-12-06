@@ -1,6 +1,7 @@
-// Package backup keeps the backups of a course's project: its apps'
-// databases, their workflows and flows as JSON, and a packed copy of the
-// project's files (Skizze, "Daten und Sicherungen"; plan of step 4, part 4f).
+// Package backup keeps the backups of a project: a packed copy of its
+// files and, in a course with apps, the apps' databases and their
+// workflows and flows as JSON (Skizze, "Daten und Sicherungen"; plan of
+// step 4, part 4f; a project without a course: part 7o).
 //
 // A backup is a folder in Places.Backups, named by its time and its
 // occasion. It is made in a folder whose name starts with ".making-" and
@@ -142,8 +143,84 @@ type About struct {
 	Same       string            `toml:"same"`              // the sum by which two backups are the same
 	Parts      map[string]string `toml:"parts"`             // file -> the sum of what it holds
 	Missing    []string          `toml:"missing,omitempty"` // what is not in it, and why
+	// Lasting is what it lacks for a reason that lasts until the student
+	// changes something (MissLasting): its key ("files/too-big") and its
+	// line in Missing.
+	Lasting map[string]string `toml:"lasting,omitempty"`
 
 	Dir string `toml:"-"` // its folder
+	// Said are the keys of Lasting that the newest backup before had too:
+	// the student heard them already (Finish). Never in a backup the
+	// student asked for, which says every lack.
+	Said []string `toml:"-"`
+}
+
+// Empty reports whether b holds nothing at all: no moment to go back to,
+// only the mark that its lack was said (code review of 7o).
+func (b About) Empty() bool { return len(b.Parts) == 0 }
+
+// Unsaid is what b lacks that the student has not heard yet: Missing
+// without the lines of the keys in Said.
+func (b About) Unsaid() []string {
+	out := slices.Clone(b.Missing)
+	for _, key := range b.Said {
+		if i := slices.Index(out, b.Lasting[key]); i >= 0 {
+			out = slices.Delete(out, i, i+1)
+		}
+	}
+	return out
+}
+
+// lasting is b.Lasting; none without b.
+func (b *About) lasting() map[string]string {
+	if b == nil {
+		return nil
+	}
+	return b.Lasting
+}
+
+// asked reports whether the student asked for a backup of the occasion
+// why, or one is made before kingo changes something on their word.
+func asked(why string) bool { return slices.Contains([]string{Saved, Undo, Load}, why) }
+
+// TooBig is the key of the files' lack when the project's files are too
+// big together (MissLasting).
+const TooBig = "files/too-big"
+
+// The files in a folder of backups that are no backup: the lock, and the
+// folders of backups being made.
+const (
+	lockFile     = ".lock"
+	makingPrefix = ".making-"
+)
+
+// isBackup reports whether e may be a backup: a folder, not hidden.
+func isBackup(e fs.DirEntry) bool { return e.IsDir() && !strings.HasPrefix(e.Name(), ".") }
+
+// lockDir holds the lock of the folder of backups dir (and makes dir):
+// one kingo at a time makes, or moves, a backup there.
+func lockDir(dir string) (unlock func(), err error) { return fsx.Lock(filepath.Join(dir, lockFile)) }
+
+// clearStopped deletes in dir what a backup that was stopped left.
+func clearStopped(dir string) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), makingPrefix) {
+			os.RemoveAll(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+// Has reports whether dir holds a backup that holds something (Empty):
+// it reads only until it finds one.
+func Has(dir string) bool {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if b, err := read(filepath.Join(dir, e.Name())); isBackup(e) && err == nil && !b.Empty() {
+			return true
+		}
+	}
+	return false
 }
 
 const aboutFile = "about.toml"
@@ -160,7 +237,7 @@ func List(dir string) ([]About, error) {
 	}
 	var out []About
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if !isBackup(e) {
 			continue
 		}
 		b, err := read(filepath.Join(dir, e.Name()))
@@ -292,22 +369,20 @@ type Making struct {
 	about About
 }
 
-// Begin starts a backup in dir, the folder of the course's backups. One
-// kingo at a time makes one of a course; Begin waits while another does,
-// and clears what one left that was stopped. about says what the backup
-// is: its time, occasion, course.
+// Begin starts a backup in dir, the folder of the project's backups (its
+// course's, or its own without a course). One kingo at a time makes one
+// there; Begin waits while another does, and clears what one left that
+// was stopped. about says what the backup is: its time, occasion, course.
 func Begin(dir string, about About) (*Making, error) {
-	unlock, err := fsx.Lock(filepath.Join(dir, ".lock")) // makes dir too
+	if dir == "" { // else the lock and the backup would land where kp runs
+		return nil, errors.New("kingo-pod has no folder for this backup")
+	}
+	unlock, err := lockDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".making-") {
-			os.RemoveAll(filepath.Join(dir, e.Name()))
-		}
-	}
-	tmp, err := os.MkdirTemp(dir, ".making-")
+	clearStopped(dir)
+	tmp, err := os.MkdirTemp(dir, makingPrefix)
 	if err != nil {
 		unlock()
 		return nil, err
@@ -318,6 +393,64 @@ func Begin(dir string, about About) (*Making, error) {
 		m.prev = &list[0]
 	}
 	return m, nil
+}
+
+// Move puts the backups in from among those in to, while it holds the
+// lock of both: the backups of a project without a course, when it gets
+// one (part 7o). A name that to has already gets a free one, as in Finish.
+// from stays, with its lock: a Begin that waits for it would else lock a
+// file that is gone. A session that still runs under the project's old
+// view may put one more backup there; the next Move takes it.
+func Move(from, to string) error {
+	if _, err := os.Stat(from); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	unlockFrom, err := lockDir(from)
+	if err != nil {
+		return err
+	}
+	defer unlockFrom()
+	unlockTo, err := lockDir(to)
+	if err != nil {
+		return err
+	}
+	defer unlockTo()
+	clearStopped(from)
+	entries, err := os.ReadDir(from)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if isBackup(e) {
+			if err := os.Rename(filepath.Join(from, e.Name()), fsx.FreeName(to, e.Name(), "")); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Remove deletes the backups in dir under its lock, then, best effort, the
+// lock and dir: the backups of a project that goes (code review of 7o).
+func Remove(dir string) error {
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	unlock, err := lockDir(dir)
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	errs := []error{err}
+	for _, e := range entries {
+		if e.Name() != lockFile {
+			errs = append(errs, os.RemoveAll(filepath.Join(dir, e.Name())))
+		}
+	}
+	unlock()
+	os.Remove(filepath.Join(dir, lockFile))
+	os.Remove(dir)
+	return errors.Join(errs...)
 }
 
 // Summer reads the bytes of a part and says their sum.
@@ -420,6 +553,20 @@ func (m *Making) Miss(what string) {
 	m.about.Missing = append(m.about.Missing, what)
 }
 
+// MissLasting is Miss for a reason that lasts until the student changes
+// something, by its key (TooBig): Finish puts it in Said when the newest
+// backup before lacked the same, so that it is said once, not at each
+// session (code review of 7o).
+func (m *Making) MissLasting(key, what string) {
+	m.Miss(what)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.about.Lasting == nil {
+		m.about.Lasting = map[string]string{}
+	}
+	m.about.Lasting[key] = what
+}
+
 // Abort throws away what was made.
 func (m *Making) Abort() {
 	os.RemoveAll(m.tmp)
@@ -438,10 +585,19 @@ func (m *Making) Finish(now time.Time, spare ...string) (b About, kept bool, err
 	b.Same = same(b)
 	b.Executions = b.Parts[Executions] != ""
 	slices.Sort(b.Missing) // the parts are made at once
+	for _, key := range slices.Sorted(maps.Keys(b.Lasting)) {
+		if _, had := m.prev.lasting()[key]; had && !asked(b.Why) {
+			b.Said = append(b.Said, key)
+		}
+	}
 	// one the student made, or from before kingo changed something, is
 	// kept by its own rule, even when it holds what the newest holds: the
-	// newest may go sooner (code review of step 4)
-	if m.prev != nil && m.prev.Same == b.Same && !slices.Contains([]string{Saved, Undo, Load}, b.Why) {
+	// newest may go sooner (code review of step 4). One that holds nothing
+	// at all is no moment to go back to (code review of 7o).
+	switch {
+	case asked(b.Why) && b.Empty():
+		return b, false, nil
+	case m.prev != nil && m.prev.Same == b.Same && !asked(b.Why):
 		return *m.prev, false, nil
 	}
 	if err := b.write(m.tmp); err != nil {

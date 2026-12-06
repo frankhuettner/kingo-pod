@@ -169,6 +169,34 @@ func projectOf(course string) string {
 	return "a project of the course " + course
 }
 
+// commitInstead is the way back when kingo-pod could not save how the
+// project is now before a load (why), such as with files over
+// project.MaxCommit: the project's own git, for a load of files only, once
+// git holds all of them (code review of 7o). Not after a stop (Ctrl-C, or
+// a backup that took too long), and not when git cannot commit here or
+// leaves a file out: then why stays the error, and the load changes
+// nothing.
+func (a *App) commitInstead(ctx context.Context, p *project.Project, u *undoing, sel undoSel, file string, why error) (before string, err error) {
+	var ns notSaved
+	if !errors.As(why, &ns) || sel.apps() || ctx.Err() != nil || errors.Is(why, context.Canceled) || errors.Is(why, context.DeadlineExceeded) {
+		return "", why
+	}
+	s, err := project.Save(p.Dir, "kingo-pod: before loading "+filepath.Base(file), a.Now(), u.outOfGit...)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("%w. Nor could it commit them in git: %v", why, err)
+	case s.Why != "":
+		return "", fmt.Errorf("%w. Nor could it commit them in git, because %s", why, s.Why)
+	case len(s.LeftOut) > 0:
+		return "", fmt.Errorf("%w. Nor does git hold %s, with over %d MB", why, strings.Join(s.LeftOut, ", "), project.MaxFile>>20)
+	case s.Hash == "": // nothing changed since the last commit
+		fmt.Fprintf(a.Err, "! kingo-pod could not save how your project is now: %v. git holds your files as they are, in its last commit.\n", ns.cause)
+		return "Your files as they were before are in git, in its last commit", nil
+	}
+	fmt.Fprintf(a.Err, "! kingo-pod could not save how your project is now: %v. It committed your files in git before the load instead.\n", ns.cause)
+	return "Your files as they were before are in git, in the commit before the load", nil
+}
+
 // courseFrom is the set of the apps' versions of u's course, if it has apps.
 func courseFrom(u *undoing) string {
 	if u.hasApps() {
@@ -287,14 +315,12 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 		return fmt.Errorf("the packed file comes from newer versions of the apps, the ones of kingo-pod %s. n8n and Langflow cannot load it into older versions. Update kingo-pod first with: kp update", pk.About.Apps)
 	}
 
-	before := "Your files as they were before are in git, in the commit before the load"
-	unlock := func() {}
-	if p.Course != "" {
-		if before, unlock, err = a.saveFirst(ctx, u, sel, backup.Load, ""); err != nil {
+	before, unlock, err := a.saveFirst(ctx, u, sel, backup.Load, "")
+	if err != nil {
+		if before, err = a.commitInstead(ctx, p, u, sel, file, err); err != nil {
 			return err
 		}
-	} else {
-		a.commit(p.Dir, "kingo-pod: before loading "+filepath.Base(file), u.outOfGit...)
+		unlock = func() {}
 	}
 	defer unlock()
 
