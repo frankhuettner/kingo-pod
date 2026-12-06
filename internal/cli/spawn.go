@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // spawn runs a program in dir and waits for it: nono, or sh for a course's
@@ -87,15 +88,16 @@ func detach(cmd *exec.Cmd) error {
 	return cmd.Process.Release()
 }
 
-// command runs a helper of the system and waits for it.
-// output runs name in dir and returns what it printed (App.Output).
-func output(ctx context.Context, dir, name string, args ...string) (string, error) {
+// output runs a helper of the system and returns what it wrote to stdout
+// (App.Output). Once ctx ends, a pipe that a child of it still holds keeps
+// kp waiting one second at most.
+func output(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	return string(out), err
+	cmd.WaitDelay = time.Second
+	return cmd.Output()
 }
 
+// command runs a helper of the system and waits for it.
 func command(name string, args ...string) error {
 	out, err := exec.Command(name, args...).CombinedOutput()
 	if err != nil && len(out) > 0 {

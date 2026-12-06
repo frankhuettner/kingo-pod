@@ -59,10 +59,10 @@ type App struct {
 	Open  func(dir string) error // shows a folder in the Finder or the Explorer
 	// Command runs a helper of the system and waits: open -a Terminal, pbs.
 	Command func(name string, args ...string) error
-	// Output runs a helper of the system in dir and returns what it
-	// printed: cmd.exe and wslpath under WSL, for Windows' Downloads
-	// (part 7m); nil: none.
-	Output func(ctx context.Context, dir, name string, args ...string) (string, error)
+	// Output runs a helper of the system and returns what it wrote to
+	// stdout: cmd.exe and wslpath under WSL, for Windows' Downloads (part
+	// 7m); nil: none.
+	Output func(ctx context.Context, name string, args ...string) ([]byte, error)
 	Root   func() bool // kingo runs as root (sudo)
 	// Restart runs another kingo in place of this one (after kingo update).
 	Restart func(path string, argv []string) error

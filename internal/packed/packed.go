@@ -10,11 +10,14 @@ package packed
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"maps"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -155,20 +158,25 @@ func Read(r io.ReaderAt, size int64) (*Packed, error) {
 		}
 		limit := MaxFile
 		app, id, isItem := itemOf(name)
-		if isItem {
+		switch {
+		case isItem:
 			limit = MaxItem
+		case name == AboutFile:
+			limit = maxAbout
 		}
 		if total += int64(f.UncompressedSize64); f.UncompressedSize64 > uint64(limit) || total > MaxTotal {
 			return nil, fmt.Errorf("%s is too big", name)
 		}
 		switch {
 		case name == AboutFile:
-			data, err := readAll(f, limit)
+			r, err := f.Open()
 			if err != nil {
 				return nil, err
 			}
-			if err := toml.Unmarshal(data, &p.About); err != nil {
-				return nil, fmt.Errorf("kingo-pod cannot read %s in it: %w", AboutFile, err)
+			p.About, err = aboutOf(r)
+			r.Close()
+			if err != nil {
+				return nil, err
 			}
 			found = true
 		case isItem:
@@ -183,30 +191,53 @@ func Read(r io.ReaderAt, size int64) (*Packed, error) {
 	return p, nil
 }
 
-// ReadAbout reads only what kingo-pack.toml of the packed file at path
-// says, for a list to choose from (part 7m); Read checks the whole file
-// before a load.
+// ReadAbout reads what kingo-pack.toml of the packed file at path says,
+// for a list to choose from (part 7m). It reads only the zip's first
+// entry, where Create puts kingo-pack.toml, and no more of it than
+// maxAbout: a big or hostile zip in Downloads costs no more than a small
+// one, and a zip whose first entry is not kingo-pack.toml is none that
+// kingo-pod packed. Read checks the whole file before a load.
 func ReadAbout(path string) (About, error) {
-	zr, err := zip.OpenReader(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return About{}, err
 	}
-	defer zr.Close()
-	for _, f := range zr.File {
-		if f.Name != AboutFile {
-			continue
-		}
-		data, err := readAll(f, maxAbout)
-		if err != nil {
-			return About{}, err
-		}
-		var about About
-		if err := toml.Unmarshal(data, &about); err != nil {
-			return About{}, fmt.Errorf("kingo-pod cannot read %s in it: %w", AboutFile, err)
-		}
-		return about, nil
+	defer f.Close()
+	// the local file header (APPNOTE 4.3.7): 30 bytes, then the name and
+	// an extra field; the sizes may be 0, with a data descriptor after the
+	// data, as zip.Writer writes it, so the end comes from the deflated
+	// data itself
+	var h [30]byte
+	if _, err := io.ReadFull(f, h[:]); err != nil {
+		return About{}, ErrNotPacked
 	}
-	return About{}, ErrNotPacked
+	le := binary.LittleEndian
+	nameLen, extraLen := int64(le.Uint16(h[26:])), int64(le.Uint16(h[28:]))
+	name := make([]byte, len(AboutFile))
+	if le.Uint32(h[0:]) != 0x04034b50 || le.Uint16(h[8:]) != zip.Deflate || nameLen != int64(len(AboutFile)) {
+		return About{}, ErrNotPacked
+	}
+	if _, err := io.ReadFull(f, name); err != nil || string(name) != AboutFile {
+		return About{}, ErrNotPacked
+	}
+	// deflate adds a few bytes at most to what it cannot shrink
+	return aboutOf(flate.NewReader(io.NewSectionReader(f, 30+nameLen+extraLen, 2*maxAbout)))
+}
+
+// aboutOf reads kingo-pack.toml from r: at most maxAbout bytes.
+func aboutOf(r io.Reader) (About, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxAbout+1))
+	if err != nil {
+		return About{}, err
+	}
+	if len(data) > maxAbout {
+		return About{}, fmt.Errorf("%s is too big", AboutFile)
+	}
+	var about About
+	if err := toml.Unmarshal(data, &about); err != nil {
+		return About{}, fmt.Errorf("kingo-pod cannot read %s in it: %w", AboutFile, err)
+	}
+	return about, nil
 }
 
 // maxAbout is more than kingo-pack.toml ever holds.

@@ -358,9 +358,12 @@ sessions) is not in it. kingo-pod packs nothing if a key it knows is in it: one
 of your keys, or a key or password of the apps. On Windows the zip goes
 into Windows' Downloads folder, where a Windows student looks, not into
 Ubuntu's (part 7m): kingo-pod asks Windows for the profile folder
-(`cmd.exe /c echo %USERPROFILE%`, then `wslpath`); without Windows'
-interop, or with a Downloads folder moved elsewhere, it stays in Ubuntu's
-Downloads, or the home folder without one.
+(`/mnt/c/Windows/System32/cmd.exe /d /u /c echo %USERPROFILE%`, then
+`wslpath`); without Windows' interop, with a Downloads folder moved
+elsewhere, or when Windows refuses the file there, it goes to Ubuntu's
+Downloads, or the home folder without one. While kingo-pod writes, the
+file's name ends in `.unfinished-…`; Ctrl-C stops the packing and leaves
+nothing behind.
 
 "Load a packed file" (or `kp projects load <file> [<folder>]`) puts it
 into a project of the same course. The menu lists the packed files of the

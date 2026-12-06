@@ -2,14 +2,17 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
@@ -52,13 +55,17 @@ func (a *App) packProject(ctx context.Context, want string) error {
 		}
 	}
 
-	dest := a.packPlace(p)
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".kp-pack-*")
+	tmp, dest, err := a.packTemp(p)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name()) // gone once renamed
 	defer tmp.Close()
+	// Ctrl-C, or a terminal closed, while kingo-pod writes: it stops after
+	// the file at hand and leaves no unfinished file behind (part 7m)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	packStarted()
 	now := a.Now()
 	w, err := packed.Create(tmp, packed.About{Project: p.Name, Course: p.Course, CourseVersion: p.CourseVersion,
 		Apps: courseFrom(u), Kingo: version.Version, When: now.UTC()})
@@ -92,6 +99,9 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	defer root.Close()
 	nFiles := 0
 	for _, f := range snap.Files { // what git holds: not kingo's own files
+		if ctx.Err() != nil {
+			return errPackStopped
+		}
 		if packed.IsItem(f.Path) {
 			return fmt.Errorf("the project has a file %s, where a packed file holds a workflow or flow. Move it, then pack again", f.Path)
 		}
@@ -109,6 +119,9 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	}
 	for _, app := range apps.ItemApps {
 		for _, id := range slices.Sorted(maps.Keys(items[app])) {
+			if ctx.Err() != nil {
+				return errPackStopped
+			}
 			raw := items[app][id]
 			if name := holds(raw); name != "" {
 				leaks = append(leaks, fmt.Sprintf("the %s %s holds %s", apps.ItemWord(app), nameOf(raw, id), name))
@@ -164,19 +177,33 @@ func courseFrom(u *undoing) string {
 	return ""
 }
 
-// packPlace is where the packed file of p goes: the student's Downloads,
-// where people look for a file to hand in; under WSL Windows' Downloads
-// (part 7m), for there a Windows student looks; the home without one. A
-// name taken gets a number.
-func (a *App) packPlace(p *project.Project) string {
-	dir := a.windowsDownloads()
-	if dir == "" {
-		dir = filepath.Join(a.Places.Home, "Downloads")
+// packStarted runs once the unfinished file is there: the test of a stop
+// stops the packing there.
+var packStarted = func() {}
+
+// errPackStopped: the student stopped the packing.
+var errPackStopped = errors.New("you stopped the packing, so kingo-pod packed nothing")
+
+// packTemp makes the file the packing writes, and dest, the name it gets
+// once it is whole. It goes where people look for a file to hand in: under
+// WSL Windows' Downloads, where a Windows student looks (part 7m), else the
+// student's Downloads, else the home; when a folder refuses the file
+// (rights; Windows' Controlled Folder Access), the next. A name taken gets
+// a number. The file says that it is unfinished, for Explorer shows it
+// while kingo-pod writes, and after a kill.
+func (a *App) packTemp(p *project.Project) (tmp *os.File, dest string, err error) {
+	dirs := []string{a.windowsDownloads(), filepath.Join(a.Places.Home, "Downloads"), a.Places.Home}
+	base := strings.TrimSuffix(packed.Name(p.Name, a.Now()), ".zip")
+	for _, dir := range dirs {
+		if dir == "" || !isDir(dir) {
+			continue
+		}
+		dest = fsx.FreeName(dir, base, ".zip")
+		if tmp, err = os.CreateTemp(dir, filepath.Base(dest)+".unfinished-*"); err == nil {
+			return tmp, dest, nil
+		}
 	}
-	if !isDir(dir) {
-		dir = a.Places.Home
-	}
-	return fsx.FreeName(dir, strings.TrimSuffix(packed.Name(p.Name, a.Now()), ".zip"), ".zip")
+	return nil, "", cmp.Or(err, errors.New("kingo-pod found no folder for the packed file"))
 }
 
 // knownSecrets are the keys and passwords kingo knows: the apps' of p's

@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/packed"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -17,33 +21,58 @@ import (
 // runs in Ubuntu (WSL), but the student looks for a file in Windows'
 // Downloads folder, and a teammate's file arrives there.
 
+// cmdExe is Windows' cmd.exe as Ubuntu sees it: by its full path, for WSL
+// puts Windows' folders on the PATH only with appendWindowsPath, which is
+// often off, and the profile is found below /mnt/c anyway.
+const cmdExe = "/mnt/c/Windows/System32/cmd.exe"
+
+// windowsProfile is how a profile folder of Windows begins: C:\.
+var windowsProfile = regexp.MustCompile(`^[A-Za-z]:\\`)
+
 // windowsDownloads is Windows' Downloads folder as Ubuntu sees it
 // (/mnt/c/Users/<name>/Downloads), found once per run through Windows'
-// interop; "" outside WSL, without interop (it can be off, or slow: 2 s at
-// most), and when the folder is not there. It is the folder in the user's
-// profile: a Downloads folder the student moved (to OneDrive, to another
-// drive) is a Known Folder whose place only Windows' shell knows, and
-// kingo-pod does not follow it there.
+// interop; "" outside WSL, without interop (it can be off, or slow: 5 s at
+// most for both calls), and when the folder is not there. It is the folder
+// in the user's profile: a Downloads folder the student moved (to
+// OneDrive, to another drive) is a Known Folder whose place only Windows'
+// shell knows, and kingo-pod does not follow it there.
 func (a *App) windowsDownloads() string {
 	a.winOnce.Do(func() {
 		if !a.WSL || a.Output == nil {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		// in a folder Windows can read: in one of Ubuntu's, cmd.exe warns
-		// that it cannot use a UNC path
-		profile, err := a.Output(ctx, "/mnt/c", "cmd.exe", "/c", "echo", "%USERPROFILE%")
-		profile = strings.TrimSpace(profile) // cmd.exe ends with \r\n
-		if err != nil || profile == "" || strings.Contains(profile, "%") {
+		// /d: without the AutoRun of the registry (conda init, clink), whose
+		// output or time would spoil the answer. /u: in UTF-16, for cmd
+		// writes the OEM code page into a pipe, and a name such as Jürgen
+		// would come out wrong. From one of Ubuntu's folders cmd.exe warns
+		// on stderr that it cannot work in a UNC path and works in
+		// C:\Windows, which changes nothing here.
+		out, err := a.Output(ctx, cmdExe, "/d", "/u", "/c", "echo", "%USERPROFILE%")
+		profile := lastLine([]byte(cmdText(out)))
+		if err != nil || !windowsProfile.MatchString(profile) {
 			return
 		}
-		dir, err := a.Output(ctx, "/mnt/c", "wslpath", "-u", profile)
-		if dir = filepath.Join(strings.TrimSpace(dir), "Downloads"); err == nil && filepath.IsAbs(dir) && isDir(dir) {
-			a.winDownloads = dir
+		dir, err := a.Output(ctx, "wslpath", "-u", profile)
+		if d := filepath.Join(strings.TrimSpace(string(dir)), "Downloads"); err == nil && filepath.IsAbs(d) && isDir(d) {
+			a.winDownloads = d
 		}
 	})
 	return a.winDownloads
+}
+
+// cmdText is what cmd.exe /u wrote, in UTF-16 (little-endian); without a 0
+// byte it is plain text already.
+func cmdText(b []byte) string {
+	if bytes.IndexByte(b, 0) < 0 {
+		return string(b)
+	}
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(b[2*i:])
+	}
+	return string(utf16.Decode(u))
 }
 
 // downloadsDirs are the folders where a packed file is looked for: the
@@ -114,6 +143,20 @@ func (a *App) pickPacked(p *project.Project) (string, error) {
 	if len(found) == 0 {
 		return typed()
 	}
+	file, err := a.choose("Which packed file?", a.packedChoices(found))
+	if err != nil || file != anotherFile {
+		return file, err
+	}
+	return typed()
+}
+
+// anotherFile is the value of "Another file …". Not "": huh's menu starts
+// on the entry whose value its answer holds already, "" at first, and the
+// newest file must come first.
+const anotherFile = "\x00another"
+
+// packedChoices are the entries of the menu for found, and "Another file …".
+func (a *App) packedChoices(found []packedFile) []choice {
 	choices := make([]choice, 0, len(found)+1)
 	for _, f := range found {
 		where := ""
@@ -122,13 +165,5 @@ func (a *App) pickPacked(p *project.Project) (string, error) {
 		}
 		choices = append(choices, choice{fmt.Sprintf("%s (packed %s%s)", filepath.Base(f.path), a.day(f.about.When), where), f.path})
 	}
-	// not "": huh's menu starts on the entry whose value its answer holds
-	// already, "" at first, and the newest file must come first
-	const another = "\x00another"
-	choices = append(choices, choice{"Another file …", another})
-	file, err := a.choose("Which packed file?", choices)
-	if err != nil || file != another {
-		return file, err
-	}
-	return typed()
+	return append(choices, choice{"Another file …", anotherFile})
 }

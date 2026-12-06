@@ -49,14 +49,14 @@ type laptop struct {
 	commands  [][]string
 	root      bool
 	machine   machine.Info
-	restarts  [][]string                                                                  // kingo update started another kingo
-	terminal  [][]string                                                                  // programs run in the terminal (sudo apt-get)
-	wsl       bool                                                                        // Linux inside Windows
-	output    func(ctx context.Context, dir, name string, args ...string) (string, error) // App.Output; nil: none
-	needs     []string                                                                    // packages the browser lacks (Linux)
-	podman    apps.Runner                                                                 // nil: no Podman on this laptop
-	enclave   keys.Enclave                                                                // Touch ID's stand-in (part 7d); nil: the real one
-	sockets   string                                                                      // the folder of the sessions' sockets; "": kp's
+	restarts  [][]string                                                             // kingo update started another kingo
+	terminal  [][]string                                                             // programs run in the terminal (sudo apt-get)
+	wsl       bool                                                                   // Linux inside Windows
+	output    func(ctx context.Context, name string, args ...string) ([]byte, error) // App.Output; nil: none
+	needs     []string                                                               // packages the browser lacks (Linux)
+	podman    apps.Runner                                                            // nil: no Podman on this laptop
+	enclave   keys.Enclave                                                           // Touch ID's stand-in (part 7d); nil: the real one
+	sockets   string                                                                 // the folder of the sessions' sockets; "": kp's
 }
 
 func newLaptop(t *testing.T) *laptop {
