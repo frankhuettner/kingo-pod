@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -16,20 +15,10 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"unicode/utf16"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/packed"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
-
-// utf16le is s as cmd.exe /u writes it into a pipe.
-func utf16le(s string) []byte {
-	var b []byte
-	for _, u := range utf16.Encode([]rune(s)) {
-		b = binary.LittleEndian.AppendUint16(b, u)
-	}
-	return b
-}
 
 // interop plays Windows' interop for l: cmd.exe answers echo with out,
 // wslpath turns the profile want into a folder of the test (made with
@@ -54,7 +43,7 @@ func (w *interop) play(t *testing.T, l *laptop) (downloads string) {
 	l.output = func(_ context.Context, name string, args ...string) ([]byte, error) {
 		w.ran = append(w.ran, name+" "+strings.Join(args, " "))
 		switch {
-		case name == cmdExe:
+		case name == "/mnt/c/Windows/"+winCmd:
 			return w.out, w.cmdErr
 		case name == "wslpath" && len(args) == 2 && args[0] == "-u" && args[1] == w.want && w.wslErr == nil:
 			return []byte(profile + "\n"), nil
@@ -97,7 +86,7 @@ func TestWindowsDownloads(t *testing.T) {
 		if c.found && got != downloads || !c.found && got != "" {
 			t.Errorf("%s: %q, ran %q", c.name, got, w.ran)
 		}
-		if want := cmdExe + " /d /u /c echo %USERPROFILE%"; w.ran[0] != want {
+		if want := "/mnt/c/Windows/" + winCmd + " /d /u /c echo %USERPROFILE%"; w.ran[0] != want {
 			t.Errorf("%s: ran %q, want first %q", c.name, w.ran[0], want)
 		}
 		a.windowsDownloads() // once per run

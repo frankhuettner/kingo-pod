@@ -47,7 +47,9 @@ type App struct {
 	OpenRouterURL string
 	AnthropicURL  string
 	Now           func() time.Time
-	DiskEncrypted func(context.Context) (encrypted, known bool)
+	// DiskEncrypted says whether the disk is encrypted: FileVault on a Mac,
+	// BitLocker under WSL (diskCheck); ask it through disk, once per run.
+	DiskEncrypted func(context.Context) diskState
 
 	GOOS    string                 // runtime.GOOS; tests set another
 	WSL     bool                   // Linux inside Windows
@@ -60,8 +62,8 @@ type App struct {
 	// Command runs a helper of the system and waits: open -a Terminal, pbs.
 	Command func(name string, args ...string) error
 	// Output runs a helper of the system and returns what it wrote to
-	// stdout: cmd.exe and wslpath under WSL, for Windows' Downloads (part
-	// 7m); nil: none.
+	// stdout: Windows' programs under WSL (windows.go), wslpath, fdesetup;
+	// nil: none.
 	Output func(ctx context.Context, name string, args ...string) ([]byte, error)
 	Root   func() bool // kingo runs as root (sudo)
 	// Restart runs another kingo in place of this one (after kingo update).
@@ -93,8 +95,14 @@ type App struct {
 	openerOnce sync.Once
 	keyOpener  *keys.Opener // opens the keys, one Touch ID per kp
 
+	// WinDir is C:\Windows as Ubuntu sees it, under WSL; "": found at its
+	// first use (winDir).
+	WinDir string
+
+	winDirOnce   sync.Once
 	winOnce      sync.Once
-	winDownloads string // Windows' Downloads, under WSL (windowsDownloads)
+	winDownloads string   // Windows' Downloads, under WSL (windowsDownloads)
+	diskOnce     diskOnce // App.DiskEncrypted's answer (disk)
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -112,7 +120,6 @@ func Main() int {
 		OpenRouterURL: testURL(os.Getenv, "KINGO_OPENROUTER_URL", keys.OpenRouterURL),
 		AnthropicURL:  testURL(os.Getenv, "KINGO_ANTHROPIC_URL", keys.AnthropicURL),
 		Now:           time.Now,
-		DiskEncrypted: keys.DiskEncrypted,
 		GOOS:          runtime.GOOS,
 		WSL:           isWSL(),
 		Cwd:           os.Getwd,
@@ -125,13 +132,16 @@ func Main() int {
 		AppsSettle:    3 * time.Second,
 	}
 	a.Open = a.openFolder
+	a.DiskEncrypted = a.diskCheck()
 	a.Terminal = func(name string, args ...string) error {
 		cmd := exec.Command(name, args...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
 		return cmd.Run()
 	}
 	a.BrowserNeeds = browser.Missing
-	a.Laptop = func(ctx context.Context) machine.Info { return machine.Read(ctx, a.GOOS, a.WSL, a.Places.Home) }
+	a.Laptop = func(ctx context.Context) machine.Info {
+		return machine.Read(ctx, a.GOOS, a.WSL, a.Places.Home, a.windowsDrive(ctx))
+	}
 	a.FindPodman = func() (string, error) { return apps.FindPodman(os.Getenv("PATH")) }
 	return a.Run(os.Args[1:])
 }

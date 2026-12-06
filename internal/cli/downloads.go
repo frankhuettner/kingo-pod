@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/packed"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -21,26 +18,18 @@ import (
 // runs in Ubuntu (WSL), but the student looks for a file in Windows'
 // Downloads folder, and a teammate's file arrives there.
 
-// cmdExe is Windows' cmd.exe as Ubuntu sees it: by its full path, for WSL
-// puts Windows' folders on the PATH only with appendWindowsPath, which is
-// often off, and the profile is found below /mnt/c anyway.
-const cmdExe = "/mnt/c/Windows/System32/cmd.exe"
-
 // windowsProfile is how a profile folder of Windows begins: C:\.
 var windowsProfile = regexp.MustCompile(`^[A-Za-z]:\\`)
 
 // windowsDownloads is Windows' Downloads folder as Ubuntu sees it
 // (/mnt/c/Users/<name>/Downloads), found once per run through Windows'
 // interop; "" outside WSL, without interop (it can be off, or slow: 5 s at
-// most for both calls), and when the folder is not there. It is the folder
+// most for all calls), and when the folder is not there. It is the folder
 // in the user's profile: a Downloads folder the student moved (to
 // OneDrive, to another drive) is a Known Folder whose place only Windows'
 // shell knows, and kingo-pod does not follow it there.
 func (a *App) windowsDownloads() string {
 	a.winOnce.Do(func() {
-		if !a.WSL || a.Output == nil {
-			return
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		// /d: without the AutoRun of the registry (conda init, clink), whose
@@ -49,8 +38,8 @@ func (a *App) windowsDownloads() string {
 		// would come out wrong. From one of Ubuntu's folders cmd.exe warns
 		// on stderr that it cannot work in a UNC path and works in
 		// C:\Windows, which changes nothing here.
-		out, err := a.Output(ctx, cmdExe, "/d", "/u", "/c", "echo", "%USERPROFILE%")
-		profile := lastLine([]byte(cmdText(out)))
+		text, err := a.windows(ctx, winCmd, "/d", "/u", "/c", "echo", "%USERPROFILE%")
+		profile := lastLine([]byte(text))
 		if err != nil || !windowsProfile.MatchString(profile) {
 			return
 		}
@@ -60,19 +49,6 @@ func (a *App) windowsDownloads() string {
 		}
 	})
 	return a.winDownloads
-}
-
-// cmdText is what cmd.exe /u wrote, in UTF-16 (little-endian); without a 0
-// byte it is plain text already.
-func cmdText(b []byte) string {
-	if bytes.IndexByte(b, 0) < 0 {
-		return string(b)
-	}
-	u := make([]uint16, len(b)/2)
-	for i := range u {
-		u[i] = binary.LittleEndian.Uint16(b[2*i:])
-	}
-	return string(utf16.Decode(u))
 }
 
 // downloadsDirs are the folders where a packed file is looked for: the

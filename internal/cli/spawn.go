@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -57,7 +58,7 @@ func spawn(dir, path string, argv, env []string) (int, error) {
 // the file manager under Linux.
 func (a *App) openFolder(dir string) error {
 	if a.WSL { // Windows' explorer knows no Linux path
-		cmd := exec.Command("explorer.exe", ".")
+		cmd := exec.Command(a.explorer(), ".")
 		cmd.Dir = dir
 		return detach(cmd)
 	}
@@ -67,9 +68,17 @@ func (a *App) openFolder(dir string) error {
 // openURL shows a page in the student's browser: under WSL, Windows'.
 func (a *App) openURL(url string) error {
 	if a.WSL {
-		return detach(exec.Command("explorer.exe", url))
+		return detach(exec.Command(a.explorer(), url))
 	}
 	return a.open(url)
+}
+
+// explorer is Windows' Explorer, by its full path when Windows is found,
+// else by its name on the PATH.
+func (a *App) explorer() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return cmp.Or(a.winProgram(ctx, winExplorer), "explorer.exe")
 }
 
 // open hands target to the system's opener, as a double-click would.

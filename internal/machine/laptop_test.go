@@ -65,7 +65,7 @@ func TestCPUModel(t *testing.T) {
 
 // Read on the laptop the test runs on: the parts every laptop has.
 func TestRead(t *testing.T) {
-	in := Read(context.Background(), runtime.GOOS, false, t.TempDir())
+	in := Read(context.Background(), runtime.GOOS, false, t.TempDir(), "")
 	if in.Kind == "" || in.Cores < 1 || in.DiskTotal == 0 || in.DiskFree > in.DiskTotal {
 		t.Errorf("%+v", in)
 	}
