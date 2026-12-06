@@ -295,10 +295,12 @@ type Making struct {
 
 // Begin starts a backup in dir, the folder of the project's backups (its
 // course's, or its own without a course). One kingo at a time makes one
-// there; Begin waits while another does,
-// and clears what one left that was stopped. about says what the backup
-// is: its time, occasion, course.
+// there; Begin waits while another does, and clears what one left that
+// was stopped. about says what the backup is: its time, occasion, course.
 func Begin(dir string, about About) (*Making, error) {
+	if dir == "" { // else the lock and the backup would land where kp runs
+		return nil, errors.New("kingo-pod has no folder for this backup")
+	}
 	unlock, err := fsx.Lock(filepath.Join(dir, ".lock")) // makes dir too
 	if err != nil {
 		return nil, err
@@ -321,6 +323,57 @@ func Begin(dir string, about About) (*Making, error) {
 	}
 	return m, nil
 }
+
+// Move puts the backups in from into to, each folder under its name, while
+// it holds the lock of both (Begin's): the backups of a project without a
+// course, when it gets one (part 7o). A name that to has already stays in
+// from; left names those. from goes once it is empty.
+func Move(from, to string) (left []string, err error) {
+	if _, err := os.Stat(from); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	unlockFrom, err := fsx.Lock(filepath.Join(from, ".lock"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		unlockFrom()
+		if len(left) == 0 && err == nil {
+			os.Remove(filepath.Join(from, ".lock"))
+			os.Remove(from) // only when empty
+		}
+	}()
+	unlockTo, err := fsx.Lock(filepath.Join(to, ".lock")) // makes to too
+	if err != nil {
+		return nil, err
+	}
+	defer unlockTo()
+	entries, err := os.ReadDir(from)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		switch {
+		case strings.HasPrefix(e.Name(), ".making-"): // one that was stopped
+			os.RemoveAll(filepath.Join(from, e.Name()))
+			continue
+		case !e.IsDir() || strings.HasPrefix(e.Name(), "."):
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(to, e.Name())); !errors.Is(err, fs.ErrNotExist) {
+			left = append(left, e.Name())
+			continue
+		}
+		if err := os.Rename(filepath.Join(from, e.Name()), filepath.Join(to, e.Name())); err != nil {
+			return left, err
+		}
+	}
+	return left, nil
+}
+
+// Newest is the newest backup there was when Begin started this one, or
+// nil.
+func (m *Making) Newest() *About { return m.prev }
 
 // Summer reads the bytes of a part and says their sum.
 type Summer interface {

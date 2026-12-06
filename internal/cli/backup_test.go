@@ -182,6 +182,77 @@ func TestKcWithoutCourseBacksUp(t *testing.T) {
 	}
 }
 
+// The folder of a project's backups comes from one place, and only for an
+// ID that kingo-pod makes: an empty one, or one that leads out, is no
+// folder, so that nothing writes or deletes a folder above (code review of
+// 7o).
+func TestBackupsFolder(t *testing.T) {
+	l := newLaptop(t)
+	a, _ := l.app()
+	if dir, err := a.backupsFolder("abp-fmba-2027", ""); err != nil || dir != l.places.Backups("abp-fmba-2027") {
+		t.Errorf("a course's: %q %v", dir, err)
+	}
+	if dir, err := a.backupsFolder("", "abcdefgh23"); err != nil || dir != l.places.ProjectBackups("abcdefgh23") {
+		t.Errorf("a project's: %q %v", dir, err)
+	}
+	for _, id := range []string{"", "..", "a/b", "../../../x"} {
+		if dir, err := a.backupsFolder("", id); err == nil {
+			t.Errorf("the ID %q: %q", id, dir)
+		}
+	}
+	if _, err := a.startBackup(t.Context(), toBackUp{dir: l.places.Home, why: backup.Saved}); err == nil || !strings.Contains(err.Error(), "keeps no backups for the project ID") {
+		t.Errorf("a backup with neither a course nor a project: %v", err)
+	}
+}
+
+// Files that cannot be saved, the same way as in the newest backup, kingo
+// names once, not at each session, in either kind of project (code review
+// of 7o).
+func TestKcSaysWhatFilesLackOnce(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads a file without read rights")
+	}
+	unreadable := func(t *testing.T, dir string) {
+		f := filepath.Join(dir, "secret.md")
+		os.WriteFile(f, []byte("x"), 0o000)
+		t.Cleanup(func() { os.Chmod(f, 0o600) })
+	}
+	const said = "! The backup before this session is not complete.\n  Your files are not in the backup: "
+
+	// a course's project, whose apps' data changes between the sessions
+	l, dir, _, f := undoCourse(t)
+	installed(t, l, "nono", "claude")
+	unreadable(t, dir)
+	if r := l.run("", "kpc", dir); r.code != 0 || !strings.Contains(r.err, said) {
+		t.Fatalf("the first: %d\n%s", r.code, r.err)
+	}
+	f.dumpRow = "2"
+	r := l.run("", "kpc", dir)
+	p, _ := projects(t, l).Find(dir, l.places.Home)
+	app, _ := l.app()
+	if list, _ := app.moments(p); len(list) != 2 || r.code != 0 || strings.Contains(r.err, "is not complete") {
+		t.Errorf("the second: %d backups; %d\n%s", len(list), r.code, r.err)
+	}
+	// another reason is said
+	os.Chmod(filepath.Join(dir, "secret.md"), 0o600)
+	os.WriteFile(filepath.Join(dir, "other.md"), []byte("y"), 0o000)
+	t.Cleanup(func() { os.Chmod(filepath.Join(dir, "other.md"), 0o600) })
+	f.dumpRow = "3"
+	if r := l.run("", "kpc", dir); !strings.Contains(r.err, said) || !strings.Contains(r.err, "other.md") {
+		t.Errorf("another file: %s", r.err)
+	}
+
+	// a project without a course
+	own := newProject(t, l, "own")
+	unreadable(t, own)
+	if r := l.run("", "kpc", own); !strings.Contains(r.err, said) {
+		t.Errorf("without a course, the first: %s", r.err)
+	}
+	if r := l.run("", "kpc", own); strings.Contains(r.err, "is not complete") {
+		t.Errorf("without a course, the second: %s", r.err)
+	}
+}
+
 // A backup's Podman runs alone, out of the reach of Ctrl-C in the agent's
 // terminal; the Manager it came from stays as it is.
 func TestBackupRunsAlone(t *testing.T) {

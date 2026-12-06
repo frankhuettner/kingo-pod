@@ -310,7 +310,7 @@ func TestUndoWithoutCourse(t *testing.T) {
 		t.Errorf("the moment before the undo: %+v", list)
 	}
 
-	if r = l.run("", "undo", dir, "--to", "beginning"); r.code != 1 || !strings.Contains(r.err, "the project mine has no course and no apps, so there is nothing to start anew") {
+	if r = l.run("", "undo", dir, "--to", "beginning"); r.code != 1 || !strings.Contains(r.err, "mine has no apps, so there is nothing to start anew") {
 		t.Errorf("the beginning: %d %s", r.code, r.err)
 	}
 	if r = l.run("", "undo", dir, "--to", saved, "--what", "n8n"); r.code != 1 || !strings.Contains(r.err, "--what takes everything, files, or one of them") {
@@ -323,6 +323,60 @@ func TestUndoWithoutCourse(t *testing.T) {
 	}
 	if r = l.run("", "undo", other, "--to", saved); r.code != 1 || !strings.Contains(r.err, "kingo-pod has no saved moment \""+saved+"\" of other") {
 		t.Errorf("another project: %d %s", r.code, r.err)
+	}
+}
+
+// A project without a course that gets one keeps its moments: they go
+// among the course's, and kp undo brings back their files (code review of
+// 7o). One whose name the course has already stays where it was.
+func TestUndoAfterTheProjectGotACourse(t *testing.T) {
+	l := newLaptop(t)
+	srv := tlsServer(t, l)
+	l.run(goodKey+"\n", "keys", "add", "course key")
+	dir := filepath.Join(l.places.Home, "abp-fmba-2027")
+	if r := l.run("", "projects", "new", dir); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("mine"), 0o644)
+	for range 2 {
+		if r := l.run("", "undo", dir, "--to", "now"); r.code != 0 {
+			t.Fatal(r.err)
+		}
+	}
+	p, _ := projects(t, l).Find(dir, l.places.Home)
+	own := l.places.ProjectBackups(p.ID)
+	list, _ := backup.List(own)
+	if len(list) != 2 {
+		t.Fatalf("moments: %+v", list)
+	}
+	taken, moves := filepath.Base(list[1].Dir), filepath.Base(list[0].Dir)
+	os.MkdirAll(filepath.Join(l.places.Backups("abp-fmba-2027"), taken), 0o700)
+
+	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil))
+	r := l.run("", "install", l.tls.URL+"/abp-fmba-2027.kp")
+	if r.code != 0 {
+		t.Fatalf("install: %s %s", r.out, r.err)
+	}
+	contains(t, "the name taken", r.err, "! kingo-pod could not put the saved moment "+taken+" with those of the course, which has one of that name. It stays in ")
+	if p, _ := projects(t, l).Find(dir, l.places.Home); p.Course != "abp-fmba-2027" {
+		t.Fatalf("no course: %+v", p)
+	}
+	list, _ = backup.List(l.places.Backups("abp-fmba-2027"))
+	if len(list) != 1 || filepath.Base(list[0].Dir) != moves || list[0].Course != "" {
+		t.Fatalf("the course's moments: %+v", list)
+	}
+	if left, _ := backup.List(own); len(left) != 1 || filepath.Base(left[0].Dir) != taken {
+		t.Errorf("what stayed: %+v", left)
+	}
+
+	r = l.run("", "undo", dir)
+	contains(t, "the list", r.out, "kingo-pod saved these moments of abp-fmba-2027:\n  today 11:40      saved by you\n")
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("changed"), 0o644)
+	if r = l.run("", "undo", dir, "--to", moves, "--what", "files"); r.code != 0 {
+		t.Fatalf("files: %s %s", r.out, r.err)
+	}
+	if text := read(t, filepath.Join(dir, "notes.md")); text != "mine" {
+		t.Errorf("notes.md: %q", text)
 	}
 }
 

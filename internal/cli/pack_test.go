@@ -106,7 +106,8 @@ func TestPackAndLoad(t *testing.T) {
 }
 
 // A packed file goes only into a project of its course; a project without
-// a course packs and loads its files, with a backup before (part 7o).
+// a course packs and loads its files, with a commit before and a backup
+// too, if it can be made (part 7o).
 func TestLoadOtherCourse(t *testing.T) {
 	l, dir, _, _ := undoCourse(t)
 	os.MkdirAll(filepath.Join(l.places.Home, "Downloads"), 0o755)
@@ -133,5 +134,26 @@ func TestLoadOtherCourse(t *testing.T) {
 	r := l.run("", "projects", "load", file, other)
 	if r.code != 0 || read(t, filepath.Join(other, "plan.md")) != "the plan" || !strings.Contains(r.out, "To go back to how it was before, run kp undo and pick the moment today 11:40 before a load.") {
 		t.Errorf("no course: %d %s %s", r.code, r.out, r.err)
+	}
+	if s := subjects(t, other); !slices.Contains(s, "kingo-pod: before loading other-2027-03-02-1140.zip") {
+		t.Errorf("no commit before the load: %v", s)
+	}
+
+	// no moment can be saved (here: kp cannot write its backups; so too
+	// with files over project.MaxCommit): the load goes on, and git's
+	// commit is the way back
+	if os.Getuid() == 0 {
+		t.Skip("root writes into a read-only folder")
+	}
+	p, _ := projects(t, l).Find(other, l.places.Home)
+	backups := l.places.ProjectBackups(p.ID)
+	os.Chmod(backups, 0o500)
+	t.Cleanup(func() { os.Chmod(backups, 0o700) })
+	os.WriteFile(filepath.Join(other, "plan.md"), []byte("changed again"), 0o644)
+	r = l.run("", "projects", "load", file, other)
+	if r.code != 0 || read(t, filepath.Join(other, "plan.md")) != "the plan" ||
+		!strings.Contains(r.err, "! kingo-pod could not save a moment before the load: ") ||
+		!strings.Contains(r.out, "Your files as they were before are in git, in the commit before the load.") {
+		t.Errorf("without a moment: %d %s %s", r.code, r.out, r.err)
 	}
 }

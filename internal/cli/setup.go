@@ -60,6 +60,10 @@ func (a *App) setupCmds() []*cobra.Command {
 	return []*cobra.Command{setup, uninstall, rightClick}
 }
 
+// dataGoes says what kp uninstall --keys-and-data deletes.
+const dataGoes = "This deletes your keys, the agents' logins and settings, the list of your projects, " +
+	"the moments kp undo saved of your projects without a course, and kingo-pod's settings. A new kingo-pod starts from scratch then."
+
 // setup runs kp setup; touch is "on" or "off" for Touch ID on the keys
 // (--touch-id), or "" to keep it.
 func (a *App) setup(ctx context.Context, yes bool, courseSrc, touch string) error {
@@ -414,8 +418,7 @@ func (a *App) uninstall(yes, all bool) error {
 			return nil
 		}
 		if !all {
-			if all, err = a.confirmWith("Delete your keys and kingo-pod's data too?",
-				"This deletes your keys, the agents' logins and settings, the list of your projects and kingo-pod's settings. A new kingo-pod starts from scratch then."); err != nil {
+			if all, err = a.confirmWith("Delete your keys and kingo-pod's data too?", dataGoes); err != nil {
 				return err
 			}
 		}
@@ -454,7 +457,7 @@ func (a *App) uninstall(yes, all bool) error {
 			// the backups of projects without a course: without projects.toml
 			// nothing reaches them again (part 7o). A course's backups stay
 			// for the course, as the apps' data does.
-			a.Places.ProjectBackups(""))
+			a.Places.BackupsOfProjects())
 	}
 	for _, path := range gone {
 		if err := os.RemoveAll(path); err != nil {

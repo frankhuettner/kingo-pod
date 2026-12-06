@@ -480,12 +480,13 @@ func (a *App) projectsRemove(want string, yes bool) error {
 	if p == nil {
 		return fmt.Errorf("%s is not a kingo-pod project. See yours: kp projects", want)
 	}
+	moments := a.ownMoments(p)
 	if !yes {
 		if !a.interactive() {
 			return fmt.Errorf("kingo-pod asks before it removes a project. To remove %s without the question, run: kp projects remove %s --yes", p.Name, quoteArg(a.short(p.Dir)))
 		}
 		gone := "the agents' settings for it"
-		if p.Course == "" { // a course's stay with the course
+		if moments {
 			gone += " and the moments kp undo saved of it"
 		}
 		sure, err := a.confirmWith(fmt.Sprintf("Remove %s from kingo-pod?", p.Name),
@@ -503,7 +504,21 @@ func (a *App) projectsRemove(want string, yes bool) error {
 		return err
 	}
 	fmt.Fprintf(a.Out, "✓ kingo-pod forgot %s. The folder %s stays as it is.\n", name, a.short(dir))
+	if moments {
+		fmt.Fprintln(a.Out, "  kingo-pod deleted the moments kp undo saved of it.")
+	}
 	return a.removeCourse(crs, l, yes)
+}
+
+// ownMoments reports whether p has moments that kp undo saved and that go
+// with it: a project without a course has them in a folder of its own (a
+// course's stay with the course).
+func (a *App) ownMoments(p *project.Project) bool {
+	if p.Course != "" {
+		return false
+	}
+	list, err := a.moments(p)
+	return err == nil && len(list) > 0
 }
 
 // removeCourse asks, after the course's project went, whether the course
@@ -561,7 +576,9 @@ func (a *App) forget(l *project.List, id string) error {
 		}
 	}
 	os.Remove(a.Places.Written(id))
-	os.RemoveAll(a.Places.ProjectBackups(id))
+	if dir, err := a.backupsFolder("", id); err == nil { // never with an ID kingo-pod does not make
+		os.RemoveAll(dir)
+	}
 	if a.last() == id {
 		os.Remove(a.lastFile())
 	}

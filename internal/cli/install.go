@@ -431,6 +431,7 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec,
 		return nil, err
 	}
 	p, moved := l.Find(res.Dir, a.Places.Home)
+	hadNone := p != nil && p.Course == "" // a project without a course gets one
 	switch {
 	case p != nil && p.Course != "" && p.Course != name:
 		return nil, fmt.Errorf("%s is the project of the course %s. Run kp install again and choose another folder for %s", a.short(p.Dir), p.Course, name)
@@ -453,10 +454,31 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec,
 	if err := a.saveProjects(l); err != nil {
 		return nil, err
 	}
+	if hadNone {
+		a.moveMoments(p)
+	}
 	a.setLast(p.ID)
 	a.getApps(ctx, p)
 	fmt.Fprintf(a.Out, "\nOpen it with: kpc %s\n", quoteArg(a.short(p.Dir)))
 	return p, nil
+}
+
+// moveMoments puts the moments kp undo saved of p, while it had no
+// course, among those of its course now, where kp undo finds them (code
+// review of 7o). A moment the course has under the same name stays where
+// it was, with one line.
+func (a *App) moveMoments(p *project.Project) {
+	from, err := a.backupsFolder("", p.ID)
+	if err != nil {
+		return
+	}
+	left, err := backup.Move(from, a.Places.Backups(p.Course))
+	for _, name := range left {
+		fmt.Fprintf(a.Err, "! kingo-pod could not put the saved moment %s with those of the course, which has one of that name. It stays in %s.\n", name, a.short(from))
+	}
+	if err != nil {
+		fmt.Fprintf(a.Err, "! kingo-pod could not put all the moments that kp undo saved of %s with those of the course: %v. They stay in %s.\n", p.Name, err, a.short(from))
+	}
 }
 
 // getApps downloads the images of the apps of p's course, if it has any,

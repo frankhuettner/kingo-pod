@@ -317,7 +317,12 @@ course without apps; they are kept by the project's ID, in
 projects remove` deletes them with the project, and `kp uninstall
 --keys-and-data` deletes them all: a folder that becomes a project again
 gets a new ID, so nothing could reach them. A course's backups stay with
-the course.
+the course. When such a project gets a course (`kp install` into its
+folder), its moments go among the course's. Loading a packed file into it
+makes a git commit before, and a moment too if it can be saved. When a
+backup cannot take your files (a folder over 500 MB, a file kingo-pod
+cannot read), the session says so once, not again while the reason stays
+the same.
 
 The agent starts as soon as each dump has begun (`pg_dump` holds that
 moment), and the rest goes on behind; a backup is made in a hidden folder

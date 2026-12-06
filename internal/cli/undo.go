@@ -55,7 +55,6 @@ func (a *App) undoCmd() *cobra.Command {
 // undoing is what kingo undo works on: a project and its course's apps.
 type undoing struct {
 	p        *project.Project
-	into     string // the folder of its backups (backupsOf)
 	outOfGit []string
 	spec     *course.Spec // nil while the course is not on this laptop
 	c        *apps.Course // nil: no apps, or they cannot run here (appsErr)
@@ -66,7 +65,7 @@ type undoing struct {
 // undoingFor is what kingo undo works on in the project p.
 func (a *App) undoingFor(p *project.Project) *undoing {
 	pc, spec := a.projectCourse(p)
-	u := &undoing{p: p, into: a.backupsOf(p), outOfGit: pc.OutOfGit(), spec: spec}
+	u := &undoing{p: p, outOfGit: pc.OutOfGit(), spec: spec}
 	if !u.hasApps() {
 		return u
 	}
@@ -92,7 +91,7 @@ func (u *undoing) name() string { return cmp.Or(u.p.Course, u.p.Name) }
 // backUp is what a backup of u takes: the files, and the apps' data if
 // they can run.
 func (u *undoing) backUp(why string, executions bool) toBackUp {
-	return toBackUp{into: u.into, course: u.p.Course, version: u.p.CourseVersion, dir: u.p.Dir, outOfGit: u.outOfGit,
+	return toBackUp{course: u.p.Course, version: u.p.CourseVersion, id: u.p.ID, dir: u.p.Dir, outOfGit: u.outOfGit,
 		apps: u.c, m: u.m, why: why, executions: executions}
 }
 
@@ -101,11 +100,11 @@ func (a *App) undo(ctx context.Context, want, to, what string, executions bool) 
 	if err != nil {
 		return err
 	}
-	u := a.undoingFor(p)
-	list, err := backup.List(u.into)
+	list, err := a.moments(p)
 	if err != nil {
 		return err
 	}
+	u := a.undoingFor(p)
 	switch {
 	case to == "now":
 		return a.saveMoment(ctx, u, executions)
@@ -690,11 +689,8 @@ func everythingGoes(all []string) string {
 // part, or the one the student picks (ask), after the student typed its
 // name.
 func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool) error {
-	switch {
-	case u.p.Course == "":
-		return fmt.Errorf("the project %s has no course and no apps, so there is nothing to start anew. Your files go back with: kp undo", u.p.Name)
-	case !u.hasApps():
-		return fmt.Errorf("the course %s has no apps, so there is nothing to start anew. Your files go back with: kp undo", u.p.Course)
+	if !u.hasApps() {
+		return fmt.Errorf("%s has no apps, so there is nothing to start anew. Your files go back with: kp undo", u.name())
 	}
 	if u.c == nil {
 		return errors.New(upper(u.appsErr.Error()))

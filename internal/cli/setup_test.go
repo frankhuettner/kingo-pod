@@ -172,6 +172,10 @@ func TestUninstall(t *testing.T) {
 		}
 	}
 
+	// the question names the moments that go (code review of 7o)
+	if !strings.Contains(dataGoes, "the moments kp undo saved of your projects without a course") {
+		t.Errorf("the question: %s", dataGoes)
+	}
 	r = l.run("", "uninstall", "--yes", "--keys-and-data")
 	if r.code != 0 || strings.Contains(r.out, "Your keys and kingo-pod's data stay") {
 		t.Errorf("%d %q %q", r.code, r.out, r.err)

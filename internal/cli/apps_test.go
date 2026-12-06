@@ -50,6 +50,9 @@ type fakePodman struct {
 	// waits for a lock; begun counts the dumps at their first line
 	dumpSlow bool
 	begun    int
+	// dumpRow: the row each dump holds ("1" without one); another row is
+	// other data in the databases
+	dumpRow string
 	// inputs: each call that read an input, "<args> < <input>"
 	inputs []string
 	// mail: what mailctl status --json answers in the mail service
@@ -146,7 +149,7 @@ func (f *fakePodman) livePS() string {
 func (f *fakePodman) pgDump(ctx context.Context, out io.Writer, args []string) error {
 	f.mu.Lock()
 	f.calls = append(f.calls, args)
-	hold, fails, late, slow := f.dumpHold, f.dumpFails, f.dumpFailsLate, f.dumpSlow
+	hold, fails, late, slow, row := f.dumpHold, f.dumpFails, f.dumpFailsLate, f.dumpSlow, cmp.Or(f.dumpRow, "1")
 	f.mu.Unlock()
 	if fails {
 		return exitError(1)
@@ -170,7 +173,7 @@ func (f *fakePodman) pgDump(ctx context.Context, out io.Writer, args []string) e
 			return ctx.Err()
 		}
 	}
-	_, err := io.WriteString(out, "COPY public.t (id) FROM stdin;\n1\t"+db+"\n\\.\n")
+	_, err := io.WriteString(out, "COPY public.t (id) FROM stdin;\n"+row+"\t"+db+"\n\\.\n")
 	return err
 }
 

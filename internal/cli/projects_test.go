@@ -283,7 +283,7 @@ func TestProjectsRemove(t *testing.T) {
 		t.Errorf("without --yes: %d %q", r.code, r.err)
 	}
 	r := l.run("", "projects", "remove", "~/projects/practice", "--yes")
-	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod forgot practice. The folder ~/projects/practice stays as it is.") {
+	if r.code != 0 || !strings.Contains(r.out, "✓ kingo-pod forgot practice. The folder ~/projects/practice stays as it is.\n  kingo-pod deleted the moments kp undo saved of it.\n") {
 		t.Fatalf("%d %q %q", r.code, r.out, r.err)
 	}
 	if len(projects(t, l).Projects) != 0 {
@@ -300,6 +300,28 @@ func TestProjectsRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ai-sessions", "claude", "talk.jsonl")); err != nil {
 		t.Errorf("the conversation went with the agent's folder: %v", err)
+	}
+
+	// without moments, no word of them
+	newProject(t, l, "empty")
+	if r := l.run("", "projects", "remove", "~/projects/empty", "--yes"); r.code != 0 || strings.Contains(r.out, "moments") {
+		t.Errorf("without moments: %d %q", r.code, r.out)
+	}
+
+	// an ID kingo-pod does not make (projects.toml changed by hand) deletes
+	// no folder of backups
+	other := filepath.Join(l.places.BackupsOfProjects(), "abcdefgh23")
+	os.MkdirAll(other, 0o700)
+	odd := filepath.Join(l.places.Home, "odd")
+	os.MkdirAll(odd, 0o755)
+	list := projects(t, l)
+	list.Add(project.Project{Name: "odd", Dir: odd, ID: ""})
+	list.Save(l.places.ProjectsFile())
+	if r := l.run("", "projects", "remove", odd, "--yes"); r.code != 0 {
+		t.Fatalf("odd: %d %q", r.code, r.err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("another project's backups went: %v", err)
 	}
 }
 

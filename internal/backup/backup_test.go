@@ -436,3 +436,58 @@ func TestSnapshotList(t *testing.T) {
 		t.Errorf("empty: %v %v", files, err)
 	}
 }
+
+// Begin needs a folder: "" would put the backup where kp runs (code review
+// of 7o).
+func TestBeginWithoutAFolder(t *testing.T) {
+	if _, err := Begin("", About{}); err == nil {
+		t.Error("a backup without a folder")
+	}
+}
+
+// Move puts the backups of a project without a course among those of its
+// course, but for a name the course has; the folder goes once it is empty
+// (code review of 7o).
+func TestMove(t *testing.T) {
+	root := t.TempDir()
+	from, to := filepath.Join(root, "projects", "abcdefgh23"), filepath.Join(root, "abp")
+	when := time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)
+	for i, why := range []string{Session, Saved} {
+		m, err := Begin(from, About{When: when.Add(time.Duration(i) * time.Minute), Why: why})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.PartBytes(Files, []byte{byte(i)})
+		if _, _, err := m.Finish(when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _ := List(from)
+	taken := filepath.Base(list[0].Dir)
+	os.MkdirAll(filepath.Join(to, taken), 0o700)
+	os.MkdirAll(filepath.Join(from, ".making-x"), 0o700) // one that was stopped
+
+	left, err := Move(from, to)
+	if err != nil || !slices.Equal(left, []string{taken}) {
+		t.Fatalf("left %v, %v", left, err)
+	}
+	moved, _ := List(to)
+	if len(moved) != 1 || filepath.Base(moved[0].Dir) != filepath.Base(list[1].Dir) || moved[0].Parts[Files] == "" {
+		t.Errorf("moved: %+v", moved)
+	}
+	if _, err := os.Stat(filepath.Join(from, ".making-x")); err == nil {
+		t.Error("the stopped one stayed")
+	}
+
+	// the rest, once the name is free: the folder goes
+	os.RemoveAll(filepath.Join(to, taken))
+	if left, err := Move(from, to); err != nil || len(left) != 0 {
+		t.Fatalf("again: %v %v", left, err)
+	}
+	if _, err := os.Stat(from); err == nil {
+		t.Error("the empty folder stayed")
+	}
+	if left, err := Move(from, to); err != nil || len(left) != 0 {
+		t.Errorf("nothing to move: %v %v", left, err)
+	}
+}
