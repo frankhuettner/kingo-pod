@@ -124,6 +124,46 @@ func TestTouchIDWhere(t *testing.T) {
 	}
 }
 
+// kp setup --touch-id alone changes Touch ID and nothing else: no
+// shortcuts, no project, no right-click, no settings (part 7n). Where
+// Touch ID cannot be, it says so and fails.
+func TestTouchIDAlone(t *testing.T) {
+	l := setupLaptop(t)
+	e := &fakeenclave.Enclave{}
+	l.enclave = e
+	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
+		t.Fatalf("add: %d %s", r.code, r.err)
+	}
+	nothingElse := func(what string, r result) {
+		t.Helper()
+		for _, f := range []string{filepath.Join(l.places.Home, ".bash_profile"), filepath.Join(l.places.Home, ".bashrc"), l.places.SettingsFile(), filepath.Join(l.places.Home, "projects", "practice")} {
+			if _, err := os.Stat(f); err == nil {
+				t.Errorf("%s made %s:\n%s\n%s", what, f, r.out, r.err)
+			}
+		}
+		if len(l.commands) != 0 || strings.Contains(r.out, "kingo-pod is set up") {
+			t.Errorf("%s did more: %v\n%s", what, l.commands, r.out)
+		}
+	}
+	r := l.run("", "setup", "--touch-id", "on")
+	if r.code != 0 || !strings.Contains(r.out, "✓ Touch ID guards your keys now.") || !l.keysFileHolds("[seal]") || l.keysFileHolds(goodKey) {
+		t.Fatalf("on: %d %s %s", r.code, r.out, r.err)
+	}
+	nothingElse("on", r)
+	r = l.run("", "setup", "--touch-id", "off")
+	if r.code != 0 || !strings.Contains(r.out, "✓ Touch ID no longer guards your keys.") || e.Count() != 1 || !l.keysFileHolds(goodKey) {
+		t.Fatalf("off: %d opens, %d %s %s", e.Count(), r.code, r.out, r.err)
+	}
+	nothingElse("off", r)
+
+	l.goos, l.enclave = "linux", nil
+	r = l.run("", "setup", "--touch-id", "on")
+	if r.code != 1 || !strings.Contains(r.err, "macOS 14 or newer. Nothing changed") {
+		t.Errorf("Linux: %d %s %s", r.code, r.out, r.err)
+	}
+	nothingElse("Linux", r)
+}
+
 // One finger at a start: the check of the key and the session share it;
 // nono's environment names the session, which gives the key as keys.toml
 // holds it, also one replaced during the session, and goes with the

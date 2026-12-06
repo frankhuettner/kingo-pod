@@ -33,7 +33,7 @@ func TestSealedKeyInTheSandbox(t *testing.T) {
 	opened := filepath.Join(dir, "opened.log")
 	env := []string{"KINGO_TEST_AGE_PLUGIN=" + plugin, fakeenclave.LogVar + "=" + opened, "KINGO_TEST_KEY_CACHE=1"}
 
-	out, err := w.kingoEnv(env, "", 5*time.Minute, "setup", "--yes", "--touch-id", "on")
+	out, err := w.kingoEnv(env, "", 5*time.Minute, "setup", "--touch-id", "on")
 	t.Logf("setup --touch-id on:\n%s", out)
 	if err != nil || !strings.Contains(out, "✓ Touch ID guards your keys now.") {
 		t.Fatalf("setup: %v", err)

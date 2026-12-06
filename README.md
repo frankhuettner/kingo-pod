@@ -570,9 +570,10 @@ token or refuses the answer, in every version so far.
 
 On a Mac with Touch ID or Apple silicon and macOS 14 or newer, `kp setup`
 offers to guard your keys with Touch ID (off until you turn it on;
-`kp setup --touch-id on`, and `off` again). Then `keys.toml` holds each key
-locked with [age](https://age-encryption.org) to a key of its own, and
-that one locked to a key in your Mac's Secure Enclave, made by
+`kp setup --touch-id on`, and `off` again: without `--yes` or `--course`,
+the switch changes only this and asks nothing else). Then `keys.toml`
+holds each key locked with [age](https://age-encryption.org) to a key of
+its own, and that one locked to a key in your Mac's Secure Enclave, made by
 [age-plugin-se](https://github.com/remko/age-plugin-se) 0.3.0, which
 kingo-pod downloads with a fixed checksum. Touch ID or your Mac's password
 opens it; a copy of the file is useless on any other Mac.

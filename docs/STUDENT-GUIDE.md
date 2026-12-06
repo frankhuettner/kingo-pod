@@ -485,14 +485,14 @@ company, do not work with kingo-pod.
 On a Mac with macOS 14 or newer, Touch ID can guard your keys. Then
 kingo-pod asks for your finger (or your Mac's password) once at each start
 of an agent. It is off at first. To turn it on, run `kp setup` and tick the
-line about Touch ID. Or turn it on in one line, without the other questions
-of `kp setup`:
+line about Touch ID. Or turn it on in one line, which asks nothing else and
+changes nothing else:
 
 ```sh
-kp setup --yes --touch-id on
+kp setup --touch-id on
 ```
 
-`kp setup --yes --touch-id off` turns it off again.
+`kp setup --touch-id off` turns it off again.
 
 **Is your Mac's disk encrypted?** If it is not, anyone who has your laptop
 can read your keys. On a Mac, kingo-pod says so when you add a key: turn on
