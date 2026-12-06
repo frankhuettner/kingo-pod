@@ -128,9 +128,11 @@ jobs:
           fi
           echo "::notice title=$IMAGE $ARCH the same twice::$digest"
           mkdir -p digests && echo "$digest" > "digests/$ARCH"
+      # "--" around the image: digest-jupyter-* also matched jupyter-ml's
+      # (images runs 47550377234 and 47600369309: "not found")
       - uses: actions/upload-artifact@v7
         with:
-          name: digest-${{ matrix.image }}-${{ matrix.arch }}
+          name: digest--${{ matrix.image }}--${{ matrix.arch }}
           path: digests/
 
   merge:
@@ -143,7 +145,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          pattern: digest-${{ matrix.image }}-*
+          pattern: digest--${{ matrix.image }}--*
           merge-multiple: true
           path: digests
       - name: log in to ghcr.io
@@ -157,15 +159,9 @@ jobs:
           owner=${GITHUB_REPOSITORY_OWNER,,}
           name="ghcr.io/$owner/kingo-pod-$IMAGE"
           tag=$(cat "images/$IMAGE/tag")
-          # the registry may need a moment to show what the builds pushed
-          # ("not found" once, images run 47550377234)
-          for try in 1 2 3 4 5; do
-            docker buildx imagetools create -t "$name:$tag" \
-              --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-              "$name@$(cat digests/amd64)" "$name@$(cat digests/arm64)" && break
-            [ "$try" = 5 ] && exit 1
-            sleep 15
-          done
+          docker buildx imagetools create -t "$name:$tag" \
+            --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            "$name@$(cat digests/amd64)" "$name@$(cat digests/arm64)"
           digest=$(docker buildx imagetools inspect "$name:$tag" --format '{{json .Manifest}}' | jq -r .digest)
           {
             echo "### $IMAGE"
