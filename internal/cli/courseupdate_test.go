@@ -374,3 +374,16 @@ func TestAppsChange(t *testing.T) {
 		}
 	}
 }
+
+// kp update takes only the course it asks for: another course at the
+// same address is refused, never installed, and never asked about with
+// Yes marked (code review of part 7l).
+func TestUpdateTakesOnlyItsCourse(t *testing.T) {
+	l, srv, _ := installedCourse(t)
+	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "other-2027", "1.0.0", "Another.", "", nil))
+	r := l.run("", "update", "--programs")
+	contains(t, "update", r.out+r.err, "the address of the course abp-fmba-2027 holds another course now, other-2027. kingo-pod takes only abp-fmba-2027 from there. Tell your teacher")
+	if in := installs(t, l).Find("other-2027"); in != nil {
+		t.Errorf("kp update installed %+v", in)
+	}
+}
