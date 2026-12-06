@@ -22,6 +22,10 @@ ADD --checksum=sha256:527eab917415af8808df05ab1899df12bde6e95e5c5d32644b59a69e18
     https://files.pythonhosted.org/packages/4c/7b/263178f3eb8a893e2697d7e20658c8a475520382a4288d107d49265e1ee2/cyipopt-1.7.0.tar.gz /tmp/kingo/
 RUN uv pip install --python /opt/venv/bin/python --no-build-isolation --no-deps /tmp/kingo/cyipopt-1.7.0.tar.gz \
  && uv pip check --python /opt/venv/bin/python
+# jupyter-mcp-server 2.2.6 loses the output of code it sends to a kernel
+# that is still starting: patched here (images/shared/patch-mcp.py says why)
+RUN --mount=type=bind,from=shared,source=patch-mcp.py,target=/mnt/kingo/patch-mcp.py \
+    /opt/venv/bin/python /mnt/kingo/patch-mcp.py
 
 # Julia from julialang.org, by its sha256 for each platform (versions.json)
 FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS julia
@@ -36,6 +40,23 @@ RUN case "$TARGETARCH" in \
  && echo "$sum  /tmp/julia.tar.gz" | sha256sum -c - \
  && mkdir -p /opt/julia \
  && tar -xzf /tmp/julia.tar.gz -C /opt/julia --strip-components=1
+
+# Julia's packages, by the versions of Manifest.toml, in a depot every
+# student shares and can add to, precompiled for the processors students
+# have (as Julia's own images do), so that the first `using JuMP` is fast.
+# A stage of its own: a change to Python's packages does not compile them
+# again. JUPYTER=jupyter: IJulia finds Jupyter on the PATH when it runs
+# (there is none in this stage, and IJulia would otherwise plan to fetch
+# one with Conda.jl); its kernel is installed below, where Jupyter is.
+FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS julia-depot
+COPY --from=julia /opt/julia /opt/julia
+ENV JULIA_DEPOT_PATH=/opt/julia-depot JUPYTER=jupyter IJULIA_NODEFAULTKERNEL=1
+COPY Project.toml Manifest.toml /opt/julia-depot/environments/v1.12/
+RUN case "$(uname -m)" in \
+      x86_64) export JULIA_CPU_TARGET="generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)" ;; \
+      aarch64) export JULIA_CPU_TARGET="generic;cortex-a57;thunderx2t99;carmel,clone_all;apple-m1,base(3);neoverse-512tvb,base(3)" ;; \
+    esac \
+ && /opt/julia/bin/julia -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
 
 FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
@@ -58,6 +79,7 @@ RUN useradd --create-home --uid 1000 --gid 100 --shell /bin/bash jovyan \
  && chown 1000:100 /opt/julia-depot
 COPY --from=venv --chown=1000:100 /opt/venv /opt/venv
 COPY --from=julia /opt/julia /opt/julia
+COPY --from=julia-depot --chown=1000:100 /opt/julia-depot /opt/julia-depot
 RUN ln -s /opt/julia/bin/julia /usr/local/bin/julia
 ENV PATH=/opt/venv/bin:$PATH VIRTUAL_ENV=/opt/venv SHELL=/bin/bash HOME=/home/jovyan
 USER 1000:100
@@ -65,35 +87,28 @@ WORKDIR /home/jovyan
 RUN mkdir -p work \
  && MPLBACKEND=Agg python -c 'import matplotlib.pyplot'
 
-# Julia's packages, by the versions of Manifest.toml, in a depot every
-# student shares and can add to, precompiled for the processors students
-# have (as Julia's own images do), so that the first `using JuMP` is fast.
-# The kernel goes where Jupyter looks for everyone's. JUPYTER names
-# Jupyter for IJulia, which would otherwise fetch one with Conda.jl.
-ENV JULIA_DEPOT_PATH=/opt/julia-depot JUPYTER=/opt/venv/bin/jupyter
-COPY --chown=1000:100 Project.toml Manifest.toml /opt/julia-depot/environments/v1.12/
+# Julia's kernel (its packages come precompiled from the stage
+# julia-depot), where Jupyter looks for everyone's.
+ENV JULIA_DEPOT_PATH=/opt/julia-depot
 RUN case "$(uname -m)" in \
       x86_64) export JULIA_CPU_TARGET="generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)" ;; \
       aarch64) export JULIA_CPU_TARGET="generic;cortex-a57;thunderx2t99;carmel,clone_all;apple-m1,base(3);neoverse-512tvb,base(3)" ;; \
     esac \
- && julia -e 'using Pkg; Pkg.instantiate(); Pkg.precompile(); using IJulia; IJulia.installkernel("Julia")' \
+ && julia -e 'using IJulia; IJulia.installkernel("Julia")' \
  && mv /home/jovyan/.local/share/jupyter/kernels/julia* /opt/venv/share/jupyter/kernels/ \
  && rm -rf /home/jovyan/.local
 
-# jupyter-mcp-server 2.2.6 loses the output of code it sends to a kernel it
-# has just started (patch-mcp.py says why). A late layer, so the layers
-# above stay cached and a laptop downloads only this one again.
-COPY --chown=1000:100 patch-mcp.py /tmp/kingo-patch-mcp.py
-RUN python /tmp/kingo-patch-mcp.py && rm -f /tmp/kingo-patch-mcp.py
-
 # The build fails here, not in a student's notebook, when a solver does
-# not solve or jupyter-mcp is not in Jupyter.
+# not solve, a Julia package compiles again, or jupyter-mcp is not in
+# Jupyter or not patched.
 COPY --chown=1000:100 check.py /tmp/kingo-check.py
 COPY --chown=1000:100 check.jl /tmp/kingo-check.jl
 RUN python /tmp/kingo-check.py \
- && julia /tmp/kingo-check.jl \
+ && { julia /tmp/kingo-check.jl > /tmp/kingo-julia.txt 2>&1; s=$?; cat /tmp/kingo-julia.txt; [ "$s" = 0 ]; } \
+ && ! grep -q Precompiling /tmp/kingo-julia.txt \
  && jupyter server extension list 2>&1 | tee /tmp/kingo-extensions.txt \
  && grep -q 'jupyter_mcp_server.*enabled' /tmp/kingo-extensions.txt \
+ && python -c 'import jupyter_mcp_server.utils as u; print(u._kingo_wait_if_starting.__doc__.split(" (")[0])' | grep -qx 'kingo-pod patch: execute_code_local waits for a kernel that is starting' \
  && jupyter kernelspec list \
  && rm -f /tmp/kingo-*
 

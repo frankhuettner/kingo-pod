@@ -3,6 +3,19 @@
 # ghcr.io/<owner>/kingo-pod-<folder>, then one index for both. The digest
 # of the index goes into internal/apps/apps.toml by hand, in a commit of
 # its own: kingo-pod loads every image by digest.
+#
+# The same inputs give the same layers (part 7f; Frank, 6 Dec: "Ja, alle
+# jetzt"), so that a laptop downloads only the layers a change touched,
+# not the whole image again: one BuildKit, pinned (it decides how layers
+# are packed); a cache per image and platform in the registry
+# (kingo-pod-cache), from which an unchanged step takes its layer as it
+# was; and the date and revision of the folder's last commit for the
+# image's config. File times inside the layers are left as built:
+# rewriting them would make Julia's precompiled packages and Python's
+# .pyc files look stale. After each build a second one, in a fresh
+# BuildKit with only the registry's cache, must give the same digest.
+# images/shared holds what several images use (the build context
+# "shared"); a change there builds every image that mounts it.
 name: kingo 2.0 images
 
 on:
@@ -50,6 +63,9 @@ jobs:
             list=$all
           else
             list=$(changed | sed -n 's|^images/\([^/]*\)/.*|\1|p' | sort -u)
+            if changed | grep -q '^images/shared/'; then
+              list="$list $(grep -l 'from=shared' images/*/Dockerfile | cut -d/ -f2)"
+            fi
           fi
           json=$(for d in $list; do [ -f "images/$d/Dockerfile" ] && echo "$d"; done | jq -R . | jq -cs .)
           echo "images: $json"
@@ -65,8 +81,12 @@ jobs:
         arch: [amd64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 120
+    env:
+      BUILDKIT: moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the folder's last commit dates the image
       - name: log in to ghcr.io
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -76,15 +96,36 @@ jobs:
           IMAGE: ${{ matrix.image }}
           ARCH: ${{ matrix.arch }}
         run: |
-          name="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/kingo-pod-$IMAGE"
-          docker buildx create --use --name kingo
+          owner=${GITHUB_REPOSITORY_OWNER,,}
+          name="ghcr.io/$owner/kingo-pod-$IMAGE"
+          cache="ghcr.io/$owner/kingo-pod-cache:$IMAGE-$ARCH"
+          inputs="images/$IMAGE"
+          if grep -q 'from=shared' "images/$IMAGE/Dockerfile"; then inputs="$inputs images/shared"; fi
+          rev=$(git log -1 --format=%H -- $inputs)
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$rev")
           # no provenance: the index then holds the two images only
-          docker buildx build "images/$IMAGE" --platform "linux/$ARCH" --provenance=false \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --output "type=image,name=$name,push-by-digest=true,name-canonical=true,push=true" \
-            --metadata-file meta.json
+          build() {
+            docker buildx build "images/$IMAGE" --builder "$1" --build-context shared=images/shared \
+              --platform "linux/$ARCH" --provenance=false \
+              --label "org.opencontainers.image.revision=$rev" \
+              --cache-from "type=registry,ref=$cache" "${@:3}" \
+              --output "type=image,name=$name,push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file "$2"
+          }
+          docker buildx create --name kingo --driver-opt "image=$BUILDKIT"
+          build kingo meta.json --cache-to "type=registry,ref=$cache,mode=max"
           digest=$(jq -r '."containerimage.digest"' meta.json)
           echo "$ARCH: $name@$digest"
+          # the same inputs again, in a BuildKit that has only the
+          # registry's cache: the same image, or the layers are not stable
+          docker buildx create --name again --driver-opt "image=$BUILDKIT"
+          build again again.json
+          again=$(jq -r '."containerimage.digest"' again.json)
+          if [ "$again" != "$digest" ]; then
+            echo "::error title=$IMAGE $ARCH is not the same twice::$digest, then $again"
+            exit 1
+          fi
+          echo "::notice title=$IMAGE $ARCH the same twice::$digest"
           mkdir -p digests && echo "$digest" > "digests/$ARCH"
       - uses: actions/upload-artifact@v7
         with:
@@ -115,9 +156,15 @@ jobs:
           owner=${GITHUB_REPOSITORY_OWNER,,}
           name="ghcr.io/$owner/kingo-pod-$IMAGE"
           tag=$(cat "images/$IMAGE/tag")
-          docker buildx imagetools create -t "$name:$tag" \
-            --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            "$name@$(cat digests/amd64)" "$name@$(cat digests/arm64)"
+          # the registry may need a moment to show what the builds pushed
+          # ("not found" once, images run 47550377234)
+          for try in 1 2 3 4 5; do
+            docker buildx imagetools create -t "$name:$tag" \
+              --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              "$name@$(cat digests/amd64)" "$name@$(cat digests/arm64)" && break
+            [ "$try" = 5 ] && exit 1
+            sleep 15
+          done
           digest=$(docker buildx imagetools inspect "$name:$tag" --format '{{json .Manifest}}' | jq -r .digest)
           {
             echo "### $IMAGE"

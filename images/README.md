@@ -6,14 +6,24 @@ and arm64 (`.github/workflows/kingo2-images.yml`) and pushes it to
 of its index, which goes into `internal/apps/apps.toml` (plan of step 6,
 part 6a). A folder holds its `Dockerfile`, the image's `tag` (only to show;
 the digest decides), and the files the build needs. Every Python package is
-pinned by version and hash.
+pinned by version and hash; one carries a patch of kingo-pod's:
+jupyter-mcp-server 2.2.6 lost the output of code sent to a kernel that was
+still starting, and `shared/patch-mcp.py` (which says why) makes it wait.
+`shared` holds what several images use; the workflow passes it as the build
+context `shared`, and a change there builds every image that mounts it.
+
+The same inputs give the same layers: the workflow builds with one pinned
+BuildKit and a cache per image and platform in the registry
+(`kingo-pod-cache`), so after a change a laptop downloads only the layers
+it touched, and each build is checked by a second one that must give the
+same digest.
 
 | Folder | What it is |
 |---|---|
 | `n8n-runners` | n8n's task runners (`n8nio/runners`), for the Code node in its own container, with HiGHS, Pyomo, PuLP, numpy, pandas and scipy |
 | `langflow` | Langflow (`langflowai/langflow`) with ragas, statsmodels, NeMo Guardrails and the component Qdrant (`lfx-bundles[qdrant]`); scikit-network, which ragas needs for test sets, built from its source for Python 3.14 |
-| `jupyter` | Jupyter on Python's official image (`python:3.14-slim-trixie`), its packages by uv (`uv.lock`): those of Jupyter's scipy-notebook, Pyomo, HiGHS, PuLP and cyipopt for Python with Ipopt from Debian, Julia with JuMP, HiGHS.jl and Ipopt.jl, and jupyter-mcp as an extension of Jupyter |
-| `jupyter-ml` | the variant `ml` of the app `jupyter` (a course: `variants = { jupyter = "ml" }`): Jupyter on Python's official image (`python:3.14-slim-trixie`), its packages by uv (`uv.lock`): TensorFlow (`tensorflow-cpu` on amd64) with Keras and the MNIST data, which `mnist.load_data()` then finds without the internet, numpy, pandas, matplotlib, seaborn, scikit-learn, HiGHS, PuLP, Pyomo and jupyter-mcp; no Julia, no Ipopt |
+| `jupyter` | Jupyter on Python's official image (`python:3.14-slim-trixie`), its packages by uv (`uv.lock`): those of Jupyter's scipy-notebook, Pyomo, HiGHS, PuLP and cyipopt for Python with Ipopt from Debian, Julia with JuMP, HiGHS.jl and Ipopt.jl (precompiled in a stage of their own), and jupyter-mcp as an extension of Jupyter, patched (`shared/patch-mcp.py`) |
+| `jupyter-ml` | the variant `ml` of the app `jupyter` (a course: `variants = { jupyter = "ml" }`): Jupyter on Python's official image (`python:3.14-slim-trixie`), its packages by uv (`uv.lock`): TensorFlow (`tensorflow-cpu` on amd64) with Keras and the MNIST data, which `mnist.load_data()` then finds without the internet, numpy, pandas, matplotlib (its font cache made in the image), seaborn, scikit-learn, HiGHS, PuLP, Pyomo and jupyter-mcp, patched (`shared/patch-mcp.py`); no Julia, no Ipopt |
 | `mail` | the mail service (Alpine with mbsync, notmuch, goimapnotify and Python), from kingo 1.x; a course's mailbox or a person's own |
 
 ## Licences

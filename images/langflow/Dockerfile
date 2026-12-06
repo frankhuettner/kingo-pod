@@ -31,14 +31,15 @@ RUN microdnf install -y --setopt=install_weak_deps=0 libgomp && microdnf clean a
 # versions, and what the image holds stays as it is. pip check then makes
 # sure that the two fit together: no complaint that the image did not have
 # before, but for one on purpose (see requirements.txt): NeMo Guardrails
-# says Python <3.14. scikit-network comes as the wheel of the first stage.
+# says Python <3.14. scikit-network comes as the wheel of the first stage,
+# mounted for the install only: it adds no layer of its own.
 COPY requirements.txt /tmp/kingo/requirements.txt
-COPY --from=sknetwork /wheels/ /tmp/kingo/wheels/
-RUN py=/app/.venv/bin/python; cd /tmp/kingo \
+RUN --mount=type=bind,from=sknetwork,source=/wheels,target=/mnt/kingo-wheels \
+    py=/app/.venv/bin/python; cd /tmp/kingo \
  && (uv pip check --python "$py" 2>&1 || true) | grep requires | sort > before.txt \
  && uv pip install --no-cache --compile-bytecode --require-hashes --no-deps \
         --python "$py" -r requirements.txt \
- && uv pip install --no-cache --compile-bytecode --no-deps --python "$py" wheels/scikit_network-0.33.5-*.whl \
+ && uv pip install --no-cache --compile-bytecode --no-deps --python "$py" /mnt/kingo-wheels/scikit_network-0.33.5-*.whl \
  && (uv pip check --python "$py" 2>&1 || true) | grep requires \
         | grep -v -e '`nemoguardrails` requires Python' | sort > after.txt \
  && echo "pip check, the image alone:" && cat before.txt \
