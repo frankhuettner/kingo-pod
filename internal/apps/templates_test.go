@@ -127,6 +127,7 @@ func TestTemplateID(t *testing.T) {
 		{"n8n", `{"name":"T"}`, `it has no "id"`},
 		{"n8n", `{"id":"../x","name":"T"}`, `its id "../x" has other characters`},
 		{"langflow", `{"id":"f1","name":"R"}`, `its id "f1" is not a UUID`},
+		{"langflow", `{"id":"2ed0e1c4-5c9a-5b1e-9f3d-7c1a2b3c4d5e","name":"R"}`, `its id "2ed0e1c4-5c9a-5b1e-9f3d-7c1a2b3c4d5e" is a UUID of version 5`},
 		{"n8n", `{"id":"tpl1"}`, `it has no "name"`},
 		{"n8n", `[`, "it is not the JSON of a workflow"},
 	} {

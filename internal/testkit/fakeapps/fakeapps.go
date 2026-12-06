@@ -576,6 +576,11 @@ func (l *Langflow) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				reply(w, 400, map[string]any{"detail": "Folder not found"})
 				return
 			}
+			if id, _ := body["id"].(string); len(id) == 36 && id[14] == '5' {
+				// as Langflow 1.13.2 (the course repo's CI, 6 Dec 2026)
+				reply(w, 400, map[string]any{"detail": "UUID5 flow IDs are reserved for public execution histories"})
+				return
+			}
 			if body["id"] == nil {
 				l.n++
 				body["id"] = fmt.Sprintf("flow%d", l.n)

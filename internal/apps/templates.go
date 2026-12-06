@@ -42,6 +42,10 @@ func TemplateID(app string, data []byte) (string, error) {
 		return "", fmt.Errorf("its id %q has other characters than a to z, 0 to 9, - and _", t.ID)
 	case app == "langflow" && !uuidForm.MatchString(t.ID):
 		return "", fmt.Errorf("its id %q is not a UUID. Langflow gives each flow a UUID", t.ID)
+	case app == "langflow" && t.ID[14] == '5':
+		// Langflow 1.13.2 refuses it: "UUID5 flow IDs are reserved for
+		// public execution histories" (the course repo's CI, 6 Dec 2026)
+		return "", fmt.Errorf("its id %q is a UUID of version 5, which Langflow keeps for its own use and refuses for a flow. Give the flow a random UUID (version 4)", t.ID)
 	case strings.TrimSpace(t.Name) == "":
 		return "", errors.New(`it has no "name"`)
 	}
@@ -204,7 +208,10 @@ func besideOf(app string, raw []byte, version string) ([]byte, error) {
 	x := hex.EncodeToString(h[:])
 	t["id"] = x[:16] // as n8n makes them
 	if app == "langflow" {
-		t["id"] = x[:8] + "-" + x[8:12] + "-5" + x[13:16] + "-a" + x[17:20] + "-" + x[20:32]
+		// shaped as version 4: Langflow 1.13.2 refuses a flow whose UUID
+		// says version 5 (the course repo's CI, 6 Dec 2026), so a copy of
+		// version 5 never came in
+		t["id"] = x[:8] + "-" + x[8:12] + "-4" + x[13:16] + "-a" + x[17:20] + "-" + x[20:32]
 	}
 	t["name"] = fmt.Sprintf("%v (course v%s)", t["name"], version)
 	delete(t, "active") // the student's copy may run; this one waits
