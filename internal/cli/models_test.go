@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
@@ -89,18 +90,16 @@ func TestKeysAddWithModel(t *testing.T) {
 
 // kp refuses a model the agents cannot work with, and changes nothing.
 func TestKeysModelRefuses(t *testing.T) {
-	for _, c := range []struct{ id, want string }{
-		{"anthropic/claude-sonet-5.5", "OpenRouter has no model of this ID: anthropic/claude-sonet-5.5. Did you mean anthropic/claude-sonnet-5.5?"},
-		{"mistralai/pixtral-large-2502", "mistralai/pixtral-large-2502 cannot use tools, and the agents work with tools"},
-		{"anthropic/claude-sonnet-5.5:batch", "kpc and kpo both need /api/v1/messages and /api/v1/chat/completions, and it serves only /api/v1/batches"},
-		{"tiny/small-8k", "tiny/small-8k holds only 8192 tokens, and the agents need at least 32000"},
-		{"offline", ""},
+	for _, c := range []struct{ id, models, want string }{
+		{"anthropic/claude-sonet-5.5", "", "OpenRouter has no model of this ID: anthropic/claude-sonet-5.5. Did you mean anthropic/claude-sonnet-5.5?"},
+		{"mistralai/pixtral-large-2502", "", "mistralai/pixtral-large-2502 cannot use tools, and the agents work with tools"},
+		{"anthropic/claude-sonnet-5.5:batch", "", "kpc and kpo both need /api/v1/messages and /api/v1/chat/completions, and it serves only /api/v1/batches"},
+		{"tiny/small-8k", "", "tiny/small-8k holds only 8192 tokens, and the agents need at least 32000"},
+		{"openai/gpt-oss-20b", "http://127.0.0.1:1/none", "kingo-pod could not reach OpenRouter to look up the model openai/gpt-oss-20b. Try again when this laptop is online. Nothing changed"},
 	} {
-		t.Run(c.id, func(t *testing.T) {
+		t.Run(c.id+c.models, func(t *testing.T) {
 			l := newLaptop(t)
-			if c.id == "offline" {
-				c.id, c.want, l.models = "openai/gpt-oss-20b", "kingo-pod could not reach OpenRouter to look up the model openai/gpt-oss-20b. Nothing changed. Try again when this laptop is online", "http://127.0.0.1:1/none"
-			}
+			l.models = c.models
 			r := l.run(goodKey+"\n", "keys", "add", "my own", "--model", c.id)
 			if r.code != 1 || !strings.Contains(r.err, c.want) || !strings.Contains(r.err, "Nothing changed") {
 				t.Errorf("add: %d %q", r.code, r.err)
@@ -137,6 +136,9 @@ func TestKeysModelRefuses(t *testing.T) {
 		t.Errorf("an Anthropic key: %d %q", r.code, r.err)
 	}
 	l.run(anthropicKey+"\n", "keys", "add", "claude")
+	if r := l.run("", "keys"); !strings.Contains(r.out, "claude         anthropic · sk-ant-…Ab12 · Anthropic accepts it") {
+		t.Errorf("an Anthropic key in the list:\n%s", r.out)
+	}
 	if r := l.run("", "keys", "model", "claude", "anthropic/claude-sonnet-5.5"); r.code != 1 || !strings.Contains(r.err, `your key "claude" is for Anthropic. Only an OpenRouter key takes a model that you choose`) {
 		t.Errorf("model of an Anthropic key: %d %q", r.code, r.err)
 	}
@@ -222,11 +224,6 @@ func TestKcTakesTheKeysModel(t *testing.T) {
 	}
 	if r := l.run("", "status"); !strings.Contains(r.out, "  AI         Anthropic: Claude Sonnet 5.5, paid with your key\n") {
 		t.Errorf("status:\n%s", r.out)
-	}
-	// a broken models.toml stops the start, which would take another model
-	os.WriteFile(l.places.ModelsFile(), []byte("[key.mine\n"), 0o600)
-	if r := l.run("", "kpc", dir); r.code != 1 || !strings.Contains(r.err, "there is a mistake in "+l.places.ModelsFile()) {
-		t.Errorf("broken: %d %q", r.code, r.err)
 	}
 }
 
@@ -320,10 +317,7 @@ func pickKey(t *testing.T, l *laptop, dir, name string) {
 	}
 	var moves strings.Builder
 	for _, k := range f.Keys {
-		switch {
-		case k.ID() == p.Keys["openrouter"]:
-			moves.WriteString(" ")
-		case k.Name == name:
+		if k.ID() == p.Keys["openrouter"] || k.Name == name {
 			moves.WriteString(" ")
 		}
 		moves.WriteString("\x1b[B")
@@ -341,8 +335,8 @@ func TestTwoCoursesOneKey(t *testing.T) {
 	a := practice(t, l)
 	b := newProject(t, l, "hw3")
 	installed(t, l, "nono", "claude")
-	spec := strings.Replace(course.Starter("course-a", 2026)[course.SpecFile], "\n"+starterKeyLine+"\n", "\n"+gptLine+"\n", 1)
-	installCourse(t, l, a, "course-a", "1.0.0", "First version.", map[string]string{course.SpecFile: spec})
+	installCourse(t, l, a, "course-a", "1.0.0", "First version.", nil)
+	setKeyLine(t, filepath.Join(l.places.Courses(), "course-a", "1.0.0"), starterKeyLine, gptLine)
 	installCourse(t, l, b, "course-b", "1.0.0", "First version.", nil)
 	if _, s := startEnv(t, l, b); s["ANTHROPIC_MODEL"] != "z-ai/glm-5.3-flash" {
 		t.Errorf("course-b: %v", s["ANTHROPIC_MODEL"])
@@ -387,7 +381,7 @@ func TestCourseBuildChecksTheModel(t *testing.T) {
 	}
 	setKeyLine(t, dir, line, gptLine)
 	l.models = "http://127.0.0.1:1/none"
-	if r := l.run("", "course", "build", dir); r.code != 1 || !strings.Contains(r.err, "kp course build looks up the model openai/gpt-oss-20b at OpenRouter, and could not reach it") {
+	if r := l.run("", "course", "build", dir); r.code != 1 || !strings.Contains(r.err, "the model of the key openrouter in kingo-pod-course.toml: kp course build looks it up at OpenRouter, which did not answer. Try again when this computer is online") {
 		t.Errorf("offline: %d %q", r.code, r.err)
 	}
 	l.models = ""
@@ -401,8 +395,97 @@ func TestCourseBuildChecksTheModel(t *testing.T) {
 		t.Errorf("unchanged, offline: %d %q", r.code, r.err)
 	}
 	setKeyLine(t, dir, gptLine, strings.Replace(gptLine, "131072", "100000", 1))
+	// what this computer can check comes first: the version
+	if r := l.run("", "course", "build", dir); r.code != 1 || !strings.Contains(r.err, "Raise the version") {
+		t.Errorf("the same version: %d %q", r.code, r.err)
+	}
 	setVersion(t, dir, "1.2.0", "Less context.")
-	if r := l.run("", "course", "build", dir); r.code != 1 || !strings.Contains(r.err, "could not reach it") {
+	if r := l.run("", "course", "build", dir); r.code != 1 || !strings.Contains(r.err, "which did not answer") {
 		t.Errorf("changed, offline: %d %q", r.code, r.err)
+	}
+}
+
+// The starter of a course names kingo-pod's model as agent.ModelName does.
+func TestStarterNamesTheModel(t *testing.T) {
+	if !strings.Contains(course.Starter("abp-fmba-2027", 2027)[course.SpecFile], "the agents take "+agent.ModelName+".") {
+		t.Errorf("the starter does not name %s", agent.ModelName)
+	}
+}
+
+// Keys that came or went while kp asked OpenRouter: kp stops, and asks
+// no question for nothing.
+func TestKeysAddChangedMeanwhile(t *testing.T) {
+	l := newLaptop(t)
+	l.lookup = func() { l.run(goodKey+"\n", "keys", "add", "mine") }
+	r := l.run(goodKey+"\n", "keys", "add", "mine", "--model", "openai/gpt-oss-20b")
+	if r.code != 1 || !strings.Contains(r.err, `your keys changed while kingo-pod asked OpenRouter. Nothing changed. Run it again: kp keys add "mine" --model openai/gpt-oss-20b`) {
+		t.Errorf("%d %q", r.code, r.err)
+	}
+	if len(choices(t, l)) != 0 {
+		t.Errorf("chosen %v", choices(t, l))
+	}
+}
+
+// kp status names the model also where kpc asks which key: the course's
+// in its project.
+func TestStatusModelWithoutOneKey(t *testing.T) {
+	l := newLaptop(t)
+	dir := newProject(t, l, "practice") // no key yet: the project has none
+	installCourse(t, l, dir, "abp-fmba-2027", "1.0.0", "First version.", nil)
+	setKeyLine(t, filepath.Join(l.places.Courses(), "abp-fmba-2027", "1.0.0"), starterKeyLine, gptLine)
+	l.run(goodKey+"\n", "keys", "add", "mine")
+	l.run(goodKey+"\n", "keys", "add", "other")
+	l.cwd = dir
+	if r := l.run("", "status"); !strings.Contains(r.out, "  AI         openai/gpt-oss-20b, paid with your key\n") {
+		t.Errorf("status:\n%s", r.out)
+	}
+}
+
+// A models.toml kp cannot read: every place says so, none takes another
+// model.
+func TestBrokenModelsFile(t *testing.T) {
+	l := newLaptop(t)
+	l.run(goodKey+"\n", "keys", "add", "mine")
+	dir := newProject(t, l, "practice")
+	installed(t, l, "nono", "claude")
+	os.WriteFile(l.places.ModelsFile(), []byte("[key.mine\n"), 0o600)
+	cannot := "kingo-pod cannot read the models of your keys (~/.config/kingo-pod/models.toml): there is a mistake in it"
+	if r := l.run("", "kpc", dir); r.code != 1 || !strings.Contains(r.err, cannot) {
+		t.Errorf("kpc: %d %q", r.code, r.err)
+	}
+	if r := l.run("", "keys", "model", "mine", "openai/gpt-oss-20b"); r.code != 1 || !strings.Contains(r.err, cannot) {
+		t.Errorf("keys model: %d %q", r.code, r.err)
+	}
+	if r := l.run("", "keys"); !strings.Contains(r.err, cannot) || !strings.Contains(r.out, " · model unknown: kingo-pod cannot read models.toml · ") {
+		t.Errorf("keys: %q %q", r.out, r.err)
+	}
+	l.cwd = dir
+	if r := l.run("", "status"); !strings.Contains(r.out, cannot) || !strings.Contains(r.out, "  AI         the model that models.toml names, which kingo-pod cannot read, paid with your key\n") {
+		t.Errorf("status:\n%s", r.out)
+	}
+}
+
+// kp keys model's question takes only an ID, default or nothing.
+func TestModelAnswer(t *testing.T) {
+	for in, ok := range map[string]bool{"": true, " default ": true, "openai/gpt-oss-20b ": true, "gpt oss": false, "claude": false} {
+		if err := modelAnswer(in); (err == nil) != ok {
+			t.Errorf("%q: %v", in, err)
+		}
+	}
+}
+
+// The model of the course as the start takes the course: a version older
+// than the project's does not count, so neither does its model.
+func TestKcModelOfTheCourseItTakes(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	installed(t, l, "nono", "claude")
+	installCourse(t, l, dir, "abp-fmba-2027", "1.1.0", "Second version.", nil)
+	startEnv(t, l, dir)
+	os.RemoveAll(filepath.Join(l.places.Courses(), "abp-fmba-2027", "1.1.0"))
+	installCourse(t, l, dir, "abp-fmba-2027", "1.0.0", "First version.", nil)
+	setKeyLine(t, filepath.Join(l.places.Courses(), "abp-fmba-2027", "1.0.0"), starterKeyLine, gptLine)
+	if _, s := startEnv(t, l, dir); s["ANTHROPIC_MODEL"] != "z-ai/glm-5.3-flash" {
+		t.Errorf("the model of a version the project is past: %v", s["ANTHROPIC_MODEL"])
 	}
 }

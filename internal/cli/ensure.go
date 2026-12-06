@@ -10,20 +10,21 @@ import (
 
 // ensure puts kingo's files, and the project's course, into the project
 // (project.Ensure), says what the student should know, and returns the
-// course as Ensure took it. The course's
+// course as Ensure took it, with its kingo-course.toml (projectCourse).
+// The course's
 // version it notes only after all of it went in, so that the next start
 // finishes an update that stopped (plan of step 3).
-func (a *App) ensure(p *project.Project) (*project.Course, error) {
+func (a *App) ensure(p *project.Project) (*project.Course, *course.Spec, error) {
 	c, spec := a.projectCourse(p)
 	placed, err := a.place(p, c)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if spec != nil {
 		a.sayCourse(p, spec, placed)
 		p.CourseVersion = spec.Version
 	}
-	return c, nil
+	return c, spec, nil
 }
 
 // place puts kingo's files and the course c into p (project.Ensure), and

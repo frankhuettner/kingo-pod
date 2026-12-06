@@ -168,9 +168,9 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc, touch string) erro
 	}
 	a.offerPackages(ctx, ask)
 	if key != "" {
-		k := keys.Key{Name: "course key", Kind: "openrouter", Value: strings.TrimSpace(key), Added: a.Now()}
+		k := keys.Key{Name: courseKeyName, Kind: "openrouter", Value: strings.TrimSpace(key), Added: a.Now()}
 		if err := a.saveKey(ctx, f, checks, k, false); err != nil {
-			fmt.Fprintf(a.Err, "! %v. Add it later: kp keys add \"course key\"\n", err)
+			fmt.Fprintf(a.Err, "! %v. Add it later: %s\n", err, addCourseKey)
 		} else {
 			hasKey = true
 		}
@@ -195,7 +195,7 @@ func (a *App) setup(ctx context.Context, yes bool, courseSrc, touch string) erro
 
 	fmt.Fprintln(a.Out, "\n✓ kingo-pod is set up. To change the setup later, run: kp setup")
 	if !hasKey {
-		fmt.Fprintln(a.Out, "  Next, add your course key: kp keys add \"course key\"")
+		fmt.Fprintln(a.Out, "  Next, add your course key: "+addCourseKey)
 	}
 	fmt.Fprintln(a.Out, "  Then open a new terminal and type: kpc")
 	return nil

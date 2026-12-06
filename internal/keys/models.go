@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -31,16 +33,14 @@ import (
 // offset and limit, the whole list).
 const OpenRouterModelsURL = "https://openrouter.ai/api/v1/models"
 
-// MinContext is the fewest tokens a model must hold for the agents: Claude
-// Code's own instructions and tools take about 16000 before the first
-// question (kingo 1.4, hw3 step 7: 15.8k).
-const MinContext = 32000
-
-// MaxContext is the most tokens kingo-pod lets an agent's session hold
-// before the agent compacts it, whatever the model holds: as with
-// kingo-pod's own model, GLM, which holds more (kingo 1.4: "makes Claude
-// Code compact a long session at 200k").
-const MaxContext = 200_000
+// The tokens a model must hold for the agents: at least MinContext, as
+// Claude Code's own instructions and tools take about 16000 before the
+// first question (kingo 1.4, hw3 step 7: 15.8k); at most maxContext, as
+// kingo 1.4 took it (claude_key_context_ok).
+const (
+	MinContext = 32000
+	maxContext = 10_000_000
+)
 
 // MinOutput is the fewest tokens a model must write in one answer: OpenCode
 // asks for up to 32000 from a model it knows no limit of (2.4.3,
@@ -48,27 +48,31 @@ const MaxContext = 200_000
 // gives OpenCode no limit of its own for the answer.
 const MinOutput = 32000
 
-// Model is a model as OpenRouter lists it, with what kp keeps of it.
+// Model is a model as OpenRouter lists it, with what kp keeps of it; the
+// zero Model is kingo-pod's own.
 type Model struct {
 	ID      string `toml:"model"`   // "openai/gpt-oss-20b"
 	Name    string `toml:"name"`    // "OpenAI: gpt-oss-20b"
 	Context int    `toml:"context"` // how many tokens it holds
 }
 
-// agentEndpoints are the ways the agents reach a model through OpenRouter,
-// as its entry names them ("endpoints"): Claude Code takes Anthropic's
-// Messages API, OpenCode the chat API (OpenCode 2.4.3,
-// packages/ai/src/providers/openrouter.ts: /chat/completions).
-var agentEndpoints = []string{"/api/v1/messages", "/api/v1/chat/completions"}
+// Check says whether m can be a model of the agents: an ID as OpenRouter
+// writes them ("openai/gpt-oss-20b", "z-ai/glm-5.3-flash:tee"), its maker,
+// a slash and its name, in letters, digits and . _ : @ -, at most 100
+// characters, as it goes into JSON and into the agents' environment
+// (kingo 1.4, claude_key_model_ok); and a context from MinContext to
+// maxContext.
+func (m Model) Check() error {
+	if err := CheckModel(m.ID); err != nil {
+		return err
+	}
+	if m.Context < MinContext || m.Context > maxContext {
+		return fmt.Errorf("the context of the model %s must be between %d and %d tokens, not %d", m.ID, MinContext, maxContext, m.Context)
+	}
+	return nil
+}
 
-// ErrUnknownModel means OpenRouter lists no model of that ID.
-var ErrUnknownModel = errors.New("OpenRouter has no model of this ID")
-
-// CheckModel says whether id can name a model, as OpenRouter writes them
-// ("openai/gpt-oss-20b", "z-ai/glm-5.3-flash:tee"): its maker, a slash
-// and its name, in letters, digits and . _ : @ -, at most 100 characters.
-// It goes into JSON and into the agents' environment (kingo 1.4,
-// claude_key_model_ok).
+// CheckModel says whether id can be the ID of a model (Check).
 func CheckModel(id string) error {
 	ok := len(id) <= 100 && strings.Count(id, "/") == 1 && !strings.HasPrefix(id, "/") && !strings.HasSuffix(id, "/") && !strings.HasPrefix(id, "-")
 	for _, r := range id {
@@ -81,6 +85,15 @@ func CheckModel(id string) error {
 	}
 	return fmt.Errorf("%q is not the ID of a model. Copy it from openrouter.ai/models, with its maker first, such as anthropic/claude-sonnet-5.5", id)
 }
+
+// agentEndpoints are the ways the agents reach a model through OpenRouter,
+// as its entry names them ("endpoints"): Claude Code takes Anthropic's
+// Messages API, OpenCode the chat API (OpenCode 2.4.3,
+// packages/ai/src/providers/openrouter.ts: /chat/completions).
+var agentEndpoints = []string{"/api/v1/messages", "/api/v1/chat/completions"}
+
+// errUnknownModel means OpenRouter lists no model of that ID.
+var errUnknownModel = errors.New("OpenRouter has no model of this ID")
 
 // listedModel holds the fields of an entry in OpenRouter's list that kp
 // reads.
@@ -96,23 +109,45 @@ type listedModel struct {
 	Endpoints  []string `json:"endpoints"`
 }
 
-// LookUpModel asks OpenRouter about the model id and says whether the
-// agents can work with it: OpenRouter lists it, it can use tools, both
-// agents can reach it, it holds MinContext tokens and writes MinOutput in
-// one answer, where OpenRouter says how many. Its context is the
-// smaller of the model's and its top provider's, where OpenRouter names
-// both.
+// context is how many tokens m holds: the smaller of the model's and its
+// top provider's, where OpenRouter names both.
+func (m listedModel) context() int {
+	if tp := m.TopProvider.Context; tp > 0 && (m.Context == 0 || tp < m.Context) {
+		return tp
+	}
+	return m.Context
+}
+
+// reachable reports whether both agents reach m; an entry that names no
+// endpoints counts as reachable.
+func (m listedModel) reachable() bool {
+	return len(m.Endpoints) == 0 || !slices.ContainsFunc(agentEndpoints, func(e string) bool { return !slices.Contains(m.Endpoints, e) })
+}
+
+// shortAnswers reports whether m writes fewer than MinOutput tokens in one
+// answer, where OpenRouter says how many.
+func (m listedModel) shortAnswers() bool {
+	return m.TopProvider.Output > 0 && m.TopProvider.Output < MinOutput
+}
+
+// fits reports whether the agents can work with m.
+func (m listedModel) fits() bool {
+	return slices.Contains(m.Parameters, "tools") && m.reachable() && m.context() >= MinContext && !m.shortAnswers()
+}
+
+// LookUpModel asks OpenRouter about the model id, for at most 30 seconds
+// (the whole list, about 1 MB), and says whether the agents can work with
+// it: OpenRouter lists it, it can use tools, both agents can reach it, it
+// holds MinContext tokens and writes MinOutput in one answer.
 func LookUpModel(ctx context.Context, client *http.Client, url, id string) (Model, error) {
 	if err := CheckModel(id); err != nil {
 		return Model{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	resp, err := get(ctx, client, url)
 	if err != nil {
 		return Model{}, err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return Model{}, fmt.Errorf("%w: %v", ErrOffline, errors.Unwrap(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -128,37 +163,28 @@ func LookUpModel(ctx context.Context, client *http.Client, url, id string) (Mode
 	if i < 0 {
 		var ids []string // the models the agents could take
 		for _, m := range list.Data {
-			if _, err := m.forAgents(); err == nil {
+			if m.fits() {
 				ids = append(ids, m.ID)
 			}
 		}
 		if like := closest(id, ids, 3); len(like) > 0 {
-			return Model{}, fmt.Errorf("%w: %s. Did you mean %s?", ErrUnknownModel, id, strings.Join(like, ", "))
+			return Model{}, fmt.Errorf("%w: %s. Did you mean %s?", errUnknownModel, id, strings.Join(like, ", "))
 		}
-		return Model{}, fmt.Errorf("%w: %s. Copy the ID from openrouter.ai/models", ErrUnknownModel, id)
+		return Model{}, fmt.Errorf("%w: %s. Copy the ID from openrouter.ai/models", errUnknownModel, id)
 	}
-	return list.Data[i].forAgents()
-}
-
-// forAgents is m, if the agents can work with it.
-func (m listedModel) forAgents() (Model, error) {
-	n := m.Context
-	if tp := m.TopProvider.Context; tp > 0 && (n == 0 || tp < n) {
-		n = tp
-	}
+	m := list.Data[i]
 	switch {
 	case !slices.Contains(m.Parameters, "tools"):
-		return Model{}, fmt.Errorf("%s cannot use tools, and the agents work with tools. Choose another model", m.ID)
-	case len(m.Endpoints) > 0 && slices.ContainsFunc(agentEndpoints, func(e string) bool { return !slices.Contains(m.Endpoints, e) }):
-		// one key serves both agents
+		return Model{}, fmt.Errorf("%s cannot use tools, and the agents work with tools. Choose another model", id)
+	case !m.reachable(): // one key serves both agents
 		return Model{}, fmt.Errorf("the agents cannot talk with %s through OpenRouter: kpc and kpo both need %s, and it serves only %s. Choose another model",
-			m.ID, strings.Join(agentEndpoints, " and "), strings.Join(m.Endpoints, ", "))
-	case n < MinContext:
-		return Model{}, fmt.Errorf("%s holds only %d tokens, and the agents need at least %d. Choose another model", m.ID, n, MinContext)
-	case m.TopProvider.Output > 0 && m.TopProvider.Output < MinOutput:
-		return Model{}, fmt.Errorf("%s writes at most %d tokens in one answer, and the agents may ask for %d. Choose another model", m.ID, m.TopProvider.Output, MinOutput)
+			id, strings.Join(agentEndpoints, " and "), strings.Join(m.Endpoints, ", "))
+	case m.context() < MinContext:
+		return Model{}, fmt.Errorf("%s holds only %d tokens, and the agents need at least %d. Choose another model", id, m.context(), MinContext)
+	case m.shortAnswers():
+		return Model{}, fmt.Errorf("%s writes at most %d tokens in one answer, and the agents may ask for %d. Choose another model", id, m.TopProvider.Output, MinOutput)
 	}
-	return Model{ID: m.ID, Name: cmp.Or(m.Name, m.ID), Context: n}, nil
+	return Model{ID: id, Name: cmp.Or(m.Name, id), Context: m.context()}, nil
 }
 
 // closest are up to n of ids that differ least from id, by the letters to
@@ -229,11 +255,11 @@ func LoadChoices(path string) (Choices, error) {
 	}
 	var f choicesFile
 	if err := toml.Unmarshal(data, &f); err != nil {
-		return nil, fmt.Errorf("there is a mistake in %s: %w. Correct it, or delete the file: then your keys take the course's model", path, err)
+		return nil, fmt.Errorf("there is a mistake in it: %w", err)
 	}
 	for id, m := range f.Keys {
-		if err := CheckModel(m.ID); err != nil || m.Context < MinContext {
-			return nil, fmt.Errorf("%s names no model kingo-pod can use for the key %s. Correct it, or choose again: kp keys model %s <ID>", path, id, id)
+		if m.Check() != nil {
+			return nil, fmt.Errorf("it names no model kingo-pod can use for the key %s", id)
 		}
 	}
 	if f.Keys == nil {
@@ -244,7 +270,8 @@ func LoadChoices(path string) (Choices, error) {
 
 // ChangeChoices changes the choices at path in one step: under the lock
 // in lockFile it reads them, lets change change them, and writes them,
-// readable by the user only. keys.toml stays as it is.
+// readable by the user only, unless nothing changed. keys.toml stays as
+// it is.
 func ChangeChoices(path, lockFile string, change func(Choices)) error {
 	unlock, err := fsx.Lock(lockFile)
 	if err != nil {
@@ -255,7 +282,10 @@ func ChangeChoices(path, lockFile string, change func(Choices)) error {
 	if err != nil {
 		return err
 	}
-	change(c)
+	was := maps.Clone(c)
+	if change(c); maps.Equal(was, c) {
+		return nil
+	}
 	body, err := toml.Marshal(choicesFile{c})
 	if err != nil {
 		return err

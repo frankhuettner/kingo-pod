@@ -112,7 +112,7 @@ func Main() int {
 		In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Getenv: os.Getenv, Places: p, Log: log,
 		HTTP:          &http.Client{},
 		OpenRouterURL: testURL(os.Getenv, "KINGO_OPENROUTER_URL", keys.OpenRouterURL),
-		ModelsURL:     testURL(os.Getenv, "KINGO_OPENROUTER_MODELS_URL", keys.OpenRouterModelsURL),
+		ModelsURL:     keys.OpenRouterModelsURL,
 		AnthropicURL:  testURL(os.Getenv, "KINGO_ANTHROPIC_URL", keys.AnthropicURL),
 		Now:           time.Now,
 		DiskEncrypted: keys.DiskEncrypted,

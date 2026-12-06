@@ -112,7 +112,7 @@ func keyLabel(k keys.Key) string {
 // take.
 func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) error {
 	if len(f.Keys) == 0 {
-		fmt.Fprintln(a.Out, "You have no keys yet. Add one: kp keys add \"course key\"")
+		fmt.Fprintln(a.Out, "You have no keys yet. Add one: "+addCourseKey)
 		return nil
 	}
 	var list []choice
@@ -138,7 +138,7 @@ func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) err
 	p.Keys = chosen
 	p.Agents = ""
 	if both := agentChoices(p); len(both) > 1 {
-		ms, _ := a.loadModels(l)
+		ms, _ := a.loadModels(l, nil) // a broken models.toml: the labels say so
 		var list []choice
 		for _, kind := range both {
 			k, _ := f.Find(p.Keys[kind])
@@ -287,4 +287,4 @@ func giveKey(p *project.Project, k keys.Key) {
 }
 
 // errOnlyAnthropic: ko found only Anthropic keys, which OpenCode cannot take.
-var errOnlyAnthropic = errors.New("OpenCode takes only an OpenRouter key, and you have none yet. Claude Code takes your Anthropic key, so you can start it with kpc. Or add an OpenRouter key: kp keys add \"course key\"")
+var errOnlyAnthropic = errors.New("OpenCode takes only an OpenRouter key, and you have none yet. Claude Code takes your Anthropic key, so you can start it with kpc. Or add an OpenRouter key: " + addCourseKey)

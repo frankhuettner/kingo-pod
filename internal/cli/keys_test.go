@@ -71,6 +71,7 @@ type laptop struct {
 	enclave   keys.Enclave                                                           // Touch ID's stand-in (part 7d); nil: the real one
 	sockets   string                                                                 // the folder of the sessions' sockets; "": kp's
 	models    string                                                                 // OpenRouter's list of models; "": the fake one
+	lookup    func()                                                                 // what happens while kp looks up a model
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -82,11 +83,15 @@ func newLaptop(t *testing.T) *laptop {
 	if err != nil {
 		t.Fatal(err)
 	}
+	lap := &laptop{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/models" { // OpenRouter's, for anyone: no key in the request
 			if r.Header.Get("Authorization") != "" {
 				w.WriteHeader(http.StatusBadRequest)
 				return
+			}
+			if l := lap; l.lookup != nil {
+				l.lookup()
 			}
 			fmt.Fprint(w, fakeModels)
 			return
@@ -113,9 +118,10 @@ func newLaptop(t *testing.T) *laptop {
 	t.Cleanup(srv.Close)
 	// no question to GitHub: nothing answers here (TestStatus… name their own)
 	env := map[string]string{"KINGO_UPDATE_FROM": "http://127.0.0.1:1/install.sh"}
-	return &laptop{t: t, places: p, srv: srv, encrypted: true, env: env, goos: "darwin", cwd: p.Home,
+	*lap = laptop{t: t, places: p, srv: srv, encrypted: true, env: env, goos: "darwin", cwd: p.Home,
 		machine: machine.Info{Kind: "Mac", System: "macOS 27.2.1", Chip: "Apple M3", Cores: 8,
 			MemTotal: 16 << 30, MemUsed: 8 << 30, DiskTotal: 500e9, DiskFree: 200e9}}
+	return lap
 }
 
 // localOnly is a client that reaches this laptop only: no test downloads

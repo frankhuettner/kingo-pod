@@ -439,7 +439,7 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec,
 			fmt.Fprintf(a.Err, "kingo-pod found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
 		}
 		p.Course = name
-		if _, err := a.ensure(p); err != nil {
+		if _, _, err := a.ensure(p); err != nil {
 			return nil, err
 		}
 	default:
@@ -596,7 +596,7 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 func newKeyName(f *keys.File, kind string) string {
 	base := kind + " key"
 	if kind == "openrouter" {
-		base = "course key"
+		base = courseKeyName
 	}
 	name := base
 	for i := 2; ; i++ {

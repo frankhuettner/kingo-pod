@@ -132,13 +132,9 @@ type Ignore struct {
 	Lines []string `toml:"lines"`
 }
 
-// maxContext is the most tokens a course may say its model holds (kingo
-// 1.4, claude_key_context_ok).
-const maxContext = 10_000_000
-
 // checkModel says whether the model in the line of the key kind can be
-// one: only the OpenRouter key's, for the agents, with an ID OpenRouter
-// could have, and with its context, from keys.MinContext to maxContext.
+// one: only the OpenRouter key's, for the agents, with its context, and
+// as keys.Model.Check takes it.
 func checkModel(kind string, use Use) error {
 	switch {
 	case use.Model == "" && use.Context != 0:
@@ -151,10 +147,15 @@ func checkModel(kind string, use Use) error {
 		return fmt.Errorf(`the key %s names a model for the agents, but it is not for the agents. Add them: for = ["agents", …]`, kind)
 	case use.Context == 0:
 		return fmt.Errorf("the key %s names the model %s, but not how many tokens it holds. Write it beside the model, such as context = 131072. kp course build checks it at OpenRouter", kind, use.Model)
-	case use.Context < keys.MinContext || use.Context > maxContext:
-		return fmt.Errorf("the context of the model %s must be between %d and %d tokens, not %d", use.Model, keys.MinContext, maxContext, use.Context)
 	}
-	return keys.CheckModel(use.Model)
+	return keys.Model{ID: use.Model, Context: use.Context}.Check()
+}
+
+// Model is the model the course names for its agents, with its context;
+// the zero Model for kingo-pod's own (part 7q).
+func (s Spec) Model() keys.Model {
+	use := s.Keys["openrouter"]
+	return keys.Model{ID: use.Model, Context: use.Context}
 }
 
 // Course is a course folder and what its kingo-course.toml says.

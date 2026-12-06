@@ -366,7 +366,7 @@ func TestLookUpModel(t *testing.T) {
 			t.Errorf("%s: %v", id, err)
 		}
 	}
-	if _, err := look("/", "someone/else"); !errors.Is(err, ErrUnknownModel) {
+	if _, err := look("/", "someone/else"); !errors.Is(err, errUnknownModel) {
 		t.Errorf("unknown: %v", err)
 	}
 	if _, err := look("/broken", "openai/gpt-oss-20b"); err == nil || !strings.Contains(err.Error(), "not what kingo-pod expects") {
@@ -388,9 +388,6 @@ func TestLookUpModel(t *testing.T) {
 
 // The choices live in models.toml, under a lock, and keys.toml stays as
 // an older kp reads it (code review of 7q).
-// must is v, for a test without its error.
-func must[T any](v T, _ error) T { return v }
-
 func TestChoices(t *testing.T) {
 	dir := t.TempDir()
 	path, lock := filepath.Join(dir, "models.toml"), filepath.Join(dir, "models.lock")
@@ -424,11 +421,23 @@ func TestChoices(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 	unlock()
-	if err := <-done; err != nil || len(must(LoadChoices(path))) != 2 {
+	if err := <-done; err != nil {
 		t.Errorf("after the lock: %v", err)
+	}
+	if c, _ := LoadChoices(path); len(c) != 2 {
+		t.Errorf("after the lock: %v", c)
 	}
 	ChangeChoices(path, lock, func(c Choices) { delete(c, "late") })
 	data, _ = os.ReadFile(path)
+	// nothing changed: nothing is written
+	os.WriteFile(path, append([]byte("# mine\n"), data...), 0o600)
+	if err := ChangeChoices(path, lock, func(c Choices) { c["my-own"] = gpt }); err != nil {
+		t.Errorf("the same choice again: %v", err)
+	}
+	if again, _ := os.ReadFile(path); !strings.HasPrefix(string(again), "# mine\n") {
+		t.Errorf("written anew:\n%s", again)
+	}
+	os.WriteFile(path, data, 0o600)
 	// a field of a later kp is no mistake
 	os.WriteFile(path, append(data, []byte("output = 64000\n")...), 0o600)
 	if c, err := LoadChoices(path); err != nil || c["my-own"] != gpt || len(c) != 1 {

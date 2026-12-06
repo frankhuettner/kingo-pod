@@ -41,6 +41,11 @@ const Model = "z-ai/glm-5.3-flash"
 // ModelName is the model as students read it (kingo status).
 const ModelName = "GLM 5.3 Flash"
 
+// MaxContext is the most tokens a session holds before the agent compacts
+// it, whatever the model holds: as with GLM, which holds more (kingo 1.4:
+// "makes Claude Code compact a long session at 200k").
+const MaxContext = 200_000
+
 // Request is what the student asked for: kc, kcy, kcl, kcyl, ko, koy.
 type Request struct {
 	Agent string   // "claude" or "opencode"
@@ -53,12 +58,10 @@ type Request struct {
 	// or the key's: Model) or "anthropic" (Claude's models, through
 	// Anthropic's API; Claude Code only). "" is openrouter.
 	KeyKind string
-	// Model is the OpenRouter model of the key (part 7q): its ID, "" for
-	// kingo-pod's own (Model); Context how many tokens it holds, 0 for
-	// keys.MaxContext.
-	Model   string
-	Context int
-	ID      string // the project's ID: it names the agent's own folders
+	// Model is the OpenRouter model of the key (part 7q), with how many
+	// tokens it holds; the zero Model for kingo-pod's own (Model).
+	Model keys.Model
+	ID    string // the project's ID: it names the agent's own folders
 	// Read and Write are more folders for this start, checked, full paths:
 	// the project's (kingo projects, then Folders) and those of kc --read
 	// and --write. nono opens them; the agent learns of them at its start.
@@ -127,16 +130,11 @@ const openNote = "The student started you without questions, and this laptop is 
 func (r Request) anthropic() bool { return !r.Login && r.KeyKind == "anthropic" }
 
 // model is the OpenRouter model the agent takes.
-func (r Request) model() string { return cmp.Or(r.Model, Model) }
+func (r Request) model() string { return cmp.Or(r.Model.ID, Model) }
 
 // compactAt is how many tokens a session may hold before the agent
-// compacts it: what the model holds, keys.MaxContext at most.
-func (r Request) compactAt() int {
-	if r.Context > 0 {
-		return min(r.Context, keys.MaxContext)
-	}
-	return keys.MaxContext
-}
+// compacts it: what the model holds, MaxContext at most.
+func (r Request) compactAt() int { return min(cmp.Or(r.Model.Context, MaxContext), MaxContext) }
 
 // Env is the laptop.
 type Env struct {
@@ -250,14 +248,17 @@ func Build(r Request, e Env) (Plan, error) {
 		return Plan{}, fmt.Errorf("kingo-pod cannot give the agents a key of the kind %q", r.KeyKind)
 	case r.anthropic() && r.Agent != "claude":
 		return Plan{}, errors.New("OpenCode takes only an OpenRouter key. kingo-pod cannot give it an Anthropic key yet")
-	case r.Model != "" && (r.Login || r.anthropic()):
+	case r.Model.ID != "" && (r.Login || r.anthropic()):
 		return Plan{}, errors.New("only an OpenRouter key takes a model of OpenRouter")
-	case r.Model != "" && keys.CheckModel(r.Model) != nil:
-		return Plan{}, keys.CheckModel(r.Model)
 	case r.Agent == "opencode" && e.ServerPort == 0:
 		return Plan{}, errors.New("kingo-pod has no port for OpenCode's server")
 	case !project.ValidID(r.ID):
 		return Plan{}, errors.New("the project has no valid ID")
+	}
+	if r.Model.ID != "" {
+		if err := r.Model.Check(); err != nil {
+			return Plan{}, err
+		}
 	}
 	// Each project has its own folders for the agent: its config, its temp
 	// files, its caches; the sandbox grants only those. Before (and in kingo
@@ -453,9 +454,10 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	if !r.Login && !r.anthropic() {
 		// Where Claude Code compacts a session (compactAt): it takes this
 		// only for a model it does not know, such as GLM.
-		n := strconv.Itoa(r.compactAt())
+		at := r.compactAt()
+		n := strconv.Itoa(at)
 		set["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = n
-		if r.Model != "" && r.compactAt() >= 100_000 {
+		if r.Model.ID != "" && at >= 100_000 {
 			// and this for one it knows, such as anthropic/claude-sonnet-5.5
 			// through OpenRouter (code.claude.com/docs, model configuration,
 			// "Context window behind an LLM gateway"), from 100000 to
@@ -644,8 +646,8 @@ func claudeEnv(r Request) map[string]string {
 // re-enable a model").
 func openRouter(r Request) map[string]any {
 	provider := map[string]any{"settings": map[string]any{"baseURL": "{env:OPENROUTER_BASE_URL}"}}
-	if r.Model != "" {
-		provider["models"] = map[string]any{r.Model: map[string]any{"limit": map[string]any{"context": r.compactAt()}}}
+	if r.Model.ID != "" {
+		provider["models"] = map[string]any{r.Model.ID: map[string]any{"limit": map[string]any{"context": r.compactAt()}}}
 	}
 	return provider
 }

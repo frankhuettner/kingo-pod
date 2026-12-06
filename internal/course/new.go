@@ -15,6 +15,10 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
 
+// The starter names kingo-pod's model, GLM 5.3 Flash, as agent.ModelName
+// does; the course package does not import agent, and a test in cli keeps
+// the two the same.
+
 // starter is what kingo course new writes: a kingo-course.toml whose notes
 // explain each part, and one example in each folder (plan of step 3, 3a).
 // "NAME" stands for the course's name.

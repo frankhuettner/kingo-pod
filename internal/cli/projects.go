@@ -340,7 +340,7 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 		return nil, err
 	}
 	p := &project.Project{Name: name, Dir: dir, ID: project.NewID(), Added: a.Now(), Course: np.course}
-	c, err := a.ensure(p)
+	c, _, err := a.ensure(p)
 	if err != nil {
 		return nil, err
 	}

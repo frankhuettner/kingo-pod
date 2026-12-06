@@ -138,9 +138,6 @@ func (a *App) courseBuild(ctx context.Context, args []string, newPassword bool) 
 	if err != nil {
 		return err
 	}
-	if err := a.checkCourseModel(ctx, c.Spec, last); err != nil {
-		return err
-	}
 	if last != nil {
 		if err := last.CheckVersion(c.Spec.Version); err != nil {
 			return err
@@ -152,6 +149,11 @@ func (a *App) courseBuild(ctx context.Context, args []string, newPassword bool) 
 		if key, err = a.buildKey(c.Name, keyPath, last); err != nil {
 			return err
 		}
+	}
+	// the network after what this computer can check (simplify of 7q)
+	model := c.Spec.Model()
+	if err := a.checkCourseModel(ctx, model, last); err != nil {
+		return err
 	}
 
 	a.showBuild(c, last)
@@ -190,7 +192,7 @@ func (a *App) courseBuild(ctx context.Context, args []string, newPassword bool) 
 	err = course.WriteBuilt(dir, &course.Built{
 		Version: c.Spec.Version, Changes: c.Spec.Changes, When: a.Now().UTC().Truncate(time.Second),
 		Public: head.Public, Encrypted: head.Encrypted, PasswordCheck: check, Files: c.Files,
-		Model: c.Spec.Keys["openrouter"].Model, Context: c.Spec.Keys["openrouter"].Context,
+		Model: model.ID, Context: model.Context,
 	})
 	if err != nil {
 		return fmt.Errorf("kingo-pod built %s, but it could not save a note about this build in %s: %w", a.short(out), course.BuiltFile, err)
@@ -454,21 +456,16 @@ func fileSize(n int64) string {
 // be there, both agents must reach it, and it must hold the context its
 // line says, at most. Not again when the last build (last, or nil)
 // checked the same model and context: an unchanged course builds offline.
-func (a *App) checkCourseModel(ctx context.Context, s course.Spec, last *course.Built) error {
-	use := s.Keys["openrouter"]
-	if use.Model == "" || last != nil && last.Model == use.Model && last.Context == use.Context {
+func (a *App) checkCourseModel(ctx context.Context, want keys.Model, last *course.Built) error {
+	if want.ID == "" || last != nil && last.Model == want.ID && last.Context == want.Context {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	m, err := keys.LookUpModel(ctx, a.HTTP, a.ModelsURL, use.Model)
+	m, err := a.lookUpModel(ctx, want.ID, "kp course build looks it up at OpenRouter, which did not answer. Try again when this computer is online")
 	switch {
-	case errors.Is(err, keys.ErrOffline):
-		return fmt.Errorf("kp course build looks up the model %s at OpenRouter, and could not reach it. Try again when this computer is online", use.Model)
 	case err != nil:
 		return fmt.Errorf("the model of the key openrouter in %s: %w", course.SpecFile, err)
-	case use.Context > m.Context:
-		return fmt.Errorf("the key openrouter in %s says that %s holds %d tokens, but OpenRouter says it holds %d. Write context = %d", course.SpecFile, m.ID, use.Context, m.Context, m.Context)
+	case want.Context > m.Context:
+		return fmt.Errorf("the key openrouter in %s says that %s holds %d tokens, but OpenRouter says it holds %d. Write context = %d", course.SpecFile, m.ID, want.Context, m.Context, m.Context)
 	}
 	return nil
 }
