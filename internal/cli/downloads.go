@@ -24,7 +24,7 @@ var windowsProfile = regexp.MustCompile(`^[A-Za-z]:\\`)
 // windowsDownloads is Windows' Downloads folder as Ubuntu sees it
 // (/mnt/c/Users/<name>/Downloads), found once per run through Windows'
 // interop; "" outside WSL, without interop (it can be off, or slow: 5 s at
-// most for both calls), and when the folder is not there. It is the folder
+// most for all calls), and when the folder is not there. It is the folder
 // in the user's profile: a Downloads folder the student moved (to
 // OneDrive, to another drive) is a Known Folder whose place only Windows'
 // shell knows, and kingo-pod does not follow it there.
@@ -41,7 +41,7 @@ func (a *App) windowsDownloads() string {
 		// would come out wrong. From one of Ubuntu's folders cmd.exe warns
 		// on stderr that it cannot work in a UNC path and works in
 		// C:\Windows, which changes nothing here.
-		out, err := a.Output(ctx, cmdExe, "/d", "/u", "/c", "echo", "%USERPROFILE%")
+		out, err := a.Output(ctx, a.winProgram(ctx, cmdExe), "/d", "/u", "/c", "echo", "%USERPROFILE%")
 		profile := lastLine([]byte(windowsText(out)))
 		if err != nil || !windowsProfile.MatchString(profile) {
 			return

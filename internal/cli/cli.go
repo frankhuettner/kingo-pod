@@ -47,8 +47,8 @@ type App struct {
 	OpenRouterURL string
 	AnthropicURL  string
 	Now           func() time.Time
-	// DiskEncrypted says whether the disk is encrypted: FileVault on a Mac
-	// (keys.DiskEncrypted). Under WSL, disk asks Windows instead (bitLocker).
+	// DiskEncrypted says whether the disk is encrypted: FileVault on a Mac,
+	// BitLocker under WSL (diskCheck).
 	DiskEncrypted func(context.Context) keys.Disk
 
 	GOOS    string                 // runtime.GOOS; tests set another
@@ -62,8 +62,8 @@ type App struct {
 	// Command runs a helper of the system and waits: open -a Terminal, pbs.
 	Command func(name string, args ...string) error
 	// Output runs a helper of the system and returns what it wrote to
-	// stdout: cmd.exe and wslpath under WSL, for Windows' Downloads (part
-	// 7m); nil: none.
+	// stdout: under WSL cmd.exe and wslpath, for Windows' Downloads (part
+	// 7m), and powershell.exe, for BitLocker (part 7p); nil: none.
 	Output func(ctx context.Context, name string, args ...string) ([]byte, error)
 	Root   func() bool // kingo runs as root (sudo)
 	// Restart runs another kingo in place of this one (after kingo update).
@@ -97,6 +97,8 @@ type App struct {
 
 	winOnce      sync.Once
 	winDownloads string // Windows' Downloads, under WSL (windowsDownloads)
+	sys32Once    sync.Once
+	sys32        string // Windows' System32, under WSL (winProgram)
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -114,7 +116,6 @@ func Main() int {
 		OpenRouterURL: testURL(os.Getenv, "KINGO_OPENROUTER_URL", keys.OpenRouterURL),
 		AnthropicURL:  testURL(os.Getenv, "KINGO_ANTHROPIC_URL", keys.AnthropicURL),
 		Now:           time.Now,
-		DiskEncrypted: keys.DiskEncrypted,
 		GOOS:          runtime.GOOS,
 		WSL:           isWSL(),
 		Cwd:           os.Getwd,
@@ -127,6 +128,7 @@ func Main() int {
 		AppsSettle:    3 * time.Second,
 	}
 	a.Open = a.openFolder
+	a.DiskEncrypted = a.diskCheck()
 	a.Terminal = func(name string, args ...string) error {
 		cmd := exec.Command(name, args...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr

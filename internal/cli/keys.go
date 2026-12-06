@@ -207,6 +207,10 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 	if err := f.Accepts(k); err != nil {
 		return err
 	}
+	// the disk's check next to the key's, so the student waits once
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	disk := a.diskLater(ctx)
 	credit, cerr := a.checkKey(ctx, f, k, checks, 10*time.Second)
 	if errors.Is(cerr, keys.ErrRejected) {
 		return fmt.Errorf("%s does not accept this key. Nothing changed. Copy all of the key and try again", keys.KindName(k.Kind))
@@ -243,7 +247,7 @@ func (a *App) saveKey(ctx context.Context, f *keys.File, checks keys.Checks, k k
 	if !existed {
 		a.offerProjects(f, k)
 	}
-	a.diskNote(ctx)
+	a.diskNote(disk())
 	return nil
 }
 
@@ -278,21 +282,18 @@ func (a *App) offerProjects(f *keys.File, k keys.Key) {
 	fmt.Fprintf(a.Out, "✓ %d of your projects use %q now.\n", len(picked), k.Name)
 }
 
-// disk is what kingo-pod can tell about the disk's encryption, within 5
-// s: under WSL, PowerShell takes a few seconds to start.
-func (a *App) disk(ctx context.Context) keys.Disk {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if a.WSL {
-		return a.bitLocker(ctx)
-	}
-	return a.DiskEncrypted(ctx)
+// diskLater starts the check of the disk's encryption, which may take
+// seconds (PowerShell under WSL), and returns the wait for its answer.
+func (a *App) diskLater(ctx context.Context) func() keys.Disk {
+	answer := make(chan keys.Disk, 1)
+	go func() { answer <- a.DiskEncrypted(ctx) }()
+	return func() keys.Disk { return <-answer }
 }
 
-// diskNote warns once per change of keys when the disk is not encrypted.
-func (a *App) diskNote(ctx context.Context) {
-	if d := a.disk(ctx); d.Known && !d.Encrypted {
-		fmt.Fprintf(a.Out, "! %s. Anyone who has your laptop can read your keys.\n  %s\n", d.Problem, d.Advice)
+// diskNote warns once per change of keys when the disk d is not encrypted.
+func (a *App) diskNote(d keys.Disk) {
+	if d.Known && !d.Encrypted {
+		fmt.Fprintf(a.Out, "! %s.\n  %s\n", d.Problem, d.Advice)
 	}
 }
 

@@ -54,7 +54,7 @@ func (w *interop) play(t *testing.T, l *laptop) (downloads string) {
 	l.output = func(_ context.Context, name string, args ...string) ([]byte, error) {
 		w.ran = append(w.ran, name+" "+strings.Join(args, " "))
 		switch {
-		case name == cmdExe:
+		case name == system32+"/"+cmdExe:
 			return w.out, w.cmdErr
 		case name == "wslpath" && len(args) == 2 && args[0] == "-u" && args[1] == w.want && w.wslErr == nil:
 			return []byte(profile + "\n"), nil
@@ -97,11 +97,12 @@ func TestWindowsDownloads(t *testing.T) {
 		if c.found && got != downloads || !c.found && got != "" {
 			t.Errorf("%s: %q, ran %q", c.name, got, w.ran)
 		}
-		if want := cmdExe + " /d /u /c echo %USERPROFILE%"; w.ran[0] != want {
-			t.Errorf("%s: ran %q, want first %q", c.name, w.ran[0], want)
+		// first where System32 is: not below /mnt/c here, and wslpath fails
+		if want := system32 + "/" + cmdExe + " /d /u /c echo %USERPROFILE%"; len(w.ran) < 2 || w.ran[0] != sys32Query || w.ran[1] != want {
+			t.Errorf("%s: ran %q, want %q first", c.name, w.ran, want)
 		}
 		a.windowsDownloads() // once per run
-		if n := len(w.ran); n > 2 {
+		if n := len(w.ran); n > 3 {
 			t.Errorf("%s: asked Windows %d times", c.name, n)
 		}
 	}

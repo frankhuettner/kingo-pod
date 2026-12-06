@@ -36,6 +36,7 @@ type laptop struct {
 	srv       *httptest.Server
 	tls       *httptest.Server // a course's server, with https (tlsServer)
 	encrypted bool
+	realDisk  bool // the laptop's own check of the disk (diskCheck), not disk
 	env       map[string]string
 	goos      string
 	cwd       string
@@ -144,7 +145,7 @@ func (l *laptop) app() (*App, *bytes.Buffer) {
 }
 
 func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger) *App {
-	return &App{
+	a := &App{
 		In: strings.NewReader(stdin), Out: out, Err: errb,
 		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
 		HTTP: localOnly(l.client()), OpenRouterURL: l.srv.URL, AnthropicURL: l.srv.URL + "/v1/models",
@@ -184,6 +185,10 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		KeyPeer:      func(int) error { return nil }, // the test asks from its own process
 		KeySockets:   l.sockets,
 	}
+	if l.realDisk {
+		a.DiskEncrypted = a.diskCheck()
+	}
+	return a
 }
 
 func TestKeysWithoutKeys(t *testing.T) {
