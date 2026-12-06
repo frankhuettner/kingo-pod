@@ -52,6 +52,7 @@ for arg in "$@"; do
 			printf 'There is no kingo-pod before its release now, so this is the release.\n'
 		fi
 		;;
+	-*) die "it knows the switch --next, not $arg; nothing was installed. Check the line and paste it again." ;;
 	*) course=$arg ;;
 	esac
 done
@@ -79,7 +80,10 @@ eval "want=\$${sums}_${os}_${arch}"
 from=${KINGO_INSTALL_FROM:-https://github.com/frankhuettner/kingo-pod/releases/download/v$version}
 
 bin="$HOME/.local/bin"
-mkdir -p "$bin"
+# A folder made with sudo belongs to root, and kp cannot go there.
+if ! mkdir -p "$bin" 2>/dev/null || [ ! -w "$bin" ]; then
+	die "kingo-pod cannot write into ~/.local/bin, because it belongs to another user (often root, after a line run with sudo). Give your folder back to you with: sudo chown -R \"\$(id -un)\" ~/.local  and paste the line again."
+fi
 tmp=$(mktemp "$bin/.kp-download.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 trap 'exit 1' INT TERM HUP

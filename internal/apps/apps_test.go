@@ -865,3 +865,43 @@ func TestDiskNeed(t *testing.T) {
 		}
 	}
 }
+
+// A PostgreSQL to be made anew under running apps (as after an update):
+// the apps stop first, PostgreSQL last, before it goes; one made the same
+// way, or not running, stops nothing (found after rc.16).
+func TestStopForNewPostgres(t *testing.T) {
+	c := postgresOnly(t)
+	m := newManager(t, &fake{})
+	var sec Secrets
+	sec.Postgres.Kingo = "kingopw"
+	pg, _ := Lookup("postgres")
+	img, _ := c.Image("postgres")
+	args, env := m.runArgs(c, pg, sec, false, testIPs)
+	same := configSum(slices.Concat(args, []string{img.Ref()}, env))
+	have := func(config, state string) []container {
+		return []container{
+			{Name: c.Container("postgres"), State: state, Course: c.Name, Config: config},
+			{Name: c.Container("n8n"), State: "running", Course: c.Name},
+			{Name: "kingo-pod-other-2027-n8n", State: "running", Course: "other-2027"},
+		}
+	}
+	f := &fake{ps: "[]"}
+	m.Podman = f
+	if _, err := m.stopForNewPostgres(context.Background(), c, sec, false, testIPs, have("old", "running")); err != nil {
+		t.Fatal(err)
+	}
+	var did []string
+	for _, call := range f.calls {
+		did = append(did, strings.Join(call, " "))
+	}
+	if !slices.Equal(did, []string{"stop -t 10 " + c.Container("n8n"), "stop -t 10 " + c.Container("postgres"), "ps -a --filter label=io.kp.course --format json"}) {
+		t.Errorf("made anew under its apps: %v", did)
+	}
+	for _, tc := range []struct{ config, state string }{{same, "running"}, {"old", "exited"}} {
+		f := &fake{ps: "[]"}
+		m.Podman = f
+		if _, err := m.stopForNewPostgres(context.Background(), c, sec, false, testIPs, have(tc.config, tc.state)); err != nil || len(f.calls) != 0 {
+			t.Errorf("%s %s: %v %v", tc.config, tc.state, err, f.calls)
+		}
+	}
+}

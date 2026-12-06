@@ -39,7 +39,8 @@ type App struct {
 	// Logs, Noise and Skip are tables of the app's database (see Database).
 	Logs, Noise, Skip []string
 	// Stop is how many seconds Podman gives the app to stop before it ends
-	// it, in kingo's own stops and as the container's --stop-timeout; 0: 10.
+	// it, in kingo's own stops and as the container's --stop-timeout (for
+	// a podman stop by hand); 0: 10.
 	// Mail's 60 are longer than its SMTP timeout (30 s), so that it
 	// finishes the mail it is sending (images/mail/Dockerfile); Langflow's
 	// 30 let it end its startup work (part 7g).

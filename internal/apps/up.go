@@ -269,6 +269,9 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	if err != nil {
 		return err
 	}
+	if have, err = m.stopForNewPostgres(ctx, c, sec, keepID, ips, have); err != nil {
+		return err
+	}
 	// began: the apps that started or restarted now, PostgreSQL first, as
 	// in the table
 	began := map[string]bool{}
@@ -380,6 +383,37 @@ func find(list []container, name string) *container {
 		return &list[i]
 	}
 	return nil
+}
+
+// stopForNewPostgres stops the course's running apps, then PostgreSQL,
+// when PostgreSQL is to be made anew (a new image or other settings, as
+// after an update): made anew under them, it cut their work off without a
+// word, as kp down did before part 6q. They start again in Up's loop. It
+// returns the containers as they are then.
+func (m *Manager) stopForNewPostgres(ctx context.Context, c Course, sec Secrets, keepID bool, ips map[string]string, have []container) ([]container, error) {
+	pg, _ := Lookup("postgres")
+	now := find(have, c.Container(pg.Name))
+	if now == nil || now.State != "running" {
+		return have, nil
+	}
+	img, err := c.Image(pg.Name)
+	if err != nil {
+		return have, err
+	}
+	args, env := m.runArgs(c, pg, sec, keepID, ips)
+	if configSum(slices.Concat(args, []string{img.Ref()}, env)) == now.Config {
+		return have, nil
+	}
+	var names []string
+	for _, k := range have {
+		if k.Course == c.Name && k.State == "running" {
+			names = append(names, k.Name)
+		}
+	}
+	if err := stopEach(ctx, m.Podman, []string{"stop"}, names); err != nil {
+		return have, err
+	}
+	return containers(ctx, m.Podman)
 }
 
 // start makes the container of a, or starts now, the one there is. began
@@ -498,8 +532,9 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 	args = []string{"run", "-d", "--name", c.Container(a.Name),
 		"--label", labelCourse + "=" + c.Name, "--label", labelApp + "=" + a.Name,
 		"--network", c.Network(), "--ip", ips[a.Name],
-		// its time to stop also for a stop kingo does not make itself:
-		// the machine's, or a podman stop typed by hand (part 7g)
+		// its time to stop also for a podman stop or restart kingo does not
+		// make itself, e.g. typed by hand (part 7g); the machine's own
+		// shutdown does not ask for it
 		"--stop-timeout", a.wait(),
 	}
 	if a.Port > 0 {
