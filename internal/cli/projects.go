@@ -666,7 +666,7 @@ func (a *App) projectsMenu(ctx context.Context) error {
 	case "pack":
 		return a.packProject(ctx, p.Dir)
 	case "load":
-		file, err := a.askText("The packed file", "~/Downloads/"+p.Name+"-….zip", nil)
+		file, err := a.pickPacked(p)
 		if err != nil || file == "" {
 			return err
 		}

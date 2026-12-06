@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -102,5 +103,64 @@ func TestHolds(t *testing.T) {
 	}
 	if got := Name("team", time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)); got != "team-2027-03-02-1140.zip" {
 		t.Errorf("name: %s", got)
+	}
+}
+
+// ReadAbout reads only the first entry, where Create puts kingo-pack.toml:
+// what Read would load, a zip of anything else, kingo-pack.toml not first,
+// stored instead of deflated, too big, or cut off, is no packed file to it
+// (part 7m).
+func TestReadAbout(t *testing.T) {
+	when := time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)
+	dir := t.TempDir()
+	write := func(name string, build func(zw *zip.Writer)) string {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		build(zw)
+		zw.Close()
+		path := dir + "/" + name
+		os.WriteFile(path, buf.Bytes(), 0o644)
+		return path
+	}
+	var good bytes.Buffer
+	w, _ := Create(&good, About{Project: "team", Course: "abp-2027", Kingo: "2.0.0", When: when})
+	w.File("notes.md", false, when, strings.NewReader("my notes"))
+	w.Close()
+	os.WriteFile(dir+"/good.zip", good.Bytes(), 0o644)
+	if about, err := ReadAbout(dir + "/good.zip"); err != nil || about.Course != "abp-2027" || !about.When.Equal(when) {
+		t.Errorf("good: %+v %v", about, err)
+	}
+	entry := func(name string, method uint16, data []byte) func(*zip.Writer) {
+		return func(zw *zip.Writer) {
+			f, _ := zw.CreateHeader(&zip.FileHeader{Name: name, Method: method})
+			f.Write(data)
+		}
+	}
+	about := []byte("project = \"team\"\ncourse = \"abp-2027\"\n")
+	for name, path := range map[string]string{
+		"photos":     write("photos.zip", entry("photo.jpg", zip.Deflate, []byte("jpg"))),
+		"not first":  write("second.zip", func(zw *zip.Writer) { entry("a.md", zip.Deflate, nil)(zw); entry(AboutFile, zip.Deflate, about)(zw) }),
+		"stored":     write("stored.zip", entry(AboutFile, zip.Store, about)),
+		"too big":    write("big.zip", entry(AboutFile, zip.Deflate, append(about, bytes.Repeat([]byte("# "), maxAbout)...))),
+		"cut off":    dir + "/cut.zip",
+		"not a zip":  dir + "/text.zip",
+		"empty file": dir + "/empty.zip",
+	} {
+		switch name {
+		case "cut off":
+			os.WriteFile(path, good.Bytes()[:40], 0o644)
+		case "not a zip":
+			os.WriteFile(path, []byte("PK, but no zip at all"), 0o644)
+		case "empty file":
+			os.WriteFile(path, nil, 0o644)
+		}
+		if got, err := ReadAbout(path); err == nil {
+			t.Errorf("%s: read %+v", name, got)
+		}
+	}
+	// Read takes kingo-pack.toml with the same limit
+	big, _ := os.ReadFile(dir + "/big.zip")
+	if _, err := Read(bytes.NewReader(big), int64(len(big))); err == nil || !strings.Contains(err.Error(), AboutFile+" is too big") {
+		t.Errorf("Read of a big %s: %v", AboutFile, err)
 	}
 }
