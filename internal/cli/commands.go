@@ -144,7 +144,10 @@ func (a *App) runCall(call *courseCall) error {
 }
 
 // callEnv is the environment of a course's command: the student's, and
-// its course, its project, and the addresses of the course's apps.
+// its course, its project, the addresses of the course's apps, and what the
+// agents get for the apps, under the same names (LANGFLOW_API_KEY …; part
+// 7j): a test bench of the course runs with the student's rights, which
+// may read these keys anyway, and needs not know where kingo-pod keeps them.
 func (a *App) callEnv(call *courseCall) []string {
 	set := [][2]string{
 		{"KINGO_COURSE", call.project.Course},
@@ -165,6 +168,11 @@ func (a *App) callEnv(call *courseCall) []string {
 			}
 			set = append(set, [2]string{key + "_CONTAINER", c.Container(app.Name)})
 		}
+		if access, ok := a.appAccess(c); ok {
+			for _, k := range slices.Sorted(maps.Keys(access.Env)) {
+				set = append(set, [2]string{k, access.Env[k]})
+			}
+		}
 		if a.FindPodman != nil {
 			if path, err := a.FindPodman(); err == nil {
 				set = append(set, [2]string{"KINGO_PODMAN", path})
@@ -175,9 +183,12 @@ func (a *App) callEnv(call *courseCall) []string {
 	if a.Environ != nil {
 		env = slices.Clone(a.Environ())
 	}
+	// the way to PostgreSQL is the agent's, whole: a PGSERVICE or
+	// PGHOSTADDR of the student's would lead elsewhere
+	ownPG := slices.ContainsFunc(set, func(s [2]string) bool { return s[0] == "PGHOST" })
 	env = slices.DeleteFunc(env, func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return slices.ContainsFunc(set, func(s [2]string) bool { return s[0] == name })
+		return ownPG && strings.HasPrefix(name, "PG") || slices.ContainsFunc(set, func(s [2]string) bool { return s[0] == name })
 	})
 	for _, s := range set {
 		env = append(env, s[0]+"="+s[1])
