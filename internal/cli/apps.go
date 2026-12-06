@@ -73,11 +73,10 @@ func (a *App) agentApps(p *project.Project) *agent.Apps {
 	if err != nil {
 		return nil
 	}
-	sec, err := apps.LoadSecrets(a.Places.AppsSecrets(c.Name))
-	if err != nil || sec.Postgres.Agent == "" {
+	access, ok := a.appAccess(c)
+	if !ok {
 		return nil
 	}
-	access := apps.AgentAccess(c, sec)
 	out := &agent.Apps{Env: access.Env, Ports: access.Ports}
 	for name, m := range access.MCP {
 		if out.MCP == nil {
@@ -86,6 +85,17 @@ func (a *App) agentApps(p *project.Project) *agent.Apps {
 		out.MCP[name] = agent.MCP{URL: m.URL, TokenVar: m.TokenVar}
 	}
 	return out
+}
+
+// appAccess is the agents' way to the apps of c: their addresses and keys
+// (N8N_API_KEY, LANGFLOW_API_KEY, PGPASSWORD …), once kingo up has set the
+// apps up; ok is false before.
+func (a *App) appAccess(c apps.Course) (access apps.Access, ok bool) {
+	sec, err := apps.LoadSecrets(a.Places.AppsSecrets(c.Name))
+	if err != nil || sec.Postgres.Agent == "" {
+		return apps.Access{}, false
+	}
+	return apps.AgentAccess(c, sec), true
 }
 
 // stateWords say an app's state as the student reads it.

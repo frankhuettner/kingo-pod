@@ -97,8 +97,9 @@ VARIANTLIST
 # commands/check.sh with sh, with the student's rights and outside the
 # sandbox, in the folder the student is in. The command gets KINGO_COURSE,
 # KINGO_PROJECT (the project's folder) and, with apps, their addresses, such
-# as KINGO_N8N_URL. A new or changed command waits for kp update, which
-# shows it first.
+# as KINGO_N8N_URL. Once the apps ran, it also gets what the agents get for
+# them, such as LANGFLOW_BASE_URL and LANGFLOW_API_KEY. A new or changed
+# command waits for kp update, which shows it first.
 # [commands]
 # check = { run = "commands/check.sh", about = "check your answers" }
 `,

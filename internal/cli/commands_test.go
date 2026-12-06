@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
@@ -132,6 +133,44 @@ func TestCourseCommandRuns(t *testing.T) {
 		"KINGO_POSTGRES_CONTAINER=kingo-pod-abp-fmba-2027-postgres", "KINGO_POSTGRES_URL=postgresql://127.0.0.1:7460/classroom",
 		"KINGO_PROJECT=" + dir, dir, "a b", ""}, "\n")
 	if got := read(t, filepath.Join(dir, "env.txt")); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Once kp up has set the apps up, a course's command gets what the agents
+// get for them, under the same names: a test bench of the course reaches
+// Langflow with LANGFLOW_API_KEY, wherever kingo-pod keeps it (part 7j).
+func TestCourseCommandGetsTheAgentsWay(t *testing.T) {
+	l := newLaptop(t)
+	dir := practice(t, l)
+	name := "abp-fmba-2027"
+	installCourse(t, l, dir, name, "1.0.0", "First.", map[string]string{
+		course.SpecFile:     withApps(withCommand(name)),
+		"commands/hello.sh": "env | grep -E '^(N8N_|PG)' | sort > \"$KINGO_PROJECT/env.txt\"\n",
+	})
+	l.cwd = dir
+	l.parent = []string{"PATH=/usr/bin:/bin", "N8N_API_KEY=the student's own"}
+	run := func() string {
+		t.Helper()
+		a, _ := l.app()
+		a.Spawn = spawn
+		if code := a.Run([]string{"hello"}); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		return read(t, filepath.Join(dir, "env.txt"))
+	}
+	// before kp up: nothing of kingo-pod's, the student's own stays
+	if got := run(); got != "N8N_API_KEY=the student's own\n" {
+		t.Errorf("before kp up:\n%s", got)
+	}
+	var sec apps.Secrets
+	sec.Postgres.Agent, sec.N8n.AgentKey, sec.N8n.KingoKey = "agent-pw", "agent-key", "kingo-key"
+	if err := apps.SaveSecrets(l.places.AppsSecrets(name), sec); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{"N8N_API_KEY=agent-key", "N8N_BASE_URL=http://127.0.0.1:7706",
+		"PGDATABASE=classroom", "PGHOST=127.0.0.1", "PGPASSWORD=agent-pw", "PGPORT=7460", "PGUSER=agent", ""}, "\n")
+	if got := run(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
