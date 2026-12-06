@@ -474,13 +474,14 @@ func mcpSession(t *testing.T, token string) string {
 }
 
 // mcpPatched checks that the jupyter-mcp Python loads in the container
-// box carries kingo-pod's patch (images/shared/patch-mcp.py, part 7f).
+// box carries kingo-pod's patch: execute_code_local itself calls its
+// helper (images/shared/patch-mcp.py, part 7f; the images' build checks
+// the same).
 func mcpPatched(t *testing.T, w *world, box string) {
 	t.Helper()
-	const mark = "kingo-pod patch: execute_code_local waits for a kernel that is starting"
-	out, _ := w.podman("", "exec", box, "python", "-c", `import jupyter_mcp_server.utils as u; print(u._kingo_wait_if_starting.__doc__.split(" (")[0])`)
-	if !strings.Contains(out, mark) {
-		t.Errorf("jupyter-mcp in %s is not patched: %.300s", box, out)
+	const check = "import jupyter_mcp_server.utils as u; assert u._kingo_ready.__name__ in u.execute_code_local.__code__.co_names"
+	if out, err := w.podman("", "exec", box, "python", "-c", check); err != nil {
+		t.Errorf("jupyter-mcp in %s is not patched: %v %.300s", box, err, out)
 	}
 }
 
@@ -720,7 +721,7 @@ func TestAppsInPodman(t *testing.T) {
 		"kingo-pod is downloading n8n code runner 2.47.7-kingo2 …", "✓ n8n code runner is running",
 		"kingo-pod is downloading Qdrant v1.20.3 …", "✓ Qdrant is running at http://localhost:8361",
 		"kingo-pod is downloading CloudBeaver 26.3.0 …", "✓ CloudBeaver is running at http://localhost:11006",
-		"kingo-pod is downloading Jupyter 2026-12-06-kingo4 …", "✓ Jupyter is running at http://localhost:10916",
+		"kingo-pod is downloading Jupyter 2026-12-06-kingo5 …", "✓ Jupyter is running at http://localhost:10916",
 		"kingo-pod is downloading Mail 1.0.0-kingo2 …", "✓ Mail is running",
 		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
@@ -1052,11 +1053,12 @@ func TestAppsInPodman(t *testing.T) {
 		}
 	})
 
-	// part 7e: jupyter-mcp-server 2.2.6 sent code to a kernel it had just
-	// started before the kernel was ready, so the output was lost although
-	// the code ran (CI run 47547661583). The image makes it wait for the
-	// kernel. Ten kernels, each asked at once after its start: every answer
-	// must hold the output; one miss fails, no second try.
+	// parts 7e and 7f: jupyter-mcp-server 2.2.6 sent code to a kernel
+	// before the kernel was ready or this call's client heard it, so the
+	// output was lost although the code ran (CI run 47547661583). The image
+	// makes every call wait until the kernel answers. Ten kernels, each
+	// asked at once after its start, a kernel restarted and a running one:
+	// every answer must hold the output; one miss fails, no second try.
 	t.Run("jupyter-mcp gives the output of code on a kernel just started", func(t *testing.T) {
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
 		token := sec.Get("jupyter", "token")
@@ -1075,6 +1077,34 @@ func TestAppsInPodman(t *testing.T) {
 			if code != 200 || !strings.Contains(out, "kingo 42") {
 				t.Errorf("kernel %d of 10: %d %.400s", i+1, code, out)
 			}
+		}
+
+		// a kernel started again, asked at once, three times; then ten
+		// calls on that kernel while it runs and waits (part 7f): each
+		// call's new client must hear the output too
+		code, out := call(http.DefaultClient, "POST", jupyterURL+"/api/kernels", `{"name":"python3"}`, "Authorization", "token "+token)
+		var k struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal([]byte(out), &k); code != 201 || k.ID == "" {
+			t.Fatalf("a new kernel: %d %.300s", code, out)
+		}
+		defer call(http.DefaultClient, "DELETE", jupyterURL+"/api/kernels/"+k.ID, "", "Authorization", "token "+token)
+		run := func(what string, n int) {
+			t.Helper()
+			code, _, out := mcpCall(token, session, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"execute_code","arguments":{"code":"print('kingo', %d*7)","kernel_id":%q}}}`, n, n, k.ID))
+			if want := fmt.Sprintf("kingo %d", n*7); code != 200 || !strings.Contains(out, want) {
+				t.Errorf("%s: %d %.400s", what, code, out)
+			}
+		}
+		for i := range 3 {
+			if code, out := call(http.DefaultClient, "POST", jupyterURL+"/api/kernels/"+k.ID+"/restart", "", "Authorization", "token "+token); code != 200 {
+				t.Fatalf("restart %d: %d %.300s", i+1, code, out)
+			}
+			run(fmt.Sprintf("right after restart %d of 3", i+1), 100+i)
+		}
+		for i := range 10 {
+			run(fmt.Sprintf("call %d of 10 on a running kernel", i+1), 200+i)
 		}
 	})
 

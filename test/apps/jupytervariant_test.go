@@ -44,7 +44,7 @@ func TestJupyterVariantInPodman(t *testing.T) {
 	c := "ml-2027-preview"
 	jup := box(c, "jupyter")
 	_, errOut := w.up(t, dir)
-	for _, want := range []string{"kingo-pod is downloading Jupyter 2026-12-06-tf2.22.0-kingo4 …", "✓ Jupyter is running at http://localhost:10928"} {
+	for _, want := range []string{"kingo-pod is downloading Jupyter 2026-12-06-tf2.22.0-kingo5 …", "✓ Jupyter is running at http://localhost:10928"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("up did not say %q:\n%s", want, errOut)
 		}
