@@ -79,6 +79,9 @@ func TestFormats(t *testing.T) {
 		{"--csv", ab, []string{"--csv"}, "a,b\n1,x\n10,\n"},
 		{"--csv with -t", ab, []string{"--csv", "-t"}, "1,x\n10,\n"},
 		{"-x", ab, []string{"-x"}, "-[ RECORD 1 ]\na | 1\nb | x\n-[ RECORD 2 ]\na | 10\nb | \n\n"},
+		// psql: the values' column as wide as the record line, "+" in a column of its own
+		{"-x, a value over two lines", multi, []string{"-x"}, "-[ RECORD 1 ]\nt | a       +\n  | bb\n\n"},
+		{"-x -t: rules between the records", ab, []string{"-x", "-t"}, "a | 1\nb | x\n--+---\na | 10\nb | \n\n"},
 		{"-x without rows", empty, []string{"-x"}, "(0 rows)\n\n"},
 		{"-x -A", ab, []string{"-x", "-A"}, "a|1\nb|x\n\na|10\nb|\n"},
 	} {

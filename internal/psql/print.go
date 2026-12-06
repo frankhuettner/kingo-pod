@@ -3,6 +3,7 @@ package psql
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/mattn/go-runewidth"
@@ -39,7 +40,7 @@ func (s *session) print(r result, f frame) {
 	case o.expanded && o.unaligned:
 		printUnalignedRecords(s.out, r, o)
 	case o.expanded:
-		printRecords(s.out, r, f)
+		printRecords(s.out, r, o, f)
 	case o.unaligned:
 		printUnaligned(s.out, r, o, f)
 	default:
@@ -216,41 +217,42 @@ func lines(r result, o options) [][]string {
 	return out
 }
 
-// printRecords is -x: each row as a record, a field per line.
-func printRecords(w io.Writer, r result, f frame) {
-	hw, dw := 0, 0
+// printRecords is -x: each row as a record, a field per line, as psql's
+// print_aligned_vertical does: the values' column at least as wide as the
+// record line, a column for "+" when a value goes on in the next line,
+// and with -t rules between the records in place of "-[ RECORD n ]".
+func printRecords(w io.Writer, r result, o options, f frame) {
+	hw, dw, multi := 0, 0, false
 	for _, c := range r.cols {
 		hw = max(hw, width(c.name))
 	}
 	for _, row := range r.rows {
 		for _, v := range row {
-			for _, l := range strings.Split(value(v), "\n") {
+			lines := strings.Split(value(v), "\n")
+			multi = multi || len(lines) > 1
+			for _, l := range lines {
 				dw = max(dw, width(l))
 			}
 		}
+	}
+	if !o.tuplesOnly {
+		sw := 3 // " | "
+		if multi {
+			sw++
+		}
+		dw = max(dw, len(strconv.Itoa(len(r.rows)))+12-hw-sw) // "-[ RECORD  ]"
 	}
 	var b strings.Builder
 	if f.title != "" {
 		b.WriteString(f.title + "\n")
 	}
 	for ri, row := range r.rows {
-		// psql's record line: "-[ RECORD 1 ]", with rules to the
-		// widths of the names and the values when they are wider
-		head := fmt.Sprintf("-[ RECORD %d ]", ri+1)
-		b.WriteString(head)
-		rest := len(head) - hw
-		for range max(hw-len(head), 0) {
-			b.WriteByte('-')
+		switch {
+		case !o.tuplesOnly:
+			b.WriteString(recordLine(ri+1, hw, dw))
+		case ri > 0:
+			b.WriteString(recordLine(0, hw, dw))
 		}
-		for _, c := range "-+-" {
-			if rest--; rest < 0 {
-				b.WriteRune(c)
-			}
-		}
-		for range max(dw-max(rest, 0), 0) {
-			b.WriteByte('-')
-		}
-		b.WriteByte('\n')
 		for i, c := range r.cols {
 			lines := strings.Split(value(row[i]), "\n")
 			for k, l := range lines {
@@ -260,7 +262,7 @@ func printRecords(w io.Writer, r result, f frame) {
 				}
 				b.WriteString(name + strings.Repeat(" ", hw-width(name)) + " | " + l)
 				if k < len(lines)-1 {
-					b.WriteString(strings.Repeat(" ", dw-width(l)) + "+")
+					b.WriteString(strings.Repeat(" ", max(dw-width(l), 0)) + "+")
 				}
 				b.WriteByte('\n')
 			}
@@ -271,6 +273,28 @@ func printRecords(w io.Writer, r result, f frame) {
 	}
 	b.WriteByte('\n')
 	io.WriteString(w, b.String())
+}
+
+// recordLine is psql's line above a record: "-[ RECORD n ]" (n 0: a plain
+// rule), with rules to the names' width hw, "+", and to the values' dw
+// when those are wider (print_aligned_vertical_line).
+func recordLine(n, hw, dw int) string {
+	head := "-"
+	if n > 0 {
+		head += fmt.Sprintf("[ RECORD %d ]", n)
+	}
+	var b strings.Builder
+	b.WriteString(head)
+	b.WriteString(strings.Repeat("-", max(hw-len(head), 0)))
+	rest := len(head) - hw
+	for _, c := range "-+-" {
+		if rest--; rest < 0 {
+			b.WriteRune(c)
+		}
+	}
+	b.WriteString(strings.Repeat("-", max(dw-max(rest, 0), 0)))
+	b.WriteByte('\n')
+	return b.String()
 }
 
 // printUnalignedRecords is -x with -A: name, separator, value per line, a

@@ -896,7 +896,7 @@ func TestAppsInPodman(t *testing.T) {
 		query := `SELECT 1 AS a, 'x'::text AS b, NULL::text AS c, 1.50::numeric AS d, E'two\nlines' AS e, '김밥' AS f, true AS g`
 		for _, args := range [][]string{
 			{"-c", query}, {"-A", "-c", query}, {"-tA", "-c", query}, {"-t", "-c", query}, {"--csv", "-c", query}, {"-x", "-c", query},
-			{"-x", "-A", "-c", query}, {"-c", "SELECT * FROM public.sales WHERE false"},
+			{"-x", "-A", "-c", query}, {"-x", "-t", "-c", query + " UNION ALL " + query}, {"-c", "SELECT * FROM public.sales WHERE false"},
 			{"-c", "CREATE TEMP TABLE t (x int, y text); INSERT INTO t VALUES (1, 'a'), (22, NULL); SELECT * FROM t ORDER BY x"},
 			{"-c", `\dt public.*`}, {"-c", `\d public.orders`}, {"-c", `\dn`},
 		} {
