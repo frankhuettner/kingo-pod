@@ -27,11 +27,13 @@ scripts/stamp-install.sh "$dist" install.sh "$work/install.sh"
 # a mistyped switch is no course's address, and a ~/.local/bin that is not
 # the student's (made with sudo) stops the line before any download
 if HOME="$work/typo" sh "$work/install.sh" -next </dev/null >"$work/out" 2>&1; then fail "install.sh took -next"; fi
-grep -q "it knows the switch --next, not -next" "$work/out" || fail "$(cat "$work/out")"
+grep -q "it knows the switches --next and --help, not -next" "$work/out" || fail "$(cat "$work/out")"
+HOME="$work/typo" sh "$work/install.sh" --help </dev/null >"$work/out" 2>&1 || fail "install.sh --help"
+grep -q "takes the next kingo-pod before its release" "$work/out" || fail "$(cat "$work/out")"
 mkdir -p "$work/locked/.local/bin" && chmod 555 "$work/locked/.local/bin"
 if HOME="$work/locked" sh "$work/install.sh" </dev/null >"$work/out" 2>&1; then fail "install.sh into a folder it cannot write"; fi
 chmod 755 "$work/locked/.local/bin"
-grep -q "cannot write into ~/.local/bin" "$work/out" || fail "$(cat "$work/out")"
+grep -q "cannot write into ~/.local/bin, although it is yours" "$work/out" || fail "$(cat "$work/out")"
 # after a release, the CI's pre-release goes into next: the line takes it
 # with --next (step 5, part 5b)
 next_flag=

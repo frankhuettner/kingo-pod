@@ -866,42 +866,60 @@ func TestDiskNeed(t *testing.T) {
 	}
 }
 
-// A PostgreSQL to be made anew under running apps (as after an update):
-// the apps stop first, PostgreSQL last, before it goes; one made the same
-// way, or not running, stops nothing (found after rc.16).
-func TestStopForNewPostgres(t *testing.T) {
-	c := postgresOnly(t)
-	m := newManager(t, &fake{})
-	var sec Secrets
-	sec.Postgres.Kingo = "kingopw"
-	pg, _ := Lookup("postgres")
-	img, _ := c.Image("postgres")
-	args, env := m.runArgs(c, pg, sec, false, testIPs)
-	same := configSum(slices.Concat(args, []string{img.Ref()}, env))
-	have := func(config, state string) []container {
-		return []container{
-			{Name: c.Container("postgres"), State: state, Course: c.Name, Config: config},
-			{Name: c.Container("n8n"), State: "running", Course: c.Name},
-			{Name: "kingo-pod-other-2027-n8n", State: "running", Course: "other-2027"},
-		}
+// A PostgreSQL made anew under running apps (as after an update): the apps
+// that hold a connection to it stop first, each in its time; Jupyter and
+// Qdrant run on, and another course's apps too (a review of rc.16).
+func TestStopUsers(t *testing.T) {
+	c := Course{Name: "om-2027", On: []string{"n8n", "langflow", "mail", "jupyter", "qdrant"}, From: "2.0.0", Dir: t.TempDir()}
+	var have []container
+	for _, name := range []string{"postgres", "n8n", "n8n-runners", "langflow", "mail", "jupyter", "qdrant"} {
+		have = append(have, container{Name: c.Container(name), State: "running", Course: c.Name})
 	}
-	f := &fake{ps: "[]"}
-	m.Podman = f
-	if _, err := m.stopForNewPostgres(context.Background(), c, sec, false, testIPs, have("old", "running")); err != nil {
-		t.Fatal(err)
-	}
+	have = append(have, container{Name: "kingo-pod-other-2027-n8n", State: "running", Course: "other-2027"})
+	f := &fake{}
+	m := newManager(t, f)
+	stopped := m.stopUsers(context.Background(), c, have)
+	slices.Sort(stopped)
 	var did []string
 	for _, call := range f.calls {
 		did = append(did, strings.Join(call, " "))
 	}
-	if !slices.Equal(did, []string{"stop -t 10 " + c.Container("n8n"), "stop -t 10 " + c.Container("postgres"), "ps -a --filter label=io.kp.course --format json"}) {
-		t.Errorf("made anew under its apps: %v", did)
+	slices.Sort(did)
+	if !slices.Equal(stopped, []string{"langflow", "mail", "n8n"}) || !slices.Equal(did, []string{
+		"stop -t 10 " + c.Container("n8n"), "stop -t 30 " + c.Container("langflow"), "stop -t 60 " + c.Container("mail")}) {
+		t.Errorf("stopped %v: %v", stopped, did)
 	}
-	for _, tc := range []struct{ config, state string }{{same, "running"}, {"old", "exited"}} {
-		f := &fake{ps: "[]"}
-		m.Podman = f
-		if _, err := m.stopForNewPostgres(context.Background(), c, sec, false, testIPs, have(tc.config, tc.state)); err != nil || len(f.calls) != 0 {
-			t.Errorf("%s %s: %v %v", tc.config, tc.state, err, f.calls)
+}
+
+// start runs its before hook only for a running container it makes anew,
+// and only once the new image is here: a failed download keeps the apps
+// running.
+func TestStartBeforeMakingAnew(t *testing.T) {
+	c := postgresOnly(t)
+	pg, _ := Lookup("postgres")
+	img, _ := c.Image("postgres")
+	running := &container{Name: c.Container("postgres"), State: "running", Course: c.Name, Config: "old"}
+	for _, tc := range []struct {
+		name string
+		f    *fake
+		now  *container
+		want bool
+	}{
+		{"the image does not come", &fake{missing: map[string]bool{"image " + img.Ref(): true}, failOn: "pull"}, running, false},
+		{"made anew", &fake{}, running, true},
+		{"stopped before", &fake{}, &container{Name: running.Name, State: "exited", Course: c.Name, Config: "old"}, false},
+		{"new", &fake{}, nil, false},
+	} {
+		ran := false
+		m := newManager(t, tc.f)
+		m.start(context.Background(), c, pg, img, []string{"run", "-d", "--name", c.Container("postgres")}, nil, tc.now, func() {
+			ran = true
+			if len(tc.f.called("rm")) != 0 {
+				t.Errorf("%s: before ran after rm", tc.name)
+			}
+		})
+		if ran != tc.want {
+			t.Errorf("%s: before ran %v: %v", tc.name, ran, tc.f.calls)
 		}
 	}
 }

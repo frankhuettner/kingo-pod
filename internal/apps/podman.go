@@ -120,6 +120,9 @@ type container struct {
 	Config   string // the label with the sum of how kingo made it
 	Image    string // as podman run named it: "docker.io/n8nio/n8n@sha256:…"
 	Port     int    // the first port it publishes on the laptop; 0: none
+	// HeldPort: Up stopped it a moment ago, so its port may still be held
+	// (gvproxy on a Mac) when it is made anew
+	HeldPort bool
 }
 
 // Labels kingo puts on what it makes, to find its own things.

@@ -269,12 +269,9 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 	if err != nil {
 		return err
 	}
-	if have, err = m.stopForNewPostgres(ctx, c, sec, keepID, ips, have); err != nil {
-		return err
-	}
 	// began: the apps that started or restarted now, PostgreSQL first, as
-	// in the table
-	began := map[string]bool{}
+	// in the table; forPG: the apps stopped for a new PostgreSQL
+	began, forPG := map[string]bool{}, map[string]bool{}
 	// what to wait for: not an app without an address that ran on as it
 	// was, beside an app that ran on too; containers saw it run, and it
 	// has nothing to answer
@@ -288,7 +285,21 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 		if err := m.writeFiles(c, a, sec); err != nil {
 			return err
 		}
-		began[a.Name], err = m.start(ctx, c, a, img, args, env, find(have, c.Container(a.Name)))
+		now := find(have, c.Container(a.Name))
+		if now != nil && forPG[a.Name] { // stopped a moment ago for the new PostgreSQL
+			k := *now
+			k.State, k.HeldPort = "exited", true
+			now = &k
+		}
+		var before func()
+		if a.Name == "postgres" {
+			before = func() {
+				for _, name := range m.stopUsers(ctx, c, have) {
+					forPG[name] = true
+				}
+			}
+		}
+		began[a.Name], err = m.start(ctx, c, a, img, args, env, now, before)
 		if err != nil {
 			return fmt.Errorf("%s did not start: %w", a.Label, err)
 		}
@@ -298,7 +309,8 @@ func (m *Manager) Up(ctx context.Context, c Course) error {
 				return err
 			}
 		case began["postgres"] && !began[a.Name] && a.DB:
-			// it ran on with its connection to the PostgreSQL that went:
+			// it ran on with its connection to the PostgreSQL that went (a
+			// PostgreSQL started again, or one stopUsers could not stop):
 			// n8n then said "Database is not ready!" for minutes, while its
 			// readiness said 200 (CI run 47006015644)
 			if _, err := output(ctx, m.Podman, nil, "restart", "-t", a.wait(), c.Container(a.Name)); err != nil {
@@ -385,40 +397,36 @@ func find(list []container, name string) *container {
 	return nil
 }
 
-// stopForNewPostgres stops the course's running apps, then PostgreSQL,
-// when PostgreSQL is to be made anew (a new image or other settings, as
-// after an update): made anew under them, it cut their work off without a
-// word, as kp down did before part 6q. They start again in Up's loop. It
-// returns the containers as they are then.
-func (m *Manager) stopForNewPostgres(ctx context.Context, c Course, sec Secrets, keepID bool, ips map[string]string, have []container) ([]container, error) {
-	pg, _ := Lookup("postgres")
-	now := find(have, c.Container(pg.Name))
-	if now == nil || now.State != "running" {
-		return have, nil
-	}
-	img, err := c.Image(pg.Name)
-	if err != nil {
-		return have, err
-	}
-	args, env := m.runArgs(c, pg, sec, keepID, ips)
-	if configSum(slices.Concat(args, []string{img.Ref()}, env)) == now.Config {
-		return have, nil
-	}
-	var names []string
-	for _, k := range have {
-		if k.Course == c.Name && k.State == "running" {
-			names = append(names, k.Name)
+// stopUsers stops the course's running apps that hold a connection to
+// PostgreSQL (their own database, or Mail's role), right before PostgreSQL
+// is made anew under them, as after an update: it cut their work off
+// without a word, as kp down did before part 6q (a review of rc.16). They
+// stop each in its time, and Up's loop starts them again. Apps without
+// one (Jupyter's kernels, Qdrant) run on. A stop that fails is only said:
+// PostgreSQL goes all the same, as before. It returns the apps it stopped.
+func (m *Manager) stopUsers(ctx context.Context, c Course, have []container) []string {
+	var names, stopped []string
+	for _, a := range c.Apps() {
+		if !a.DB && a.Name != "mail" {
+			continue
+		}
+		if k := find(have, c.Container(a.Name)); k != nil && k.State == "running" {
+			names, stopped = append(names, k.Name), append(stopped, a.Name)
 		}
 	}
-	if err := stopEach(ctx, m.Podman, []string{"stop"}, names); err != nil {
-		return have, err
+	if len(names) == 0 {
+		return nil
 	}
-	return containers(ctx, m.Podman)
+	if err := stopEach(ctx, m.Podman, []string{"stop"}, names); err != nil {
+		m.say("! kingo-pod could not stop every app before it made PostgreSQL anew: %v", err)
+	}
+	return stopped
 }
 
 // start makes the container of a, or starts now, the one there is. began
-// is false only for one that ran on as it was.
-func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, env []string, now *container) (began bool, err error) {
+// is false only for one that ran on as it was. before, if not nil, runs
+// right before a container that runs is made anew, once its image is here.
+func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, env []string, now *container, before func()) (began bool, err error) {
 	name := c.Container(a.Name)
 	sum := configSum(slices.Concat(args, []string{img.Ref()}, env))
 	if now != nil && now.Config == sum {
@@ -438,10 +446,13 @@ func (m *Manager) start(ctx context.Context, c Course, a App, img Image, args, e
 		}
 	}
 	if now != nil { // made another way: anew, with the same volume
+		if before != nil && now.State == "running" {
+			before()
+		}
 		if _, err := output(ctx, m.Podman, nil, "rm", "-f", "-t", a.wait(), name); err != nil {
 			return true, err
 		}
-		if now.State == "running" && a.Port > 0 { // it held the port until now
+		if (now.State == "running" || now.HeldPort) && a.Port > 0 { // it held the port until now
 			if err := m.freePort(ctx, a, c.HostPort(a)); err != nil {
 				return true, err
 			}

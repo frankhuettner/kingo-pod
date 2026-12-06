@@ -52,7 +52,11 @@ for arg in "$@"; do
 			printf 'There is no kingo-pod before its release now, so this is the release.\n'
 		fi
 		;;
-	-*) die "it knows the switch --next, not $arg; nothing was installed. Check the line and paste it again." ;;
+	-h | --help)
+		printf 'The line installs kingo-pod (kp) into ~/.local/bin and starts kp setup.\n  sh -s -- <address>  also installs the course at that address\n  sh -s -- --next     takes the next kingo-pod before its release\n'
+		exit 0
+		;;
+	-*) die "it knows the switches --next and --help, not $arg; nothing was installed. Check the line and paste it again." ;;
 	*) course=$arg ;;
 	esac
 done
@@ -82,7 +86,12 @@ from=${KINGO_INSTALL_FROM:-https://github.com/frankhuettner/kingo-pod/releases/d
 bin="$HOME/.local/bin"
 # A folder made with sudo belongs to root, and kp cannot go there.
 if ! mkdir -p "$bin" 2>/dev/null || [ ! -w "$bin" ]; then
-	die "kingo-pod cannot write into ~/.local/bin, because it belongs to another user (often root, after a line run with sudo). Give your folder back to you with: sudo chown -R \"\$(id -un)\" ~/.local  and paste the line again."
+	where=$bin
+	[ -d "$bin" ] || where=$(dirname "$bin")
+	if [ -d "$where" ] && [ "$(ls -ld "$where" | awk '{print $3}')" != "$(id -un)" ]; then
+		die "kingo-pod cannot write into ~/.local/bin, because $where belongs to another user (often root, after a line run with sudo). Give your folder back to you with: sudo chown -R \"\$(id -un)\" ~/.local  and paste the line again."
+	fi
+	die "kingo-pod cannot write into ~/.local/bin, although it is yours. Allow it with: chmod u+w ~/.local ~/.local/bin  and paste the line again."
 fi
 tmp=$(mktemp "$bin/.kp-download.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
