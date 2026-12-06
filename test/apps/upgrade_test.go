@@ -64,7 +64,8 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 	// made anew or added on purpose since the last release: every
 	// container, for the apps' names in its /etc/hosts and the addresses
 	// by them (part 7a), Langflow and n8n's runners also for their images
-	// built again (part 7f). A part that means to change a container
+	// built again (part 7f), and every one for its --stop-timeout
+	// (part 7g). A part that means to change a container
 	// names it in anew or added, until the next release.
 	anew := map[string]bool{}
 	for name := range before {

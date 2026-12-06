@@ -159,14 +159,14 @@ func TestForgetMail(t *testing.T) {
 // PostgreSQL last, after every app that uses it (part 6q).
 func TestStopEach(t *testing.T) {
 	f := &fake{}
-	err := stopEach(context.Background(), f, []string{"stop"}, []string{"kingo-pod-om-2027-postgres", "kingo-pod-om-2027-mail", "kingo-pod-om-2027-n8n", "kingo-pod-om-2027-n8n-runners"})
+	err := stopEach(context.Background(), f, []string{"stop"}, []string{"kingo-pod-om-2027-postgres", "kingo-pod-om-2027-mail", "kingo-pod-om-2027-n8n", "kingo-pod-om-2027-n8n-runners", "kingo-pod-om-2027-langflow"})
 	var apps []string
-	for _, call := range f.calls[:min(len(f.calls), 2)] {
+	for _, call := range f.calls[:min(len(f.calls), 3)] {
 		apps = append(apps, strings.Join(call, " "))
 	}
 	slices.Sort(apps)
-	if err != nil || len(f.calls) != 3 || !slices.Equal(apps, []string{"stop -t 10 kingo-pod-om-2027-n8n kingo-pod-om-2027-n8n-runners", "stop -t 60 kingo-pod-om-2027-mail"}) ||
-		strings.Join(f.calls[2], " ") != "stop -t 10 kingo-pod-om-2027-postgres" {
+	if err != nil || len(f.calls) != 4 || !slices.Equal(apps, []string{"stop -t 10 kingo-pod-om-2027-n8n kingo-pod-om-2027-n8n-runners", "stop -t 30 kingo-pod-om-2027-langflow", "stop -t 60 kingo-pod-om-2027-mail"}) ||
+		strings.Join(f.calls[3], " ") != "stop -t 10 kingo-pod-om-2027-postgres" {
 		t.Errorf("%v %v", err, f.calls)
 	}
 	// PostgreSQL alone; and its turn also when a group before failed
@@ -190,12 +190,12 @@ func TestStopAllSaysWhatPodmanEnded(t *testing.T) {
 	row := func(app, state string, code int) string {
 		return fmt.Sprintf(`{"Names":["kingo-pod-om-2027-%s"],"State":%q,"ExitCode":%d,"Labels":{"io.kp.course":"om-2027"}}`, app, state, code)
 	}
-	f := &fake{ps: "[" + row("n8n", "running", 0) + "," + row("postgres", "running", 0) + "," + row("mail", "exited", 137) + "]",
-		psLater: "[" + row("n8n", "exited", 137) + "," + row("postgres", "exited", 0) + "," + row("mail", "exited", 137) + "]"}
+	f := &fake{ps: "[" + row("n8n", "running", 0) + "," + row("langflow", "running", 0) + "," + row("postgres", "running", 0) + "," + row("mail", "exited", 137) + "]",
+		psLater: "[" + row("n8n", "exited", 137) + "," + row("langflow", "exited", 137) + "," + row("postgres", "exited", 0) + "," + row("mail", "exited", 137) + "]"}
 	m := newManager(t, f)
 	var said []string
 	m.Say = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
-	if err := m.StopAll(context.Background()); err != nil || !slices.Equal(said, []string{"! n8n of om-2027 did not stop within 10 s. Podman ended it."}) {
+	if err := m.StopAll(context.Background()); err != nil || !slices.Equal(said, []string{"! n8n of om-2027 did not stop within 10 s. Podman ended it.", "! Langflow of om-2027 did not stop within 30 s. Podman ended it."}) {
 		t.Errorf("%v %q", err, said)
 	}
 	// nothing ran: no second look

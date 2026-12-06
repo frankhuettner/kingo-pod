@@ -452,9 +452,8 @@ func TestUpRestartsAppsOnANewPostgres(t *testing.T) {
 	if err := m.Up(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	for _, app := range []string{"n8n", "langflow"} {
-		a, _ := Lookup(app)
-		if len(f.called("restart", "-t", a.wait(), c.Container(app))) != 1 {
+	for app, seconds := range map[string]string{"n8n": "10", "langflow": "30"} {
+		if len(f.called("restart", "-t", seconds, c.Container(app))) != 1 {
 			t.Errorf("%s: %v", app, f.calls)
 		}
 	}

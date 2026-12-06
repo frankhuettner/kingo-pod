@@ -1425,7 +1425,7 @@ func TestAppsInPodman(t *testing.T) {
 
 		// nothing changed, the apps restarted and set up again: the same
 		// state (what n8n and Langflow write by themselves does not count)
-		w.podmanOut(t, "restart", "-t", "10", n8n, lf)
+		w.podmanOut(t, "restart", n8n, lf) // each with its own --stop-timeout (part 7g)
 		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
 			t.Fatal(errOut)
 		}
@@ -1811,7 +1811,7 @@ func TestAppsLifecycleInPodman(t *testing.T) {
 		if !strings.Contains(n8nKey, "encryptionKey") || lfKey == "" {
 			t.Fatalf("n8n: %.100s, Langflow: %d bytes", n8nKey, len(lfKey))
 		}
-		w.podmanOut(t, "rm", "-f", "-t", "10", n8n, lf)
+		w.podmanOut(t, "rm", "-f", n8n, lf)
 		if code, _, errOut := w.kingo(dir, "up"); code != 0 {
 			t.Fatal(errOut)
 		}

@@ -16,8 +16,8 @@ func TestConfigSumsStay(t *testing.T) {
 	var sec Secrets
 	sec.Postgres.Kingo, sec.Postgres.N8n, sec.Postgres.Langflow = "kingopw", "n8npw", "langflowpw"
 	want := map[bool]map[string]string{
-		true:  {"postgres": "4fc8d543c6a7356d", "n8n": "0d38bb8b8ed49eef", "langflow": "aa5681e5aa044ce3", "n8n-runners": "e300ec9f5672e52c"},
-		false: {"postgres": "4fc8d543c6a7356d", "n8n": "99b15c8fc5c8b413", "langflow": "ac8a9cc49ab08334", "n8n-runners": "e300ec9f5672e52c"},
+		true:  {"postgres": "c1667866a48bd543", "n8n": "0bc55e2ca7278c46", "langflow": "10311f1524399a16", "n8n-runners": "6c53e579f3c7c41a"},
+		false: {"postgres": "c1667866a48bd543", "n8n": "0f73dd274f7aa728", "langflow": "a8c1fb442b13d3f0", "n8n-runners": "6c53e579f3c7c41a"},
 	}
 	for _, keepID := range []bool{true, false} {
 		for _, a := range c.Apps() {

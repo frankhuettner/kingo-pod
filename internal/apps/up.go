@@ -155,7 +155,7 @@ func (m *Manager) sayEnded(ctx context.Context, names []string) {
 // each with its app's time to stop (App.Stop), and PostgreSQL after every
 // app that uses it: Mail notes what it sent, n8n and Langflow end their
 // work while it still runs. Stopped beside it, n8n and Langflow did not
-// end within their 10 s and Podman killed them: every kp down took 10 s
+// end within their time and Podman killed them: every kp down took 10 s
 // (CI run 47519749333, exit code 137; part 6q). The apps' groups, one per
 // time, stop at the same time; PostgreSQL gets its turn also when one of
 // them failed.
@@ -498,6 +498,9 @@ func (m *Manager) runArgs(c Course, a App, sec Secrets, keepID bool, ips map[str
 	args = []string{"run", "-d", "--name", c.Container(a.Name),
 		"--label", labelCourse + "=" + c.Name, "--label", labelApp + "=" + a.Name,
 		"--network", c.Network(), "--ip", ips[a.Name],
+		// its time to stop also for a stop kingo does not make itself:
+		// the machine's, or a podman stop typed by hand (part 7g)
+		"--stop-timeout", a.wait(),
 	}
 	if a.Port > 0 {
 		args = append(args, "-p", fmt.Sprintf("127.0.0.1:%d:%d", c.HostPort(a), a.Port))
