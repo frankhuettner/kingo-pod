@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -271,11 +272,11 @@ func (a *App) install(ctx context.Context, src string, newKey bool) (string, *co
 	a.sayCommands(&spec, prev == nil, news)
 	fmt.Fprintln(a.Out)
 	if prev == nil && a.interactive() {
-		yes, err := a.confirm(fmt.Sprintf("Install %s?", name))
+		yes, err := a.confirmAsked(fmt.Sprintf("Install %s?", name), "")
 		if err != nil || !yes {
 			os.RemoveAll(dir)
 			if err == nil {
-				fmt.Fprintln(a.Out, "Nothing changed.")
+				fmt.Fprintln(a.Out, "Nothing changed. To install the course later: kp install "+cmp.Or(addr, "<its address>"))
 			}
 			return "", nil, false, err
 		}

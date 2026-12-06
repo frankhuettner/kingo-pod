@@ -465,7 +465,7 @@ func (a *App) aptGet(question string, pkgs []string, need func() []string) bool 
 	if a.DryRun() || !browser.CanInstall() {
 		return false
 	}
-	yes, err := a.confirmWith(question, "kingo-pod runs sudo apt-get, which asks for your Linux password.")
+	yes, err := a.confirmAsked(question, "kingo-pod runs sudo apt-get, which asks for your Linux password.")
 	if err != nil || !yes {
 		return false
 	}

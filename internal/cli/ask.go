@@ -76,9 +76,18 @@ func (a *App) askText(title, placeholder string, check func(string) error) (stri
 // confirm asks a yes/no question; the safe answer is the default.
 func (a *App) confirm(title string) (bool, error) { return a.confirmWith(title, "") }
 
-// confirmWith asks a yes/no question with a line that says what "yes" does.
-func (a *App) confirmWith(title, what string) (bool, error) {
-	var yes bool
+// confirmWith asks a yes/no question with a line that says what "yes" does;
+// No is the default.
+func (a *App) confirmWith(title, what string) (bool, error) { return a.ask(title, what, false) }
+
+// confirmAsked asks for a yes to what the student asked for just before,
+// such as installing the course whose line they pasted, or Podman for it:
+// Yes is the default there, for an Enter out of habit must not undo the
+// student's own step (part 7l). What deletes, replaces or logs out keeps
+// No.
+func (a *App) confirmAsked(title, what string) (bool, error) { return a.ask(title, what, true) }
+
+func (a *App) ask(title, what string, yes bool) (bool, error) {
 	c := huh.NewConfirm().Title(title).Affirmative("Yes").Negative("No").Value(&yes)
 	if what != "" {
 		c = c.Description(what)
