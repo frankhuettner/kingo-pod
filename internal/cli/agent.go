@@ -28,6 +28,7 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
 	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
+	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
 	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
 	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
 )
@@ -187,7 +188,14 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	if err != nil {
 		return err
 	}
-	tdir, read, ready := a.writeTools(ctx)
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if r, err := filepath.EvalSymlinks(self); err == nil {
+		self = r
+	}
+	tdir, read, ready := a.writeTools(ctx, a.psqlFor(self))
 	if pkgs := a.browserNeeds(ctx); len(pkgs) > 0 {
 		fmt.Fprintln(a.Err, "! "+lacksPackages(pkgs))
 	}
@@ -198,13 +206,6 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		browserMCP = tools.MCPCommand(tdir)
 	case p.Browser:
 		fmt.Fprintln(a.Err, "! The agent starts without its browser this time: kingo-pod could not set it up (see above).")
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if r, err := filepath.EvalSymlinks(self); err == nil {
-		self = r
 	}
 	appPorts := a.appPorts()
 	port := 0
@@ -350,12 +351,13 @@ func (a *App) get(ctx context.Context, it fetch.Item) (string, error) {
 }
 
 // writeTools gets what look and clickthrough need and writes them for this
-// session; it returns their folder, the fixed copies the sandbox must read
-// for them, and whether all of them are there (ready: also for the
-// project's browser). Without them the agent starts all the same.
-func (a *App) writeTools(ctx context.Context) (string, []string, bool) {
+// session, with psql linked to that program ("" for none); it returns
+// their folder, the fixed copies the sandbox must read for them, and
+// whether all of them are there (ready: also for the project's browser).
+// Without them the agent starts all the same.
+func (a *App) writeTools(ctx context.Context, psql string) (string, []string, bool) {
 	share := a.Places.Programs()
-	var p tools.Paths
+	p := tools.Paths{Psql: psql}
 	var read []string
 	failed := false
 	for _, name := range versions.Tools {
@@ -390,6 +392,18 @@ func (a *App) writeTools(ctx context.Context) (string, []string, bool) {
 		return "", nil, false
 	}
 	return dir, read, !failed && p.Ready()
+}
+
+// psqlFor is kp, self, as the agents' psql (part 7k): AGENTS.md tells them
+// to reach the course's PostgreSQL with psql, and a fresh laptop has none.
+// "" when the student's PATH has a psql of its own, which is the better
+// one and stays theirs. KINGO_TEST_PSQL=kingo-pod takes kp's all the same:
+// GitHub's runners have a psql, and the sandbox tests try kp's.
+func (a *App) psqlFor(self string) string {
+	if a.Getenv("KINGO_TEST_PSQL") != "kingo-pod" && shell.LookPath("psql", shell.Getenv(a.Environ(), "PATH")) != "" {
+		return ""
+	}
+	return self
 }
 
 // appPorts are the ports no dev server may have, because apps answer

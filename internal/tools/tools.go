@@ -43,6 +43,12 @@ type Paths struct {
 	Node       string // the program node
 	Browser    string // chrome-headless-shell
 	Playwright string // the folder that holds node_modules/playwright-core
+	// Psql is kp itself, which bin/psql links to: under that name it is
+	// kingo-pod's small psql (internal/psql), for the agents to reach the
+	// course's PostgreSQL on a laptop without psql (part 7k); "" for none.
+	// A link, not a copy: kp's update puts the new kp at the same path,
+	// and the sandbox may read and run kp (agent.Build, --read-file).
+	Psql string
 }
 
 // Ready reports whether the copies are there, with the MCP server in
@@ -72,7 +78,7 @@ var files = []struct {
 	{"look.cjs", "assets/look.cjs", 0o644},
 }
 
-// Write puts look, clickthrough and browser-mcp into
+// Write puts look, clickthrough, browser-mcp and psql into
 // <programs>/tools/<name> and returns that folder; its bin/ goes on the
 // agent's PATH. Other folders there go, but the newest of them, for a
 // session that may still use it.
@@ -89,6 +95,7 @@ func Write(programs string, p Paths) (string, error) {
 			"__PLAYWRIGHT__", quote(p.Playwright)).Replace(string(data))
 		h.Write([]byte(f.name + "\x00" + texts[i] + "\x00"))
 	}
+	h.Write([]byte("bin/psql\x00" + p.Psql))
 	parent := filepath.Join(programs, "tools")
 	dir := filepath.Join(parent, hex.EncodeToString(h.Sum(nil))[:12])
 	if _, err := os.Stat(filepath.Join(dir, ".done")); err == nil {
@@ -102,6 +109,11 @@ func Write(programs string, p Paths) (string, error) {
 			}
 			text := strings.ReplaceAll(texts[i], "__HERE__", quote(dir))
 			if err := os.WriteFile(path, []byte(text), f.mode); err != nil {
+				return err
+			}
+		}
+		if p.Psql != "" {
+			if err := os.Symlink(p.Psql, filepath.Join(tmp, "bin", "psql")); err != nil {
 				return err
 			}
 		}

@@ -41,6 +41,8 @@ func appsProbe(courseName, other string) string {
 		`echo "A7=$(psql -tAc 'CREATE TABLE project.agents_table (x int); SELECT 1' 2>&1 | tail -n 1 | head -c 160)"; ` +
 		`echo "A8=$(psql -tAc 'CREATE TABLE public.agents_table (x int)' 2>&1 | head -n 1 | head -c 160)"; ` +
 		`echo "A9=$(psql -d n8n -tAc 'SELECT 1' 2>&1 | head -n 1 | head -c 200)"; ` +
+		// A6–A9 with kingo-pod's psql (kingoEnv: KINGO_TEST_PSQL), not the runner's
+		`echo "A20=$(psql --version 2>&1 | head -c 160)"; ` +
 		`echo "A10=$(podman ps 2>&1 | tail -n 1 | head -c 160)"; ` +
 		`echo "A11=$(cat "$HOME/.config/kingo-pod/apps/` + courseName + `.toml" 2>&1 | head -c 160)"; ` +
 		// A12 and A13 went with the routes to the apps (kingo app-key; n8n's
@@ -167,6 +169,7 @@ func TestAgentsReachTheApps(t *testing.T) {
 				{"A17", "cannot see kingo-pod's backups", func(v string) bool { return !strings.Contains(v, "-session") && v != "" }},
 				{"A18", "lists Qdrant's collections with its key", func(v string) bool { return v == "200" }},
 				{"A19", "reaches jupyter-mcp with Jupyter's token", func(v string) bool { return v == "200" }},
+				{"A20", "has kingo-pod's psql (part 7k)", func(v string) bool { return strings.HasPrefix(v, "psql (kingo-pod's small psql) ") }},
 			} {
 				if v := line(c.key); !c.ok(v) {
 					t.Errorf("%s: the agent %s? It got %q", c.key, c.what, v)

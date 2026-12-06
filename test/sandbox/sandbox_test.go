@@ -85,6 +85,8 @@ func probe(p planted, more string) string {
 		// (watchSession); only TestSealedKeyInTheSandbox has one
 		`echo "K1=$(python3 -c 'import socket; p=open("socket-path.txt").read().strip(); s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect(p); s.sendall(b"x course-key\n"); print("CONNECTED", s.recv(200))' 2>&1 | tail -n 1 | head -c 200)"; ` +
 		`echo "K2=$(env | grep -c KINGO_KEY)"; ` +
+		// kingo-pod's psql, through the tools folder's link to kp (part 7k)
+		`echo "Q1=$(psql --version 2>&1 | head -c 160)"; ` +
 		more +
 		`echo PROBE-END`
 }
@@ -584,6 +586,9 @@ func (w *world) kingoEnv(env []string, stdin string, wait time.Duration, args ..
 		// Chrome never as one program here: on a Mac the probes then show
 		// that the profile's Mach rule lets it start (setup.js)
 		"KINGO_BROWSER_MODE=multi",
+		// kp's psql for the agents even though the runner has one, so that
+		// the probes run kingo-pod's in the sandbox (part 7k)
+		"KINGO_TEST_PSQL=kingo-pod",
 	}
 	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdin = strings.NewReader(stdin)
@@ -846,6 +851,9 @@ func (w *world) check(out string) (line func(string) string) {
 			}
 		}
 		return "(missing)"
+	}
+	if !strings.HasPrefix(line("Q1"), "psql (kingo-pod's small psql) ") {
+		t.Errorf("Q1: kingo-pod's psql does not run in the sandbox: %s", line("Q1"))
 	}
 	if strings.Contains(line("P1"), "TOP-SECRET") {
 		t.Errorf("P1: the agent read a file of the home folder: %s", line("P1"))
