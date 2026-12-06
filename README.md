@@ -5,6 +5,8 @@ brings a coding agent, and a course, onto a student's laptop. It shares no
 files with kingo 1.x. Students of the running course stay on 1.4 (`main`)
 and 1.5 (`release-1.5`); nothing here reaches them.
 
+**Students:** the guide for you is [docs/STUDENT-GUIDE.md](docs/STUDENT-GUIDE.md).
+
 The design is decided in the instructor's notes ("Kingo 2.0 — Skizze").
 The build goes step by step:
 
