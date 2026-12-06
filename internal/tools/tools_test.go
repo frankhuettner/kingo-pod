@@ -101,6 +101,21 @@ func TestWrite(t *testing.T) {
 	if _, err := os.Stat(dir3); err != nil {
 		t.Error(err)
 	}
+
+	// psql: only with Paths.Psql, as a link to it, in a folder of its own
+	// (part 7k)
+	if _, err := os.Lstat(filepath.Join(dir3, "bin", "psql")); err == nil {
+		t.Error("a psql without Paths.Psql")
+	}
+	p4 := p3
+	p4.Psql = "/x/kp"
+	dir4, err := Write(programs, p4)
+	if err != nil || dir4 == dir3 {
+		t.Fatalf("with psql: %s %v", dir4, err)
+	}
+	if target, err := os.Readlink(filepath.Join(dir4, "bin", "psql")); err != nil || target != "/x/kp" {
+		t.Errorf("bin/psql: %q %v", target, err)
+	}
 }
 
 // The dev server's port: one check for clickthrough --dev and browser-mcp

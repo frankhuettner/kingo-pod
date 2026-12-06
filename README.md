@@ -222,7 +222,11 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
   both; the containers' names (`kingo-pod-<course>-…`) work too.
 - kingo-pod makes a password for each app on this laptop. The agent's own role
   in PostgreSQL reads the course's data in `classroom` and builds only in
-  the schema `project`.
+  the schema `project`. The agent reaches it with `psql`; on a laptop
+  without a psql of its own, that is kingo-pod's small psql (`kp` under
+  the name `psql`, linked in the agents' tools folder): SQL from `-c`, `-f`
+  or a pipe, psql's output and exit codes, and the backslash commands that
+  look around (`\d`, `\dt`, `\dn`, `\l` and a few more; `psql --help`).
 - kingo-pod sets the apps up: your account in n8n, and the project's keys:
   in n8n as credentials, each only for its provider's address, such as
   `OpenRouter (your key)`, and in Langflow as global variables named by
@@ -475,7 +479,7 @@ students get the release only then.
 |---|---|
 | `~/.local/bin/kp` | the program |
 | `~/.config/kingo-pod/` | `settings.toml`, `keys.toml` (readable by you only; with Touch ID each key locked); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
-| `~/.local/share/kingo-pod/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo-pod wrote them; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data; `backups/<course>/`: the backups, which the sandbox does not reach |
+| `~/.local/share/kingo-pod/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo-pod wrote them, and psql, a link to `kp`; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data; `backups/<course>/`: the backups, which the sandbox does not reach |
 | `~/.local/state/kingo-pod/` | `kingo-pod.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles; `apps/lock`: one kingo-pod at a time starts or stops apps |
 | `~/.cache/kingo-pod/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
 

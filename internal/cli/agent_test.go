@@ -120,6 +120,47 @@ func TestKcDryRun(t *testing.T) {
 	}
 }
 
+// The agents' psql is kp itself, through bin/psql in their tools folder,
+// unless the student has a psql of their own (part 7k).
+func TestKcGivesTheAgentsPsql(t *testing.T) {
+	l := newLaptop(t)
+	practice(t, l)
+	l.env["KINGO_DRY_RUN"] = "1"
+	// the tools folder of the last start: the profile lets the sandbox read it
+	tools := regexp.MustCompile(regexp.QuoteMeta(filepath.Join(l.places.Programs(), "tools")) + `/[0-9a-f]{12}`)
+	start := func() string {
+		t.Helper()
+		if r := l.run("", "kpc", "~/projects/practice", "-p", "hello"); r.code != 0 {
+			t.Fatalf("%d %q", r.code, r.err)
+		}
+		data, _ := os.ReadFile(profileFile(t, l, "kingo-claude-course-key"))
+		dir := tools.FindString(string(data))
+		if dir == "" {
+			t.Fatalf("no tools folder in the profile:\n%s", data)
+		}
+		return filepath.Join(dir, "bin", "psql")
+	}
+	psql := start()
+	self, _ := os.Executable()
+	self, _ = filepath.EvalSymlinks(self)
+	if target, err := os.Readlink(psql); err != nil || target != self {
+		t.Errorf("bin/psql: %q %v, want a link to %s", target, err, self)
+	}
+
+	// the student's own psql stays first: no link
+	own := t.TempDir()
+	os.WriteFile(filepath.Join(own, "psql"), []byte("#!/bin/sh\n"), 0o755)
+	l.parent = []string{"PATH=" + own + ":/usr/bin:/bin"}
+	if _, err := os.Lstat(start()); err == nil {
+		t.Error("kp's psql hides the student's own")
+	}
+	// the tests of the sandbox take kp's all the same
+	l.env["KINGO_TEST_PSQL"] = "kingo-pod"
+	if _, err := os.Readlink(start()); err != nil {
+		t.Errorf("KINGO_TEST_PSQL: %v", err)
+	}
+}
+
 func TestKcyAndLinux(t *testing.T) {
 	l := newLaptop(t)
 	practice(t, l)

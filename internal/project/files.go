@@ -541,7 +541,7 @@ func appsSection(names []string) string {
 	if slices.Contains(names, "langflow") {
 		b.WriteString("- Langflow: its API at `$LANGFLOW_BASE_URL/api/v1/`, with the header `x-api-key: $LANGFLOW_API_KEY`. The project's keys are global variables named like their kind, such as `openrouter`; the OpenRouter key is also `" + apps.OpenRouterVariable + "`, the name older flows use.\n")
 	}
-	b.WriteString("- PostgreSQL: run `psql`; you are the role `agent` in the database `classroom`. Read the course's data in the schema `public`; make your own tables only in the schema `project`.\n")
+	b.WriteString("- PostgreSQL: run `psql`; you are the role `agent` in the database `classroom`. Read the course's data in the schema `public`; make your own tables only in the schema `project`. When `psql --version` names kingo-pod, it is kingo-pod's small psql: SQL, and of the backslash commands only those `psql --help` names.\n")
 	b.WriteString("- The apps' pages are for the student, in the browser; look and clickthrough do not open them.\n")
 	b.WriteString("- If a variable such as `$PGPORT` is empty, the apps were not set up when you started: ask the student to run `kp up` and then to start you again. If an app does not answer, ask the student to run `kp apps`.\n")
 	b.WriteString("- Recipes: the skill /use-the-apps.\n")

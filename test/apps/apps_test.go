@@ -825,6 +825,89 @@ func TestAppsInPodman(t *testing.T) {
 		}
 	})
 
+	// kp under the name psql, as the agents' tools folder links it (part
+	// 7k): as the role agent, through the port; where the runner has a psql
+	// of its own, both must print the same
+	t.Run("kingo-pod's psql, as the agent", func(t *testing.T) {
+		sec, err := apps.LoadSecrets(w.places.AppsSecrets(c))
+		if err != nil || sec.Postgres.Agent == "" {
+			t.Fatalf("secrets: %v", err)
+		}
+		ours := filepath.Join(t.TempDir(), "psql")
+		if err := os.Symlink(w.bin, ours); err != nil {
+			t.Fatal(err)
+		}
+		run := func(prog, stdin string, args ...string) (int, string, string) {
+			t.Helper()
+			cmd := exec.Command(prog, args...)
+			cmd.Env = append(os.Environ(), "PGHOST=127.0.0.1", "PGPORT=7460", "PGUSER=agent", "PGDATABASE=classroom",
+				"PGPASSWORD="+sec.Postgres.Agent, "PGCONNECT_TIMEOUT=10")
+			cmd.Stdin = strings.NewReader(stdin)
+			var o, e strings.Builder
+			cmd.Stdout, cmd.Stderr = &o, &e
+			err := cmd.Run()
+			code := 0
+			if x, ok := err.(*exec.ExitError); ok {
+				code = x.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			return code, o.String(), e.String()
+		}
+		check := func(what string, code, want int, out, errOut string, has ...string) {
+			t.Helper()
+			if code != want {
+				t.Errorf("%s: exit %d, want %d\n%s%s", what, code, want, out, errOut)
+			}
+			for _, h := range has {
+				if !strings.Contains(out+errOut, h) {
+					t.Errorf("%s: lacks %q\n%s%s", what, h, out, errOut)
+				}
+			}
+		}
+		code, out, errOut := run(ours, "", "-tAc", "SELECT count(*) FROM public.sales")
+		if n, err := strconv.Atoi(strings.TrimSpace(out)); code != 0 || err != nil || n < 1 {
+			t.Errorf("count: %d %q %s", code, out, errOut)
+		}
+		code, out, errOut = run(ours, "", "-c", `\dt public.*`)
+		check(`\dt public.*`, code, 0, out, errOut, "List of relations", " public | sales ", "| table ")
+		code, out, errOut = run(ours, "", "-c", `\d public.orders`)
+		check(`\d public.orders`, code, 0, out, errOut, `Table "public.orders"`, " id     | integer |           | not null | nextval('orders_id_seq'::regclass)",
+			"Indexes:\n    \"orders_pkey\" PRIMARY KEY, btree (id)")
+		code, out, errOut = run(ours, "", "-c", `\dn`)
+		check(`\dn`, code, 0, out, errOut, "List of schemas", " project ", " public ")
+		code, out, errOut = run(ours, "", "-c", `\l`)
+		check(`\l`, code, 0, out, errOut, "List of databases", " classroom ")
+		code, out, errOut = run(ours, "", "-c", "CREATE TABLE public.nope (x int)")
+		check("a table in public", code, 1, out, errOut, "ERROR:  permission denied for schema public")
+		code, out, errOut = run(ours, "SELECT 1 AS one;\nSELECT * FROM nope;\nSELECT 2 AS two;\n", "-v", "ON_ERROR_STOP=1")
+		check("a script that stops", code, 3, out, errOut, " one ", "psql:<stdin>:2: ERROR:  relation \"nope\" does not exist\nLINE 1: SELECT * FROM nope;\n                      ^")
+		if strings.Contains(out, "two") {
+			t.Errorf("the script went on after its error:\n%s", out)
+		}
+		code, out, errOut = run(ours, "", "-d", "n8n", "-c", "SELECT 1")
+		check("n8n's database", code, 2, out, errOut, "psql: error: connection to server at \"127.0.0.1\", port 7460 failed: FATAL:  permission denied for database \"n8n\"")
+
+		theirs, err := exec.LookPath("psql")
+		if err != nil {
+			t.Log("no psql on this runner: kingo-pod's is not compared with it")
+			return
+		}
+		query := `SELECT 1 AS a, 'x'::text AS b, NULL::text AS c, 1.50::numeric AS d, E'two\nlines' AS e, '김밥' AS f, true AS g`
+		for _, args := range [][]string{
+			{"-c", query}, {"-A", "-c", query}, {"-tA", "-c", query}, {"-t", "-c", query}, {"--csv", "-c", query}, {"-x", "-c", query},
+			{"-x", "-A", "-c", query}, {"-c", "SELECT * FROM public.sales WHERE false"},
+			{"-c", "CREATE TEMP TABLE t (x int, y text); INSERT INTO t VALUES (1, 'a'), (22, NULL); SELECT * FROM t ORDER BY x"},
+			{"-c", `\dt public.*`}, {"-c", `\d public.orders`}, {"-c", `\dn`},
+		} {
+			_, mine, _ := run(ours, "", args...)
+			_, want, _ := run(theirs, "", append([]string{"-X"}, args...)...)
+			if mine != want {
+				t.Errorf("psql %q prints otherwise than %s:\n%q\nwant\n%q", args, theirs, mine, want)
+			}
+		}
+	})
+
 	t.Run("n8n and Langflow are set up", func(t *testing.T) {
 		sec, err := apps.LoadSecrets(w.places.AppsSecrets(c))
 		if err != nil || sec.N8n.Email != apps.N8nEmail || sec.N8n.Password == "" || sec.N8n.KingoKey == "" || sec.N8n.AgentKey == "" || sec.Langflow.APIKey == "" {
