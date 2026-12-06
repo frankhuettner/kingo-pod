@@ -44,7 +44,7 @@ func TestJupyterVariantInPodman(t *testing.T) {
 	c := "ml-2027-preview"
 	jup := box(c, "jupyter")
 	_, errOut := w.up(t, dir)
-	for _, want := range []string{"kingo-pod is downloading Jupyter 2026-12-06-tf2.22.0-kingo3 …", "✓ Jupyter is running at http://localhost:10928"} {
+	for _, want := range []string{"kingo-pod is downloading Jupyter 2026-12-06-tf2.22.0-kingo4 …", "✓ Jupyter is running at http://localhost:10928"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("up did not say %q:\n%s", want, errOut)
 		}
@@ -74,9 +74,6 @@ func TestJupyterVariantInPodman(t *testing.T) {
 	if out := w.podmanOut(t, "exec", jup, "jupyter", "server", "extension", "list"); !strings.Contains(out, "jupyter_mcp_server") {
 		t.Errorf("no jupyter-mcp:\n%s", out)
 	}
-	// it waits for a kernel it has just started (part 7e), as in Jupyter
-	if out := w.podmanOut(t, "exec", jup, "python", "-c",
-		"import inspect, jupyter_mcp_server.utils as u; print('wait_for_ready' in inspect.getsource(u.execute_code_local))"); out != "True" {
-		t.Errorf("Jupyter ml's jupyter-mcp does not wait for the kernel: %s", out)
-	}
+	// it waits for a kernel that is starting (parts 7e, 7f), as in Jupyter
+	mcpPatched(t, w, jup)
 }

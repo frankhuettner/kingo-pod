@@ -19,13 +19,13 @@ digest = "sha256:b4b90747b81fcda7e76550c0d3aa7f0f64917a1e9573cff40d6834eaf2e0f8e
 
 ["2.0.0".langflow]
 repo = "ghcr.io/frankhuettner/kingo-pod-langflow"
-tag = "1.13.2-kingo1"
-digest = "sha256:3e495037f46ec6a219cfbe0768e035b05aeebd50f47ccb8ac7b59a8dea9d2a37"
+tag = "1.13.2-kingo2"
+digest = "sha256:66ff7d9d05b233a8f07da4dd2d475539e9c2b2c5e1999fb445d36b7a5e92199b"
 
 ["2.0.0".n8n-runners]
 repo = "ghcr.io/frankhuettner/kingo-pod-n8n-runners"
-tag = "2.47.7-kingo1"
-digest = "sha256:f9b3116e749e2cb87ab54dd62bbd40215818f44b3e3a4148bcffda40ad7b62a5"
+tag = "2.47.7-kingo2"
+digest = "sha256:222886d4ef1d41a8935007127bccd076af3e3e7dbcee32d48f0d4b538392b131"
 
 ["2.0.0".qdrant]
 repo = "docker.io/qdrant/qdrant"
@@ -39,18 +39,18 @@ digest = "sha256:a5a7db2e9c0b7c657a148d97af1db8391f741124759278d8602f8ba4f4b636a
 
 ["2.0.0".jupyter]
 repo = "ghcr.io/frankhuettner/kingo-pod-jupyter"
-tag = "2026-12-06-kingo3"
-digest = "sha256:5f160550be31e952a0b9e7d3dfbf22a902eadb5d27a90ee44f20e32cbf1f5906"
+tag = "2026-12-06-kingo4"
+digest = "sha256:4b3631f2d2bd576a3e14aff48a4a51f12b185e545703bbdcc8a22260ff786e75"
 
 ["2.0.0"."jupyter:ml"]
 repo = "ghcr.io/frankhuettner/kingo-pod-jupyter-ml"
-tag = "2026-12-06-tf2.22.0-kingo3"
-digest = "sha256:2340c060e898c0835b6274afd4d0cffc61b449ec4993d6c26604d2ea186ca692"
+tag = "2026-12-06-tf2.22.0-kingo4"
+digest = "sha256:7c024d63dd9c171a8a1fa5b8ad9070e2b9ecd7ec23529f44ca0d1909315d9c7d"
 
 ["2.0.0".mail]
 repo = "ghcr.io/frankhuettner/kingo-pod-mail"
-tag = "1.0.0"
-digest = "sha256:63ed05aab523c52307ef06c8c58ac52cdf24dc49d2a4854442a6c93b00282981"
+tag = "1.0.0-kingo2"
+digest = "sha256:a0b1c2869a105cd8112ed3dd902b844a1bf2a4da59bf1b4a0800e2af0a38a35e"
 
 # Metabase's long-term-support line, supported until December 2027 (part
 # 7b; metabase.com/version-support): the courses of 2027 keep it.

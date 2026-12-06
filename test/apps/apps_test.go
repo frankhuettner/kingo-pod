@@ -458,6 +458,32 @@ func mcpCall(token, session, body string) (int, string, string) {
 	return resp.StatusCode, resp.Header.Get("Mcp-Session-Id"), string(data)
 }
 
+// mcpInit is the first message of a session with jupyter-mcp.
+const mcpInit = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"kingo-test","version":"1"}}}`
+
+// mcpSession opens a session with jupyter-mcp with the token; it fails
+// the test when jupyter-mcp does not answer as a server.
+func mcpSession(t *testing.T, token string) string {
+	t.Helper()
+	code, session, out := mcpCall(token, "", mcpInit)
+	if code != 200 || !strings.Contains(out, "serverInfo") {
+		t.Fatalf("jupyter-mcp: %d %.500s", code, out)
+	}
+	mcpCall(token, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	return session
+}
+
+// mcpPatched checks that the jupyter-mcp Python loads in the container
+// box carries kingo-pod's patch (images/shared/patch-mcp.py, part 7f).
+func mcpPatched(t *testing.T, w *world, box string) {
+	t.Helper()
+	const mark = "kingo-pod patch: execute_code_local waits for a kernel that is starting"
+	out, _ := w.podman("", "exec", box, "python", "-c", `import jupyter_mcp_server.utils as u; print(u._kingo_wait_if_starting.__doc__.split(" (")[0])`)
+	if !strings.Contains(out, mark) {
+		t.Errorf("jupyter-mcp in %s is not patched: %.300s", box, out)
+	}
+}
+
 // notebook is a notebook of one code cell in the kernel kernel.
 func notebook(kernel, lang, code string) string {
 	data, _ := json.Marshal(map[string]any{"nbformat": 4, "nbformat_minor": 5,
@@ -690,12 +716,12 @@ func dumpDiff(t *testing.T, a, b backup.About, part string, noisy ...string) str
 func TestAppsInPodman(t *testing.T) {
 	w, dir, c, out, errOut, first := startAllApps(t)
 	pg, n8n, lf, runners := box(c, "postgres"), box(c, "n8n"), box(c, "langflow"), box(c, "n8n-runners")
-	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2-kingo1 …",
-		"kingo-pod is downloading n8n code runner 2.47.7-kingo1 …", "✓ n8n code runner is running",
+	for _, want := range []string{"kingo-pod is downloading PostgreSQL pg16-trixie …", "kingo-pod is downloading n8n 2.47.7 …", "kingo-pod is downloading Langflow 1.13.2-kingo2 …",
+		"kingo-pod is downloading n8n code runner 2.47.7-kingo2 …", "✓ n8n code runner is running",
 		"kingo-pod is downloading Qdrant v1.20.3 …", "✓ Qdrant is running at http://localhost:8361",
 		"kingo-pod is downloading CloudBeaver 26.3.0 …", "✓ CloudBeaver is running at http://localhost:11006",
-		"kingo-pod is downloading Jupyter 2026-12-06-kingo3 …", "✓ Jupyter is running at http://localhost:10916",
-		"kingo-pod is downloading Mail 1.0.0 …", "✓ Mail is running",
+		"kingo-pod is downloading Jupyter 2026-12-06-kingo4 …", "✓ Jupyter is running at http://localhost:10916",
+		"kingo-pod is downloading Mail 1.0.0-kingo2 …", "✓ Mail is running",
 		"✓ n8n is running at http://localhost:7706", "✓ Langflow is running at http://localhost:9888"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("up did not say %q", want)
@@ -966,15 +992,11 @@ func TestAppsInPodman(t *testing.T) {
 			t.Error("a key for models in Jupyter")
 		}
 		// jupyter-mcp: with Jupyter's token only
-		if code, _, out := mcpCall("", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"kingo-test","version":"1"}}}`); code != 401 && code != 403 {
+		if code, _, out := mcpCall("", "", mcpInit); code != 401 && code != 403 {
 			t.Errorf("jupyter-mcp without the token: %d %.300s", code, out)
 		}
-		code, session, out := mcpCall(token, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"kingo-test","version":"1"}}}`)
-		if code != 200 || !strings.Contains(out, "serverInfo") {
-			t.Fatalf("jupyter-mcp: %d %.500s", code, out)
-		}
-		mcpCall(token, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-		code, _, out = mcpCall(token, session, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+		session := mcpSession(t, token)
+		code, _, out := mcpCall(token, session, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
 		if code != 200 || !strings.Contains(out, "execute_code") || !strings.Contains(out, "list_notebooks") {
 			t.Errorf("jupyter-mcp's tools: %d %.800s", code, out)
 		}
@@ -1038,15 +1060,8 @@ func TestAppsInPodman(t *testing.T) {
 	t.Run("jupyter-mcp gives the output of code on a kernel just started", func(t *testing.T) {
 		sec, _ := apps.LoadSecrets(w.places.AppsSecrets(c))
 		token := sec.Get("jupyter", "token")
-		if out := w.podmanOut(t, "exec", box(c, "jupyter"), "python", "-c",
-			"import inspect, jupyter_mcp_server.utils as u; print('wait_for_ready' in inspect.getsource(u.execute_code_local))"); out != "True" {
-			t.Fatalf("the image does not wait for the kernel: %s", out)
-		}
-		code, session, out := mcpCall(token, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"kingo-test","version":"1"}}}`)
-		if code != 200 {
-			t.Fatalf("jupyter-mcp: %d %.500s", code, out)
-		}
-		mcpCall(token, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+		mcpPatched(t, w, box(c, "jupyter"))
+		session := mcpSession(t, token)
 		for i := range 10 {
 			code, out := call(http.DefaultClient, "POST", jupyterURL+"/api/kernels", `{"name":"python3"}`, "Authorization", "token "+token)
 			var k struct {
