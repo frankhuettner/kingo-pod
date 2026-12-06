@@ -141,6 +141,12 @@ func (p Places) AppsSecretsDir() string { return filepath.Join(p.Config, "apps")
 // sandbox grants nothing here.
 func (p Places) Backups(name string) string { return filepath.Join(p.Share, "backups", name) }
 
+// ProjectBackups holds the backups of the project id, one without a course
+// (part 7o): by its ID, so that two such projects never share them, in
+// backups/projects/, which no course can take, for "projects" is one of
+// kingo-pod's commands (course.CheckName). "" is the folder of them all.
+func (p Places) ProjectBackups(id string) string { return filepath.Join(p.Backups("projects"), id) }
+
 // AppsLock lets one kingo at a time start or stop apps: one for all
 // courses, because only one course's apps run at a time.
 func (p Places) AppsLock() string { return filepath.Join(p.State, "apps", "lock") }

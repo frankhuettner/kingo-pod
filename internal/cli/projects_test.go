@@ -273,6 +273,12 @@ func TestProjectsRemove(t *testing.T) {
 	}
 	talk := filepath.Join(links[0], "talk.jsonl")
 	os.WriteFile(talk, []byte("{}\n"), 0o600)
+	// its backups go too: nothing could reach them again (part 7o)
+	if r := l.run("", "backup", dir); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	p, _ := projects(t, l).Find(dir, l.places.Home)
+	backups := l.places.ProjectBackups(p.ID)
 	if r := l.run("", "projects", "remove", "~/projects/practice"); r.code != 1 || !strings.Contains(r.err, "--yes") {
 		t.Errorf("without --yes: %d %q", r.code, r.err)
 	}
@@ -285,6 +291,9 @@ func TestProjectsRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(cfg); err == nil {
 		t.Error("the agent's folder is still there")
+	}
+	if _, err := os.Stat(backups); err == nil {
+		t.Error("the project's backups are still there")
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		t.Errorf("the project's folder lost its files: %v", err)

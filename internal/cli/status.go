@@ -385,10 +385,8 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		if lk.apps != nil {
 			row("Apps", a.appsText(lk.apps))
 		}
-		if lk.p.Course != "" {
-			if last := a.lastBackup(lk.p.Course); last != "" {
-				row("Backup", last+". To go back: kp undo")
-			}
+		if last := a.lastBackup(lk.p); last != "" {
+			row("Backup", last+". To go back: kp undo")
 		}
 		if len(lk.p.Folders) > 0 {
 			row("Folders", a.foldersLine(*lk.p))

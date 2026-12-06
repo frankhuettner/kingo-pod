@@ -484,8 +484,12 @@ func (a *App) projectsRemove(want string, yes bool) error {
 		if !a.interactive() {
 			return fmt.Errorf("kingo-pod asks before it removes a project. To remove %s without the question, run: kp projects remove %s --yes", p.Name, quoteArg(a.short(p.Dir)))
 		}
+		gone := "the agents' settings for it"
+		if p.Course == "" { // a course's stay with the course
+			gone += " and the moments kp undo saved of it"
+		}
 		sure, err := a.confirmWith(fmt.Sprintf("Remove %s from kingo-pod?", p.Name),
-			fmt.Sprintf("The folder %s stays, with your files and git. kingo-pod forgets the project and deletes the agents' settings for it.", a.short(p.Dir)))
+			fmt.Sprintf("The folder %s stays, with your files and git. kingo-pod forgets the project and deletes %s.", a.short(p.Dir), gone))
 		if err != nil {
 			return err
 		}
@@ -536,8 +540,10 @@ func (a *App) removeCourse(name string, l *project.List, yes bool) error {
 }
 
 // forget takes the project id off the list, and deletes what kingo keeps
-// for it outside its folder: the agents' settings and the list of what
-// kingo wrote into it from its course. The folder stays, with the
+// for it outside its folder: the agents' settings, the list of what kingo
+// wrote into it from its course, and its backups without a course, which
+// nothing could reach again: a folder made a project anew gets a new ID
+// (a course's backups stay with the course). The folder stays, with the
 // conversations.
 func (a *App) forget(l *project.List, id string) error {
 	l.Remove(id)
@@ -555,6 +561,7 @@ func (a *App) forget(l *project.List, id string) error {
 		}
 	}
 	os.Remove(a.Places.Written(id))
+	os.RemoveAll(a.Places.ProjectBackups(id))
 	if a.last() == id {
 		os.Remove(a.lastFile())
 	}

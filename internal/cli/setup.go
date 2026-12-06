@@ -450,7 +450,11 @@ func (a *App) uninstall(yes, all bool) error {
 		gone = append(gone, aside...)
 		gone = append(gone, a.Places.KeysFile(), a.Places.SettingsFile(),
 			a.Places.ProjectsFile(), filepath.Join(a.Places.Share, "agents"), a.Places.State,
-			a.Places.CoursesFile(), a.Places.Courses(), a.Places.WrittenLists())
+			a.Places.CoursesFile(), a.Places.Courses(), a.Places.WrittenLists(),
+			// the backups of projects without a course: without projects.toml
+			// nothing reaches them again (part 7o). A course's backups stay
+			// for the course, as the apps' data does.
+			a.Places.ProjectBackups(""))
 	}
 	for _, path := range gone {
 		if err := os.RemoveAll(path); err != nil {
@@ -460,6 +464,7 @@ func (a *App) uninstall(yes, all bool) error {
 	if all {
 		os.Remove(a.Places.AppsSecretsDir()) // only when empty
 		os.Remove(a.Places.Config)           // only when empty
+		os.Remove(a.Places.Backups(""))
 		os.Remove(a.Places.Share)
 	}
 	if fi, err := os.Lstat(a.Places.Program()); err == nil && !fi.IsDir() {

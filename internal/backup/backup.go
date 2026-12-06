@@ -1,6 +1,7 @@
-// Package backup keeps the backups of a course's project: its apps'
-// databases, their workflows and flows as JSON, and a packed copy of the
-// project's files (Skizze, "Daten und Sicherungen"; plan of step 4, part 4f).
+// Package backup keeps the backups of a project: a packed copy of its
+// files and, in a course with apps, the apps' databases and their
+// workflows and flows as JSON (Skizze, "Daten und Sicherungen"; plan of
+// step 4, part 4f; a project without a course: part 7o).
 //
 // A backup is a folder in Places.Backups, named by its time and its
 // occasion. It is made in a folder whose name starts with ".making-" and
@@ -292,8 +293,9 @@ type Making struct {
 	about About
 }
 
-// Begin starts a backup in dir, the folder of the course's backups. One
-// kingo at a time makes one of a course; Begin waits while another does,
+// Begin starts a backup in dir, the folder of the project's backups (its
+// course's, or its own without a course). One kingo at a time makes one
+// there; Begin waits while another does,
 // and clears what one left that was stopped. about says what the backup
 // is: its time, occasion, course.
 func Begin(dir string, about About) (*Making, error) {

@@ -299,9 +299,9 @@ example `variants = { jupyter = "ml" }` for Jupyter with TensorFlow.
 
 ## Backups
 
-kingo-pod saves a course's project before each `kpc` and `kpo`, and before the
-apps start in new versions (a course's new `from`), which change their
-databases:
+kingo-pod saves a project before each `kpc` and `kpo`, and a course's project
+also before the apps start in new versions (a course's new `from`), which
+change their databases:
 
 - the databases `classroom`, `n8n` and `langflow`, as `pg_dump` writes
   them, without n8n's executions and Langflow's logs;
@@ -310,6 +310,14 @@ databases:
 - n8n's workflows and Langflow's flows, each as a JSON file;
 - the project's files as git would hold them, read without `.git/`, which
   the agent can change.
+
+A project without a course has backups of its files, as the project of a
+course without apps; they are kept by the project's ID, in
+`backups/projects/<ID>/`, so two such projects never share them. `kp
+projects remove` deletes them with the project, and `kp uninstall
+--keys-and-data` deletes them all: a folder that becomes a project again
+gets a new ID, so nothing could reach them. A course's backups stay with
+the course.
 
 The agent starts as soon as each dump has begun (`pg_dump` holds that
 moment), and the rest goes on behind; a backup is made in a hidden folder
@@ -499,7 +507,7 @@ students get the release only then.
 |---|---|
 | `~/.local/bin/kp` | the program |
 | `~/.config/kingo-pod/` | `settings.toml`, `keys.toml` (readable by you only; with Touch ID each key locked); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
-| `~/.local/share/kingo-pod/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo-pod wrote them, and psql, a link to `kp`; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data; `backups/<course>/`: the backups, which the sandbox does not reach |
+| `~/.local/share/kingo-pod/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo-pod wrote them, and psql, a link to `kp`; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data; `backups/<course>/` and `backups/projects/<project ID>/`: the backups of a course's project and of a project without a course, which the sandbox does not reach |
 | `~/.local/state/kingo-pod/` | `kingo-pod.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles; `apps/lock`: one kingo-pod at a time starts or stops apps |
 | `~/.cache/kingo-pod/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
 

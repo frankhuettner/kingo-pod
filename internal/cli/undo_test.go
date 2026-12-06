@@ -267,6 +267,8 @@ func TestUndoNewerApps(t *testing.T) {
 	}
 }
 
+// kp undo in a project without a course brings its files back, as in the
+// project of a course without apps (part 7o).
 func TestUndoWithoutCourse(t *testing.T) {
 	l := newLaptop(t)
 	dir := filepath.Join(l.places.Home, "mine")
@@ -274,8 +276,53 @@ func TestUndoWithoutCourse(t *testing.T) {
 		t.Fatal(r.err)
 	}
 	r := l.run("", "undo", dir)
-	if r.code != 1 || !strings.Contains(r.err, "the project mine has no course, and only the projects of a course have backups") {
-		t.Errorf("%d %s", r.code, r.err)
+	if r.code != 0 || r.out != "kingo-pod has saved no moment of mine yet. It saves one before each session.\n" {
+		t.Fatalf("no moment: %d %q %s", r.code, r.out, r.err)
+	}
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("first"), 0o644)
+	if r = l.run("", "undo", dir, "--to", "now"); r.code != 0 {
+		t.Fatalf("save: %d %s", r.code, r.err)
+	}
+	r = l.run("", "undo", dir)
+	if r.code != 0 || r.out != "kingo-pod saved these moments of mine:\n  today 11:40      saved by you\nTo bring one back, run kp undo in a terminal.\n" {
+		t.Errorf("the list: %d %q %s", r.code, r.out, r.err)
+	}
+	p, _ := projects(t, l).Find(dir, l.places.Home)
+	list, _ := backup.List(l.places.ProjectBackups(p.ID))
+	if len(list) != 1 {
+		t.Fatalf("moments: %+v", list)
+	}
+	saved := filepath.Base(list[0].Dir)
+
+	os.WriteFile(filepath.Join(dir, "notes.md"), []byte("second"), 0o644)
+	os.WriteFile(filepath.Join(dir, "extra.md"), []byte("new"), 0o644)
+	later := time.Date(2027, 3, 2, 11, 41, 0, 0, time.Local) // made after the moment
+	os.Chtimes(filepath.Join(dir, "extra.md"), later, later)
+	r = l.run("", "undo", dir, "--to", saved, "--what", "files")
+	contains(t, "files", r.out, "✓ kingo-pod brought back your files from the moment today 11:40.\n  To go back to how it was before, run kp undo and pick the moment today 11:40 before an undo.\n")
+	if text := read(t, filepath.Join(dir, "notes.md")); text != "first" {
+		t.Errorf("notes.md: %q", text)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "extra.md")); err == nil {
+		t.Error("extra.md stayed")
+	}
+	if list, _ = backup.List(l.places.ProjectBackups(p.ID)); len(list) != 2 || list[0].Why != backup.Undo {
+		t.Errorf("the moment before the undo: %+v", list)
+	}
+
+	if r = l.run("", "undo", dir, "--to", "beginning"); r.code != 1 || !strings.Contains(r.err, "the project mine has no course and no apps, so there is nothing to start anew") {
+		t.Errorf("the beginning: %d %s", r.code, r.err)
+	}
+	if r = l.run("", "undo", dir, "--to", saved, "--what", "n8n"); r.code != 1 || !strings.Contains(r.err, "--what takes everything, files, or one of them") {
+		t.Errorf("n8n: %d %s", r.code, r.err)
+	}
+	// another project without a course has moments of its own
+	other := filepath.Join(l.places.Home, "other")
+	if r = l.run("", "projects", "new", other); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	if r = l.run("", "undo", other, "--to", saved); r.code != 1 || !strings.Contains(r.err, "kingo-pod has no saved moment \""+saved+"\" of other") {
+		t.Errorf("another project: %d %s", r.code, r.err)
 	}
 }
 

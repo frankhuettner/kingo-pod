@@ -106,7 +106,7 @@ func TestPackAndLoad(t *testing.T) {
 }
 
 // A packed file goes only into a project of its course; a project without
-// a course packs and loads its files, with a commit before.
+// a course packs and loads its files, with a backup before (part 7o).
 func TestLoadOtherCourse(t *testing.T) {
 	l, dir, _, _ := undoCourse(t)
 	os.MkdirAll(filepath.Join(l.places.Home, "Downloads"), 0o755)
@@ -131,7 +131,7 @@ func TestLoadOtherCourse(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(other, "plan.md"), []byte("changed"), 0o644)
 	r := l.run("", "projects", "load", file, other)
-	if r.code != 0 || read(t, filepath.Join(other, "plan.md")) != "the plan" || !strings.Contains(r.out, "Your files as they were before are in git, in the commit before the load.") {
+	if r.code != 0 || read(t, filepath.Join(other, "plan.md")) != "the plan" || !strings.Contains(r.out, "To go back to how it was before, run kp undo and pick the moment today 11:40 before a load.") {
 		t.Errorf("no course: %d %s %s", r.code, r.out, r.err)
 	}
 }

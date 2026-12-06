@@ -287,14 +287,10 @@ func (a *App) loadPacked(ctx context.Context, file, want string) error {
 		return fmt.Errorf("the packed file comes from newer versions of the apps, the ones of kingo-pod %s. n8n and Langflow cannot load it into older versions. Update kingo-pod first with: kp update", pk.About.Apps)
 	}
 
-	before := "Your files as they were before are in git, in the commit before the load"
-	unlock := func() {}
-	if p.Course != "" {
-		if before, unlock, err = a.saveFirst(ctx, u, sel, backup.Load, ""); err != nil {
-			return err
-		}
-	} else {
-		a.commit(p.Dir, "kingo-pod: before loading "+filepath.Base(file), u.outOfGit...)
+	// also in a project without a course, which has backups too (part 7o)
+	before, unlock, err := a.saveFirst(ctx, u, sel, backup.Load, "")
+	if err != nil {
+		return err
 	}
 	defer unlock()
 

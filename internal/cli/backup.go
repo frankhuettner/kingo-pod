@@ -18,12 +18,14 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
 
-// Backups of a course's project (plan of step 4, part 4f): before kc and
-// ko, before the apps start in new versions, and on the student's word.
-// kingo undo (part 4g) brings them back.
+// Backups of a project (plan of step 4, part 4f): before kc and ko, before
+// the apps start in new versions, and on the student's word. kingo undo
+// (part 4g) brings them back. A project without a course has backups of
+// its files too (part 7o), as the project of a course without apps.
 
 // toBackUp is what a backup takes.
 type toBackUp struct {
+	into            string // the folder of the backups: backupsOf
 	course, version string // the course, and its version in the project
 	dir             string // the project; "": no files
 	outOfGit        []string
@@ -57,7 +59,7 @@ func (a *App) startBackup(ctx context.Context, t toBackUp) (*backingUp, error) {
 	if t.apps != nil {
 		about.Apps = t.apps.From
 	}
-	mk, err := backup.Begin(a.Places.Backups(t.course), about)
+	mk, err := backup.Begin(t.into, about)
 	if err != nil {
 		return nil, err
 	}
@@ -214,14 +216,14 @@ func (b *backingUp) wait(a *App, what string) {
 	}
 }
 
-// sessionBackup starts the backup before a session in the project p of a
-// course: with its apps, when kc started them (s). It says so when it
-// takes a while.
+// sessionBackup starts the backup before a session in the project p: with
+// its course's apps, when kc started them (s). It says so when it takes a
+// while.
 func (a *App) sessionBackup(ctx context.Context, p *project.Project, outOfGit []string, s *startingApps) *backingUp {
-	if p.Course == "" || a.DryRun() {
+	if a.DryRun() {
 		return nil
 	}
-	t := toBackUp{course: p.Course, version: p.CourseVersion, dir: p.Dir, outOfGit: outOfGit, why: backup.Session}
+	t := toBackUp{into: a.backupsOf(p), course: p.Course, version: p.CourseVersion, dir: p.Dir, outOfGit: outOfGit, why: backup.Session}
 	if s != nil {
 		t.apps, t.m = &s.c, s.m
 	}
@@ -239,7 +241,7 @@ func (a *App) sessionBackup(ctx context.Context, p *project.Project, outOfGit []
 // in new versions (apps.Manager.BeforeNewVersions); with the files of the
 // course's project, if it has one.
 func (a *App) backupBeforeNewVersions(ctx context.Context, c apps.Course, m *apps.Manager) error {
-	t := toBackUp{course: c.Name, apps: &c, m: m, why: backup.Update}
+	t := toBackUp{into: a.Places.Backups(c.Name), course: c.Name, apps: &c, m: m, why: backup.Update}
 	if l, err := a.loadProjects(); err == nil {
 		if p := l.ByCourse(c.Name); p != nil {
 			pc, _ := a.projectCourse(p)
@@ -277,7 +279,7 @@ func (a *App) backupCmd() *cobra.Command {
 }
 
 func (a *App) backupNow(ctx context.Context, want string, executions bool) error {
-	p, err := a.backupProject(want)
+	p, err := a.wantProject(want, backupsBelong)
 	if err != nil {
 		return err
 	}
@@ -292,10 +294,19 @@ func (a *App) backupNow(ctx context.Context, want string, executions bool) error
 	return nil
 }
 
-// lastBackup says when the newest backup of the course was made, and why;
-// "" when there is none.
-func (a *App) lastBackup(course string) string {
-	list, err := backup.List(a.Places.Backups(course))
+// backupsOf is the folder of the backups of the project p: its course's,
+// or, without a course, its own, by its ID (part 7o).
+func (a *App) backupsOf(p *project.Project) string {
+	if p.Course == "" {
+		return a.Places.ProjectBackups(p.ID)
+	}
+	return a.Places.Backups(p.Course)
+}
+
+// lastBackup says when the newest backup of the project p was made, and
+// why; "" when there is none.
+func (a *App) lastBackup(p *project.Project) string {
+	list, err := backup.List(a.backupsOf(p))
 	if err != nil || len(list) == 0 {
 		return ""
 	}

@@ -6,8 +6,8 @@ and it can build workflows in n8n and flows in Langflow. It works inside a
 sandbox: it can change the files of your project, and little else on your
 laptop. The apps of your course, such as n8n, Langflow and a database, run on
 your laptop too, so your work does not depend on a server or on the Wi-Fi.
-And kingo-pod saves your course's project before every session, so you can
-always go back.
+And kingo-pod saves your project before every session, so you can always go
+back.
 
 You install it once, with one line. After that, one short command starts
 the agent: `kpc`.
@@ -204,8 +204,7 @@ before each command and each change of a file, and OpenCode before each
 command. With y, they do the work and show you what they did. The sandbox
 holds either way. With y, the agent may also reach every port on your
 laptop, so that it can test a web app the way a developer does. kingo-pod
-saves your course's project before each session, so `kp undo` can bring it
-back.
+saves your project before each session, so `kp undo` can bring it back.
 
 ### What the agent can do, and what it cannot
 
@@ -358,16 +357,16 @@ Drag files from your Windows folders into it, and out of it.
 
 ## When something breaks
 
-**Bring it back with `kp undo`.** kingo-pod saves your course's project
-before each session: your files, n8n's workflows and Langflow's flows. `kp
+**Bring it back with `kp undo`.** kingo-pod saves your project before each
+session: your files, and in a course with apps, n8n's workflows and
+Langflow's flows. `kp
 undo` shows these moments, the newest first, with the reason for each. Pick
 one, then what should go back: everything, your files only, n8n only,
 Langflow only, or one workflow, flow or file. kingo-pod saves how it is now
 first, so you can undo an undo too. **+ Save this moment** saves how it is
 now, before you try something risky. **the beginning** starts n8n, Langflow
 or the course's data anew, as at the start of the course. A project without
-a course has no such moments, but its files are in git, with a commit before
-and after each session.
+a course has these moments too, for its files.
 
 **Find out what is wrong.**
 

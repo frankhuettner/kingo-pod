@@ -52,9 +52,10 @@ func (a *App) undoCmd() *cobra.Command {
 	return cmd
 }
 
-// undoing is what kingo undo works on: a course's project and its apps.
+// undoing is what kingo undo works on: a project and its course's apps.
 type undoing struct {
 	p        *project.Project
+	into     string // the folder of its backups (backupsOf)
 	outOfGit []string
 	spec     *course.Spec // nil while the course is not on this laptop
 	c        *apps.Course // nil: no apps, or they cannot run here (appsErr)
@@ -62,10 +63,10 @@ type undoing struct {
 	appsErr  error // why c is nil although the course has apps
 }
 
-// undoingFor is what kingo undo works on in the course's project p.
+// undoingFor is what kingo undo works on in the project p.
 func (a *App) undoingFor(p *project.Project) *undoing {
 	pc, spec := a.projectCourse(p)
-	u := &undoing{p: p, outOfGit: pc.OutOfGit(), spec: spec}
+	u := &undoing{p: p, into: a.backupsOf(p), outOfGit: pc.OutOfGit(), spec: spec}
 	if !u.hasApps() {
 		return u
 	}
@@ -84,20 +85,24 @@ func (a *App) undoingFor(p *project.Project) *undoing {
 // hasApps reports whether the course has apps, whether they can run or not.
 func (u *undoing) hasApps() bool { return u.spec != nil && u.spec.HasApps() }
 
+// name names whose moments these are: the course's, or the project's
+// without a course.
+func (u *undoing) name() string { return cmp.Or(u.p.Course, u.p.Name) }
+
 // backUp is what a backup of u takes: the files, and the apps' data if
 // they can run.
 func (u *undoing) backUp(why string, executions bool) toBackUp {
-	return toBackUp{course: u.p.Course, version: u.p.CourseVersion, dir: u.p.Dir, outOfGit: u.outOfGit,
+	return toBackUp{into: u.into, course: u.p.Course, version: u.p.CourseVersion, dir: u.p.Dir, outOfGit: u.outOfGit,
 		apps: u.c, m: u.m, why: why, executions: executions}
 }
 
 func (a *App) undo(ctx context.Context, want, to, what string, executions bool) error {
-	p, err := a.backupProject(want)
+	p, err := a.wantProject(want, backupsBelong)
 	if err != nil {
 		return err
 	}
 	u := a.undoingFor(p)
-	list, err := backup.List(a.Places.Backups(p.Course))
+	list, err := backup.List(u.into)
 	if err != nil {
 		return err
 	}
@@ -109,7 +114,7 @@ func (a *App) undo(ctx context.Context, want, to, what string, executions bool) 
 	case to != "":
 		b, ok := momentNamed(list, to)
 		if !ok {
-			return fmt.Errorf("kingo-pod has no saved moment %q of %s. See the saved moments with: kp undo", to, p.Course)
+			return fmt.Errorf("kingo-pod has no saved moment %q of %s. See the saved moments with: kp undo", to, u.name())
 		}
 		return a.undoTo(ctx, u, b, what, false)
 	case !a.interactive():
@@ -119,18 +124,9 @@ func (a *App) undo(ctx context.Context, want, to, what string, executions bool) 
 	return a.undoMenu(ctx, u, list, executions)
 }
 
-// backupProject is the course's project want (see pick), whose backups
-// kingo keeps.
-func (a *App) backupProject(want string) (*project.Project, error) {
-	p, err := a.wantProject(want, "backups belong to a course's project. Go to its folder, or name it")
-	if err != nil {
-		return nil, err
-	}
-	if p.Course == "" {
-		return nil, fmt.Errorf("the project %s has no course, and only the projects of a course have backups. Its files are in git, because kingo-pod commits them before and after each session", p.Name)
-	}
-	return p, nil
-}
+// backupsBelong says where kp undo and kp backup work, when the folder is
+// no project.
+const backupsBelong = "backups belong to a project. Go to its folder, or name it"
 
 // whyWords say why kingo made a backup.
 var whyWords = map[string]string{backup.Session: "before a session", backup.Update: "before an update",
@@ -162,14 +158,18 @@ func momentNamed(list []backup.About, name string) (backup.About, bool) {
 // writeMoments lists the moments, without a terminal.
 func (a *App) writeMoments(u *undoing, list []backup.About) {
 	if len(list) == 0 {
-		fmt.Fprintf(a.Out, "kingo-pod has saved no moment of %s yet. It saves one before each session.\n", u.p.Course)
+		fmt.Fprintf(a.Out, "kingo-pod has saved no moment of %s yet. It saves one before each session.\n", u.name())
 		return
 	}
-	fmt.Fprintf(a.Out, "kingo-pod saved these moments of %s:\n", u.p.Course)
+	fmt.Fprintf(a.Out, "kingo-pod saved these moments of %s:\n", u.name())
 	for _, b := range list {
 		fmt.Fprintln(a.Out, "  "+a.moment(u, b))
 	}
-	fmt.Fprintln(a.Out, "To bring one back, or to start the apps anew, run kp undo in a terminal.")
+	if u.hasApps() {
+		fmt.Fprintln(a.Out, "To bring one back, or to start the apps anew, run kp undo in a terminal.")
+	} else {
+		fmt.Fprintln(a.Out, "To bring one back, run kp undo in a terminal.")
+	}
 }
 
 // undoShown is how many moments the menu shows before "Older moments".
@@ -690,7 +690,10 @@ func everythingGoes(all []string) string {
 // part, or the one the student picks (ask), after the student typed its
 // name.
 func (a *App) beginAgain(ctx context.Context, u *undoing, part string, ask bool) error {
-	if !u.hasApps() {
+	switch {
+	case u.p.Course == "":
+		return fmt.Errorf("the project %s has no course and no apps, so there is nothing to start anew. Your files go back with: kp undo", u.p.Name)
+	case !u.hasApps():
 		return fmt.Errorf("the course %s has no apps, so there is nothing to start anew. Your files go back with: kp undo", u.p.Course)
 	}
 	if u.c == nil {

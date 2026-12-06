@@ -147,25 +147,37 @@ func TestKcBacksUp(t *testing.T) {
 	}
 }
 
-// A project without a course has no backups: its files are in git.
-func TestKcWithoutCourseBacksUpNothing(t *testing.T) {
+// A project without a course is saved before each session too, as the
+// project of a course without apps: in a folder of its own, by its ID, so
+// that two such projects keep apart (part 7o).
+func TestKcWithoutCourseBacksUp(t *testing.T) {
 	l := newLaptop(t)
 	if r := l.run(goodKey+"\n", "keys", "add", "course key"); r.code != 0 {
 		t.Fatal(r.err)
 	}
-	dir := filepath.Join(l.places.Home, "projects", "practice")
-	if r := l.run("", "projects", "new", dir); r.code != 0 {
-		t.Fatalf("projects new: %s", r.err)
-	}
-	l.cwd = dir
 	installed(t, l, "nono", "claude")
-	if r := l.run("", "kpc"); r.code != 0 || len(l.exec) == 0 {
-		t.Fatalf("kpc: %d %s", r.code, r.err)
+	sums := map[string]string{}
+	for _, name := range []string{"practice", "thesis"} {
+		dir := newProject(t, l, name)
+		os.WriteFile(filepath.Join(dir, "notes.md"), []byte(name), 0o644)
+		l.cwd = dir
+		if r := l.run("", "kpc"); r.code != 0 || len(l.exec) == 0 {
+			t.Fatalf("kpc in %s: %d %s", name, r.code, r.err)
+		}
+		p, _ := projects(t, l).Find(dir, l.places.Home)
+		list, err := backup.List(l.places.ProjectBackups(p.ID))
+		if err != nil || len(list) != 1 || list[0].Why != backup.Session || list[0].Course != "" || list[0].Parts[backup.Files] == "" {
+			t.Fatalf("the backup of %s: %+v %v", name, list, err)
+		}
+		sums[name] = list[0].Parts[backup.Files]
 	}
-	if _, err := os.Stat(filepath.Join(l.places.Share, "backups")); !os.IsNotExist(err) {
-		t.Errorf("backups of a project without a course: %v", err)
+	if sums["practice"] == sums["thesis"] {
+		t.Error("the two projects share their files' backup")
 	}
-	if r := l.run("", "backup"); r.code == 0 || !strings.Contains(r.err, "has no course") {
+	if r := l.run("", "status"); !strings.Contains(r.out, "Backup     today 11:40, before a session. To go back: kp undo\n") {
+		t.Errorf("kp status: %s", r.out)
+	}
+	if r := l.run("", "backup"); r.code != 0 {
 		t.Errorf("kp backup: %d %s", r.code, r.err)
 	}
 }
