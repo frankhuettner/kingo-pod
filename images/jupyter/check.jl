@@ -2,6 +2,7 @@
 # in a student's notebook (plan of step 6, part 6f): the integer program of
 # check.py with HiGHS, and the nonlinear one with Ipopt.
 using JuMP, HiGHS, Ipopt
+using IJulia # the kernel's package: precompiled too (the Dockerfile checks)
 
 function check(name, value, want)
     println("$name: $value")

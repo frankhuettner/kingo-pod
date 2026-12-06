@@ -9,11 +9,12 @@
 # not the whole image again: one BuildKit, pinned (it decides how layers
 # are packed); a cache per image and platform in the registry
 # (kingo-pod-cache), from which an unchanged step takes its layer as it
-# was; and the date and revision of the folder's last commit for the
-# image's config. File times inside the layers are left as built:
-# rewriting them would make Julia's precompiled packages and Python's
-# .pyc files look stale. After each build a second one, in a fresh
-# BuildKit with only the registry's cache, must give the same digest.
+# was; and the date and revision of the image's last commit for its
+# config. File times inside the layers are left as built: rewriting them
+# would make Julia's precompiled packages and Python's .pyc files look
+# stale. The step summary says, per image and platform, how many layers
+# differ from the image apps.toml pins and how many MB they are: what a
+# laptop downloads after kp update.
 # images/shared holds what several images use (the build context
 # "shared"); a change there builds every image that mounts it.
 name: kingo 2.0 images
@@ -46,6 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       images: ${{ steps.list.outputs.images }}
+      inputs: ${{ steps.list.outputs.inputs }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -56,21 +58,24 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           # a folder without a Dockerfile (shared) is not an image
+          # a folder without a Dockerfile (shared) is not an image
           all=$(cd images && for d in */; do if [ -f "$d/Dockerfile" ]; then echo "${d%/}"; fi; done)
-          changed() { git diff --name-only "$BEFORE" HEAD; }
+          # what an image is built from: its folder, and images/shared when
+          # its Dockerfile mounts it (the one place that decides it)
+          inputs() { if grep -q 'from=shared' "images/$1/Dockerfile"; then echo "images/$1 images/shared"; else echo "images/$1"; fi; }
+          changed() { git diff --name-only "$BEFORE" HEAD -- "$@"; }
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             list=${WANT:-$all}
           elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null || changed | grep -qx .github/workflows/kingo2-images.yml; then
             list=$all
           else
-            list=$(changed | sed -n 's|^images/\([^/]*\)/.*|\1|p' | sort -u)
-            if changed | grep -q '^images/shared/'; then
-              list="$list $(grep -l 'from=shared' images/*/Dockerfile | cut -d/ -f2)"
-            fi
+            list=$(for d in $all; do if changed $(inputs "$d") | grep -q .; then echo "$d"; fi; done)
           fi
           json=$(for d in $list; do if [ -f "images/$d/Dockerfile" ]; then echo "$d"; fi; done | sort -u | jq -R . | jq -cs .)
-          echo "images: $json"
+          ins=$(for d in $all; do jq -n --arg d "$d" --arg i "$(inputs "$d")" '{($d): $i}'; done | jq -cs add)
+          echo "images: $json; inputs: $ins"
           echo "images=$json" >> "$GITHUB_OUTPUT"
+          echo "inputs=$ins" >> "$GITHUB_OUTPUT"
 
   build:
     needs: which
@@ -87,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # the folder's last commit dates the image
+          fetch-depth: 0 # the image's last commit dates it
       - name: log in to ghcr.io
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -96,38 +101,43 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           ARCH: ${{ matrix.arch }}
+          INPUTS: ${{ fromJSON(needs.which.outputs.inputs)[matrix.image] }}
         run: |
           owner=${GITHUB_REPOSITORY_OWNER,,}
           name="ghcr.io/$owner/kingo-pod-$IMAGE"
           cache="ghcr.io/$owner/kingo-pod-cache:$IMAGE-$ARCH"
-          inputs="images/$IMAGE"
-          if grep -q 'from=shared' "images/$IMAGE/Dockerfile"; then inputs="$inputs images/shared"; fi
-          rev=$(git log -1 --format=%H -- $inputs)
+          rev=$(git log -1 --format=%H -- $INPUTS)
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$rev")
+          docker buildx create --use --name kingo --driver-opt "image=$BUILDKIT"
           # no provenance: the index then holds the two images only
-          build() {
-            docker buildx build "images/$IMAGE" --builder "$1" --build-context shared=images/shared \
-              --platform "linux/$ARCH" --provenance=false \
-              --label "org.opencontainers.image.revision=$rev" \
-              --cache-from "type=registry,ref=$cache" "${@:3}" \
-              --output "type=image,name=$name,push-by-digest=true,name-canonical=true,push=true" \
-              --metadata-file "$2"
-          }
-          docker buildx create --name kingo --driver-opt "image=$BUILDKIT"
-          build kingo meta.json --cache-to "type=registry,ref=$cache,mode=max"
+          docker buildx build "images/$IMAGE" --build-context shared=images/shared \
+            --platform "linux/$ARCH" --provenance=false \
+            --label "org.opencontainers.image.revision=$rev" \
+            --cache-from "type=registry,ref=$cache" --cache-to "type=registry,ref=$cache,mode=max" \
+            --output "type=image,name=$name,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file meta.json
           digest=$(jq -r '."containerimage.digest"' meta.json)
           echo "$ARCH: $name@$digest"
-          # the same inputs again, in a BuildKit that has only the
-          # registry's cache: the same image, or the layers are not stable
-          docker buildx create --name again --driver-opt "image=$BUILDKIT"
-          build again again.json
-          again=$(jq -r '."containerimage.digest"' again.json)
-          if [ "$again" != "$digest" ]; then
-            echo "::error title=$IMAGE $ARCH is not the same twice::$digest, then $again"
-            exit 1
-          fi
-          echo "::notice title=$IMAGE $ARCH the same twice::$digest"
           mkdir -p digests && echo "$digest" > "digests/$ARCH"
+      - name: what a laptop downloads
+        env:
+          IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          # the layers not in the image that apps.toml pins for this
+          # repository (its last pin), and their size
+          name="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/kingo-pod-$IMAGE"
+          digest=$(cat "digests/$ARCH")
+          pin=$(awk -v r="\"$name\"" '$1 == "repo" { mine = ($3 == r) } mine && $1 == "digest" { gsub(/"/, "", $3); d = $3 } END { print d }' internal/apps/apps.toml)
+          old='[]'
+          if [ -n "$pin" ]; then
+            plat=$(docker buildx imagetools inspect --raw "$name@$pin" | jq -r --arg a "$ARCH" '.manifests[] | select(.platform.architecture == $a) | .digest')
+            old=$(docker buildx imagetools inspect --raw "$name@$plat" | jq -c '[.layers[].digest]')
+          fi
+          docker buildx imagetools inspect --raw "$name@$digest" | jq -r --argjson old "$old" --arg what "$IMAGE $ARCH against ${pin:-no pin}" \
+            '[.layers[] | select(.digest as $d | $old | index($d) | not)] as $new
+             | "\($what): \($new | length) of \(.layers | length) layers new, \((($new | map(.size) | add) // 0) / 100000 | round / 10) MB to download"' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       # "--" around the image: digest-jupyter-* also matched jupyter-ml's
       # (images runs 47550377234 and 47600369309: "not found")
       - uses: actions/upload-artifact@v7

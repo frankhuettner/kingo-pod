@@ -7,16 +7,20 @@ of its index, which goes into `internal/apps/apps.toml` (plan of step 6,
 part 6a). A folder holds its `Dockerfile`, the image's `tag` (only to show;
 the digest decides), and the files the build needs. Every Python package is
 pinned by version and hash; one carries a patch of kingo-pod's:
-jupyter-mcp-server 2.2.6 lost the output of code sent to a kernel that was
-still starting, and `shared/patch-mcp.py` (which says why) makes it wait.
-`shared` holds what several images use; the workflow passes it as the build
-context `shared`, and a change there builds every image that mounts it.
+jupyter-mcp-server 2.2.6 lost the output of code it sent to a kernel, and
+`shared/patch-mcp.py` (which says why) makes it wait until the kernel
+answers. `shared` holds what several images use. The workflow passes it as
+the build context `shared`, and a change there builds every image that
+mounts it; to build such an image by hand:
+`docker buildx build --build-context shared=images/shared images/jupyter`.
 
 The same inputs give the same layers: the workflow builds with one pinned
 BuildKit and a cache per image and platform in the registry
-(`kingo-pod-cache`), so after a change a laptop downloads only the layers
-it touched, and each build is checked by a second one that must give the
-same digest.
+(`kingo-pod-cache`), and the Dockerfiles copy what is large with `--link`,
+so a change to one part does not ship the others again. The run's summary
+says, per image and platform, how many layers differ from the image
+`internal/apps/apps.toml` pins and how many MB they are: what a laptop
+downloads after `kp update`.
 
 | Folder | What it is |
 |---|---|

@@ -4,6 +4,10 @@
 # solvers for Python (Pyomo, HiGHS, PuLP, Ipopt), Julia with JuMP, HiGHS
 # and Ipopt, and jupyter-mcp inside Jupyter, so that the agent works in
 # the students' notebooks through Jupyter's own token. No conda.
+#
+# The build needs the build context "shared" (images/shared, for the patch
+# of jupyter-mcp): docker buildx build --build-context shared=images/shared
+# images/jupyter
 FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # The packages into /opt/venv, each by version and hash (uv.lock), no
@@ -22,10 +26,6 @@ ADD --checksum=sha256:527eab917415af8808df05ab1899df12bde6e95e5c5d32644b59a69e18
     https://files.pythonhosted.org/packages/4c/7b/263178f3eb8a893e2697d7e20658c8a475520382a4288d107d49265e1ee2/cyipopt-1.7.0.tar.gz /tmp/kingo/
 RUN uv pip install --python /opt/venv/bin/python --no-build-isolation --no-deps /tmp/kingo/cyipopt-1.7.0.tar.gz \
  && uv pip check --python /opt/venv/bin/python
-# jupyter-mcp-server 2.2.6 loses the output of code it sends to a kernel
-# that is still starting: patched here (images/shared/patch-mcp.py says why)
-RUN --mount=type=bind,from=shared,source=patch-mcp.py,target=/mnt/kingo/patch-mcp.py \
-    /opt/venv/bin/python /mnt/kingo/patch-mcp.py
 
 # Julia from julialang.org, by its sha256 for each platform (versions.json)
 FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS julia
@@ -48,8 +48,7 @@ RUN case "$TARGETARCH" in \
 # again. JUPYTER=jupyter: IJulia finds Jupyter on the PATH when it runs
 # (there is none in this stage, and IJulia would otherwise plan to fetch
 # one with Conda.jl); its kernel is installed below, where Jupyter is.
-FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS julia-depot
-COPY --from=julia /opt/julia /opt/julia
+FROM julia AS julia-depot
 ENV JULIA_DEPOT_PATH=/opt/julia-depot JUPYTER=jupyter IJULIA_NODEFAULTKERNEL=1
 COPY Project.toml Manifest.toml /opt/julia-depot/environments/v1.12/
 RUN case "$(uname -m)" in \
@@ -75,12 +74,12 @@ RUN apt-get update \
 # student to it (App.KeepID), and the notebooks are in /home/jovyan/work.
 # The packages are jovyan's, so that %pip install works.
 RUN useradd --create-home --uid 1000 --gid 100 --shell /bin/bash jovyan \
- && mkdir -p /opt/julia-depot \
- && chown 1000:100 /opt/julia-depot
-COPY --from=venv --chown=1000:100 /opt/venv /opt/venv
-COPY --from=julia /opt/julia /opt/julia
-COPY --from=julia-depot --chown=1000:100 /opt/julia-depot /opt/julia-depot
-RUN ln -s /opt/julia/bin/julia /usr/local/bin/julia
+ && ln -s /opt/julia/bin/julia /usr/local/bin/julia
+# --link: each copy is a layer of its own, the same whatever changed before
+# it, so that a change to Python's packages does not ship Julia again.
+COPY --link --from=julia /opt/julia /opt/julia
+COPY --link --from=julia-depot --chown=1000:100 /opt/julia-depot /opt/julia-depot
+COPY --link --from=venv --chown=1000:100 /opt/venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH VIRTUAL_ENV=/opt/venv SHELL=/bin/bash HOME=/home/jovyan
 USER 1000:100
 WORKDIR /home/jovyan
@@ -88,27 +87,37 @@ RUN mkdir -p work \
  && MPLBACKEND=Agg python -c 'import matplotlib.pyplot'
 
 # Julia's kernel (its packages come precompiled from the stage
-# julia-depot), where Jupyter looks for everyone's.
+# julia-depot), where Jupyter looks for everyone's. No package may compile
+# again here or in the check below: the depot's compiled files stay as many.
 ENV JULIA_DEPOT_PATH=/opt/julia-depot
-RUN case "$(uname -m)" in \
-      x86_64) export JULIA_CPU_TARGET="generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)" ;; \
-      aarch64) export JULIA_CPU_TARGET="generic;cortex-a57;thunderx2t99;carmel,clone_all;apple-m1,base(3);neoverse-512tvb,base(3)" ;; \
-    esac \
+RUN compiled() { find /opt/julia-depot/compiled -type f | wc -l; } \
+ && n=$(compiled) \
  && julia -e 'using IJulia; IJulia.installkernel("Julia")' \
+ && { [ "$(compiled)" = "$n" ] || { echo "Julia compiled a package again" >&2; exit 1; }; } \
  && mv /home/jovyan/.local/share/jupyter/kernels/julia* /opt/venv/share/jupyter/kernels/ \
  && rm -rf /home/jovyan/.local
 
+# jupyter-mcp-server 2.2.6 loses the output of code it sends to a kernel;
+# patched as jovyan, in a layer of its own near the end, so that a change to
+# the patch costs a laptop this small layer (images/shared/patch-mcp.py says
+# why).
+RUN --mount=type=bind,from=shared,source=patch-mcp.py,target=/mnt/kingo/patch-mcp.py \
+    python /mnt/kingo/patch-mcp.py
+
 # The build fails here, not in a student's notebook, when a solver does
-# not solve, a Julia package compiles again, or jupyter-mcp is not in
-# Jupyter or not patched.
-COPY --chown=1000:100 check.py /tmp/kingo-check.py
-COPY --chown=1000:100 check.jl /tmp/kingo-check.jl
-RUN python /tmp/kingo-check.py \
- && { julia /tmp/kingo-check.jl > /tmp/kingo-julia.txt 2>&1; s=$?; cat /tmp/kingo-julia.txt; [ "$s" = 0 ]; } \
- && ! grep -q Precompiling /tmp/kingo-julia.txt \
+# not solve, a Julia package (IJulia too) compiles again, jupyter-mcp is not
+# in Jupyter or not patched, or the venv and the depot are not jovyan's.
+RUN --mount=type=bind,source=check.py,target=/mnt/kingo/check.py \
+    --mount=type=bind,source=check.jl,target=/mnt/kingo/check.jl \
+    python /mnt/kingo/check.py \
+ && n=$(find /opt/julia-depot/compiled -type f | wc -l) \
+ && julia /mnt/kingo/check.jl \
+ && { [ "$(find /opt/julia-depot/compiled -type f | wc -l)" = "$n" ] || { echo "Julia compiled a package again" >&2; exit 1; }; } \
  && jupyter server extension list 2>&1 | tee /tmp/kingo-extensions.txt \
  && grep -q 'jupyter_mcp_server.*enabled' /tmp/kingo-extensions.txt \
- && python -c 'import jupyter_mcp_server.utils as u; print(u._kingo_wait_if_starting.__doc__.split(" (")[0])' | grep -qx 'kingo-pod patch: execute_code_local waits for a kernel that is starting' \
+ && python -c 'import jupyter_mcp_server.utils as u; assert u._kingo_ready.__name__ in u.execute_code_local.__code__.co_names' \
+ && { [ "$(stat -c %u:%g /opt/venv /opt/julia-depot /opt/julia-depot/packages | sort -u)" = 1000:100 ] \
+      || { stat -c '%n %u:%g' /opt/venv /opt/julia-depot /opt/julia-depot/packages >&2; exit 1; }; } \
  && jupyter kernelspec list \
  && rm -f /tmp/kingo-*
 
