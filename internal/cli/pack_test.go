@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/packed"
+	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeenclave"
 )
 
@@ -140,15 +142,20 @@ func TestLoadOtherCourse(t *testing.T) {
 	}
 
 	// no moment can be saved (here: kingo-pod cannot write its backups;
-	// so too with files over project.MaxCommit)
+	// so too with files over project.MaxCommit): git is the way back, once
+	// it holds every file (code review of 7o)
 	if os.Getuid() == 0 {
 		t.Skip("root writes into a read-only folder")
 	}
 	backups := filepath.Dir(momentsOf(t, l, other)[0].Dir)
 	os.Chmod(backups, 0o500)
 	t.Cleanup(func() { os.Chmod(backups, 0o700) })
-	os.WriteFile(filepath.Join(other, "plan.md"), []byte("changed again"), 0o644)
-	r = l.run("", "projects", "load", file, other)
+	load := func(plan string) result {
+		t.Helper()
+		os.WriteFile(filepath.Join(other, "plan.md"), []byte(plan), 0o644)
+		return l.run("", "projects", "load", file, other)
+	}
+	r = load("changed again")
 	if r.code != 0 || read(t, filepath.Join(other, "plan.md")) != "the plan" ||
 		!strings.Contains(r.err, "! kingo-pod could not save how your project is now: ") ||
 		!strings.Contains(r.err, "It committed your files in git before the load instead.") ||
@@ -158,11 +165,35 @@ func TestLoadOtherCourse(t *testing.T) {
 	if s := subjects(t, other); !slices.Contains(s, commit) {
 		t.Errorf("no commit before the load: %v", s)
 	}
+	// nothing changed since git's last commit: that one is the way back
+	if _, err := project.Save(other, "mine", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r = load("the plan")
+	if r.code != 0 || !strings.Contains(r.err, "git holds your files as they are, in its last commit.") ||
+		!strings.Contains(r.out, "Your files as they were before are in git, in its last commit.") || strings.Contains(r.err, "committed") {
+		t.Errorf("nothing to commit: %d %s %s", r.code, r.out, r.err)
+	}
+	// a file that git leaves out: nothing changes
+	big, _ := os.Create(filepath.Join(other, "big.bin"))
+	big.Truncate(project.MaxFile + 1) // sparse
+	big.Close()
+	if r = load("with a big file"); r.code == 0 || read(t, filepath.Join(other, "plan.md")) != "with a big file" || !strings.Contains(r.err, "Nor does git hold big.bin") {
+		t.Errorf("a file git leaves out: %d %s %s", r.code, r.out, r.err)
+	}
+	os.Remove(filepath.Join(other, "big.bin"))
+	// a stop (here: the backup ran out of time): nothing changes
+	os.Chmod(backups, 0o700)
+	defer func(was time.Duration) { backupWait = was }(backupWait)
+	backupWait = 0
+	if r = load("stopped"); r.code == 0 || read(t, filepath.Join(other, "plan.md")) != "stopped" || strings.Contains(r.err, "git") {
+		t.Errorf("a stop: %d %s %s", r.code, r.out, r.err)
+	}
+	backupWait = time.Minute
+	os.Chmod(backups, 0o500)
 	// without git of its own, nothing changes
 	os.RemoveAll(filepath.Join(other, ".git"))
-	os.WriteFile(filepath.Join(other, "plan.md"), []byte("changed once more"), 0o644)
-	r = l.run("", "projects", "load", file, other)
-	if r.code == 0 || read(t, filepath.Join(other, "plan.md")) != "changed once more" || !strings.Contains(r.err, "kingo-pod changed nothing, because it could not save how it is now first: ") {
+	if r = load("changed once more"); r.code == 0 || read(t, filepath.Join(other, "plan.md")) != "changed once more" || !strings.Contains(r.err, "kingo-pod changed nothing, because it could not save how it is now first: ") {
 		t.Errorf("no way back: %d %s %s", r.code, r.out, r.err)
 	}
 }

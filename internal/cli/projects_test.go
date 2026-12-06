@@ -10,6 +10,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
@@ -301,6 +302,35 @@ func TestProjectsRemove(t *testing.T) {
 		t.Errorf("the conversation went with the agent's folder: %v", err)
 	}
 
+	// a project that has a course now, with moments of its own from before
+	// (a move that failed): they go too, and the line says so; one that
+	// cannot be deleted gets a line of its own (code review of 7o)
+	later := newProject(t, l, "later")
+	if r := l.run("", "backup", later); r.code != 0 {
+		t.Fatal(r.err)
+	}
+	list := projects(t, l)
+	p, _ := list.Find(later, l.places.Home)
+	p.Course = "abp-fmba-2027"
+	list.Save(l.places.ProjectsFile())
+	own := l.places.ProjectBackups(p.ID)
+	moments, _ := backup.List(own)
+	if len(moments) != 1 {
+		t.Fatalf("moments of its own: %+v", moments)
+	}
+	moment := moments[0].Dir
+	if os.Getuid() != 0 { // root deletes in a read-only folder
+		os.Chmod(moment, 0o500)
+		t.Cleanup(func() { os.Chmod(moment, 0o700) })
+	}
+	r = l.run("", "projects", "remove", later, "--yes")
+	if r.code != 0 || !strings.Contains(r.out, "  kingo-pod deleted the moments kp undo saved of it.\n") {
+		t.Errorf("a course's project with moments of its own: %d %q %q", r.code, r.out, r.err)
+	}
+	if os.Getuid() != 0 && !strings.Contains(r.err, "! kingo-pod could not delete all the moments kp undo saved of this project, in ") {
+		t.Errorf("a moment that could not go: %q", r.err)
+	}
+
 	// without moments, no word of them
 	newProject(t, l, "empty")
 	if r := l.run("", "projects", "remove", "~/projects/empty", "--yes"); r.code != 0 || strings.Contains(r.out, "moments") {
@@ -313,7 +343,7 @@ func TestProjectsRemove(t *testing.T) {
 	os.MkdirAll(other, 0o700)
 	odd := filepath.Join(l.places.Home, "odd")
 	os.MkdirAll(odd, 0o755)
-	list := projects(t, l)
+	list = projects(t, l)
 	list.Add(project.Project{Name: "odd", Dir: odd, ID: ""})
 	list.Save(l.places.ProjectsFile())
 	if r := l.run("", "projects", "remove", odd, "--yes"); r.code != 0 {

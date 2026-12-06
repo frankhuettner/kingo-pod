@@ -271,6 +271,33 @@ func TestKcSaysTooBigOnce(t *testing.T) {
 	if r := l.run("", "kpc", own); strings.Contains(r.err, "is not complete") {
 		t.Errorf("without a course, the second: %s", r.err)
 	}
+
+	// the backup that marks it holds nothing: it is no moment to go back
+	// to, in kp undo, kp status and kp projects remove (code review of 7o)
+	p, _ := projects(t, l).Find(own, l.places.Home)
+	marks, _ := backup.List(l.places.ProjectBackups(p.ID))
+	if len(marks) != 1 || !marks[0].Empty() {
+		t.Fatalf("the mark: %+v", marks)
+	}
+	if r := l.run("", "undo", own); r.out != "kingo-pod has saved no moment of own yet. It saves one before each session.\n" {
+		t.Errorf("kp undo: %q", r.out)
+	}
+	if r := l.run("", "undo", own, "--to", filepath.Base(marks[0].Dir)); r.code != 1 || !strings.Contains(r.err, "kingo-pod has no saved moment") {
+		t.Errorf("kp undo --to the mark: %d %s", r.code, r.err)
+	}
+	if r := l.run("", "undo", own, "--to", "now"); r.code != 1 || !strings.Contains(r.err, "your files are not in the backup: the files of the project are too big together") {
+		t.Errorf("+ Save this moment: %d %s", r.code, r.err)
+	}
+	if list, _ := backup.List(l.places.ProjectBackups(p.ID)); len(list) != 1 {
+		t.Errorf("an empty moment kept: %+v", list)
+	}
+	l.cwd = own
+	if r := l.run("", "status"); strings.Contains(r.out, "Backup ") {
+		t.Errorf("kp status: %s", r.out)
+	}
+	if r := l.run("", "projects", "remove", own, "--yes"); r.code != 0 || strings.Contains(r.out, "moments") {
+		t.Errorf("kp projects remove: %d %s", r.code, r.out)
+	}
 }
 
 // A backup's Podman runs alone, out of the reach of Ctrl-C in the agent's

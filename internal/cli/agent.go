@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -268,23 +267,11 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 		fmt.Fprint(a.Out, "dry run: kingo-pod would start "+name+", "+plan.Show())
 		return nil
 	}
-	// kingo waits for the session, to commit after it (Skizze, "Projekt-Ordner").
-	// The commit before it runs beside the backup, which reads the files
-	// too: the commit writes only .git, which the backup leaves out (code
-	// review of 7o).
-	var before struct {
-		saved project.Saved
-		err   error
-	}
-	var committing sync.WaitGroup
+	// kingo waits for the session, to commit after it (Skizze, "Projekt-Ordner")
 	if s.Commits {
-		committing.Go(func() { before.saved, before.err = project.Save(p.Dir, project.MsgBefore, a.Now(), c.OutOfGit()...) })
+		a.commit(p.Dir, project.MsgBefore, c.OutOfGit()...)
 	}
 	saving := a.sessionBackup(ctx, p, c.OutOfGit(), started)
-	committing.Wait()
-	if s.Commits {
-		a.sayCommit(before.saved, before.err)
-	}
 	a.Log.Info("start", "agent", name, "yolo", yolo, "login", login)
 	code, err := a.Spawn(plan.Dir, plan.Argv[0], plan.Argv, plan.Env)
 	if s.Commits {

@@ -134,3 +134,26 @@ func TestSnapLeavesOutBigFiles(t *testing.T) {
 		t.Errorf("too many, with a file that cannot be read: %v", err)
 	}
 }
+
+// A file that grows between Snap's walk and its sums, or before Pack,
+// counts as it is then: never past MaxCommit together (code review of 7o).
+func TestSnapCountsWhatItReads(t *testing.T) {
+	dir := t.TempDir()
+	grows := filepath.Join(dir, "grows.bin")
+	os.WriteFile(grows, []byte("x"), 0o644)
+	defer func(was func()) { walked = was }(walked)
+	walked = func() { os.Truncate(grows, MaxCommit+1) } // sparse
+	if _, err := Snap(dir); !errors.Is(err, ErrTooMany) {
+		t.Errorf("grown before its sum: %v", err)
+	}
+	walked = func() {}
+	os.Truncate(grows, 1)
+	s, err := Snap(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Truncate(grows, MaxCommit+1)
+	if err := s.Pack(dir, io.Discard); !errors.Is(err, ErrTooMany) {
+		t.Errorf("grown before Pack: %v", err)
+	}
+}

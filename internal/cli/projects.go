@@ -374,12 +374,7 @@ func (a *App) makeProject(l *project.List, np projectToMake) (*project.Project, 
 // commit saves the project's files in git and says what it left out; it
 // never stops a start.
 func (a *App) commit(dir, message string, outOfGit ...string) {
-	a.sayCommit(project.Save(dir, message, a.Now(), outOfGit...))
-}
-
-// sayCommit says what a commit (project.Save) left out, or why it made
-// none.
-func (a *App) sayCommit(s project.Saved, err error) {
+	s, err := project.Save(dir, message, a.Now(), outOfGit...)
 	if err != nil {
 		fmt.Fprintf(a.Err, "! kingo-pod could not commit your files: %v\n", err)
 		a.Log.Info("commit failed", "error", err.Error())
@@ -517,11 +512,11 @@ func (a *App) projectsRemove(want string, yes bool) error {
 }
 
 // ownMoments reports whether p has moments that kp undo saved and that go
-// with it: a project without a course has them in a folder of its own (a
-// course's stay with the course).
+// with it: those of its own folder, from while it had no course, also when
+// it has one now (a course's stay with the course).
 func (a *App) ownMoments(p *project.Project) bool {
 	dir, err := a.ownBackups(p.ID)
-	return p.Course == "" && err == nil && backup.Has(dir)
+	return err == nil && backup.Has(dir)
 }
 
 // removeCourse asks, after the course's project went, whether the course
@@ -580,7 +575,9 @@ func (a *App) forget(l *project.List, id string) error {
 	}
 	os.Remove(a.Places.Written(id))
 	if dir, err := a.ownBackups(id); err == nil { // never with an ID kingo-pod does not make
-		os.RemoveAll(dir)
+		if err := backup.Remove(dir); err != nil {
+			fmt.Fprintf(a.Err, "! kingo-pod could not delete all the moments kp undo saved of this project, in %s: %v\n", a.short(dir), err)
+		}
 	}
 	if a.last() == id {
 		os.Remove(a.lastFile())

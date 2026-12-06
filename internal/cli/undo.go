@@ -235,6 +235,9 @@ func (a *App) save(ctx context.Context, t toBackUp) (backup.About, error) {
 		return backup.About{}, err
 	}
 	<-b.done
+	if b.err == nil && b.about.Empty() { // no moment (code review of 7o)
+		return b.about, errors.New(cmp.Or(sentences(b.about.Missing), "the backup holds nothing"))
+	}
 	return b.about, b.err
 }
 

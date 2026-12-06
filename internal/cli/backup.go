@@ -221,7 +221,7 @@ func (b *backingUp) wait(a *App, what string) {
 	if !b.kept {
 		return
 	}
-	lacks := slices.DeleteFunc(slices.Clone(b.about.Missing), func(m string) bool { return slices.Contains(b.about.Said, m) })
+	lacks := b.about.Unsaid()
 	if len(lacks) == 0 {
 		return
 	}
@@ -329,13 +329,15 @@ func (a *App) ownBackups(id string) (string, error) {
 	return a.Places.ProjectBackups(id), nil
 }
 
-// moments are the backups of the project p, newest first.
+// moments are the backups of the project p, newest first: those that hold
+// something (backup.About.Empty).
 func (a *App) moments(p *project.Project) ([]backup.About, error) {
 	into, err := a.backupsOf(p)
 	if err != nil {
 		return nil, err
 	}
-	return backup.List(into)
+	list, err := backup.List(into)
+	return slices.DeleteFunc(list, backup.About.Empty), err
 }
 
 // lastBackup says when the newest backup of the project p was made, and

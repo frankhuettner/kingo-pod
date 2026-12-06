@@ -143,16 +143,45 @@ type About struct {
 	Same       string            `toml:"same"`              // the sum by which two backups are the same
 	Parts      map[string]string `toml:"parts"`             // file -> the sum of what it holds
 	Missing    []string          `toml:"missing,omitempty"` // what is not in it, and why
-	// Lasting are the keys of what it lacks for a reason that lasts until
-	// the student changes something (MissLasting): "files/too-big".
-	Lasting []string `toml:"lasting,omitempty"`
+	// Lasting is what it lacks for a reason that lasts until the student
+	// changes something (MissLasting): its key ("files/too-big") and its
+	// line in Missing.
+	Lasting map[string]string `toml:"lasting,omitempty"`
 
 	Dir string `toml:"-"` // its folder
-	// Said are the lines of Missing that the newest backup before lacked
-	// too, for the same lasting reason: the student heard them already
-	// (Finish).
+	// Said are the keys of Lasting that the newest backup before had too:
+	// the student heard them already (Finish). Never in a backup the
+	// student asked for, which says every lack.
 	Said []string `toml:"-"`
 }
+
+// Empty reports whether b holds nothing at all: no moment to go back to,
+// only the mark that its lack was said (code review of 7o).
+func (b About) Empty() bool { return len(b.Parts) == 0 }
+
+// Unsaid is what b lacks that the student has not heard yet: Missing
+// without the lines of the keys in Said.
+func (b About) Unsaid() []string {
+	out := slices.Clone(b.Missing)
+	for _, key := range b.Said {
+		if i := slices.Index(out, b.Lasting[key]); i >= 0 {
+			out = slices.Delete(out, i, i+1)
+		}
+	}
+	return out
+}
+
+// lasting is b.Lasting; none without b.
+func (b *About) lasting() map[string]string {
+	if b == nil {
+		return nil
+	}
+	return b.Lasting
+}
+
+// asked reports whether the student asked for a backup of the occasion
+// why, or one is made before kingo changes something on their word.
+func asked(why string) bool { return slices.Contains([]string{Saved, Undo, Load}, why) }
 
 // TooBig is the key of the files' lack when the project's files are too
 // big together (MissLasting).
@@ -182,10 +211,16 @@ func clearStopped(dir string) {
 	}
 }
 
-// Has reports whether dir holds a backup, without reading it.
+// Has reports whether dir holds a backup that holds something (Empty):
+// it reads only until it finds one.
 func Has(dir string) bool {
 	entries, _ := os.ReadDir(dir)
-	return slices.ContainsFunc(entries, isBackup)
+	for _, e := range entries {
+		if b, err := read(filepath.Join(dir, e.Name())); isBackup(e) && err == nil && !b.Empty() {
+			return true
+		}
+	}
+	return false
 }
 
 const aboutFile = "about.toml"
@@ -330,9 +365,8 @@ type Making struct {
 	prev     *About // the newest backup there is
 	unlock   func()
 
-	mu      sync.Mutex
-	about   About
-	lasting map[string]string // key of a lasting lack -> its line in Missing
+	mu    sync.Mutex
+	about About
 }
 
 // Begin starts a backup in dir, the folder of the project's backups (its
@@ -353,7 +387,7 @@ func Begin(dir string, about About) (*Making, error) {
 		unlock()
 		return nil, err
 	}
-	m := &Making{dir: dir, tmp: tmp, unlock: unlock, about: about, lasting: map[string]string{}}
+	m := &Making{dir: dir, tmp: tmp, unlock: unlock, about: about}
 	m.about.Parts = map[string]string{}
 	if list, err := List(dir); err == nil && len(list) > 0 {
 		m.prev = &list[0]
@@ -364,7 +398,9 @@ func Begin(dir string, about About) (*Making, error) {
 // Move puts the backups in from among those in to, while it holds the
 // lock of both: the backups of a project without a course, when it gets
 // one (part 7o). A name that to has already gets a free one, as in Finish.
-// from goes once it is empty; without from there is nothing to move.
+// from stays, with its lock: a Begin that waits for it would else lock a
+// file that is gone. A session that still runs under the project's old
+// view may put one more backup there; the next Move takes it.
 func Move(from, to string) error {
 	if _, err := os.Stat(from); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -391,9 +427,30 @@ func Move(from, to string) error {
 			}
 		}
 	}
-	os.Remove(filepath.Join(from, lockFile))
-	os.Remove(from) // only when empty
 	return nil
+}
+
+// Remove deletes the backups in dir under its lock, then, best effort, the
+// lock and dir: the backups of a project that goes (code review of 7o).
+func Remove(dir string) error {
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	unlock, err := lockDir(dir)
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	errs := []error{err}
+	for _, e := range entries {
+		if e.Name() != lockFile {
+			errs = append(errs, os.RemoveAll(filepath.Join(dir, e.Name())))
+		}
+	}
+	unlock()
+	os.Remove(filepath.Join(dir, lockFile))
+	os.Remove(dir)
+	return errors.Join(errs...)
 }
 
 // Summer reads the bytes of a part and says their sum.
@@ -504,8 +561,10 @@ func (m *Making) MissLasting(key, what string) {
 	m.Miss(what)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.about.Lasting = append(m.about.Lasting, key)
-	m.lasting[key] = what
+	if m.about.Lasting == nil {
+		m.about.Lasting = map[string]string{}
+	}
+	m.about.Lasting[key] = what
 }
 
 // Abort throws away what was made.
@@ -526,16 +585,19 @@ func (m *Making) Finish(now time.Time, spare ...string) (b About, kept bool, err
 	b.Same = same(b)
 	b.Executions = b.Parts[Executions] != ""
 	slices.Sort(b.Missing) // the parts are made at once
-	slices.Sort(b.Lasting)
-	for _, key := range b.Lasting {
-		if m.prev != nil && slices.Contains(m.prev.Lasting, key) {
-			b.Said = append(b.Said, m.lasting[key])
+	for _, key := range slices.Sorted(maps.Keys(b.Lasting)) {
+		if _, had := m.prev.lasting()[key]; had && !asked(b.Why) {
+			b.Said = append(b.Said, key)
 		}
 	}
 	// one the student made, or from before kingo changed something, is
 	// kept by its own rule, even when it holds what the newest holds: the
-	// newest may go sooner (code review of step 4)
-	if m.prev != nil && m.prev.Same == b.Same && !slices.Contains([]string{Saved, Undo, Load}, b.Why) {
+	// newest may go sooner (code review of step 4). One that holds nothing
+	// at all is no moment to go back to (code review of 7o).
+	switch {
+	case asked(b.Why) && b.Empty():
+		return b, false, nil
+	case m.prev != nil && m.prev.Same == b.Same && !asked(b.Why):
 		return *m.prev, false, nil
 	}
 	if err := b.write(m.tmp); err != nil {

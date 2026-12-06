@@ -357,15 +357,29 @@ func TestUndoAfterTheProjectGotACourse(t *testing.T) {
 	name := filepath.Base(list[0].Dir)
 	os.MkdirAll(filepath.Join(l.places.Backups("abp-fmba-2027"), name), 0o700) // the course has that name
 
+	p, _ := projects(t, l).Find(dir, l.places.Home)
+	own := l.places.ProjectBackups(p.ID)
+
 	srv.put("/abp-fmba-2027.kp", buildCourse(t, l, "abp-fmba-2027", "1.0.0", "First version.", "", nil))
-	if r := l.run("", "install", l.tls.URL+"/abp-fmba-2027.kp"); r.code != 0 || strings.Contains(r.err, "moments") {
+	url := l.tls.URL + "/abp-fmba-2027.kp"
+	if os.Getuid() != 0 { // root writes into a read-only folder
+		// the move fails: the moments stay, and the next kp install moves them
+		course := l.places.Backups("abp-fmba-2027")
+		os.Chmod(course, 0o500)
+		r := l.run("", "install", url)
+		os.Chmod(course, 0o700)
+		if r.code != 0 || !strings.Contains(r.err, "They stay in ") || !strings.Contains(r.err, "kingo-pod tries again at the next kp install or kp update of the course.") || !backup.Has(own) {
+			t.Fatalf("install, the move failed: %d %s %s", r.code, r.out, r.err)
+		}
+	}
+	if r := l.run("", "install", url); r.code != 0 || strings.Contains(r.err, "moments") {
 		t.Fatalf("install: %s %s", r.out, r.err)
 	}
 	if list = momentsOf(t, l, dir); len(list) != 1 || filepath.Base(list[0].Dir) != name+"-2" || list[0].Course != "" {
 		t.Fatalf("the course's moments: %+v", list)
 	}
-	if entries, _ := os.ReadDir(l.places.BackupsOfProjects()); len(entries) != 0 {
-		t.Errorf("left behind: %v", entries)
+	if backup.Has(own) {
+		t.Error("a moment left behind")
 	}
 
 	r := l.run("", "undo", dir)

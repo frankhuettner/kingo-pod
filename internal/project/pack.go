@@ -41,6 +41,12 @@ type File struct {
 // at each start.
 var ErrTooMany = errors.New("the files of the project are too big together")
 
+// tooMany is ErrTooMany, with the limit.
+func tooMany() error { return fmt.Errorf("%w. They have more than %d MB", ErrTooMany, MaxCommit>>20) }
+
+// walked runs between Snap's walk and its sums: a test grows a file there.
+var walked = func() {}
+
 // Snap reads which files of dir git would hold: as .gitignore (in every
 // folder) and .git/info/exclude say, without kingo's own lines and the
 // lines in outOfGit, without .git/, links and other files that are no
@@ -90,7 +96,7 @@ func snap(dir string, sums bool, outOfGit []string) (Snapshot, error) {
 			return nil
 		}
 		if total += fi.Size(); total > MaxCommit {
-			return fmt.Errorf("%w. They have more than %d MB", ErrTooMany, MaxCommit>>20)
+			return tooMany()
 		}
 		out.Files = append(out.Files, File{Path: name, Exec: fi.Mode()&0o111 != 0, Size: fi.Size()})
 		return nil
@@ -98,13 +104,19 @@ func snap(dir string, sums bool, outOfGit []string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	walked()
 	// the sums only once the sizes passed: a folder over MaxCommit costs a
-	// walk, not the reading of all its files (code review of 7o)
+	// walk, not the reading of all its files (code review of 7o). What it
+	// read counts again: a file may grow in between.
+	var read int64
 	for i := range out.Files {
 		f := &out.Files[i]
 		if sums {
 			if f.Sum, f.Size, err = fsx.HashIn(root, f.Path); err != nil {
 				return Snapshot{}, err
+			}
+			if read += f.Size; read > MaxCommit {
+				return Snapshot{}, tooMany()
 			}
 		}
 		fmt.Fprintf(h, "%s\x00%t\x00%d\x00%s\n", f.Path, f.Exec, f.Size, f.Sum)
@@ -116,7 +128,7 @@ func snap(dir string, sums bool, outOfGit []string) (Snapshot, error) {
 }
 
 // Pack writes the files of s in dir to w as a tar. A file that changed
-// since Snap goes in as it is now.
+// since Snap goes in as it is now, but never past MaxCommit together.
 func (s Snapshot) Pack(dir string, w io.Writer) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -124,15 +136,16 @@ func (s Snapshot) Pack(dir string, w io.Writer) error {
 	}
 	defer root.Close()
 	tw := tar.NewWriter(w)
+	var total int64
 	for _, file := range s.Files {
-		if err := packOne(tw, root, file); err != nil {
+		if err := packOne(tw, root, file, &total); err != nil {
 			return err
 		}
 	}
 	return tw.Close()
 }
 
-func packOne(tw *tar.Writer, root *os.Root, file File) error {
+func packOne(tw *tar.Writer, root *os.Root, file File, total *int64) error {
 	f, size, err := fsx.OpenIn(root, path.Clean(file.Path))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil // gone since
@@ -141,6 +154,9 @@ func packOne(tw *tar.Writer, root *os.Root, file File) error {
 		return err
 	}
 	defer f.Close()
+	if *total += size; *total > MaxCommit {
+		return tooMany()
+	}
 	mode, when := int64(0o644), time.Time{}
 	if file.Exec {
 		mode = 0o755
