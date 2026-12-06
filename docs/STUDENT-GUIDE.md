@@ -102,9 +102,11 @@ Windows, open **Ubuntu 24.04**. Paste the line and press Enter.
 Never put `sudo` in front of the line. kingo-pod installs everything into
 your home folder and needs no admin password for itself.
 
-**How to answer.** For a question with a text or a list, Enter takes what
-kingo-pod shows. **For a Yes/No question, kingo-pod marks No. Press y to
-say yes.** kingo-pod asks, in this order:
+**How to answer.** Enter takes what kingo-pod shows or marks. For a Yes/No
+question, kingo-pod marks Yes where you go on with what you started, such
+as installing your course. It marks No where something would be deleted,
+replaced or changed for good: there, press y to say yes. kingo-pod asks, in
+this order:
 
 1. **On a Mac:** which entries you want when you right-click a folder in the
    Finder (see [Right-click on a Mac](#right-click-on-a-mac)). Enter keeps
@@ -116,21 +118,23 @@ say yes.** kingo-pod asks, in this order:
    [Touch ID](#touch-id-for-your-keys-on-a-mac)). Space ticks a line, and
    Enter saves.
 3. **Under Ubuntu:** whether it may install the packages that the agent's
-   browser needs. Press y. Ubuntu then asks for your Linux password.
+   browser needs. Press Enter for yes. Ubuntu then asks for your Linux
+   password.
 4. **The course.** kingo-pod shows the course's signature, as a
    fingerprint. If your teacher shared a fingerprint, compare the two. If
    they are the same, the course comes from your teacher. **If they differ,
-   answer No when kingo-pod asks whether to install the course, and tell
-   your teacher.** A course with a password asks for it now, once. Then
-   kingo-pod shows the course's title and version, its apps and the keys it
-   needs, and asks whether to install it. Press y.
+   press n for No when kingo-pod asks whether to install the course, and
+   tell your teacher.** A course with a password asks for it now, once.
+   Then kingo-pod shows the course's title and version, its apps and the
+   keys it needs, and asks whether to install it. Press Enter for yes.
 5. **Where the course's project should be.** Press Enter for the folder
    that kingo-pod shows, such as `~/abp-fmba-2027`.
 6. **Your course key from OpenRouter,** if the course needs one. Paste it
    and press Enter. You see stars or dots in place of the key: that is on
-   purpose.
+   purpose. If you added a key before, kingo-pod asks whether to use it:
+   press Enter for yes.
 7. **Under Ubuntu, for a course with apps:** whether it may install Podman.
-   Press y, and type your Linux password if Ubuntu asks for it.
+   Press Enter for yes, and type your Linux password if Ubuntu asks for it.
 
 **What it does.** kingo-pod gets Claude Code, OpenCode, the sandbox and a
 browser for the agent. It makes your project, the folder for your work. For
@@ -309,7 +313,7 @@ Podman's machine restarts, and the apps stop for about a minute; kingo-pod
 starts them again. **It stops all your containers in Podman,** also those
 that are not kingo-pod's, for example of another course or project of
 yours. Those do not start again by themselves. kingo-pod names them before
-it asks.
+it asks, and marks No: press y to go on.
 
 The addresses stay the same for the whole course. On Windows, open them in
 your Windows browser.
@@ -378,7 +382,7 @@ and after each session.
 | What you see | What to do |
 |---|---|
 | `command not found: kpc` or `kp` | Open a new terminal window (on Windows: a new Ubuntu window). Only a new window knows kingo-pod's commands. |
-| The apps need Podman, which is not on this laptop | On a Mac, get Podman from its installer (see [On a Mac](#on-a-mac-podman-once)). Under Ubuntu, `kp up` offers to install it: press y. Then run `kp up`. |
+| The apps need Podman, which is not on this laptop | On a Mac, get Podman from its installer (see [On a Mac](#on-a-mac-podman-once)). Under Ubuntu, `kp up` offers to install it: press Enter for yes. Then run `kp up`. |
 | kingo-pod installed Podman, but the apps need a newer one | Your Ubuntu is older than 24.04. Install Ubuntu 24.04 (see [On Windows](#on-windows-ubuntu-once)), open **Ubuntu 24.04** from the Start menu, and paste kingo-pod's line there. |
 | A port is taken by another program on this laptop | Stop that program, for example your own n8n or Langflow, then run `kp up`. |
 | Windows will not turn on WSL ("Virtual Machine Platform") | Virtualization is off in your laptop's firmware. Restart, open the firmware setup (often F2, F10 or Del while the laptop starts), turn on **Virtualization** (Intel VT-x, AMD-V or SVM), save, and run the PowerShell line again. |
@@ -497,31 +501,25 @@ FileVault.
 ## Hand in and share
 
 `kp projects` → your project → **Pack into one file** puts your project into
-one zip file: your files, n8n's workflows and Langflow's flows. kingo-pod
-names the file when it is done. Hand it in, share it with your team, or take
-it to a new laptop. kingo-pod packs nothing if one of your keys is in it.
+one zip file in your Downloads folder: your files, n8n's workflows and
+Langflow's flows. On Windows, it goes into your Windows Downloads folder,
+where File Explorer shows it. kingo-pod names the file when it is done.
+Hand it in, share it with your team, or take it to a new laptop. kingo-pod
+packs nothing if one of your keys is in it.
 
-**Load a packed file** (in the same menu) asks for the file, and puts it
-into a project of the same course. kingo-pod saves the project first, so
-`kp undo` brings it back. A file of yours that differs from the packed one
-goes to the folder `kingo-saved/` in your project.
+**Load a packed file** (in the same menu) lists the packed files of your
+course in your Downloads folder, the newest first. On Windows, it looks in
+your Windows Downloads folder too, so a file from your teammate that you
+downloaded in Windows is in the list. Pick the file. For a file somewhere
+else, pick **Another file …** and type where it is. kingo-pod saves the
+project first, so `kp undo` brings it back. A file of yours that differs
+from the packed one goes to the folder `kingo-saved/` in your project.
 
 The same in one line: pack with `kp projects pack ~/abp-fmba-2027`, and load
 with `kp projects load`, then the file and the project's folder, for example
-`kp projects load ~/Downloads/<the file>.zip ~/abp-fmba-2027`.
-
-**On Windows,** the packed file lands in Ubuntu, in your Ubuntu home folder
-(or in its `Downloads` folder, if Ubuntu has one). To see it in File
-Explorer, open your home folder with this line:
-
-```sh
-cd ~ && explorer.exe .
-```
-
-A file from your teammate, which you downloaded in Windows, is in your
-Windows folder `Downloads`. In Ubuntu, that folder is
-`/mnt/c/Users/<your Windows name>/Downloads/`. Give this path, with the
-file's name, when **Load a packed file** asks for the file.
+`kp projects load ~/Downloads/<the file>.zip ~/abp-fmba-2027`. On Windows,
+your Windows Downloads folder is `/mnt/c/Users/<your Windows name>/Downloads`
+in Ubuntu.
 
 ## Take kingo-pod off your laptop
 
