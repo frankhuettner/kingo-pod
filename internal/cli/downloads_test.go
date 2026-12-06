@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -200,12 +201,17 @@ func writePacked(t *testing.T, path, course string, when, mod time.Time) {
 }
 
 // menuKeys answers a menu: first, then Enter as often as asked; then the end.
+// A menu that has its answer may still be in a read while the next
+// question reads: both go through mu.
 type menuKeys struct {
+	mu    sync.Mutex
 	first string
 	n     int
 }
 
 func (k *menuKeys) Read(p []byte) (int, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	switch {
 	case k.first != "":
 		n := copy(p, k.first)
