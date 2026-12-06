@@ -64,7 +64,7 @@ func (a *App) setupCmds() []*cobra.Command {
 }
 
 // dataGoes says what kp uninstall --keys-and-data deletes.
-const dataGoes = "This deletes your keys, the agents' logins and settings, the list of your projects, " +
+const dataGoes = "This deletes your keys and the models chosen for them, the agents' logins and settings, the list of your projects, " +
 	"the moments kp undo saved of your projects without a course, and kingo-pod's settings. A new kingo-pod starts from scratch then."
 
 // setup runs kp setup; touch is "on" or "off" for Touch ID on the keys
