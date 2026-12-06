@@ -401,6 +401,13 @@ type Built struct {
 	// build tells the password from a typo without keeping the password.
 	PasswordCheck string            `toml:"password-check,omitempty"`
 	Files         map[string]string `toml:"files"` // path → SHA-256 (hex)
+	// Model and Context are the model of the course's key and its context
+	// as OpenRouter confirmed them at this build (part 7q): the next build
+	// asks again only when they change, so that it works offline too.
+	// Only a course that names a model has them, and only a kp that knows
+	// models builds such a course.
+	Model   string `toml:"model,omitempty"`
+	Context int    `toml:"context,omitempty"`
 }
 
 const builtHeader = `# kp course build wrote this file. It remembers the last course package:

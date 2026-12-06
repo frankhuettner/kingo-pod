@@ -19,17 +19,29 @@ var ErrRejected = errors.New("the provider does not accept this key")
 // ErrOffline means kingo got no answer in time; the key may be fine.
 var ErrOffline = errors.New("the provider did not answer")
 
+// get asks url, with the header lines given in pairs (name, value); no
+// answer is ErrOffline. The caller closes the body.
+func get(ctx context.Context, client *http.Client, url string, header ...string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrOffline, errors.Unwrap(err))
+	}
+	return resp, nil
+}
+
 // CheckOpenRouter asks OpenRouter about a key and returns its credit.
 // The key goes only into the Authorization header of this one request.
 func CheckOpenRouter(ctx context.Context, client *http.Client, url, value string) (Credit, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	resp, err := get(ctx, client, url, "Authorization", "Bearer "+value)
 	if err != nil {
 		return Credit{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+value)
-	resp, err := client.Do(req)
-	if err != nil {
-		return Credit{}, fmt.Errorf("%w: %v", ErrOffline, errors.Unwrap(err))
 	}
 	defer resp.Body.Close()
 	switch {

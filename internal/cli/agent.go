@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -167,9 +168,30 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	started.wait(ctx, a)
 	// kingo's files again at each start: new briefing files and skills,
 	// and the course's
-	c, err := a.ensure(p)
+	c, spec, err := a.ensure(p)
 	if err != nil {
 		return err
+	}
+	// the courses on this laptop, read once: their apps' ports, and the
+	// model of the key, with the project's course as ensure took it, so
+	// that a version that came just now counts (simplify of 7q)
+	onLaptop := a.coursesHere()
+	if !login {
+		forModel := maps.Clone(onLaptop)
+		if p.Course != "" {
+			forModel[p.Course] = spec
+		}
+		// a models.toml kp cannot read stops only a start with a key of
+		// one's own, whose model it names (final code review of 7q)
+		ms, err := a.loadModels(l, func() map[string]*course.Spec { return forModel })
+		km := ms.of(key, p)
+		switch {
+		case km.From == fromBroken:
+			return err
+		case err != nil:
+			fmt.Fprintf(a.Err, "! %v.\n", err)
+		}
+		req.Model = km.Model
 	}
 	if err := a.saveProjects(l); err != nil {
 		return err
@@ -207,7 +229,7 @@ func (a *App) startAgent(ctx context.Context, name string, yolo, login bool, arg
 	case p.Browser:
 		fmt.Fprintln(a.Err, "! The agent starts without its browser this time: kingo-pod could not set it up (see above).")
 	}
-	appPorts := a.appPorts()
+	appPorts := appPorts(onLaptop)
 	port := 0
 	if name == "opencode" {
 		// as late as can be: until the server takes it, another program could
@@ -410,12 +432,11 @@ func (a *App) psqlFor(self string) string {
 // there: the usual ones (tools.AppPorts), and those of the apps of every
 // course on this laptop, with its port-offset. Another course's apps may
 // run while this project's agent works.
-func (a *App) appPorts() []int {
+func appPorts(courses map[string]*course.Spec) []int {
 	ports := slices.Clone(tools.AppPorts)
-	entries, _ := os.ReadDir(a.Places.Courses())
-	for _, e := range entries {
-		if in, err := course.Installed(a.Places.Courses(), e.Name()); err == nil && in != nil && in.Spec.HasApps() {
-			ports = append(ports, apps.Ports(in.Spec.PortOffset)...)
+	for _, s := range courses {
+		if s != nil && s.HasApps() {
+			ports = append(ports, apps.Ports(s.PortOffset)...)
 		}
 	}
 	slices.Sort(ports)

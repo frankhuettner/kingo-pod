@@ -17,7 +17,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
 	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/machine"
@@ -98,6 +97,7 @@ type looked struct {
 	projects *project.List
 	keys     *keys.File
 	checks   keys.Checks
+	models   *models // the model of each key
 	settings settings.Settings
 	setUp    bool // kingo setup ran (it writes the settings)
 
@@ -179,7 +179,10 @@ func (a *App) look(ctx context.Context, wait time.Duration, sizes bool) *looked 
 	}
 	if lk.keys, lk.checks, err = a.loadKeys(); err != nil {
 		lk.keys, lk.checks, lk.keysBroken = &keys.File{}, keys.Checks{}, true
-		broken("your keys", a.Places.KeysFile(), err, `Correct the file, or move it away and add your key again: kp keys add "course key"`)
+		broken("your keys", a.Places.KeysFile(), err, "Correct the file, or move it away and add your key again: "+addCourseKey)
+	}
+	if lk.models, err = a.loadModels(lk.projects, nil); err != nil {
+		lk.broken = append(lk.broken, finding{bad, err.Error()})
 	}
 	if lk.settings, err = settings.Load(a.Places.SettingsFile()); err != nil {
 		lk.settings, lk.settingsBroken = settings.Defaults(), true
@@ -395,10 +398,13 @@ func (a *App) writeStatus(w io.Writer, lk *looked) {
 		row("kpc opens", a.opensNothing(lk))
 	}
 	if len(lk.keys.Keys) > 0 {
-		if k := lk.key; k != nil && k.Kind == "anthropic" {
+		switch k := lk.key; {
+		case k != nil && k.Kind == "anthropic":
 			row("AI", "Claude's models through Anthropic, paid with your key")
-		} else {
-			row("AI", agent.ModelName+", paid with your key")
+		case k != nil:
+			row("AI", lk.models.of(*k, lk.p).String()+", paid with your key")
+		default: // kpc asks which key: the model of one of one's own
+			row("AI", lk.models.inProject(lk.p).String()+", paid with your key")
 		}
 		if lk.login {
 			row("", "with kpcl: your own Claude account")

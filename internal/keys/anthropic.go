@@ -20,15 +20,9 @@ var ErrWorkspace = errors.New("Anthropic wants the workspace of this key in each
 // credit. The key goes only into the Authorization header of this one
 // request, as nono puts it into Claude Code's.
 func CheckAnthropic(ctx context.Context, client *http.Client, url, value string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	resp, err := get(ctx, client, url, "Authorization", "Bearer "+value, "anthropic-version", "2023-06-01")
 	if err != nil {
 		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+value)
-	req.Header.Set("anthropic-version", "2023-06-01")
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrOffline, errors.Unwrap(err))
 	}
 	resp.Body.Close()
 	switch resp.StatusCode {

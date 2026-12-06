@@ -521,7 +521,7 @@ students get the release only then.
 | Place | What |
 |---|---|
 | `~/.local/bin/kp` | the program |
-| `~/.config/kingo-pod/` | `settings.toml`, `keys.toml` (readable by you only; with Touch ID each key locked); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
+| `~/.config/kingo-pod/` | `settings.toml`, `keys.toml` (readable by you only; with Touch ID each key locked), `models.toml` (the models chosen for your keys); `courses.toml`, `course-keys/`; `apps/<course>.toml`: the passwords and keys of a course's apps, made on this laptop |
 | `~/.local/share/kingo-pod/` | `programs/`: fixed copies of nono, Claude Code, OpenCode, the browser, Node.js, playwright-core, and `tools/`, look and clickthrough as kingo-pod wrote them, and psql, a link to `kp`; `projects.toml`, the list of projects; `agents/<agent>/<project ID>/`: the agents' settings, login and data; `backups/<course>/` and `backups/projects/<project ID>/`: the backups of a course's project and of a project without a course, which the sandbox does not reach |
 | `~/.local/state/kingo-pod/` | `kingo-pod.log`, `last-project`; `sandbox/<project ID>/`: the sandbox profiles; `apps/lock`: one kingo-pod at a time starts or stops apps |
 | `~/.cache/kingo-pod/` | downloads; `agents/<agent>/<project ID>/`: the agents' temp files and caches (delete them between sessions only); `right-click/`: the file Terminal opens for a right-click entry, which removes itself |
@@ -568,6 +568,44 @@ repository kingo-pod does not commit.
 
 Each project has its key for the model; with one key there is nothing to
 choose, with more `kp projects` or `--key` picks it.
+
+A course key, the OpenRouter key kp names "course key" (or "course key
+2", …) and tells students to use, takes the course's model: that of the
+course whose project takes it, or of the one course kp installed on the
+laptop (a teacher's preview does not count), else GLM 5.3 Flash. The
+course pays, so `kp keys` refuses another model for it.
+A course names its model in the line of its key, with how many tokens the
+model holds (a student's kp needs no network for it at a start):
+
+```toml
+[keys]
+openrouter = { for = ["agents"], model = "openai/gpt-oss-20b", context = 131072 }
+```
+
+`kp course build` checks both at OpenRouter, and again only when they
+changed since the last build (`.kingo-pod-built` remembers them). It
+refuses a model that no provider at OpenRouter serves with zero data
+retention (OpenRouter's list `/api/v1/endpoints/zdr`, without Safety
+Retention): the course's key must not send students' work to a provider
+that keeps it, as GLM does not.
+
+Every other OpenRouter key is the student's own. A model chosen for it
+counts in every project, also in a course's: `kp keys add <name> --model
+<ID>`, `kp keys model <name> <ID>` (`default` takes the choice back), or
+`kp keys` → the key → "Choose its model". Without a choice it takes the
+course's model in a course's project and GLM 5.3 Flash elsewhere. kp looks
+the ID up in OpenRouter's list of models, which anyone may read (the
+request carries no key), and refuses a model without tools, one that
+kpc or kpo cannot reach (one key serves both), one that holds fewer than
+100000 tokens (so that Claude Code always takes kp's window for
+compacting), and one that writes fewer than 32000 in one answer (OpenCode
+asks for that many). For a model that no provider serves with zero data
+retention, it says that the providers may keep what the agent sends, and
+takes it: the key is the student's. The choices live in
+`~/.config/kingo-pod/models.toml`, by the key's name, with the model's
+name and context, so a start needs no network; `keys.toml` stays as an
+older kp reads it, and no agent reaches either file. A session compacts at
+what the model holds, at 200000 tokens at most, as with GLM.
 
 ## Your Claude login
 

@@ -415,10 +415,28 @@ see how much it may still spend), to replace it or to remove it.
 **+ Add a key** adds one. kingo-pod checks each new key with its provider
 first.
 
-In the course, Claude Code and OpenCode use the model **GLM 5.3 Flash**,
-through **OpenRouter**, and your **course key** pays. kingo-pod sets this
-model at every start. With an OpenRouter key, the agents always use the
-course's model.
+In the course, Claude Code and OpenCode use the course's model through
+**OpenRouter**, and your **course key** pays. The model is **GLM 5.3
+Flash**, unless your teacher chose another one. Your course key always
+takes the course's model.
+
+With an OpenRouter key of your own, you can choose another model. Copy its
+ID from <https://openrouter.ai/models>, such as
+`anthropic/claude-sonnet-5.5`, and add the key with it:
+
+```sh
+kp keys add "my own" --model anthropic/claude-sonnet-5.5
+```
+
+kingo-pod checks that the agents can work with the model, and asks which
+of your projects should use the new key. For the course's project, run
+`kp projects`, pick it and choose **Choose its keys**. For a key you have
+already: run `kp keys`, pick the key and choose **Choose its model**.
+`kp keys` shows each key's model. Your key pays for the model, and a large
+model costs more for each question. kingo-pod tells you when the
+providers of a model may keep what your agent sends. A key of your own without a model
+takes the course's model in the course's project, and GLM 5.3 Flash
+elsewhere.
 
 For Claude's models, there are two ways. Both work only for Claude Code;
 OpenCode stays with OpenRouter.

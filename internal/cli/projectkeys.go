@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
 	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 )
@@ -18,8 +17,8 @@ import (
 // "Agents use: …"; plan of step 3, part 3k).
 
 // agentKinds are the kinds of key the agent can use: Claude Code takes
-// OpenRouter's (GLM, the course's model) and Anthropic's (Claude's models);
-// OpenCode only OpenRouter's.
+// OpenRouter's (the course's model, or the key's: models.of) and
+// Anthropic's (Claude's models); OpenCode only OpenRouter's.
 func agentKinds(agent string) []string {
 	if agent == "claude" {
 		return keys.ForAgents
@@ -113,7 +112,7 @@ func keyLabel(k keys.Key) string {
 // take.
 func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) error {
 	if len(f.Keys) == 0 {
-		fmt.Fprintln(a.Out, "You have no keys yet. Add one: kp keys add \"course key\"")
+		fmt.Fprintln(a.Out, "You have no keys yet. Add one: "+addCourseKey)
 		return nil
 	}
 	var list []choice
@@ -139,10 +138,11 @@ func (a *App) projectKeys(l *project.List, p *project.Project, f *keys.File) err
 	p.Keys = chosen
 	p.Agents = ""
 	if both := agentChoices(p); len(both) > 1 {
+		ms, _ := a.loadModels(l, nil) // a broken models.toml: the labels say so
 		var list []choice
 		for _, kind := range both {
 			k, _ := f.Find(p.Keys[kind])
-			list = append(list, choice{agentLabel(kind, k.Name), kind})
+			list = append(list, choice{agentLabel(kind, k.Name, ms.of(k, p)), kind})
 		}
 		kind, err := a.choose(fmt.Sprintf("%s has keys for two kinds of model. Which should the agents use?", p.Name), list)
 		if err != nil {
@@ -215,12 +215,15 @@ func agentChoices(p *project.Project) []string {
 	return out
 }
 
-// agentLabel says what the agents get with a key of kind.
-func agentLabel(kind, name string) string {
-	switch kind {
-	case "openrouter":
-		return fmt.Sprintf("OpenRouter's: the course's model, %s (key %q)", agent.ModelName, name)
-	case "anthropic":
+// agentLabel says what the agents get with a key of kind, the key name;
+// with an OpenRouter key, the model m.
+func agentLabel(kind, name string, m keyModel) string {
+	switch {
+	case kind == "openrouter" && m.Course != "":
+		return fmt.Sprintf("OpenRouter's: the course's model, %s (key %q)", m, name)
+	case kind == "openrouter":
+		return fmt.Sprintf("OpenRouter's: %s (key %q)", m, name)
+	case kind == "anthropic":
 		return fmt.Sprintf("Anthropic's: Claude's models, for Claude Code; OpenCode takes OpenRouter's (key %q)", name)
 	}
 	return fmt.Sprintf("%s (key %q)", keys.KindName(kind), name)
@@ -284,4 +287,4 @@ func giveKey(p *project.Project, k keys.Key) {
 }
 
 // errOnlyAnthropic: ko found only Anthropic keys, which OpenCode cannot take.
-var errOnlyAnthropic = errors.New("OpenCode takes only an OpenRouter key, and you have none yet. Claude Code takes your Anthropic key, so you can start it with kpc. Or add an OpenRouter key: kp keys add \"course key\"")
+var errOnlyAnthropic = errors.New("OpenCode takes only an OpenRouter key, and you have none yet. Claude Code takes your Anthropic key, so you can start it with kpc. Or add an OpenRouter key: " + addCourseKey)

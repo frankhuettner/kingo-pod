@@ -45,8 +45,12 @@ type App struct {
 
 	HTTP          *http.Client
 	OpenRouterURL string
-	AnthropicURL  string
-	Now           func() time.Time
+	// ModelsURL is OpenRouter's list of models (keys.LookUpModel), ZDRURL
+	// its list of endpoints without data retention (keys.KeepsNothing)
+	ModelsURL    string
+	ZDRURL       string
+	AnthropicURL string
+	Now          func() time.Time
 	// DiskEncrypted says whether the disk is encrypted: FileVault on a Mac,
 	// BitLocker under WSL (diskCheck); ask it through disk, once per run.
 	DiskEncrypted func(context.Context) diskState
@@ -118,6 +122,8 @@ func Main() int {
 		In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Getenv: os.Getenv, Places: p, Log: log,
 		HTTP:          &http.Client{},
 		OpenRouterURL: testURL(os.Getenv, "KINGO_OPENROUTER_URL", keys.OpenRouterURL),
+		ModelsURL:     keys.OpenRouterModelsURL,
+		ZDRURL:        keys.ZDREndpointsURL,
 		AnthropicURL:  testURL(os.Getenv, "KINGO_ANTHROPIC_URL", keys.AnthropicURL),
 		Now:           time.Now,
 		GOOS:          runtime.GOOS,

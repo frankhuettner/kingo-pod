@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,6 +30,29 @@ const (
 	anthropicKey = "sk-ant-api03-0123456789abcdef0123456789abcdefAb12"
 	workspaceKey = "sk-ant-api03-ffffffffffffffffffffffffffffffffWs99"
 )
+
+// fakeModels is OpenRouter's list of models, as the fake OpenRouter gives
+// it (part 7q): models the agents can take, one only for batches, one
+// without tools and one too small.
+const fakeModels = `{"data":[
+{"id":"z-ai/glm-5.3-flash","name":"Z.ai: GLM 5.3 Flash","context_length":1048576,"top_provider":{"context_length":1048576},"supported_parameters":["max_tokens","tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"openai/gpt-oss-20b","name":"OpenAI: gpt-oss-20b","context_length":131072,"top_provider":{"context_length":131072},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"anthropic/claude-sonnet-5.5","name":"Anthropic: Claude Sonnet 5.5","context_length":1000000,"top_provider":{"context_length":1000000},"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"anthropic/claude-sonnet-5.5:batch","name":"Anthropic: Claude Sonnet 5.5 (batch)","context_length":1000000,"supported_parameters":["tools"],"endpoints":["/api/v1/batches"]},
+{"id":"mistralai/pixtral-large-2502","name":"Mistral: Pixtral Large","context_length":131072,"supported_parameters":["max_tokens"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"tiny/small-8k","name":"Tiny 8k","context_length":8192,"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"mid/64k","name":"Mid 64k","context_length":65536,"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]},
+{"id":"keeps/everything","name":"Keeps Everything","context_length":200000,"supported_parameters":["tools"],"endpoints":["/api/v1/chat/completions","/api/v1/messages"]}
+]}`
+
+// fakeZDR is OpenRouter's list of endpoints without data retention: none
+// for keeps/everything.
+const fakeZDR = `{"data":[
+{"model_id":"z-ai/glm-5.3-flash","safety_retention":false,"supported_parameters":["tools"]},
+{"model_id":"openai/gpt-oss-20b","safety_retention":false,"supported_parameters":["tools"]},
+{"model_id":"anthropic/claude-sonnet-5.5","safety_retention":false,"supported_parameters":["tools"]},
+{"model_id":"keeps/everything","safety_retention":true,"supported_parameters":["tools"]}
+]}`
 
 // laptop is one fake laptop: a home folder that lasts across commands,
 // and a fake OpenRouter.
@@ -59,6 +83,9 @@ type laptop struct {
 	podman    apps.Runner                                                            // nil: no Podman on this laptop
 	enclave   keys.Enclave                                                           // Touch ID's stand-in (part 7d); nil: the real one
 	sockets   string                                                                 // the folder of the sessions' sockets; "": kp's
+	models    string                                                                 // OpenRouter's list of models; "": the fake one
+	lookup    func()                                                                 // what happens while kp looks up a model
+	zdr       string                                                                 // OpenRouter's endpoints without data retention; "": the fake one
 }
 
 func newLaptop(t *testing.T) *laptop {
@@ -70,7 +97,23 @@ func newLaptop(t *testing.T) *laptop {
 	if err != nil {
 		t.Fatal(err)
 	}
+	lap := &laptop{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/models" { // OpenRouter's, for anyone: no key in the request
+			if r.Header.Get("Authorization") != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if l := lap; l.lookup != nil {
+				l.lookup()
+			}
+			fmt.Fprint(w, fakeModels)
+			return
+		}
+		if r.URL.Path == "/api/v1/endpoints/zdr" {
+			fmt.Fprint(w, fakeZDR)
+			return
+		}
 		if r.URL.Path == "/v1/models" { // Anthropic's
 			switch {
 			case r.Header.Get("anthropic-version") == "":
@@ -93,9 +136,10 @@ func newLaptop(t *testing.T) *laptop {
 	t.Cleanup(srv.Close)
 	// no question to GitHub: nothing answers here (TestStatus… name their own)
 	env := map[string]string{"KINGO_UPDATE_FROM": "http://127.0.0.1:1/install.sh"}
-	return &laptop{t: t, places: p, srv: srv, encrypted: true, env: env, goos: "darwin", cwd: p.Home,
+	*lap = laptop{t: t, places: p, srv: srv, encrypted: true, env: env, goos: "darwin", cwd: p.Home,
 		machine: machine.Info{Kind: "Mac", System: "macOS 27.2.1", Chip: "Apple M3", Cores: 8,
 			MemTotal: 16 << 30, MemUsed: 8 << 30, DiskTotal: 500e9, DiskFree: 200e9}}
+	return lap
 }
 
 // localOnly is a client that reaches this laptop only: no test downloads
@@ -156,11 +200,13 @@ func (l *laptop) newApp(stdin string, out, errb *bytes.Buffer, log *slog.Logger)
 		In: strings.NewReader(stdin), Out: out, Err: errb,
 		Getenv: func(k string) string { return l.env[k] }, Places: l.places, Log: log,
 		HTTP: localOnly(l.client()), OpenRouterURL: l.srv.URL, AnthropicURL: l.srv.URL + "/v1/models",
-		Now:     func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
-		GOOS:    l.goos,
-		WSL:     l.wsl,
-		Cwd:     func() (string, error) { return l.cwd, nil },
-		Environ: func() []string { return l.parent },
+		ModelsURL: cmp.Or(l.models, l.srv.URL+"/api/v1/models"),
+		ZDRURL:    cmp.Or(l.zdr, l.srv.URL+"/api/v1/endpoints/zdr"),
+		Now:       func() time.Time { return time.Date(2027, 3, 2, 11, 40, 0, 0, time.Local) },
+		GOOS:      l.goos,
+		WSL:       l.wsl,
+		Cwd:       func() (string, error) { return l.cwd, nil },
+		Environ:   func() []string { return l.parent },
 		Spawn: func(dir, path string, argv, env []string) (int, error) {
 			l.exec, l.execEnv, l.execDir = argv, env, dir
 			if l.during != nil {

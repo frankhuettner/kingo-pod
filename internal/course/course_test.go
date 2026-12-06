@@ -37,6 +37,17 @@ func TestParseGood(t *testing.T) {
 	}
 }
 
+// The course's key may name the model of its agents (part 7q).
+func TestParseModel(t *testing.T) {
+	s, err := Parse([]byte(strings.Replace(good, `openrouter = { for = ["agents", "langflow"] }`, `openrouter = { for = ["agents", "langflow"], model = "openai/gpt-oss-20b", context = 131072 }`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if use := s.Keys["openrouter"]; use.Model != "openai/gpt-oss-20b" || use.Context != 131072 {
+		t.Errorf("%+v", use)
+	}
+}
+
 func TestStarterIsGood(t *testing.T) {
 	files := Starter("abp-fmba-2027", 2026)
 	s, err := Parse([]byte(files[SpecFile]))
@@ -128,6 +139,14 @@ func TestParseErrors(t *testing.T) {
 		{head + "\n[keys]\nopenrouter = { for = [\"agents\", \"agents\"] }\n", `on line 6 of kingo-pod-course.toml, the key openrouter names "agents" twice`},
 		{head + "\n[keys]\nopenrouter = { for = [\"chat\"] }\n", `on line 6 of kingo-pod-course.toml, the key openrouter is for "chat", which kingo-pod does not know. A key can be for one of these: "agents", "langflow", "n8n"`},
 		{head + "\n[keys]\nopenrouter = {}\n", "on line 6 of kingo-pod-course.toml, say who uses the key openrouter"},
+		// the model of the course's key (part 7q)
+		{head + "\n[keys]\nopenrouter = { for = [\"agents\"], context = 131072 }\n", `on line 6 of kingo-pod-course.toml, the key openrouter names a context but no model`},
+		{head + "\n[keys]\nnaver = { for = [\"n8n\"], model = \"openai/gpt-oss-20b\", context = 131072 }\n", "on line 6 of kingo-pod-course.toml, only the key openrouter can name a model for the agents, not the key naver"},
+		{head + "\n[keys]\nopenrouter = { for = [\"n8n\"], model = \"openai/gpt-oss-20b\", context = 131072 }\n", `on line 6 of kingo-pod-course.toml, the key openrouter names a model for the agents, but it is not for the agents`},
+		{head + "\n[keys]\nopenrouter = { for = [\"agents\"], model = \"gpt oss\", context = 131072 }\n", `on line 6 of kingo-pod-course.toml, "gpt oss" is not the ID of a model`},
+		{head + "\n[keys]\nopenrouter = { for = [\"agents\"], model = \"openai/gpt-oss-20b\", context = 8192 }\n", "on line 6 of kingo-pod-course.toml, the context of the model openai/gpt-oss-20b must be between 100000 and 10000000 tokens, not 8192"},
+		{head + "\n[keys]\nopenrouter = { for = [\"agents\"], model = \"openai/gpt-oss-20b\", context = 20000000 }\n", "must be between 100000 and 10000000 tokens, not 20000000"},
+		{head + "\n[keys]\nopenrouter = { for = [\"agents\"], model = \"openai/gpt-oss-20b\" }\n", "on line 6 of kingo-pod-course.toml, the key openrouter names the model openai/gpt-oss-20b, but not how many tokens it holds. Write it beside the model, such as context = 131072"},
 		{head + "\n[keys]\nOpenRouter = { for = [\"n8n\"] }\n", `on line 6 of kingo-pod-course.toml, "OpenRouter" cannot name a kind of key`},
 		{head + "\n[keys.openrouter]\nfor = [\"chat\"]\n", `on line 6 of kingo-pod-course.toml, the key openrouter is for "chat"`},
 		{head + "\n[gitignore]\nlines = [\"data/\", \"!.env\"]\n", `on line 6 of kingo-pod-course.toml, the line "!.env" in [gitignore] starts with !`},

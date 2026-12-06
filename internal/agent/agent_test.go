@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
 	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
@@ -53,9 +54,17 @@ func TestPrepareReplacesLinks(t *testing.T) {
 // reaches no agent.
 func TestBuildRefusesKeyKinds(t *testing.T) {
 	e := Env{ServerPort: 4096}
+	gpt := keys.Model{ID: "openai/gpt-oss-20b", Context: 131072}
 	for _, r := range []Request{
 		{Agent: "opencode", KeyID: "claude", KeyKind: "anthropic", ID: "abcdefghij"},
 		{Agent: "claude", KeyID: "naver", KeyKind: "naver", ID: "abcdefghij"},
+		// a model of OpenRouter only with an OpenRouter key, and only one
+		// whose ID goes into JSON and the environment as it is (part 7q)
+		{Agent: "claude", KeyID: "claude", KeyKind: "anthropic", ID: "abcdefghij", Model: gpt},
+		{Agent: "claude", Login: true, ID: "abcdefghij", Model: gpt},
+		{Agent: "claude", KeyID: "or", KeyKind: "openrouter", ID: "abcdefghij", Model: keys.Model{ID: "openai/gpt\"oss", Context: 131072}},
+		{Agent: "opencode", KeyID: "or", KeyKind: "openrouter", ID: "abcdefghij", Model: keys.Model{ID: "{env:HOME}/x", Context: 131072}},
+		{Agent: "claude", KeyID: "or", KeyKind: "openrouter", ID: "abcdefghij", Model: keys.Model{ID: "openai/gpt-oss-20b", Context: 8192}},
 	} {
 		if _, err := Build(r, e); err == nil {
 			t.Errorf("%+v: no error", r)

@@ -440,7 +440,7 @@ func (a *App) courseProject(ctx context.Context, name string, spec *course.Spec,
 			fmt.Fprintf(a.Err, "kingo-pod found the project %s in its new folder, %s.\n", p.Name, a.short(p.Dir))
 		}
 		p.Course = name
-		if _, err := a.ensure(p); err != nil {
+		if _, _, err := a.ensure(p); err != nil {
 			return nil, err
 		}
 	default:
@@ -611,11 +611,12 @@ func (a *App) courseKeys(ctx context.Context, spec *course.Spec) ([]keys.Key, er
 
 // newKeyName is the name for a new key of kind: "course key" for
 // OpenRouter's, as the workbooks call it, else "<kind> key"; with a number
-// when the name is taken.
+// when the name is taken. Such an OpenRouter key takes the course's model
+// (isCourseKey).
 func newKeyName(f *keys.File, kind string) string {
 	base := kind + " key"
 	if kind == "openrouter" {
-		base = "course key"
+		base = courseKeyName
 	}
 	name := base
 	for i := 2; ; i++ {

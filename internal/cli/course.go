@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/update"
 	"github.com/frankhuettner/kingo-pod/v2/internal/version"
 )
@@ -46,7 +48,7 @@ func (a *App) courseCmd() *cobra.Command {
 		Args: cobra.MaximumNArgs(1),
 	}
 	password := build.Flags().Bool("password", false, "lock the course with a password, or give it a new one")
-	build.RunE = func(_ *cobra.Command, args []string) error { return a.courseBuild(args, *password) }
+	build.RunE = func(c *cobra.Command, args []string) error { return a.courseBuild(c.Context(), args, *password) }
 	preview := &cobra.Command{
 		Use:   "preview [<folder>]",
 		Short: "see the course as your students will, in a preview project",
@@ -123,7 +125,7 @@ func (a *App) sayNewKey(name, keyPath string) {
 // 3b): it shows what is new since the last file and asks, signs with the
 // teacher's key, and with --password, or if the last file had one,
 // encrypts. .kingo-built remembers the file for the next build.
-func (a *App) courseBuild(args []string, newPassword bool) error {
+func (a *App) courseBuild(ctx context.Context, args []string, newPassword bool) error {
 	dir, err := a.courseDir(args)
 	if err != nil {
 		return err
@@ -147,6 +149,11 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 		if key, err = a.buildKey(c.Name, keyPath, last); err != nil {
 			return err
 		}
+	}
+	// the network after what this computer can check (simplify of 7q)
+	model := c.Spec.Model()
+	if err := a.checkCourseModel(ctx, model, last); err != nil {
+		return err
 	}
 
 	a.showBuild(c, last)
@@ -185,6 +192,7 @@ func (a *App) courseBuild(args []string, newPassword bool) error {
 	err = course.WriteBuilt(dir, &course.Built{
 		Version: c.Spec.Version, Changes: c.Spec.Changes, When: a.Now().UTC().Truncate(time.Second),
 		Public: head.Public, Encrypted: head.Encrypted, PasswordCheck: check, Files: c.Files,
+		Model: model.ID, Context: model.Context,
 	})
 	if err != nil {
 		return fmt.Errorf("kingo-pod built %s, but it could not save a note about this build in %s: %w", a.short(out), course.BuiltFile, err)
@@ -441,4 +449,33 @@ func fileSize(n int64) string {
 		return fmt.Sprintf("%d KB", max(1, (n+999)/1000))
 	}
 	return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e6), ".0") + " MB"
+}
+
+// checkCourseModel asks OpenRouter about the model the course's key names
+// for its agents (part 7q), as kp keys does for a student's key: it must
+// be there, both agents must reach it, it must hold the context its line
+// says, at most, and a provider of it must keep nothing of what it gets. Not again when the last build (last, or nil)
+// checked the same model and context: an unchanged course builds offline.
+func (a *App) checkCourseModel(ctx context.Context, want keys.Model, last *course.Built) error {
+	if want.ID == "" || last != nil && last.Model == want.ID && last.Context == want.Context {
+		return nil
+	}
+	m, err := a.lookUpModel(ctx, want.ID, "kp course build looks it up at OpenRouter, which did not answer. Try again when this computer is online")
+	switch {
+	case err != nil:
+		return fmt.Errorf("the model of the key openrouter in %s: %w", course.SpecFile, err)
+	case want.Context > m.Context:
+		return fmt.Errorf("the key openrouter in %s says that %s holds %d tokens, but OpenRouter says it holds %d. Write context = %d", course.SpecFile, m.ID, want.Context, m.Context, m.Context)
+	}
+	// the course pays, and its key enforces zero data retention, as
+	// kingo-pod's model passes it (Entscheidungen, 2 Nov 2026)
+	switch none, err := a.keepsNothing(ctx, want.ID); {
+	case errors.Is(err, keys.ErrOffline):
+		return fmt.Errorf("the model of the key openrouter in %s: kp course build asks OpenRouter whether a provider of it keeps nothing, and OpenRouter did not answer. Try again when this computer is online", course.SpecFile)
+	case err != nil:
+		return fmt.Errorf("the model of the key openrouter in %s: %w", course.SpecFile, err)
+	case !none:
+		return fmt.Errorf("no provider of %s at OpenRouter promises to keep nothing of what it gets (zero data retention). The course's key must not send your students' work to a provider that keeps it. Choose another model in the line of the key openrouter in %s", want.ID, course.SpecFile)
+	}
+	return nil
 }

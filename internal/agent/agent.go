@@ -10,6 +10,7 @@
 package agent
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
 	"github.com/frankhuettner/kingo-pod/v2/internal/places"
 	"github.com/frankhuettner/kingo-pod/v2/internal/project"
 	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
@@ -30,12 +32,19 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
 )
 
-// Model is the model of the course, through OpenRouter (Entscheidungen,
-// 2 Nov 2026: GLM 5.3 Flash; it passes the zero-data-retention rule).
+// Model is kingo-pod's model, through OpenRouter (Entscheidungen, 2 Nov
+// 2026: GLM 5.3 Flash; it passes the zero-data-retention rule). A course
+// may name another for its key, a student for a key of their own
+// (Request.Model).
 const Model = "z-ai/glm-5.3-flash"
 
 // ModelName is the model as students read it (kingo status).
 const ModelName = "GLM 5.3 Flash"
+
+// MaxContext is the most tokens a session holds before the agent compacts
+// it, whatever the model holds: as with GLM, which holds more (kingo 1.4:
+// "makes Claude Code compact a long session at 200k").
+const MaxContext = 200_000
 
 // Request is what the student asked for: kc, kcy, kcl, kcyl, ko, koy.
 type Request struct {
@@ -45,11 +54,14 @@ type Request struct {
 	Dir   string   // the project folder, already checked
 	Args  []string // passed on to the agent
 	KeyID string   // the key for the model (not with Login)
-	// KeyKind is the kind of that key: "openrouter" (GLM, the course's
-	// model) or "anthropic" (Claude's models, through Anthropic's API;
-	// Claude Code only). "" is openrouter.
+	// KeyKind is the kind of that key: "openrouter" (the course's model,
+	// or the key's: Model) or "anthropic" (Claude's models, through
+	// Anthropic's API; Claude Code only). "" is openrouter.
 	KeyKind string
-	ID      string // the project's ID: it names the agent's own folders
+	// Model is the OpenRouter model of the key (part 7q), with how many
+	// tokens it holds; the zero Model for kingo-pod's own (Model).
+	Model keys.Model
+	ID    string // the project's ID: it names the agent's own folders
 	// Read and Write are more folders for this start, checked, full paths:
 	// the project's (kingo projects, then Folders) and those of kc --read
 	// and --write. nono opens them; the agent learns of them at its start.
@@ -116,6 +128,13 @@ const openNote = "The student started you without questions, and this laptop is 
 // anthropic reports whether the agent reaches Claude's models with an
 // Anthropic key.
 func (r Request) anthropic() bool { return !r.Login && r.KeyKind == "anthropic" }
+
+// model is the OpenRouter model the agent takes.
+func (r Request) model() string { return cmp.Or(r.Model.ID, Model) }
+
+// compactAt is how many tokens a session may hold before the agent
+// compacts it: what the model holds, MaxContext at most.
+func (r Request) compactAt() int { return min(cmp.Or(r.Model.Context, MaxContext), MaxContext) }
 
 // Env is the laptop.
 type Env struct {
@@ -229,10 +248,17 @@ func Build(r Request, e Env) (Plan, error) {
 		return Plan{}, fmt.Errorf("kingo-pod cannot give the agents a key of the kind %q", r.KeyKind)
 	case r.anthropic() && r.Agent != "claude":
 		return Plan{}, errors.New("OpenCode takes only an OpenRouter key. kingo-pod cannot give it an Anthropic key yet")
+	case r.Model.ID != "" && (r.Login || r.anthropic()):
+		return Plan{}, errors.New("only an OpenRouter key takes a model of OpenRouter")
 	case r.Agent == "opencode" && e.ServerPort == 0:
 		return Plan{}, errors.New("kingo-pod has no port for OpenCode's server")
 	case !project.ValidID(r.ID):
 		return Plan{}, errors.New("the project has no valid ID")
+	}
+	if r.Model.ID != "" {
+		if err := r.Model.Check(); err != nil {
+			return Plan{}, err
+		}
 	}
 	// Each project has its own folders for the agent: its config, its temp
 	// files, its caches; the sandbox grants only those. Before (and in kingo
@@ -426,8 +452,19 @@ func claude(r Request, e Env, f folders, p *Plan, set, inside map[string]string)
 	p.Links[filepath.Join(f.cfg, "projects", r.ID)] = sessions
 	p.Dirs = append(p.Dirs, sessions, filepath.Join(f.cfg, "projects"))
 	if !r.Login && !r.anthropic() {
-		// GLM's context; Claude Code takes this only for a model it does not know.
-		set["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = "200000"
+		// Where Claude Code compacts a session (compactAt): it takes this
+		// only for a model it does not know, such as GLM.
+		n := strconv.Itoa(r.compactAt())
+		set["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = n
+		if r.Model.ID != "" {
+			// and this for one it knows, such as anthropic/claude-sonnet-5.5
+			// through OpenRouter (code.claude.com/docs, model configuration,
+			// "Context window behind an LLM gateway"), from 100000 to
+			// 1000000 (kingo 1.4, claude_key_window): a chosen model holds
+			// keys.MinContext, 100000. Only for a model the student or the
+			// course chose: kingo-pod's own keeps what it had.
+			set["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = n
+		}
 	}
 
 	settings := map[string]any{
@@ -570,11 +607,12 @@ func readOnly(dirs []string) []string {
 	return out
 }
 
-// claudeEnv are the model settings: GLM through OpenRouter; with a login
-// the models of the subscription, with an Anthropic key those of the API
+// claudeEnv are the model settings: the key's model through OpenRouter
+// (GLM, unless the key or the course chose another); with a login the
+// models of the subscription, with an Anthropic key those of the API
 // (empty values: Claude Code's defaults, which /model changes).
 func claudeEnv(r Request) map[string]string {
-	model := Model
+	model := r.model()
 	if r.Login || r.anthropic() {
 		model = ""
 	}
@@ -597,6 +635,21 @@ func claudeEnv(r Request) map[string]string {
 		env["ANTHROPIC_API_KEY"] = ""
 	}
 	return env
+}
+
+// openRouter is OpenCode's provider openrouter: nono's proxy for the route
+// "openrouter" (OPENROUTER_BASE_URL; OpenCode reads {env:…} in its config,
+// docs, "config"). A model the key or the course chose is named there too,
+// with where to compact (compactAt): OpenCode then knows it even if its own
+// list of models does not (2.4.3, schema/src/config/provider.ts: models,
+// limit.context; config/plugin/provider.ts: "They can recreate or
+// re-enable a model").
+func openRouter(r Request) map[string]any {
+	provider := map[string]any{"settings": map[string]any{"baseURL": "{env:OPENROUTER_BASE_URL}"}}
+	if r.Model.ID != "" {
+		provider["models"] = map[string]any{r.Model.ID: map[string]any{"limit": map[string]any{"context": r.compactAt()}}}
+	}
+	return provider
 }
 
 func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]string) ([]string, error) {
@@ -658,7 +711,7 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 	set["OPENCODE_DISABLE_AUTOUPDATE"] = "1"         // a fixed copy
 
 	conf := map[string]any{
-		"model":        "openrouter/" + Model,
+		"model":        "openrouter/" + r.model(),
 		"update":       "disable",
 		"instructions": instructions,
 		// OpenCode looks for SKILL.md in each folder named here, down to six
@@ -668,10 +721,9 @@ func opencode(r Request, e Env, f folders, p *Plan, set, inside map[string]strin
 		// The titles of the sessions too: else OpenCode picks a model of
 		// its own on OpenRouter (openai/gpt-6-luna-pro, 30 Nov 2026). v2
 		// keeps v1's small_model as agents.title.model.
-		"agents": map[string]any{"title": map[string]any{"model": "openrouter/" + Model}},
-		// nono's proxy for the route "openrouter" (OPENROUTER_BASE_URL);
-		// OpenCode reads {env:…} in its config (docs, "config").
-		"providers": map[string]any{"openrouter": map[string]any{"settings": map[string]any{"baseURL": "{env:OPENROUTER_BASE_URL}"}}},
+		"agents": map[string]any{"title": map[string]any{"model": "openrouter/" + r.model()}},
+		// nono's proxy, and a model the key or the course chose
+		"providers": map[string]any{"openrouter": openRouter(r)},
 		// v2 rules: the last matching rule wins, and the base allows all.
 		// koy keeps the rule and starts with --auto ("Auto-approve
 		// permissions that are not explicitly denied", opencode --help).

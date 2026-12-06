@@ -15,6 +15,10 @@ import (
 	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
 )
 
+// The starter names kingo-pod's model, GLM 5.3 Flash, as agent.ModelName
+// does; the course package does not import agent, and a test in cli keeps
+// the two the same.
+
 // starter is what kingo course new writes: a kingo-course.toml whose notes
 // explain each part, and one example in each folder (plan of step 3, 3a).
 // "NAME" stands for the course's name.
@@ -49,6 +53,10 @@ changes = "First version."
 # variable named like the kind of the key, for example "openrouter", and
 # n8n as a credential named like its provider, "OpenRouter (your key)". A
 # flow or a workflow can read the key there.
+# With the OpenRouter key, the agents take GLM 5.3 Flash. To give them
+# another model, name it by its ID on openrouter.ai/models, with how many
+# tokens it holds (its context there); kp course build checks both:
+#   openrouter = { for = ["agents"], model = "openai/gpt-oss-20b", context = 131072 }
 [keys]
 openrouter = { for = ["agents"] }
 
