@@ -131,7 +131,11 @@ func (a *App) packProject(ctx context.Context, want string) error {
 	if err := os.Rename(tmp.Name(), dest); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Out, "✓ kingo-pod packed %s into %s. The file holds %s.\n", p.Name, a.short(dest), packedWords(nFiles, len(items["n8n"]), len(items["langflow"])))
+	where := a.short(dest)
+	if filepath.Dir(dest) == a.windowsDownloads() {
+		where = "your Windows Downloads folder, as " + filepath.Base(dest)
+	}
+	fmt.Fprintf(a.Out, "✓ kingo-pod packed %s into %s. The file holds %s.\n", p.Name, where, packedWords(nFiles, len(items["n8n"]), len(items["langflow"])))
 	if len(unchecked) > 0 {
 		fmt.Fprintf(a.Err, "! kingo-pod could not check whether the file holds your key %s: Touch ID guards it, and it is too short to look for without opening it. Look yourself before you give the file to anyone.\n",
 			quotedList(slices.Sorted(maps.Keys(unchecked))))
@@ -161,10 +165,14 @@ func courseFrom(u *undoing) string {
 }
 
 // packPlace is where the packed file of p goes: the student's Downloads,
-// where people look for a file to hand in; the home without one. A name
-// taken gets a number.
+// where people look for a file to hand in; under WSL Windows' Downloads
+// (part 7m), for there a Windows student looks; the home without one. A
+// name taken gets a number.
 func (a *App) packPlace(p *project.Project) string {
-	dir := filepath.Join(a.Places.Home, "Downloads")
+	dir := a.windowsDownloads()
+	if dir == "" {
+		dir = filepath.Join(a.Places.Home, "Downloads")
+	}
 	if !isDir(dir) {
 		dir = a.Places.Home
 	}

@@ -59,7 +59,11 @@ type App struct {
 	Open  func(dir string) error // shows a folder in the Finder or the Explorer
 	// Command runs a helper of the system and waits: open -a Terminal, pbs.
 	Command func(name string, args ...string) error
-	Root    func() bool // kingo runs as root (sudo)
+	// Output runs a helper of the system in dir and returns what it
+	// printed: cmd.exe and wslpath under WSL, for Windows' Downloads
+	// (part 7m); nil: none.
+	Output func(ctx context.Context, dir, name string, args ...string) (string, error)
+	Root   func() bool // kingo runs as root (sudo)
 	// Restart runs another kingo in place of this one (after kingo update).
 	Restart func(path string, argv []string) error
 	// Terminal runs a program in the student's terminal and waits: sudo
@@ -88,6 +92,9 @@ type App struct {
 
 	openerOnce sync.Once
 	keyOpener  *keys.Opener // opens the keys, one Touch ID per kp
+
+	winOnce      sync.Once
+	winDownloads string // Windows' Downloads, under WSL (windowsDownloads)
 }
 
 // Main runs kingo with the real streams and returns the exit code.
@@ -112,6 +119,7 @@ func Main() int {
 		Environ:       os.Environ,
 		Spawn:         spawn,
 		Command:       command,
+		Output:        output,
 		Root:          func() bool { return os.Geteuid() == 0 },
 		Restart:       func(path string, argv []string) error { return syscall.Exec(path, argv, os.Environ()) },
 		AppsSettle:    3 * time.Second,

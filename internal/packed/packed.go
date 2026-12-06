@@ -183,6 +183,35 @@ func Read(r io.ReaderAt, size int64) (*Packed, error) {
 	return p, nil
 }
 
+// ReadAbout reads only what kingo-pack.toml of the packed file at path
+// says, for a list to choose from (part 7m); Read checks the whole file
+// before a load.
+func ReadAbout(path string) (About, error) {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return About{}, err
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		if f.Name != AboutFile {
+			continue
+		}
+		data, err := readAll(f, maxAbout)
+		if err != nil {
+			return About{}, err
+		}
+		var about About
+		if err := toml.Unmarshal(data, &about); err != nil {
+			return About{}, fmt.Errorf("kingo-pod cannot read %s in it: %w", AboutFile, err)
+		}
+		return about, nil
+	}
+	return About{}, ErrNotPacked
+}
+
+// maxAbout is more than kingo-pack.toml ever holds.
+const maxAbout = 64 << 10
+
 // Read reads the entry e.
 func (e Entry) Read() ([]byte, error) {
 	limit := MaxFile

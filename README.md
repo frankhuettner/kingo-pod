@@ -355,10 +355,17 @@ give them (`apps/n8n/<id>.json`, `apps/langflow/<id>.json`), and
 team, to take to a new laptop. What the course and kingo-pod bring
 (`course-material/`, `AGENTS.md`, `from-kingo-pod/`, the AI's memory and
 sessions) is not in it. kingo-pod packs nothing if a key it knows is in it: one
-of your keys, or a key or password of the apps.
+of your keys, or a key or password of the apps. On Windows the zip goes
+into Windows' Downloads folder, where a Windows student looks, not into
+Ubuntu's (part 7m): kingo-pod asks Windows for the profile folder
+(`cmd.exe /c echo %USERPROFILE%`, then `wslpath`); without Windows'
+interop, or with a Downloads folder moved elsewhere, it stays in Ubuntu's
+Downloads, or the home folder without one.
 
 "Load a packed file" (or `kp projects load <file> [<folder>]`) puts it
-into a project of the same course: kingo-pod saves how it is first (before a
+into a project of the same course. The menu lists the packed files of the
+project's course in your Downloads (on Windows, Windows' Downloads too),
+newest first, and "Another file …" for one elsewhere. kingo-pod saves how it is first (before a
 load; `kp undo` brings it back), then the files come in (a file of yours
 that differs goes to `kingo-saved/<date-time>/`; files the packed file
 lacks stay), and the workflows and flows with their IDs, in place of the
