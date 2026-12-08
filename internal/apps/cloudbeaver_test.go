@@ -15,7 +15,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
+	"github.com/skkgsb/kingo-pod/v2/internal/testkit/fakeapps"
 )
 
 // fakeCloudBeaver answers CloudBeaver's login query, with its password

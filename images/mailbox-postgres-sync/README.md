@@ -1,4 +1,4 @@
-# mail: the mailbox of the mail assistant
+# mailbox-postgres-sync: the mail service of the mail assistant
 
 kingo-pod's mail service (plan of step 6, part 6g), from kingo 1.x's `mail/`,
 which came from the n8n workshop's repository. It is kept here from now on.

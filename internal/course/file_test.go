@@ -17,7 +17,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
+	"github.com/skkgsb/kingo-pod/v2/internal/fetch"
 )
 
 // testCourse makes the course abp-fmba-2027 with the starter files and a

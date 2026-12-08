@@ -7,7 +7,7 @@
 #
 # The build needs the build context "shared" (images/shared, for the patch
 # of jupyter-mcp): docker buildx build --build-context shared=images/shared
-# images/jupyter
+# images/jupyter-python-julia-jump-ipopt
 FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # The packages into /opt/venv, each by version and hash (uv.lock), no
@@ -127,5 +127,4 @@ EXPOSE 8888
 ENTRYPOINT ["tini", "-g", "--"]
 CMD ["jupyter", "lab", "--ServerApp.ip=0.0.0.0", "--ServerApp.port=8888", "--ServerApp.open_browser=False", "--ServerApp.root_dir=/home/jovyan"]
 
-LABEL org.opencontainers.image.source="https://github.com/frankhuettner/kingo-pod" \
-      org.opencontainers.image.description="Jupyter with Python and Julia for optimization, and jupyter-mcp, for kingo-pod"
+LABEL org.opencontainers.image.description="Jupyter with Python and Julia for optimization (JuMP, HiGHS, Ipopt, Pyomo, PuLP) and jupyter-mcp, for kingo-pod"

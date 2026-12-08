@@ -10,7 +10,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
 )
 
 // Install is a course kingo installed: where it comes from, whose key signs

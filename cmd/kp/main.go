@@ -1,13 +1,13 @@
 // kingo brings a coding agent, and a course, onto a student's laptop.
-// See README.md on the branch feature/kingo-2.0 of kingo-pod.
+// See README.md of github.com/skkgsb/kingo-pod.
 package main
 
 import (
 	"os"
 	"path/filepath"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/cli"
-	"github.com/frankhuettner/kingo-pod/v2/internal/psql"
+	"github.com/skkgsb/kingo-pod/v2/internal/cli"
+	"github.com/skkgsb/kingo-pod/v2/internal/psql"
 )
 
 func main() {

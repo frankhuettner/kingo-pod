@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/packed"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/packed"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
 )
 
 // interop plays Windows' interop for l: cmd.exe answers echo with out,

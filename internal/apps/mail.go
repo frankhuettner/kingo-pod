@@ -13,11 +13,12 @@ import (
 	"strings"
 )
 
-// The mail service (plan of step 6, part 6g; images/mail): a course's
-// mailbox, which sends after an approval in n8n, only to its own address;
-// or a person's own, which never sends, and whose changes and drafts wait
-// for their switches. It talks to n8n only through PostgreSQL: the schema
-// n8n_workshop_mail in classroom, which kingo-pod applies at each start.
+// The mail service (plan of step 6, part 6g;
+// images/mailbox-postgres-sync): a course's mailbox, which sends after an
+// approval in n8n, only to its own address; or a person's own, which never
+// sends, and whose changes and drafts wait for their switches. It talks to
+// n8n only through PostgreSQL: the schema n8n_workshop_mail in classroom,
+// which kingo-pod applies at each start.
 func init() {
 	appHooks["mail"] = hooks{
 		// libpq's variables, which the service's psycopg reads (db.py)

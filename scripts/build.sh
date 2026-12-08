@@ -25,6 +25,7 @@ out=${out:-$PWD/dist}
 version=${2:-$(cat VERSION)}
 # exactly the Go of go.mod, and nothing from the shell that changes the code
 GOTOOLCHAIN=go$(sed -n 's/^go //p' go.mod)
+module=$(sed -n 's/^module //p' go.mod)
 export GOTOOLCHAIN
 unset GOFLAGS GOAMD64 GOARM64 GOEXPERIMENT GOARM
 mkdir -p "$out"
@@ -34,7 +35,7 @@ for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
 	os=${target%/*}
 	arch=${target#*/}
 	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
-		-ldflags "-s -w -X github.com/frankhuettner/kingo-pod/v2/internal/version.Version=$version" \
+		-ldflags "-s -w -X $module/internal/version.Version=$version" \
 		-o "$out/kp-$os-$arch" ./cmd/kp
 done
 echo "$version" >"$out/VERSION"

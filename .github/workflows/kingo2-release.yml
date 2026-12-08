@@ -26,7 +26,6 @@ jobs:
         run: |
           scripts/stamp-install.sh dist install.sh "$RUNNER_TEMP/install.sh"
           diff install.sh "$RUNNER_TEMP/install.sh"
-      # not "latest": the releases of kingo 1.x keep that
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,5 +33,5 @@ jobs:
           pre=""
           case "$(cat VERSION)" in *-*) pre=--prerelease ;; esac
           gh release create "$GITHUB_REF_NAME" dist/kp-* dist/SHA256SUMS \
-            --title "kingo-pod $(cat VERSION)" --latest=false $pre \
-            --notes "kingo-pod 2 (the command kp). Install it with the line in install.sh on the branch feature/kingo-2.0."
+            --title "kingo-pod $(cat VERSION)" $pre \
+            --notes "kingo-pod 2 (the command kp). Install it with the line in README.md of https://github.com/skkgsb/kingo-pod."

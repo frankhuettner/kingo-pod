@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
 )
 
 // nono's file of logins (nono 0.83): the Claude login's stand-ins and one

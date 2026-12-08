@@ -20,18 +20,18 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
-	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
-	"github.com/frankhuettner/kingo-pod/v2/internal/browser"
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
-	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
-	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
-	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
-	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
-	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+	"github.com/skkgsb/kingo-pod/v2/internal/agent"
+	"github.com/skkgsb/kingo-pod/v2/internal/apps"
+	"github.com/skkgsb/kingo-pod/v2/internal/browser"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/fetch"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/sandbox"
+	"github.com/skkgsb/kingo-pod/v2/internal/settings"
+	"github.com/skkgsb/kingo-pod/v2/internal/shell"
+	"github.com/skkgsb/kingo-pod/v2/internal/tools"
+	"github.com/skkgsb/kingo-pod/v2/internal/versions"
 )
 
 // The shortcuts (Skizze, "Befehle"): kc Claude Code, ko OpenCode; y: no

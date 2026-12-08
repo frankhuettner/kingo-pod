@@ -13,7 +13,7 @@ import (
 
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
 )
 
 // "Pack into one file" and "Load a packed file" (plan of step 4, part 4h):

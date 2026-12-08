@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/folder"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
 )
 
 // More folders for a project (plan of step 3, part 3g): kept with the

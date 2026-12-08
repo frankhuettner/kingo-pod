@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
-	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/versions"
 )
 
 // installedCourse: a laptop with the course abp-fmba-2027 1.0.0 installed

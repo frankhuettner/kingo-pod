@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+	"github.com/skkgsb/kingo-pod/v2/internal/version"
 )
 
 // Installed is the newest version of the course name that kingo keeps,

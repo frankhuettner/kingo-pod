@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
 )
 
 // courseKeysCmd is kp course keys: a teacher's signing keys, one for each

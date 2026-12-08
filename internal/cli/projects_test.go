@@ -10,10 +10,10 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
-	"github.com/frankhuettner/kingo-pod/v2/internal/places"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
-	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+	"github.com/skkgsb/kingo-pod/v2/internal/backup"
+	"github.com/skkgsb/kingo-pod/v2/internal/places"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/versions"
 )
 
 func projects(t *testing.T, l *laptop) *project.List {

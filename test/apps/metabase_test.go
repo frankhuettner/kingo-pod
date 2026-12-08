@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
-	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/apps"
+	"github.com/skkgsb/kingo-pod/v2/internal/backup"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
 )
 
 // mbURL is Metabase's address in the course bi-2027 (ports +2029).

@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeenclave"
+	"github.com/skkgsb/kingo-pod/v2/internal/testkit/fakeenclave"
 )
 
 func main() { os.Exit(fakeenclave.Main()) }

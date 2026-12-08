@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/apps"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
 )
 
 // The starter names kingo-pod's model, GLM 5.3 Flash, as agent.ModelName

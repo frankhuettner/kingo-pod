@@ -10,7 +10,7 @@ import (
 
 	"github.com/charmbracelet/huh"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/ui"
+	"github.com/skkgsb/kingo-pod/v2/internal/ui"
 )
 
 // errAborted means the student pressed Esc or Ctrl-C in a menu.

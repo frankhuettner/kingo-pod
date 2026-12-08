@@ -1,25 +1,22 @@
 name: kingo 2.0
 
-# Only this branch and its side branches (feature/kingo-2.0-<part>, one
-# part each, built at the same time; Frank, 5 Dec: "Ja, parallel"). kingo
-# 1.x keeps its own CI on main (ci.yml there). A push that changes only
-# images/ runs none of this: the image is not in apps.toml yet, so the
-# run would test the old one. The images workflow builds it, on
-# feature/kingo-2.0 only: an image changes there, in a commit of its own,
-# even when the part that needs it is built on a side branch.
+# Only main and its side branches (feature/kingo-2.0-<part>, one part
+# each, built at the same time; Frank, 5 Dec: "Ja, parallel"). A push
+# that changes only images/ runs none of this: the image is not in apps.toml yet, so the
+# run would test the old one. The images workflow builds it, on main
+# only: an image changes there, in a commit of its own, even when the
+# part that needs it is built on a side branch.
 #
 # On a side branch the jobs on macOS are left out: GitHub runs at most 5
 # jobs on macOS at once, and each run had 3, so two side branches waited
 # for each other (Frank, 5 Dec 2026: "können wir ci beschleunigen?").
-# feature/kingo-2.0 runs them, so each merge is checked on a Mac before a
+# main runs them, so each merge is checked on a Mac before a
 # release. On a side branch, Mac-only code gets them when the subject of the
 # pushed commit (the last one of the push) begins with "[mac]", as in
-# "[mac] kingo-pod: …". A run by hand is no way: this file is not on the
-# default branch, so GitHub answers a dispatch with 404. The rule is the
-# matrix list &systems below.
+# "[mac] kingo-pod: …". The rule is the matrix list &systems below.
 on:
   push:
-    branches: [feature/kingo-2.0, "feature/kingo-2.0-*"]
+    branches: [main, "feature/kingo-2.0-*"]
     paths-ignore: ["images/**"]
 
 concurrency:

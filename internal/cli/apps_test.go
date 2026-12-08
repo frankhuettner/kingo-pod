@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
-	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
+	"github.com/skkgsb/kingo-pod/v2/internal/apps"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/testkit/fakeapps"
 )
 
 // fakePodman records what kingo asks of Podman and answers as one where
@@ -631,7 +631,7 @@ func TestStatusWithApps(t *testing.T) {
 	r = l.run("", "status", "--all")
 	if !strings.Contains(r.out, "the versions of kingo-pod 2.0.0 · Podman 4.9.3") || !strings.Contains(r.out, "n8n: docker.io/n8nio/n8n") ||
 		!strings.Contains(r.out, "Podman's machine podman-machine-default: 4 GB of memory · runs") ||
-		!strings.Contains(r.out, "n8n code runner: ghcr.io/frankhuettner/kingo-pod-n8n-runners · runs") {
+		!strings.Contains(r.out, "n8n code runner: ghcr.io/skkgsb/kingo-pod-n8n-runners-highs-pyomo-pulp · runs") {
 		t.Errorf("--all:\n%s", r.out)
 	}
 

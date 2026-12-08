@@ -22,8 +22,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/block"
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/block"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
 )
 
 // The marks of kingo's block. kingo 1.x used "# >>> kingo shortcuts >>>";

@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
 )
 
 // The names of the Claude login in the profile (Profile, Way Login) and in

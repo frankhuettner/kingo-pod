@@ -15,8 +15,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/version"
 )
 
 // App is one app kingo can run.
@@ -42,8 +42,9 @@ type App struct {
 	// it, in kingo's own stops and as the container's --stop-timeout (for
 	// a podman stop by hand); 0: 10.
 	// Mail's 60 are longer than its SMTP timeout (30 s), so that it
-	// finishes the mail it is sending (images/mail/Dockerfile); Langflow's
-	// 30 let it end its startup work (part 7g).
+	// finishes the mail it is sending
+	// (images/mailbox-postgres-sync/Dockerfile); Langflow's 30 let it end
+	// its startup work (part 7g).
 	Stop int
 	// KeepID is the user the app runs as, "uid:gid". Under rootless Podman
 	// that user must be the student, so that what it writes in the project
@@ -145,7 +146,7 @@ var table = []App{
 	// of its credentials there (n8n Docs, "Set up task runners"). Here its
 	// files and environment hold no secret but this token. It shares the
 	// course's network, as the Code node did inside n8n. With Python and
-	// solvers (images/n8n-runners).
+	// solvers (images/n8n-runners-highs-pyomo-pulp).
 	{Name: "n8n-runners", Label: "n8n code runner", With: "n8n", Memory: 512, Disk: 940,
 		Secrets: []Secret{{Name: "auth-token", Named: "the token between n8n and its runners"}}},
 	// the course's database of vectors (part 6d; qdrant.go); /readyz
@@ -167,7 +168,8 @@ var table = []App{
 		KeepID: "1000:100", Memory: 1536, Disk: 4580,
 		Secrets: []Secret{{Name: "token", Named: "the token for Jupyter"}},
 		// ml: Python with TensorFlow and the MNIST data, for a first neural
-		// network, without Julia and Ipopt (part 6m; images/jupyter-ml).
+		// network, without Julia and Ipopt (part 6m;
+		// images/jupyter-tensorflow-mnist).
 		// CI run 47497641160: 3.4 GB on the disk; at most 1.22 GB in memory
 		// while MNIST trained three epochs, so 2 GB leave room for a second
 		// notebook

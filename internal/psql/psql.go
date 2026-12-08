@@ -27,7 +27,7 @@ import (
 	"github.com/spf13/pflag"
 	"golang.org/x/term"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+	"github.com/skkgsb/kingo-pod/v2/internal/version"
 )
 
 // psql's exit codes: a command failed (-c), the connection, a script that

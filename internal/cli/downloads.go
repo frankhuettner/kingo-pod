@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/packed"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/packed"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
 )
 
 // Where packed files go and come from (part 7m). On Windows, kingo-pod

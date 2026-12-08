@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
-	"github.com/frankhuettner/kingo-pod/v2/internal/machine"
-	"github.com/frankhuettner/kingo-pod/v2/internal/places"
+	"github.com/skkgsb/kingo-pod/v2/internal/apps"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/logx"
+	"github.com/skkgsb/kingo-pod/v2/internal/machine"
+	"github.com/skkgsb/kingo-pod/v2/internal/places"
 )
 
 const goodKey = "sk-or-v1-0123456789abcdef0123456789abcdef3f9a"

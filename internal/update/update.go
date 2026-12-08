@@ -4,9 +4,12 @@
 // The newest kingo is the one the curl line installs: install.sh names its
 // version and the SHA-256 of each program (scripts/stamp-install.sh). So
 // kingo update and a fresh install always agree, and a release reaches the
-// students when its install.sh reaches the branch (scripts/release.sh).
-// Should the line move to another address one day, the install.sh at the
-// old one names a kingo that knows the new one.
+// students when its install.sh reaches main (scripts/release.sh). Should
+// the line move to another address one day, the install.sh at the old one
+// names a kingo that knows the new one. So it was on 8 Dec 2026: kingo up
+// to 2.0.0-rc.17 reads install.sh on the branch feature/kingo-2.0 of
+// frankhuettner/kingo-pod, which names 2.0.0-rc.18, the first that reads
+// it here; that branch stays.
 //
 // install.sh names two: the newest release, and a pre-release newer than
 // it for those who test (next=; Frank, 3 Dec 2026: "Die Version
@@ -26,15 +29,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+	"github.com/skkgsb/kingo-pod/v2/internal/fetch"
+	"github.com/skkgsb/kingo-pod/v2/internal/version"
 )
 
 // Source is the install.sh of the curl line.
-const Source = "https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh"
+const Source = "https://raw.githubusercontent.com/skkgsb/kingo-pod/main/install.sh"
 
 // Releases is where the programs of each release are (as in install.sh).
-const Releases = "https://github.com/frankhuettner/kingo-pod/releases/download"
+const Releases = "https://github.com/skkgsb/kingo-pod/releases/download"
 
 // Release is a kingo install.sh names.
 type Release struct {

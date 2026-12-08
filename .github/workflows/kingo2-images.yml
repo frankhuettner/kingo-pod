@@ -21,7 +21,7 @@ name: kingo 2.0 images
 
 on:
   push:
-    branches: [feature/kingo-2.0]
+    branches: [main]
     paths: ["images/**", ".github/workflows/kingo2-images.yml"]
   workflow_dispatch:
     inputs:
@@ -48,6 +48,7 @@ jobs:
     outputs:
       images: ${{ steps.list.outputs.images }}
       inputs: ${{ steps.list.outputs.inputs }}
+      about: ${{ steps.list.outputs.about }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,12 +59,15 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           # a folder without a Dockerfile (shared) is not an image
-          # a folder without a Dockerfile (shared) is not an image
           all=$(cd images && for d in */; do if [ -f "$d/Dockerfile" ]; then echo "${d%/}"; fi; done)
           # what an image is built from: its folder, and images/shared when
           # its Dockerfile mounts it (the one place that decides it)
           inputs() { if grep -q 'from=shared' "images/$1/Dockerfile"; then echo "images/$1 images/shared"; else echo "images/$1"; fi; }
           changed() { git diff --name-only "$BEFORE" HEAD -- "$@"; }
+          # what an image holds, for its package's page: its Dockerfile's
+          # description, one line (Frank, 8 Dec); the merge puts it into
+          # the index, which is all GitHub reads for several platforms
+          about() { sed -n 's/^LABEL org\.opencontainers\.image\.description="\(.*\)"$/\1/p' "images/$1/Dockerfile"; }
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             list=${WANT:-$all}
           elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null || changed | grep -qx .github/workflows/kingo2-images.yml; then
@@ -73,9 +77,20 @@ jobs:
           fi
           json=$(for d in $list; do if [ -f "images/$d/Dockerfile" ]; then echo "$d"; fi; done | sort -u | jq -R . | jq -cs .)
           ins=$(for d in $all; do jq -n --arg d "$d" --arg i "$(inputs "$d")" '{($d): $i}'; done | jq -cs add)
-          echo "images: $json; inputs: $ins"
+          # before any build, not after hours of it
+          bad=0
+          for d in $(jq -r '.[]' <<< "$json"); do
+            if [ "$(about "$d" | wc -l)" -ne 1 ]; then
+              echo "::error title=$d::images/$d/Dockerfile needs one line LABEL org.opencontainers.image.description=\"…\""
+              bad=1
+            fi
+          done
+          [ "$bad" = 0 ]
+          abouts=$(for d in $all; do jq -n --arg d "$d" --arg a "$(about "$d")" '{($d): $a}'; done | jq -cs add)
+          echo "images: $json; inputs: $ins; about: $abouts"
           echo "images=$json" >> "$GITHUB_OUTPUT"
           echo "inputs=$ins" >> "$GITHUB_OUTPUT"
+          echo "about=$abouts" >> "$GITHUB_OUTPUT"
 
   build:
     needs: which
@@ -113,41 +128,51 @@ jobs:
           docker buildx build "images/$IMAGE" --build-context shared=images/shared \
             --platform "linux/$ARCH" --provenance=false \
             --label "org.opencontainers.image.revision=$rev" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --cache-from "type=registry,ref=$cache" --cache-to "type=registry,ref=$cache,mode=max" \
             --output "type=image,name=$name,push-by-digest=true,name-canonical=true,push=true" \
             --metadata-file meta.json
           digest=$(jq -r '."containerimage.digest"' meta.json)
           echo "$ARCH: $name@$digest"
           mkdir -p digests && echo "$digest" > "digests/$ARCH"
+      # only to show, so it never stops the build
       - name: what a laptop downloads
+        continue-on-error: true
         env:
           IMAGE: ${{ matrix.image }}
           ARCH: ${{ matrix.arch }}
         run: |
           # the layers not in the image that apps.toml pins for this
-          # repository (its last pin), and their size
+          # image (its last pin), and their size
           name="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/kingo-pod-$IMAGE"
           digest=$(cat "digests/$ARCH")
-          pin=$(awk -v r="\"$name\"" '$1 == "repo" { mine = ($3 == r) } mine && $1 == "digest" { gsub(/"/, "", $3); d = $3 } END { print d }' internal/apps/apps.toml)
+          pinned=$(awk -v r="\"$name\"" '$1 == "repo" { mine = ($3 == r) } mine && $1 == "digest" { p = $3 } END { gsub(/"/, "", p); print p }' internal/apps/apps.toml)
+          pin=${pinned:+$name@$pinned}
           old='[]'
           if [ -n "$pin" ]; then
-            plat=$(docker buildx imagetools inspect --raw "$name@$pin" | jq -r --arg a "$ARCH" '.manifests[] | select(.platform.architecture == $a) | .digest')
-            old=$(docker buildx imagetools inspect --raw "$name@$plat" | jq -c '[.layers[].digest]')
+            plat=$(docker buildx imagetools inspect --raw "$pin" | jq -r --arg a "$ARCH" '.manifests[] | select(.platform.architecture == $a) | .digest')
+            old=$(docker buildx imagetools inspect --raw "${pin%@*}@$plat" | jq -c '[.layers[].digest]')
           fi
           docker buildx imagetools inspect --raw "$name@$digest" | jq -r --argjson old "$old" --arg what "$IMAGE $ARCH against ${pin:-no pin}" \
             '[.layers[] | select(.digest as $d | $old | index($d) | not)] as $new
              | "\($what): \($new | length) of \(.layers | length) layers new, \((($new | map(.size) | add) // 0) / 100000 | round / 10) MB to download"' \
             | tee -a "$GITHUB_STEP_SUMMARY"
-      # "--" around the image: digest-jupyter-* also matched jupyter-ml's
+      # "--" around the image, since one image's name can begin another's
       # (images runs 47550377234 and 47600369309: "not found")
       - uses: actions/upload-artifact@v7
         with:
           name: digest--${{ matrix.image }}--${{ matrix.arch }}
           path: digests/
 
+  # A package that the build has just made can answer 403 for a moment
+  # (images run 47991223377: "denied: permission_denied: read_package");
+  # rerun the failed jobs then. One image's merge never stops another's,
+  # nor does another image's failed build: that image's merge fails alone.
   merge:
     needs: [which, build]
+    if: ${{ !cancelled() && needs.which.result == 'success' && needs.which.outputs.images != '[]' }}
     strategy:
+      fail-fast: false
       matrix:
         image: ${{ fromJSON(needs.which.outputs.images) }}
     runs-on: ubuntu-latest
@@ -165,12 +190,14 @@ jobs:
       - name: one index for both platforms
         env:
           IMAGE: ${{ matrix.image }}
+          ABOUT: ${{ fromJSON(needs.which.outputs.about)[matrix.image] }}
         run: |
           owner=${GITHUB_REPOSITORY_OWNER,,}
           name="ghcr.io/$owner/kingo-pod-$IMAGE"
           tag=$(cat "images/$IMAGE/tag")
           docker buildx imagetools create -t "$name:$tag" \
             --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --annotation "index:org.opencontainers.image.description=$ABOUT" \
             "$name@$(cat digests/amd64)" "$name@$(cat digests/arm64)"
           digest=$(docker buildx imagetools inspect "$name:$tag" --format '{{json .Manifest}}' | jq -r .digest)
           {
