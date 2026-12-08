@@ -50,7 +50,7 @@ func TestSets(t *testing.T) {
 	for _, a := range table {
 		img, err := Course{Name: "x", From: "2.0.0"}.Image(a.Name)
 		// Docker Hub's images, or kingo-pod's own on ghcr.io (part 6a)
-		from := strings.HasPrefix(img.Ref(), "docker.io/") || strings.HasPrefix(img.Ref(), "ghcr.io/frankhuettner/kingo-pod-")
+		from := strings.HasPrefix(img.Ref(), "docker.io/") || strings.HasPrefix(img.Ref(), "ghcr.io/skkgsb/kingo-pod-")
 		if err != nil || !from || !strings.Contains(img.Ref(), "@sha256:") || len(img.Digest) != 71 {
 			t.Errorf("%s: %+v %v", a.Name, img, err)
 		}

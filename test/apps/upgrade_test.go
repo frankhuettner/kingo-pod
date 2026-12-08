@@ -59,11 +59,13 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 	if !slices.Equal(slices.Sorted(maps.Values(credsAfter)), slices.Sorted(maps.Values(credsBefore))) {
 		t.Errorf("credentials now: %v, with the last release %v", credsAfter, credsBefore)
 	}
-	// made anew or added on purpose since the last release: none. A part
-	// that means to change a container or a credential names it here (in
-	// anew or added, or a credential taken out of credsAfter), until the
-	// next release empties it again.
-	anew := map[string]bool{}
+	// made anew or added on purpose since the last release: Langflow and
+	// n8n's runner, whose images come from ghcr.io/skkgsb now, under names
+	// that say what they hold (part 7r, the move). A part that means to
+	// change a container or a credential names it here (in anew or added,
+	// or a credential taken out of credsAfter), until the next release
+	// empties it again.
+	anew := map[string]bool{"kingo-pod-" + c + "-langflow": true, "kingo-pod-" + c + "-n8n-runners": true}
 	var added []string
 	for name, then := range before {
 		if idOf(after[name]) != idOf(then) && !anew[name] {

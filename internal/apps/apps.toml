@@ -18,14 +18,14 @@ tag = "2.47.7"
 digest = "sha256:b4b90747b81fcda7e76550c0d3aa7f0f64917a1e9573cff40d6834eaf2e0f8ea"
 
 ["2.0.0".langflow]
-repo = "ghcr.io/frankhuettner/kingo-pod-langflow"
+repo = "ghcr.io/skkgsb/kingo-pod-langflow-ragas-guardrails-qdrant"
 tag = "1.13.2-kingo2"
-digest = "sha256:66ff7d9d05b233a8f07da4dd2d475539e9c2b2c5e1999fb445d36b7a5e92199b"
+digest = "sha256:7151491f38debda85ba9cfbdb47e6524ccc732e9a4985ee3a7b955956c3a3257"
 
 ["2.0.0".n8n-runners]
-repo = "ghcr.io/frankhuettner/kingo-pod-n8n-runners"
+repo = "ghcr.io/skkgsb/kingo-pod-n8n-runners-highs-pyomo-pulp"
 tag = "2.47.7-kingo2"
-digest = "sha256:222886d4ef1d41a8935007127bccd076af3e3e7dbcee32d48f0d4b538392b131"
+digest = "sha256:ad151e3d923f9ed6b03f0f39448128ea7cd8a2bbb2997d6a179c5b8f0962baa9"
 
 ["2.0.0".qdrant]
 repo = "docker.io/qdrant/qdrant"
@@ -38,19 +38,19 @@ tag = "26.3.0"
 digest = "sha256:a5a7db2e9c0b7c657a148d97af1db8391f741124759278d8602f8ba4f4b636a0"
 
 ["2.0.0".jupyter]
-repo = "ghcr.io/frankhuettner/kingo-pod-jupyter"
+repo = "ghcr.io/skkgsb/kingo-pod-jupyter-python-julia-jump-ipopt"
 tag = "2026-12-06-kingo5"
-digest = "sha256:d5dd70c2513eff560e4d9fb9e44fe4294ed864a5c83ba38c14baf749cb01777e"
+digest = "sha256:46d968288f3aeaae8b550ad6479e98a6ea3ee7f8132de46b37f91ee107524bde"
 
 ["2.0.0"."jupyter:ml"]
-repo = "ghcr.io/frankhuettner/kingo-pod-jupyter-ml"
+repo = "ghcr.io/skkgsb/kingo-pod-jupyter-tensorflow-mnist"
 tag = "2026-12-06-tf2.22.0-kingo5"
-digest = "sha256:53e9a1765ddc56b317d2d38c779581c4225e6e9cc94a905a7ade95978d709bfe"
+digest = "sha256:89669f76af38cb0e7b25624b89d2293bba9a2d5baa0ba23af001729831f7b530"
 
 ["2.0.0".mail]
-repo = "ghcr.io/frankhuettner/kingo-pod-mail"
+repo = "ghcr.io/skkgsb/kingo-pod-mailbox-postgres-sync"
 tag = "1.0.0-kingo2"
-digest = "sha256:a0b1c2869a105cd8112ed3dd902b844a1bf2a4da59bf1b4a0800e2af0a38a35e"
+digest = "sha256:2ffdb5bea7a4c8656f15510e756b9ec01e422460977aba97b5a1c6406cb4fd99"
 
 # Metabase's long-term-support line, supported until December 2027 (part
 # 7b; metabase.com/version-support): the courses of 2027 keep it.

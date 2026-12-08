@@ -96,7 +96,7 @@ func TestJupyterVariant(t *testing.T) {
 		err.Error() != "the course ml-2027 chooses the variant gpu of jupyter, and this kingo-pod does not know it. Get a newer kingo-pod with: kp update" {
 		t.Errorf("an unknown variant: %v", err)
 	}
-	if img.Repo != "ghcr.io/frankhuettner/kingo-pod-jupyter-ml" || plain.Repo != "ghcr.io/frankhuettner/kingo-pod-jupyter" {
+	if img.Repo != "ghcr.io/skkgsb/kingo-pod-jupyter-tensorflow-mnist" || plain.Repo != "ghcr.io/skkgsb/kingo-pod-jupyter-python-julia-jump-ipopt" {
 		t.Errorf("images: %+v, without the variant %+v", img, plain)
 	}
 	base, _ := Lookup("jupyter")
