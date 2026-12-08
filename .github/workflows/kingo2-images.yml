@@ -149,9 +149,13 @@ jobs:
           name: digest--${{ matrix.image }}--${{ matrix.arch }}
           path: digests/
 
+  # A package that the build has just made can answer 403 for a moment
+  # (images run 47991223377: "denied: permission_denied: read_package");
+  # rerun the failed jobs then. One image's merge never stops another's.
   merge:
     needs: [which, build]
     strategy:
+      fail-fast: false
       matrix:
         image: ${{ fromJSON(needs.which.outputs.images) }}
     runs-on: ubuntu-latest
