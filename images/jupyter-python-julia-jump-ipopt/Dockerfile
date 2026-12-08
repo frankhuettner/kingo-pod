@@ -127,4 +127,4 @@ EXPOSE 8888
 ENTRYPOINT ["tini", "-g", "--"]
 CMD ["jupyter", "lab", "--ServerApp.ip=0.0.0.0", "--ServerApp.port=8888", "--ServerApp.open_browser=False", "--ServerApp.root_dir=/home/jovyan"]
 
-LABEL org.opencontainers.image.description="Jupyter with Python and Julia for optimization, and jupyter-mcp, for kingo-pod"
+LABEL org.opencontainers.image.description="Jupyter with Python and Julia for optimization (JuMP, HiGHS, Ipopt, Pyomo, PuLP) and jupyter-mcp, for kingo-pod"

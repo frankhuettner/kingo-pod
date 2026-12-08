@@ -177,8 +177,17 @@ jobs:
           owner=${GITHUB_REPOSITORY_OWNER,,}
           name="ghcr.io/$owner/kingo-pod-$IMAGE"
           tag=$(cat "images/$IMAGE/tag")
+          # the package's page on GitHub reads the description of an image
+          # for several platforms from its index only: the Dockerfile's,
+          # which says what the image holds beyond the app (Frank, 8 Dec)
+          about=$(sed -n 's/^LABEL org\.opencontainers\.image\.description="\(.*\)"$/\1/p' "images/$IMAGE/Dockerfile")
+          if [ -z "$about" ]; then
+            echo "::error title=$IMAGE::images/$IMAGE/Dockerfile has no LABEL org.opencontainers.image.description=\"…\" line"
+            exit 1
+          fi
           docker buildx imagetools create -t "$name:$tag" \
             --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --annotation "index:org.opencontainers.image.description=$about" \
             "$name@$(cat digests/amd64)" "$name@$(cat digests/arm64)"
           digest=$(docker buildx imagetools inspect "$name:$tag" --format '{{json .Manifest}}' | jq -r .digest)
           {

@@ -81,4 +81,4 @@ EXPOSE 8888
 ENTRYPOINT ["tini", "-g", "--"]
 CMD ["jupyter", "lab", "--ServerApp.ip=0.0.0.0", "--ServerApp.port=8888", "--ServerApp.open_browser=False", "--ServerApp.root_dir=/home/jovyan"]
 
-LABEL org.opencontainers.image.description="Jupyter with TensorFlow, MNIST and jupyter-mcp, for kingo-pod"
+LABEL org.opencontainers.image.description="Jupyter with TensorFlow, Keras, the MNIST data and jupyter-mcp, for kingo-pod"
