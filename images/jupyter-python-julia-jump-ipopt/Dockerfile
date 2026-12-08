@@ -7,7 +7,7 @@
 #
 # The build needs the build context "shared" (images/shared, for the patch
 # of jupyter-mcp): docker buildx build --build-context shared=images/shared
-# images/jupyter
+# images/jupyter-python-julia-jump-ipopt
 FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # The packages into /opt/venv, each by version and hash (uv.lock), no

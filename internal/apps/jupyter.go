@@ -4,8 +4,9 @@ import "strings"
 
 // Jupyter, for the course's optimization (plan of step 6, part 6f):
 // notebooks in Python and Julia, in the project's notebooks/, with a token
-// of its own. jupyter-mcp runs inside it (images/jupyter): the agent works
-// in the same notebooks at /mcp, with the same token. Jupyter gets the role
+// of its own. jupyter-mcp runs inside it
+// (images/jupyter-python-julia-jump-ipopt): the agent works in the same
+// notebooks at /mcp, with the same token. Jupyter gets the role
 // agent of PostgreSQL, not student: through jupyter-mcp the agent runs code
 // there, outside its sandbox, and so its rights stay its own (read
 // classroom, build only in the schema project). No key for models.
