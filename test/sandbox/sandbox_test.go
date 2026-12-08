@@ -32,9 +32,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/places"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
-	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakemodel"
+	"github.com/skkgsb/kingo-pod/v2/internal/places"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/testkit/fakemodel"
 )
 
 const testKey = "sk-or-v1-kingotest-0123456789abcdef0123456789abcdef"

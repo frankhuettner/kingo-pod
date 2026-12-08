@@ -17,17 +17,17 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/machine"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
-	"github.com/frankhuettner/kingo-pod/v2/internal/rightclick"
-	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
-	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
-	"github.com/frankhuettner/kingo-pod/v2/internal/ui"
-	"github.com/frankhuettner/kingo-pod/v2/internal/update"
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
-	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+	"github.com/skkgsb/kingo-pod/v2/internal/folder"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/machine"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/rightclick"
+	"github.com/skkgsb/kingo-pod/v2/internal/settings"
+	"github.com/skkgsb/kingo-pod/v2/internal/shell"
+	"github.com/skkgsb/kingo-pod/v2/internal/ui"
+	"github.com/skkgsb/kingo-pod/v2/internal/update"
+	"github.com/skkgsb/kingo-pod/v2/internal/version"
+	"github.com/skkgsb/kingo-pod/v2/internal/versions"
 )
 
 // kingo status is the info page (Skizze, Runden 30–32): first the verdict

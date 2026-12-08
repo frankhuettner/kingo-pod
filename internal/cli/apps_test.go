@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
-	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
+	"github.com/skkgsb/kingo-pod/v2/internal/apps"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/testkit/fakeapps"
 )
 
 // fakePodman records what kingo asks of Podman and answers as one where

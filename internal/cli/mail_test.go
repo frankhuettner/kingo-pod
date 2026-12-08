@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
 )
 
 // mailCourse is a course with the mail service, its preview project the

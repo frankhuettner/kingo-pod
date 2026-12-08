@@ -15,8 +15,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/version"
 )
 
 // App is one app kingo can run.

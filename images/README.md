@@ -2,7 +2,7 @@
 
 kingo-pod's own container images. The CI builds each folder here for amd64
 and arm64 (`.github/workflows/kingo2-images.yml`) and pushes it to
-`ghcr.io/frankhuettner/kingo-pod-<folder>`; kingo-pod loads it by the digest
+`ghcr.io/skkgsb/kingo-pod-<folder>`; kingo-pod loads it by the digest
 of its index, which goes into `internal/apps/apps.toml` (plan of step 6,
 part 6a). A folder holds its `Dockerfile`, the image's `tag` (only to show;
 the digest decides), and the files the build needs. Every Python package is

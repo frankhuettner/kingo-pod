@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/rightclick"
-	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
-	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
-	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/rightclick"
+	"github.com/skkgsb/kingo-pod/v2/internal/settings"
+	"github.com/skkgsb/kingo-pod/v2/internal/shell"
+	"github.com/skkgsb/kingo-pod/v2/internal/versions"
 )
 
 // setupLaptop is a laptop with bash, its agents, and kingo in ~/.local/bin.

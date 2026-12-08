@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
-	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/shell"
+	"github.com/skkgsb/kingo-pod/v2/internal/version"
+	"github.com/skkgsb/kingo-pod/v2/internal/versions"
 )
 
 // releases is a stand-in for GitHub: install.sh names v, and the program

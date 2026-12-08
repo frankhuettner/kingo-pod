@@ -12,11 +12,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/rightclick"
-	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
-	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
-	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/rightclick"
+	"github.com/skkgsb/kingo-pod/v2/internal/settings"
+	"github.com/skkgsb/kingo-pod/v2/internal/shell"
+	"github.com/skkgsb/kingo-pod/v2/internal/versions"
 )
 
 // The setup (Skizze, Runde 3, answer 5): the installer runs it once, and

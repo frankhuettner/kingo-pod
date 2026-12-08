@@ -12,8 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/agent"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
 )
 
 // keysCmd is `kingo keys`: the list is the menu; direct forms serve

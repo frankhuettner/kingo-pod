@@ -14,7 +14,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
 )
 
 var now = time.Date(2027, 3, 2, 11, 40, 0, 0, time.UTC)

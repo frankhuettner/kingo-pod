@@ -13,12 +13,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/folder"
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
-	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
+	"github.com/skkgsb/kingo-pod/v2/internal/backup"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/folder"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/settings"
 )
 
 // projectsCmd is `kingo projects`: the list is the menu; `new` and `remove`

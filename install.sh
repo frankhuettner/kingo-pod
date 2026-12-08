@@ -1,7 +1,7 @@
 #!/bin/sh
 # kingo-pod's installer. Paste this line into a terminal:
 #
-#   curl -fsSL https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/skkgsb/kingo-pod/main/install.sh | sh
 #
 # With a course, its address goes at the end (your teacher gives the line):
 #
@@ -81,7 +81,7 @@ if [ "$os" = darwin ] && [ "$arch" = amd64 ] && [ "$(sysctl -n sysctl.proc_trans
 	arch=arm64
 fi
 eval "want=\$${sums}_${os}_${arch}"
-from=${KINGO_INSTALL_FROM:-https://github.com/frankhuettner/kingo-pod/releases/download/v$version}
+from=${KINGO_INSTALL_FROM:-https://github.com/skkgsb/kingo-pod/releases/download/v$version}
 
 bin="$HOME/.local/bin"
 # A folder made with sudo belongs to root, and kp cannot go there.

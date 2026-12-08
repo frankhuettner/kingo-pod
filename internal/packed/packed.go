@@ -25,10 +25,10 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
-	"github.com/frankhuettner/kingo-pod/v2/internal/backup"
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/apps"
+	"github.com/skkgsb/kingo-pod/v2/internal/backup"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
 )
 
 // AboutFile says what a packed file is.

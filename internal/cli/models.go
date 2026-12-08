@@ -9,10 +9,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/project"
+	"github.com/skkgsb/kingo-pod/v2/internal/agent"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/project"
 )
 
 // The model of a key (part 7q; Frank, 6 Dec 2026: "Am Key"; code review

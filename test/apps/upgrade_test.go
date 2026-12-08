@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/apps"
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/apps"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
 )
 
 // TestUpAfterTheLastRelease: the apps the last release started stay as

@@ -25,5 +25,5 @@ COPY check.py /tmp/kingo-check.py
 RUN /opt/runners/task-runner-python/.venv/bin/python /tmp/kingo-check.py && rm /tmp/kingo-check.py
 
 USER runner
-LABEL org.opencontainers.image.source="https://github.com/frankhuettner/kingo-pod" \
+LABEL org.opencontainers.image.source="https://github.com/skkgsb/kingo-pod" \
       org.opencontainers.image.description="n8n's task runners with HiGHS, Pyomo and PuLP, for kingo-pod"

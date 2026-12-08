@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/places"
-	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
-	"github.com/frankhuettner/kingo-pod/v2/internal/tools"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/places"
+	"github.com/skkgsb/kingo-pod/v2/internal/sandbox"
+	"github.com/skkgsb/kingo-pod/v2/internal/tools"
 )
 
 // The agent can write in its own folder and in the project. A link it put

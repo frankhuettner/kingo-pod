@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
 )
 
 // Touch ID for the keys (part 7d; internal/keys/seal.go): kp setup turns

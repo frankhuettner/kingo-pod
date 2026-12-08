@@ -11,10 +11,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
-	"github.com/frankhuettner/kingo-pod/v2/internal/update"
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/update"
+	"github.com/skkgsb/kingo-pod/v2/internal/version"
 )
 
 // courseCmd is for teachers: a course folder becomes one signed file for

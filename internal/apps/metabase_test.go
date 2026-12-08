@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
+	"github.com/skkgsb/kingo-pod/v2/internal/testkit/fakeapps"
 )
 
 // fakeMetabase answers what kingo-pod asks of Metabase 0.64, as its source

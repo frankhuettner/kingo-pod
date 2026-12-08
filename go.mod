@@ -1,4 +1,4 @@
-module github.com/frankhuettner/kingo-pod/v2
+module github.com/skkgsb/kingo-pod/v2
 
 go 1.27.4
 

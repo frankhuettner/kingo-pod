@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/testkit/fakeapps"
+	"github.com/skkgsb/kingo-pod/v2/internal/testkit/fakeapps"
 )
 
 // withData gives the course c course data: two .sql files and two .csv

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
 )
 
 // courseServer serves course files with https, as a teacher's website

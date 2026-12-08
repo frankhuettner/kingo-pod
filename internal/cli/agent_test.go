@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+	"github.com/skkgsb/kingo-pod/v2/internal/versions"
 )
 
 // practice adds a key and makes the project ~/projects/practice.

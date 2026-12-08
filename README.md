@@ -1,9 +1,12 @@
 # kingo-pod 2.0 (in the making)
 
-This branch, `feature/kingo-2.0`, holds kingo-pod 2.0: one program in Go that
-brings a coding agent, and a course, onto a student's laptop. It shares no
-files with kingo 1.x. Students of the running course stay on 1.4 (`main`)
-and 1.5 (`release-1.5`); nothing here reaches them.
+This repository holds kingo-pod 2.0: one program in Go that brings a coding
+agent, and a course, onto a student's laptop. It shares no files with kingo
+1.x, which stays in [frankhuettner/kingo-pod](https://github.com/frankhuettner/kingo-pod):
+students of the running course stay on 1.4 (`main` there) and 1.5
+(`release-1.5`); nothing here reaches them. kingo-pod 2.0 was begun there,
+on the branch `feature/kingo-2.0`, and moved here on 8 Dec 2026 with its
+history, which is why that history begins with kingo 1.x.
 
 **Students:** the guide for you is [docs/STUDENT-GUIDE.md](docs/STUDENT-GUIDE.md).
 
@@ -26,7 +29,7 @@ The build goes step by step:
 Paste this line into a terminal (on Windows: in Ubuntu, WSL):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/skkgsb/kingo-pod/main/install.sh | sh
 ```
 
 On Windows, Ubuntu comes first, once, in PowerShell (it asks to restart
@@ -103,7 +106,7 @@ address.
    latest release at the end (GitHub Docs, "Linking to releases"):
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh | sh -s -- https://github.com/<you>/<repo>/releases/latest/download/<course>.kp
+   curl -fsSL https://raw.githubusercontent.com/skkgsb/kingo-pod/main/install.sh | sh -s -- https://github.com/<you>/<repo>/releases/latest/download/<course>.kp
    ```
 
    With kingo-pod there already: `kp install https://github.com/<you>/<repo>/releases/latest/download/<course>.kp`.

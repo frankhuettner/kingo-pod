@@ -28,7 +28,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
 )
 
 // Kinds are the kinds of key kingo knows: it tells them by their beginning

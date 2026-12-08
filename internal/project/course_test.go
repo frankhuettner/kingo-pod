@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/course"
+	"github.com/skkgsb/kingo-pod/v2/internal/course"
 )
 
 // testCourse unpacks a course as kingo keeps it, in share/courses/<name>/<version>.

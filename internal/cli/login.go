@@ -10,9 +10,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/agent"
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
-	"github.com/frankhuettner/kingo-pod/v2/internal/sandbox"
+	"github.com/skkgsb/kingo-pod/v2/internal/agent"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/sandbox"
 )
 
 // kp login: the Claude login of kpcl and kpcyl, to see and to end (plan of

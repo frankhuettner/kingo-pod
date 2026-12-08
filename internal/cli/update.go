@@ -11,11 +11,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/settings"
-	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
-	"github.com/frankhuettner/kingo-pod/v2/internal/update"
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
-	"github.com/frankhuettner/kingo-pod/v2/internal/versions"
+	"github.com/skkgsb/kingo-pod/v2/internal/settings"
+	"github.com/skkgsb/kingo-pod/v2/internal/shell"
+	"github.com/skkgsb/kingo-pod/v2/internal/update"
+	"github.com/skkgsb/kingo-pod/v2/internal/version"
+	"github.com/skkgsb/kingo-pod/v2/internal/versions"
 )
 
 // kingo update gets the newest kingo and then, as that kingo, its agents

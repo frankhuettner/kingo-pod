@@ -93,7 +93,7 @@ Your teacher gives you **one line**, with the address of your course at its
 end. It looks like this, with your course's address in place of the last
 part:
 
-> `curl -fsSL https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh | sh -s -- https://…/<course>.kp`
+> `curl -fsSL https://raw.githubusercontent.com/skkgsb/kingo-pod/main/install.sh | sh -s -- https://…/<course>.kp`
 
 Copy the whole line from your teacher, not the example above. On a Mac,
 open the **Terminal** app (press ⌘ Space, type *Terminal*, press Enter). On
@@ -153,7 +153,7 @@ kingo-pod's short commands.
 at the end:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/skkgsb/kingo-pod/main/install.sh | sh
 ```
 
 Then kingo-pod asks for the address of a course (press Enter for none), for

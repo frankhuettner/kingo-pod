@@ -26,15 +26,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fetch"
-	"github.com/frankhuettner/kingo-pod/v2/internal/version"
+	"github.com/skkgsb/kingo-pod/v2/internal/fetch"
+	"github.com/skkgsb/kingo-pod/v2/internal/version"
 )
 
 // Source is the install.sh of the curl line.
-const Source = "https://raw.githubusercontent.com/frankhuettner/kingo-pod/feature/kingo-2.0/install.sh"
+const Source = "https://raw.githubusercontent.com/skkgsb/kingo-pod/main/install.sh"
 
 // Releases is where the programs of each release are (as in install.sh).
-const Releases = "https://github.com/frankhuettner/kingo-pod/releases/download"
+const Releases = "https://github.com/skkgsb/kingo-pod/releases/download"
 
 // Release is a kingo install.sh names.
 type Release struct {

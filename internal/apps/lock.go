@@ -3,7 +3,7 @@ package apps
 import (
 	"sync"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
 )
 
 // held is the lock of all apps, as this kingo holds it (plan of step 4,

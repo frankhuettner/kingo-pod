@@ -34,7 +34,7 @@ for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
 	os=${target%/*}
 	arch=${target#*/}
 	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
-		-ldflags "-s -w -X github.com/frankhuettner/kingo-pod/v2/internal/version.Version=$version" \
+		-ldflags "-s -w -X github.com/skkgsb/kingo-pod/v2/internal/version.Version=$version" \
 		-o "$out/kp-$os-$arch" ./cmd/kp
 done
 echo "$version" >"$out/VERSION"

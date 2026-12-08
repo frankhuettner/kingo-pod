@@ -11,8 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/logx"
-	"github.com/frankhuettner/kingo-pod/v2/internal/places"
+	"github.com/skkgsb/kingo-pod/v2/internal/logx"
+	"github.com/skkgsb/kingo-pod/v2/internal/places"
 )
 
 type result struct {

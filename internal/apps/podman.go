@@ -12,7 +12,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/shell"
+	"github.com/skkgsb/kingo-pod/v2/internal/shell"
 )
 
 // Runner runs Podman's command line. kingo never talks to Podman's socket.

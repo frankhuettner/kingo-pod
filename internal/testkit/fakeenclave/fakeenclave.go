@@ -31,7 +31,7 @@ import (
 	"filippo.io/age/tag"
 	"filippo.io/hpke"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/keys"
+	"github.com/skkgsb/kingo-pod/v2/internal/keys"
 )
 
 // identity is a P-256 key, derived from seed.

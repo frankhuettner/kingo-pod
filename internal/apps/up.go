@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/frankhuettner/kingo-pod/v2/internal/fsx"
+	"github.com/skkgsb/kingo-pod/v2/internal/fsx"
 )
 
 // Manager starts and stops the apps of a course.
