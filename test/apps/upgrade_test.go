@@ -60,12 +60,13 @@ func TestUpAfterTheLastRelease(t *testing.T) {
 		t.Errorf("credentials now: %v, with the last release %v", credsAfter, credsBefore)
 	}
 	// made anew or added on purpose since the last release: Langflow and
-	// n8n's runner, whose images come from ghcr.io/skkgsb now, under names
-	// that say what they hold (part 7r, the move). A part that means to
-	// change a container or a credential names it here (in anew or added,
-	// or a credential taken out of credsAfter), until the next release
-	// empties it again.
-	anew := map[string]bool{"kingo-pod-" + c + "-langflow": true, "kingo-pod-" + c + "-n8n-runners": true}
+	// n8n's runner here, and Jupyter and the mail service in a course that
+	// has them, since every image of kingo-pod's own comes from
+	// ghcr.io/skkgsb now, under a name that says what it holds (part 7r,
+	// the move). A part that means to change a container or a credential
+	// names it here (in anew or added, or a credential taken out of
+	// credsAfter), until the next release empties it again.
+	anew := map[string]bool{box(c, "langflow"): true, box(c, "n8n-runners"): true}
 	var added []string
 	for name, then := range before {
 		if idOf(after[name]) != idOf(then) && !anew[name] {

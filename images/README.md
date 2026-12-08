@@ -7,7 +7,9 @@ of its index, which goes into `internal/apps/apps.toml` (plan of step 6,
 part 6a). A folder holds its `Dockerfile`, the image's `tag` (only to show;
 the digest decides), and the files the build needs. Its name, and so the
 package's, says what the image holds beyond the app (Frank, 8 Dec 2026);
-a course names the app, never the image. Every Python package is
+a course names the app, never the image. The Dockerfile says it in one
+line, `LABEL org.opencontainers.image.description="…"`, which the package's
+page on GitHub shows; the workflow stops before any build without it. Every Python package is
 pinned by version and hash; one carries a patch of kingo-pod's:
 jupyter-mcp-server 2.2.6 lost the output of code it sent to a kernel, and
 `shared/patch-mcp.py` (which says why) makes it wait until the kernel
