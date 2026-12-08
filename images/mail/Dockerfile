@@ -44,5 +44,4 @@ VOLUME /data
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["mailctl", "run"]
 
-LABEL org.opencontainers.image.source="https://github.com/skkgsb/kingo-pod" \
-      org.opencontainers.image.description="The mail service of kingo-pod: a course's or a person's own mailbox in step with PostgreSQL"
+LABEL org.opencontainers.image.description="The mail service of kingo-pod: a course's or a person's own mailbox in step with PostgreSQL"

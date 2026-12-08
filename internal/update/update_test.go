@@ -31,6 +31,32 @@ func TestParseTheRepo(t *testing.T) {
 	t.Logf("%s", r.Release.Version)
 }
 
+// TestTheLinesNameThisPlace: every curl line, and the downloads of
+// install.sh, name the place kp update reads (Source, Releases), so that
+// a move changes all of them (8 Dec 2026: to skkgsb/kingo-pod).
+func TestTheLinesNameThisPlace(t *testing.T) {
+	for _, f := range []string{"../../install.sh", "../../README.md", "../../docs/STUDENT-GUIDE.md"} {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(data)
+		if !strings.Contains(s, "curl -fsSL "+Source+" | sh") {
+			t.Errorf("%s has no curl line with %s", f, Source)
+		}
+		if n := strings.Count(s, "raw.githubusercontent.com/"); n != strings.Count(s, Source) {
+			t.Errorf("%s names %d places on raw.githubusercontent.com, not all %s", f, n, Source)
+		}
+	}
+	data, err := os.ReadFile("../../install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "from=${KINGO_INSTALL_FROM:-"+Releases+"/v$version}") {
+		t.Errorf("install.sh does not download from %s", Releases)
+	}
+}
+
 func TestParse(t *testing.T) {
 	sum := strings.Repeat("ab", 32)
 	r, err := Parse([]byte("#!/bin/sh\nversion=\"2.0.0-rc.2\"\nsha256_darwin_arm64=\"" + sum + "\"\nsha256_linux_amd64=\"\"\n"))

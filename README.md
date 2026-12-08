@@ -1,12 +1,11 @@
 # kingo-pod 2.0 (in the making)
 
-This repository holds kingo-pod 2.0: one program in Go that brings a coding
-agent, and a course, onto a student's laptop. It shares no files with kingo
-1.x, which stays in [frankhuettner/kingo-pod](https://github.com/frankhuettner/kingo-pod):
-students of the running course stay on 1.4 (`main` there) and 1.5
-(`release-1.5`); nothing here reaches them. kingo-pod 2.0 was begun there,
-on the branch `feature/kingo-2.0`, and moved here on 8 Dec 2026 with its
-history, which is why that history begins with kingo 1.x.
+kingo-pod 2.0: one program in Go that brings a coding agent, and a course,
+onto a student's laptop. It lives in
+[skkgsb/kingo-pod](https://github.com/skkgsb/kingo-pod). kingo 1.x lives in
+[frankhuettner/kingo-pod](https://github.com/frankhuettner/kingo-pod), where
+this history begins: 2.0 was built there, on the branch `feature/kingo-2.0`,
+until 8 Dec 2026.
 
 **Students:** the guide for you is [docs/STUDENT-GUIDE.md](docs/STUDENT-GUIDE.md).
 
@@ -516,8 +515,12 @@ first block, emptying `next`; a pre-release into `next` once there is a
 release, before that into the first); then commit, tag
 `v<version>`, push. The workflow "kingo 2.0 release" builds again from the
 tag, checks that the programs match `install.sh`, and publishes them.
-Push the branch after that: `kp update` reads `install.sh` from it, so
-students get the release only then.
+Push `main` after that: `kp update` reads `install.sh` from it, so
+students get the release only then. kingo-pod up to 2.0.0-rc.17 reads
+`install.sh` from the branch `feature/kingo-2.0` of frankhuettner/kingo-pod,
+where 2.0 was begun, and downloads from that repository's releases: keep
+that branch and the release v2.0.0-rc.18 there, the first kingo-pod that
+reads it here.
 
 ## Where kingo-pod keeps its files
 

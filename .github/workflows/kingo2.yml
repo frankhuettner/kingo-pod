@@ -1,9 +1,8 @@
 name: kingo 2.0
 
 # Only main and its side branches (feature/kingo-2.0-<part>, one part
-# each, built at the same time; Frank, 5 Dec: "Ja, parallel"). kingo 1.x
-# keeps its own CI in frankhuettner/kingo-pod. A push that changes only
-# images/ runs none of this: the image is not in apps.toml yet, so the
+# each, built at the same time; Frank, 5 Dec: "Ja, parallel"). A push
+# that changes only images/ runs none of this: the image is not in apps.toml yet, so the
 # run would test the old one. The images workflow builds it, on main
 # only: an image changes there, in a commit of its own, even when the
 # part that needs it is built on a side branch.

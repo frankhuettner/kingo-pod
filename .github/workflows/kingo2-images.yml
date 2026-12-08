@@ -113,26 +113,30 @@ jobs:
           docker buildx build "images/$IMAGE" --build-context shared=images/shared \
             --platform "linux/$ARCH" --provenance=false \
             --label "org.opencontainers.image.revision=$rev" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --cache-from "type=registry,ref=$cache" --cache-to "type=registry,ref=$cache,mode=max" \
             --output "type=image,name=$name,push-by-digest=true,name-canonical=true,push=true" \
             --metadata-file meta.json
           digest=$(jq -r '."containerimage.digest"' meta.json)
           echo "$ARCH: $name@$digest"
           mkdir -p digests && echo "$digest" > "digests/$ARCH"
+      # only to show, so it never stops the build
       - name: what a laptop downloads
+        continue-on-error: true
         env:
           IMAGE: ${{ matrix.image }}
           ARCH: ${{ matrix.arch }}
         run: |
           # the layers not in the image that apps.toml pins for this
-          # repository (its last pin), and their size
+          # image (its last pin, as repo@digest: after a move to another
+          # owner the pin still names the old one), and their size
           name="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/kingo-pod-$IMAGE"
           digest=$(cat "digests/$ARCH")
-          pin=$(awk -v r="\"$name\"" '$1 == "repo" { mine = ($3 == r) } mine && $1 == "digest" { gsub(/"/, "", $3); d = $3 } END { print d }' internal/apps/apps.toml)
+          pin=$(awk -v s="/kingo-pod-$IMAGE\"" '$1 == "repo" { r = $3; mine = (substr(r, length(r) - length(s) + 1) == s) } mine && $1 == "digest" { p = r "@" $3 } END { gsub(/"/, "", p); print p }' internal/apps/apps.toml)
           old='[]'
           if [ -n "$pin" ]; then
-            plat=$(docker buildx imagetools inspect --raw "$name@$pin" | jq -r --arg a "$ARCH" '.manifests[] | select(.platform.architecture == $a) | .digest')
-            old=$(docker buildx imagetools inspect --raw "$name@$plat" | jq -c '[.layers[].digest]')
+            plat=$(docker buildx imagetools inspect --raw "$pin" | jq -r --arg a "$ARCH" '.manifests[] | select(.platform.architecture == $a) | .digest')
+            old=$(docker buildx imagetools inspect --raw "${pin%@*}@$plat" | jq -c '[.layers[].digest]')
           fi
           docker buildx imagetools inspect --raw "$name@$digest" | jq -r --argjson old "$old" --arg what "$IMAGE $ARCH against ${pin:-no pin}" \
             '[.layers[] | select(.digest as $d | $old | index($d) | not)] as $new

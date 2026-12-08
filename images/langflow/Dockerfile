@@ -52,5 +52,4 @@ COPY check.py /tmp/kingo-check.py
 RUN /app/.venv/bin/python /tmp/kingo-check.py && rm /tmp/kingo-check.py
 
 USER user
-LABEL org.opencontainers.image.source="https://github.com/skkgsb/kingo-pod" \
-      org.opencontainers.image.description="Langflow with the packages of kingo-pod's courses"
+LABEL org.opencontainers.image.description="Langflow with the packages of kingo-pod's courses"
