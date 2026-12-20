@@ -39,6 +39,27 @@ jobs:
                 && echo "compose v2 OK: $(docker-compose version --short)"
             '
 
+  # Ubuntu 26.04 has an AppArmor profile for /usr/bin/mbsync, which the kernel
+  # puts on that path inside a rootless Podman container too: it kept mbsync
+  # from its settings in /data, so the mailbox never synced. mail/Dockerfile
+  # moves the mail programs to /usr/libexec/kingo-mail. The control puts
+  # mbsync back on /usr/bin, where it must fail, or the check proves nothing.
+  mail-ubuntu-2604:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: mbsync reads its settings in /data under rootless Podman
+        run: |
+          podman build -q -t kingo-mail:local mail
+          # mbsync from the image's PATH, as the service starts it
+          out=$(podman run --rm --entrypoint sh kingo-mail:local -c 'echo "NotAKeyword x" > /data/mbsyncrc && mbsync -c /data/mbsyncrc -a' 2>&1 || true)
+          echo "image: $out"
+          case $out in *"mbsyncrc:1:"*) ;; *) echo "::error::mbsync did not read /data/mbsyncrc: $out"; exit 1;; esac
+          ctl=$(podman run --rm --user root --entrypoint sh kingo-mail:local -c 'cp /usr/libexec/kingo-mail/mbsync /usr/bin/mbsync && echo "NotAKeyword x" > /data/mbsyncrc && /usr/bin/mbsync -c /data/mbsyncrc -a' 2>&1 || true)
+          echo "control: $ctl"
+          case $ctl in *"Cannot open config file"*) ;; *) echo "::error::the control read the file: AppArmor's profile is not there, so this job proves nothing"; exit 1;; esac
+
   stack:
     # Pinned: students' WSL runs Ubuntu 24.04 (Podman 4.9.3); ubuntu-latest
     # moved to 26.04 with Podman 5.7 (seen 2026-11-17).

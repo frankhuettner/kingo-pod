@@ -6,9 +6,14 @@
 FROM docker.io/library/alpine:3.24
 
 # py3-psycopg does not pull in libpq, which it loads only at run time; the import fails the build
-# instead of the first start.
+# instead of the first start. The three mail programs move to a folder of their own: Ubuntu 26.04 has
+# an AppArmor profile for /usr/bin/mbsync, which the kernel puts on that path in a container too
+# (rootless Podman sets no profile of its own there), and which kept mbsync from its settings in /data
+# (found in kingo-pod 2.0's CI, run 50426125606).
 RUN apk add --no-cache isync notmuch goimapnotify python3 py3-psycopg libpq tini ca-certificates tzdata \
  && python3 -c 'import psycopg' \
+ && mkdir /usr/libexec/kingo-mail \
+ && mv /usr/bin/mbsync /usr/bin/notmuch /usr/bin/goimapnotify /usr/libexec/kingo-mail/ \
  && adduser -D -H -u 1000 -h /data mailbox \
  && mkdir -p /data /opt/case \
  && chown mailbox:mailbox /data
@@ -18,7 +23,9 @@ COPY mailctl /usr/local/bin/mailctl
 RUN chmod 755 /usr/local/bin/mailctl
 
 # A fresh named volume takes the owner of /data from the image, so the service can write it.
-ENV PYTHONPATH=/opt/mail PYTHONUNBUFFERED=1 MAIL_DATA=/data MAIL_CASE=/opt/case HOME=/data
+ENV PYTHONPATH=/opt/mail PYTHONUNBUFFERED=1 MAIL_DATA=/data MAIL_CASE=/opt/case HOME=/data \
+    PATH=/usr/libexec/kingo-mail:$PATH
+RUN for t in mbsync notmuch goimapnotify; do [ "$(command -v $t)" = /usr/libexec/kingo-mail/$t ] || exit 1; done
 USER mailbox
 WORKDIR /data
 VOLUME /data
